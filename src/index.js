@@ -234,6 +234,117 @@ async function api(req, env) {
     await audit(env.DB, actor.id, "story_idea_updated", "story_idea", storyId, { status, priority, desk_id: deskId });
     return json({ ok: true });
   }
+
+  if (path === "/api/sources" && method === "GET") {
+    if (!hasRole(actor, ["admin","media_manager","chief_editor","desk_editor","reporter","researcher","fact_checker"])) return json({ error: "اجازه دسترسی ندارید." }, 403);
+    const limit = Math.min(Math.max(Number(url.searchParams.get("limit") || 50), 1), 100);
+    const rows = await env.DB.prepare("SELECT id,title,source_type,url,reliability_note,created_by,created_at FROM sources ORDER BY created_at DESC LIMIT ?").bind(limit).all();
+    return json({ sources: rows.results || [] });
+  }
+  if (path === "/api/sources" && method === "POST") {
+    if (!hasRole(actor, ["admin","media_manager","chief_editor","desk_editor","reporter","researcher","fact_checker"])) return json({ error: "اجازه ثبت منبع ندارید." }, 403);
+    const b = await bodyOf(req), title = text(b.title, 240), type = text(b.source_type || "other", 20), sourceUrl = text(b.url, 1000), note = text(b.reliability_note, 1000);
+    if (!title || !["official","media","social","document","other"].includes(type)) return json({ error: "عنوان یا نوع منبع معتبر نیست." }, 400);
+    if (sourceUrl && !/^https?:\/\//i.test(sourceUrl)) return json({ error: "نشانی منبع باید با http یا https آغاز شود." }, 400);
+    const id = uid();
+    await env.DB.prepare("INSERT INTO sources (id,title,source_type,url,reliability_note,created_by) VALUES (?,?,?,?,?,?)").bind(id,title,type,sourceUrl || null,note || null,actor.id).run();
+    await audit(env.DB, actor.id, "source_created", "source", id, { source_type: type });
+    return json({ ok: true, source: { id,title,source_type:type,url:sourceUrl || null,reliability_note:note || null } }, 201);
+  }
+
+  if (path === "/api/assignments" && method === "GET") {
+    const limit = Math.min(Math.max(Number(url.searchParams.get("limit") || 50), 1), 100);
+    const canSeeAll = hasRole(actor, ["admin","media_manager","chief_editor","desk_editor"]);
+    const rows = canSeeAll
+      ? await env.DB.prepare("SELECT a.*,u.display_name assignee_name,d.title desk_title,s.title story_title FROM assignments a JOIN users u ON u.id=a.assigned_to LEFT JOIN desks d ON d.id=a.desk_id LEFT JOIN story_ideas s ON s.id=a.story_idea_id ORDER BY a.created_at DESC LIMIT ?").bind(limit).all()
+      : await env.DB.prepare("SELECT a.*,u.display_name assignee_name,d.title desk_title,s.title story_title FROM assignments a JOIN users u ON u.id=a.assigned_to LEFT JOIN desks d ON d.id=a.desk_id LEFT JOIN story_ideas s ON s.id=a.story_idea_id WHERE a.assigned_to=? ORDER BY a.created_at DESC LIMIT ?").bind(actor.id,limit).all();
+    return json({ assignments: rows.results || [] });
+  }
+  if (path === "/api/assignments" && method === "POST") {
+    if (!hasRole(actor, ["admin","media_manager","chief_editor","desk_editor"])) return json({ error: "فقط مدیران تحریریه می‌توانند مأموریت ثبت کنند." }, 403);
+    const b = await bodyOf(req), assignedTo = text(b.assigned_to, 80), brief = text(b.brief, 4000), storyId = text(b.story_idea_id, 80), deskId = text(b.desk_id, 80), dueAt = text(b.due_at, 40);
+    if (!assignedTo || !brief) return json({ error: "انتخاب خبرنگار و شرح مأموریت الزامی است." }, 400);
+    if (!(await env.DB.prepare("SELECT id FROM users WHERE id=? AND status='active'").bind(assignedTo).first())) return json({ error: "کاربر فعال پیدا نشد." }, 400);
+    if (storyId && !(await env.DB.prepare("SELECT id FROM story_ideas WHERE id=?").bind(storyId).first())) return json({ error: "سوژه پیدا نشد." }, 400);
+    if (deskId && !(await env.DB.prepare("SELECT id FROM desks WHERE id=? AND is_active=1").bind(deskId).first())) return json({ error: "میز خبری فعال پیدا نشد." }, 400);
+    const id = uid();
+    await env.DB.prepare("INSERT INTO assignments (id,story_idea_id,desk_id,assigned_to,assigned_by,brief,due_at) VALUES (?,?,?,?,?,?,?)").bind(id,storyId || null,deskId || null,assignedTo,actor.id,brief,dueAt || null).run();
+    if (storyId) await env.DB.prepare("UPDATE story_ideas SET status='assigned',assigned_editor_id=?,updated_at=? WHERE id=?").bind(actor.id,stamp(),storyId).run();
+    await audit(env.DB,actor.id,"assignment_created","assignment",id,{assigned_to:assignedTo,story_idea_id:storyId || null});
+    return json({ ok:true, assignment:{id,story_idea_id:storyId || null,desk_id:deskId || null,assigned_to:assignedTo,brief,due_at:dueAt || null,status:"assigned"} },201);
+  }
+  const am = path.match(/^\/api\/assignments\/([^/]+)$/);
+  if (am && method === "PATCH") {
+    const id = decodeURIComponent(am[1]);
+    const old = await env.DB.prepare("SELECT id,assigned_to,status FROM assignments WHERE id=?").bind(id).first();
+    if (!old) return json({ error: "مأموریت پیدا نشد." },404);
+    const editor = hasRole(actor,["admin","media_manager","chief_editor","desk_editor"]);
+    if (!editor && old.assigned_to !== actor.id) return json({ error: "اجازه تغییر این مأموریت را ندارید." },403);
+    const b = await bodyOf(req), allowedEditor = ["assigned","accepted","in_progress","submitted","revision_requested","completed","cancelled"], allowedReporter = ["accepted","in_progress","submitted"];
+    const status = text(b.status,40);
+    if (!status || !(editor ? allowedEditor : allowedReporter).includes(status)) return json({ error: "تغییر وضعیت مجاز نیست." },400);
+    await env.DB.prepare("UPDATE assignments SET status=?,updated_at=? WHERE id=?").bind(status,stamp(),id).run();
+    await audit(env.DB,actor.id,"assignment_status_changed","assignment",id,{status});
+    return json({ok:true,status});
+  }
+
+  if (path === "/api/articles" && method === "GET") {
+    const limit = Math.min(Math.max(Number(url.searchParams.get("limit") || 50),1),100);
+    const status = text(url.searchParams.get("status"),30);
+    const canSeeAll = hasRole(actor,["admin","media_manager","chief_editor","desk_editor","seo_editor","fact_checker"]);
+    let sql = "SELECT a.id,a.title,a.slug,a.lead,a.body,a.status,a.seo_title,a.meta_description,a.desk_id,a.author_id,a.editor_id,a.published_at,a.created_at,a.updated_at,d.title desk_title,u.display_name author_name FROM articles a LEFT JOIN desks d ON d.id=a.desk_id LEFT JOIN users u ON u.id=a.author_id";
+    const where=[], values=[];
+    if (status) { where.push("a.status=?"); values.push(status); }
+    if (!canSeeAll) { where.push("a.author_id=?"); values.push(actor.id); }
+    if (where.length) sql += " WHERE " + where.join(" AND ");
+    sql += " ORDER BY a.updated_at DESC LIMIT ?"; values.push(limit);
+    const rows = await env.DB.prepare(sql).bind(...values).all();
+    return json({articles:rows.results || []});
+  }
+  if (path === "/api/articles" && method === "POST") {
+    if (!hasRole(actor,["admin","media_manager","chief_editor","desk_editor","reporter","researcher"])) return json({error:"اجازه ایجاد مطلب ندارید."},403);
+    const b = await bodyOf(req), title=text(b.title,240), slug=text(b.slug,180).toLowerCase().replace(/[^a-z0-9-]/g,"-").replace(/-+/g,"-").replace(/^-|-$/g,""), lead=text(b.lead,1200), body=text(b.body,50000), deskId=text(b.desk_id,80);
+    if (!title || !slug) return json({error:"عنوان و نشانی یکتای مطلب الزامی است."},400);
+    if (deskId && !(await env.DB.prepare("SELECT id FROM desks WHERE id=? AND is_active=1").bind(deskId).first())) return json({error:"میز خبری فعال پیدا نشد."},400);
+    const id=uid();
+    await env.DB.prepare("INSERT INTO articles (id,desk_id,author_id,title,slug,lead,body,status) VALUES (?,?,?,?,?,?,?,'draft')").bind(id,deskId || null,actor.id,title,slug,lead || null,body).run();
+    await env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,1,?,?,?)").bind(uid(),id,JSON.stringify({title,slug,lead,body,status:"draft"}),actor.id,"نسخه نخست").run();
+    await audit(env.DB,actor.id,"article_created","article",id,{slug});
+    return json({ok:true,article:{id,title,slug,lead,body,status:"draft"}},201);
+  }
+  const artm = path.match(/^\/api\/articles\/([^/]+)$/);
+  if (artm && method === "PATCH") {
+    const id=decodeURIComponent(artm[1]);
+    const old=await env.DB.prepare("SELECT * FROM articles WHERE id=?").bind(id).first();
+    if (!old) return json({error:"مطلب پیدا نشد."},404);
+    const editor=hasRole(actor,["admin","media_manager","chief_editor","desk_editor"]);
+    const seo=hasRole(actor,["admin","media_manager","chief_editor","seo_editor"]);
+    if (!editor && old.author_id!==actor.id) return json({error:"اجازه ویرایش این مطلب را ندارید."},403);
+    const b=await bodyOf(req), title=b.title===undefined?old.title:text(b.title,240), slug=b.slug===undefined?old.slug:text(b.slug,180).toLowerCase().replace(/[^a-z0-9-]/g,"-").replace(/-+/g,"-").replace(/^-|-$/g,""), lead=b.lead===undefined?old.lead:text(b.lead,1200), body=b.body===undefined?old.body:text(b.body,50000), deskId=b.desk_id===undefined?old.desk_id:(text(b.desk_id,80)||null);
+    const seoTitle=b.seo_title===undefined?old.seo_title:(seo?text(b.seo_title,240):old.seo_title), meta=b.meta_description===undefined?old.meta_description:(seo?text(b.meta_description,320):old.meta_description);
+    const status=b.status===undefined?old.status:text(b.status,30);
+    const statuses=["draft","fact_check","editing","seo_review","approved","published","corrected","archived"];
+    if (!title || !slug || !statuses.includes(status)) return json({error:"عنوان، نشانی یا وضعیت مطلب معتبر نیست."},400);
+    if (b.status!==undefined && status!==old.status && !editor && !(status==="fact_check" && hasRole(actor,["fact_checker"])) && !(status==="seo_review" && hasRole(actor,["seo_editor"]))) return json({error:"اجازه تغییر مرحله مطلب را ندارید."},403);
+    if (status==="published" && !hasRole(actor,["admin","media_manager","chief_editor"])) return json({error:"انتشار نهایی فقط با تأیید سردبیر یا مدیر رسانه انجام می‌شود."},403);
+    if (status==="published" && (!body.trim() || !lead.trim())) return json({error:"برای انتشار، متن و لید مطلب باید تکمیل باشد."},400);
+    if (deskId && !(await env.DB.prepare("SELECT id FROM desks WHERE id=?").bind(deskId).first())) return json({error:"میز خبری پیدا نشد."},400);
+    const publishedAt=status==="published"?(old.published_at || stamp()):old.published_at;
+    await env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,?,?,?,?)").bind(uid(),id,Number((await env.DB.prepare("SELECT COALESCE(MAX(version_number),0)+1 n FROM article_versions WHERE article_id=?").bind(id).first()).n),JSON.stringify({title:old.title,slug:old.slug,lead:old.lead,body:old.body,status:old.status,seo_title:old.seo_title,meta_description:old.meta_description}),actor.id,text(b.change_note,300) || "ثبت نسخه پیش از ویرایش").run();
+    await env.DB.prepare("UPDATE articles SET title=?,slug=?,lead=?,body=?,desk_id=?,seo_title=?,meta_description=?,status=?,published_at=?,editor_id=?,updated_at=? WHERE id=?").bind(title,slug,lead || null,body,deskId,seoTitle || null,meta || null,status,publishedAt,editor?actor.id:old.editor_id,stamp(),id).run();
+    await audit(env.DB,actor.id,"article_updated","article",id,{status});
+    return json({ok:true,status,published_at:publishedAt});
+  }
+  const asrc = path.match(/^\/api\/articles\/([^/]+)\/sources$/);
+  if (asrc && method === "POST") {
+    if (!hasRole(actor,["admin","media_manager","chief_editor","desk_editor","reporter","researcher","fact_checker"])) return json({error:"اجازه پیوند منبع ندارید."},403);
+    const articleId=decodeURIComponent(asrc[1]), b=await bodyOf(req), sourceId=text(b.source_id,80), note=text(b.note,1000);
+    if (!(await env.DB.prepare("SELECT id FROM articles WHERE id=?").bind(articleId).first())) return json({error:"مطلب پیدا نشد."},404);
+    if (!(await env.DB.prepare("SELECT id FROM sources WHERE id=?").bind(sourceId).first())) return json({error:"منبع پیدا نشد."},404);
+    await env.DB.prepare("INSERT OR REPLACE INTO article_sources (article_id,source_id,note) VALUES (?,?,?)").bind(articleId,sourceId,note || null).run();
+    await audit(env.DB,actor.id,"article_source_linked","article",articleId,{source_id:sourceId});
+    return json({ok:true});
+  }
   return json({ error: "مسیر موردنظر پیدا نشد." }, 404);
 }
 
