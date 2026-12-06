@@ -163,7 +163,7 @@ const TELEGRAM_COMMANDS=[
  {command:"status",description:"وضعیت اتصال این گروه"},
  {command:"help",description:"راهنمای استفاده"}
 ];
-async function tgSecret(env){const digest=await crypto.subtle.digest("SHA-256",enc.encode(env.AUTH_SECRET));return btoa(String.fromCharCode(...new Uint8Array(digest))).replace(/=/g,"").replace(/\\+/g,"-").replace(/\\//g,"_");}
+async function tgSecret(env){const digest=await crypto.subtle.digest("SHA-256",enc.encode(env.AUTH_SECRET));return Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,"0")).join("");}
 async function tgCall(env,method,payload){
  const r=await fetch("https://api.telegram.org/bot"+env.TELEGRAM_BOT_TOKEN+"/"+method,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(payload||{}),signal:AbortSignal.timeout(10000)});
  const d=await r.json();if(!r.ok||!d.ok)throw new Error(clean(d.description||("Telegram "+r.status),220));return d.result;
