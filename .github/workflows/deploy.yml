@@ -22,7 +22,7 @@ concurrency:
 
 jobs:
   deploy:
-    name: Deploy to Cloudflare Workers
+    name: Deploy and verify production
     runs-on: ubuntu-latest
     environment: production
     steps:
@@ -46,3 +46,35 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: bd1a9a9505cf4cdf812a8d6b505d329b
         run: npx --yes wrangler@4 deploy
+
+      - name: Smoke test production endpoints
+        run: |
+          node --input-type=module <<'NODE'
+          const checks = [
+            ["homepage", "https://dlf.ir/", 200],
+            ["panel", "https://dlf.ir/panel", 200],
+            ["health", "https://dlf.ir/health", 200],
+            ["database", "https://dlf.ir/api/health/db", 200],
+            ["www canonical redirect", "https://www.dlf.ir/", 301]
+          ];
+          let failed = false;
+          for (const [name, url, expected] of checks) {
+            let response;
+            for (let attempt = 0; attempt < 8; attempt++) {
+              try {
+                response = await fetch(url, { redirect: "manual", headers: { "user-agent": "Fasl3-Production-SmokeTest/1.0" } });
+                if (response.status !== 525 && response.status !== 526 && response.status !== 522) break;
+              } catch {}
+              await new Promise(resolve => setTimeout(resolve, 5000));
+            }
+            const status = response?.status ?? "NETWORK_ERROR";
+            const ok = status === expected;
+            console.log(`${ok ? "PASS" : "FAIL"} ${name}: expected ${expected}, received ${status}`);
+            if (name === "www canonical redirect" && response?.headers.get("location")) {
+              console.log("www location:", response.headers.get("location"));
+            }
+            if (!ok) failed = true;
+            if (response) await response.body?.cancel();
+          }
+          if (failed) process.exit(1);
+          NODE
