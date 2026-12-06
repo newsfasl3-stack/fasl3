@@ -92,6 +92,8 @@ jobs:
               const data = await response.clone().json();
               ok = ok && data.ok === true && data.database === "connected" && data.counts?.roles >= 8 && data.counts?.desks >= 10 && Number.isInteger(data.counts?.radar_sources) && Number.isInteger(data.counts?.radar_items) && Number.isInteger(data.counts?.article_claims) && Number.isInteger(data.counts?.claim_evidence) && Number.isInteger(data.counts?.radar_ai_scored) && Number.isInteger(data.counts?.telegram_channels);
               console.log("D1 counts:", JSON.stringify(data.counts));
+              console.log("Bootstrap readiness:", JSON.stringify(data.bootstrap));
+              ok = ok && data.bootstrap?.auth_secret_ready === true && data.bootstrap?.bootstrap_token_ready === true && data.bootstrap?.admin_role_ready === true;
             }
             if (name === "sitemap" && response && status === 200) {
               const body = await response.clone().text();
