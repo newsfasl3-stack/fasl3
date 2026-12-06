@@ -15,6 +15,7 @@
 - Binding: `DB`
 - فایل تنظیمات: `wrangler.toml`
 - مهاجرت پایه: `migrations/0001_editorial_core.sql`
+- مهاجرت رادار منابع: `migrations/0002_radar.sql`
 
 مقادیر محرمانه `AUTH_SECRET` و `BOOTSTRAP_TOKEN` فقط در Cloudflare Worker و در بخش Production → Variables and Secrets نگهداری می‌شوند. هرگز آن‌ها را در کد یا مخزن Git قرار ندهید.
 
@@ -22,8 +23,9 @@
 
 با هر تغییر مرتبط در شاخه `main`، گردش‌کار GitHub Actions فایل `.github/workflows/deploy.yml` را اجرا می‌کند. این گردش‌کار:
 1. نحو فایل‌های JavaScript را بررسی می‌کند.
-2. Worker را با Wrangler روی Cloudflare منتشر می‌کند.
-3. صفحه اصلی، پنل، آرشیو میز، سلامت Worker، اتصال D1، محافظت API و انتقال دامنه www را آزمایش می‌کند.
+2. مهاجرت‌های جدید D1 را روی پایگاه داده راه دور اجرا می‌کند.
+3. Worker را با Wrangler روی Cloudflare منتشر می‌کند.
+4. صفحه اصلی، پنل، آرشیو میز، سلامت Worker، اتصال D1، محافظت API، مسیرهای رادار، نقشه سایت، RSS و انتقال دامنه www را آزمایش می‌کند.
 
 Secret موردنیاز مخزن GitHub با نام `CLOUDFLARE_API_TOKEN` در بخش Settings → Secrets and variables → Actions قرار دارد.
 
@@ -56,6 +58,7 @@ Secret موردنیاز مخزن GitHub با نام `CLOUDFLARE_API_TOKEN` در 
 | GET | `/health` | سلامت Worker |
 | GET | `/api` | معرفی API |
 | GET | `/api/health/db` | سلامت و شمارنده‌های غیرحساس D1 |
+| GET | `/api/dashboard/summary` | خلاصه آماری تحریریه بر اساس نقش کاربر |
 | POST | `/api/auth/bootstrap` | ایجاد مدیر اولیه، فقط یک بار |
 | POST | `/api/auth/login` | ورود |
 | GET | `/api/auth/me` | اطلاعات کاربر جاری |
@@ -73,9 +76,17 @@ Secret موردنیاز مخزن GitHub با نام `CLOUDFLARE_API_TOKEN` در 
 | GET/POST | `/api/articles` | فهرست و ایجاد پیش‌نویس |
 | PATCH | `/api/articles/:id` | ویرایش، ثبت نسخه و تغییر مرحله مطلب |
 | POST | `/api/articles/:id/sources` | پیوند منبع به مطلب |
+| GET/POST | `/api/radar/sources` | فهرست و ثبت خوراک‌های RSS/Atom برای رصد |
+| PATCH | `/api/radar/sources/:id` | توقف یا فعال‌سازی رصد منبع |
+| GET | `/api/radar/items` | فهرست سوژه‌های کشف‌شده از خوراک‌ها |
+| POST | `/api/radar/run` | اجرای دستی بررسی منابع |
+| POST | `/api/radar/items/:id/promote` | انتقال مورد منتخب به فهرست سوژه‌های تحریریه |
+| POST | `/api/radar/items/:id/dismiss` | رد کردن مورد نامناسب |
 
 ## گردش کار محتوایی نسخه فعلی
 
+- نمای کلی: شمارنده‌های مطالب منتشرشده، پیش‌نویس‌ها، موارد در گردش بررسی، سوژه‌های باز، موارد تازه رادار و مأموریت‌های کاربر.
+- رادار منابع: دریافت خوراک‌های RSS/Atom ثبت‌شده، هر ۳۰ دقیقه؛ کشف موارد تازه و جلوگیری از ثبت تکراری نشانی‌ها؛ انتقال دستی مورد منتخب به سوژه تحریریه. این نسخه رادار، پایش خوراک است و هنوز رتبه‌بندی یا خلاصه‌سازی هوش مصنوعی ندارد.
 - سوژه: ثبت، تعیین میز، اولویت و وضعیت.
 - مأموریت: ارجاع به کاربر فعال، تعیین شرح و مهلت و ثبت وضعیت انجام.
 - منبع: ثبت نوع منبع، نشانی و یادداشت اعتبارسنجی.
