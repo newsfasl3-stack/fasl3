@@ -22,7 +22,7 @@ async function auth(req,env){
  }catch{return null}
 }
 const canManage=a=>a&&a.roles.some(x=>["admin","media_manager","chief_editor","desk_editor"].includes(x));
-const canRead=a=>a&&a.roles.some(x=>["admin","media_manager","chief_editor","desk_editor","reporter","researcher","fact_checker"].includes(x));
+const canRead=a=>a&&a.roles.some(x=>["admin","media_manager","chief_editor","desk_editor","reporter","researcher","fact_checker","auditor"].includes(x));
 const xmlText=s=>String(s||"").replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g,"$1").replace(/<[^>]*>/g," ").replace(/&amp;/g,"&").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&quot;/g,'"').replace(/&#39;|&apos;/g,"'").replace(/&#(\d+);/g,(_,n)=>String.fromCodePoint(Number(n))).replace(/&#x([\da-f]+);/gi,(_,n)=>String.fromCodePoint(parseInt(n,16))).replace(/\s+/g," ").trim();
 function tags(block,names){
  for(const n of names){const re=new RegExp("<"+n+"(?:\\s[^>]*)?>([\\s\\S]*?)<\\/"+n+"\\s*>","i");const m=block.match(re);if(m)return xmlText(m[1]);}
@@ -242,6 +242,62 @@ export async function radarFetch(request,env){
  const actor=await auth(request,env);if(!actor)return json({error:"برای دسترسی باید وارد شوید."},401);
  if(!canRead(actor))return json({error:"اجازه دسترسی ندارید."},403);
  const url=new URL(request.url),path=url.pathname,method=request.method;
+ if(path==="/api/radar/organization"&&method==="GET"){
+  if(!actor.roles.some(x=>["admin","media_manager","chief_editor","auditor"].includes(x)))return json({error:"اجازه مشاهده ساختار سازمانی را ندارید."},403);
+  const rows=await env.DB.prepare("SELECT o.*,p.title parent_title,d.title linked_desk_title,(SELECT COUNT(*) FROM org_unit_members m WHERE m.org_unit_id=o.id) member_count,(SELECT COUNT(*) FROM org_unit_telegram_groups g WHERE g.org_unit_id=o.id AND g.is_active=1) telegram_group_count FROM org_units o LEFT JOIN org_units p ON p.id=o.parent_id LEFT JOIN desks d ON d.id=o.linked_desk_id ORDER BY o.sort_order,o.title").all();
+  return json({units:rows.results||[]});
+ }
+ if(path==="/api/radar/organization-members"&&method==="GET"){
+  if(!actor.roles.some(x=>["admin","media_manager","chief_editor","auditor"].includes(x)))return json({error:"اجازه مشاهده انتصاب‌ها را ندارید."},403);
+  const rows=await env.DB.prepare("SELECT m.id,m.org_unit_id,m.user_id,m.role_id,m.note,m.created_at,u.display_name,u.email,r.code role_code,r.title role_title,o.title unit_title FROM org_unit_members m JOIN users u ON u.id=m.user_id JOIN roles r ON r.id=m.role_id JOIN org_units o ON o.id=m.org_unit_id ORDER BY o.sort_order,u.display_name").all();
+  return json({members:rows.results||[]});
+ }
+ if(path==="/api/radar/organization-members"&&method==="POST"){
+  if(!actor.roles.some(x=>["admin","media_manager","chief_editor"].includes(x)))return json({error:"فقط مدیران مجاز می‌توانند انتصاب سازمانی ثبت کنند."},403);
+  const b=await request.json(),unit=clean(b.org_unit_id,80),user=clean(b.user_id,80),role=clean(b.role_code,64),note=clean(b.note,500);
+  const target=await env.DB.prepare("SELECT id,unit_type FROM org_units WHERE id=? AND is_active=1").bind(unit).first();
+  const member=await env.DB.prepare("SELECT id FROM users WHERE id=? AND status='active'").bind(user).first();
+  const roleRow=await env.DB.prepare("SELECT id,code FROM roles WHERE code=?").bind(role).first();
+  if(!target||!member||!roleRow)return json({error:"واحد سازمانی، کاربر فعال یا نقش معتبر نیست."},400);
+  if(actor.roles.includes("chief_editor")&&!actor.roles.some(x=>["admin","media_manager"].includes(x))&&target.unit_type!=="editorial"&&target.unit_type!=="coordination")return json({error:"سردبیر فقط می‌تواند در تحریریه و اتاق خبر انتصاب ثبت کند."},403);
+  const id=uid();
+  await env.DB.prepare("INSERT INTO org_unit_members(id,org_unit_id,user_id,role_id,appointed_by,note) VALUES(?,?,?,?,?,?) ON CONFLICT(org_unit_id,user_id,role_id) DO UPDATE SET note=excluded.note").bind(id,unit,user,roleRow.id,actor.id,note||null).run();
+  await env.DB.prepare("INSERT OR IGNORE INTO user_roles(user_id,role_id) VALUES(?,?)").bind(user,roleRow.id).run();
+  return json({ok:true});
+ }
+ const orgMemberMatch=path.match(/^\\/api\\/radar\\/organization-members\\/([^/]+)$/);
+ if(orgMemberMatch&&method==="DELETE"){
+  if(!actor.roles.some(x=>["admin","media_manager","chief_editor"].includes(x)))return json({error:"اجازه حذف انتصاب را ندارید."},403);
+  const id=decodeURIComponent(orgMemberMatch[1]);
+  const result=await env.DB.prepare("DELETE FROM org_unit_members WHERE id=?").bind(id).run();
+  if(!result.meta?.changes)return json({error:"انتصاب پیدا نشد."},404);
+  return json({ok:true});
+ }
+ if(path==="/api/radar/organization-telegram-groups"&&method==="GET"){
+  if(!actor.roles.some(x=>["admin","media_manager","chief_editor","auditor"].includes(x)))return json({error:"اجازه مشاهده گروه‌های سازمانی را ندارید."},403);
+  const rows=await env.DB.prepare("SELECT g.id,g.org_unit_id,g.chat_id,g.chat_title,g.group_purpose,g.is_active,g.created_at,o.title unit_title FROM org_unit_telegram_groups g JOIN org_units o ON o.id=g.org_unit_id ORDER BY o.sort_order,o.title").all();
+  return json({groups:rows.results||[]});
+ }
+ if(path==="/api/radar/organization-telegram-groups"&&method==="POST"){
+  if(!actor.roles.some(x=>["admin","media_manager","chief_editor"].includes(x)))return json({error:"اجازه اتصال گروه سازمانی را ندارید."},403);
+  const b=await request.json(),unit=clean(b.org_unit_id,80),chat=clean(b.chat_id,120),purpose=clean(b.group_purpose,32)||"coordination";
+  if(!["coordination","editorial","announcements","finance","research","provincial","multimedia","oversight"].includes(purpose))return json({error:"کاربری گروه معتبر نیست."},400);
+  const org=await env.DB.prepare("SELECT id FROM org_units WHERE id=? AND is_active=1").bind(unit).first();
+  const found=await env.DB.prepare("SELECT chat_id,title,chat_type FROM telegram_discovered_chats WHERE chat_id=?").bind(chat).first();
+  if(!org||!found||!["group","supergroup","channel"].includes(found.chat_type))return json({error:"واحد سازمانی یا گروه شناسایی‌شده معتبر نیست؛ ابتدا ربات را به گروه اضافه و گروه را شناسایی کنید."},400);
+  const id=uid();
+  await env.DB.prepare("INSERT INTO org_unit_telegram_groups(id,org_unit_id,chat_id,chat_title,group_purpose,created_by) VALUES(?,?,?,?,?,?) ON CONFLICT(org_unit_id,chat_id) DO UPDATE SET chat_title=excluded.chat_title,group_purpose=excluded.group_purpose,is_active=1,updated_at=?").bind(id,unit,chat,found.title,purpose,actor.id,stamp()).run();
+  return json({ok:true,chat_title:found.title});
+ }
+ const orgTelegramMatch=path.match(/^\\/api\\/radar\\/organization-telegram-groups\\/([^/]+)$/);
+ if(orgTelegramMatch&&method==="PATCH"){
+  if(!actor.roles.some(x=>["admin","media_manager","chief_editor"].includes(x)))return json({error:"اجازه تغییر گروه سازمانی را ندارید."},403);
+  const id=decodeURIComponent(orgTelegramMatch[1]),b=await request.json(),active=b.is_active===true||b.is_active===1?1:(b.is_active===false||b.is_active===0?0:-1);
+  if(active<0)return json({error:"وضعیت معتبر نیست."},400);
+  const result=await env.DB.prepare("UPDATE org_unit_telegram_groups SET is_active=?,updated_at=? WHERE id=?").bind(active,stamp(),id).run();
+  if(!result.meta?.changes)return json({error:"اتصال گروه پیدا نشد."},404);
+  return json({ok:true});
+ }
  if(path==="/api/radar/telegram/setup"&&method==="POST"){if(!canManage(actor))return json({error:"فقط مدیران تحریریه می‌توانند ربات را راه‌اندازی کنند."},403);try{return json(await setupTelegramBot(env))}catch(e){return json({error:"راه‌اندازی ربات ناموفق بود: "+clean(e.message,220)},502)}}
  if(path==="/api/radar/telegram-channels"&&method==="GET"){
   if(!canManage(actor))return json({error:"فقط مدیران تحریریه به تنظیمات تلگرام دسترسی دارند."},403);
