@@ -7,21 +7,21 @@ const dateFa = (v) => {
 };
 const page = (title, description, body, canonical, jsonLd = null) => {
   const ld = jsonLd ? '<script type="application/ld+json">' + JSON.stringify(jsonLd).replace(/</g, "\\u003c") + "</script>" : "";
-  return \`<!doctype html>
+  return `<!doctype html>
 <html lang="fa" dir="rtl">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>\${esc(title)}</title>
-<meta name="description" content="\${esc(description)}">
+<title>${esc(title)}</title>
+<meta name="description" content="${esc(description)}">
 <meta name="robots" content="index,follow,max-image-preview:large">
-<link rel="canonical" href="\${esc(canonical)}">
+<link rel="canonical" href="${esc(canonical)}">
 <meta property="og:type" content="website">
 <meta property="og:locale" content="fa_IR">
 <meta property="og:site_name" content="فصل سوم">
-<meta property="og:title" content="\${esc(title)}">
-<meta property="og:description" content="\${esc(description)}">
-<meta property="og:url" content="\${esc(canonical)}">
+<meta property="og:title" content="${esc(title)}">
+<meta property="og:description" content="${esc(description)}">
+<meta property="og:url" content="${esc(canonical)}">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#102b26">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -47,19 +47,19 @@ footer{margin-top:20px;background:#102b26;color:#d5e0d9;padding:30px 0 18px;font
 @media(max-width:600px){.wrap{width:calc(100% - 28px)}.utility .wrap{font-size:10px}.masthead-inner{padding:15px 0}.brandmark{width:45px;height:45px;font-size:21px}.brandname{font-size:25px}.nav a{padding:9px 11px;font-size:11px}.breaking-inner{gap:8px;min-height:39px}.breaking-label{font-size:10px;padding:1px 8px}.breaking-text{font-size:10px}.hero{padding:18px 0 10px}.lead-panel{padding:22px;min-height:275px}.lead-panel h1{font-size:25px}.lead-panel p{font-size:12px}.lead-panel:after{font-size:170px}.side-headlines{padding:15px}.news-grid{grid-template-columns:1fr}.story.feature{grid-column:auto}.story.feature h3{font-size:18px}.desks{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.desk-card{padding:11px 9px;min-height:74px}.desk-card strong{font-size:11px}.mission{padding:14px;gap:8px}.mission-mark{font-size:25px}.mission strong{font-size:14px}.footer-grid{grid-template-columns:1fr}.footer-grid>div:first-child{grid-column:auto}.article{margin:15px auto 30px;padding:22px}.article h1{font-size:25px}.article .lead{font-size:16px}.archive-head h1{font-size:25px}}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
 </style>
-\${ld}
+${ld}
 </head>
 <body>
 <div class="utility"><div class="wrap"><span>رسانه‌ای برای حقوق ملت و جامعه</span><span>فصل سوم قانون اساسی؛ حقوق ملت <a href="/desk/rights">بیشتر بخوانید</a></span></div></div>
 <header class="masthead"><div class="wrap masthead-inner"><a class="brand" href="/"><span class="brandmark">۳</span><span class="brandname">فصل سوم<small>روایت حقوق ملت؛ پیگیری مسائل جامعه</small></span></a><div class="masthead-note">خبرنگاری مسئولانه، تحلیل مستند و پیگیری حقوق عمومی<br>با تمرکز بر فصل سوم قانون اساسی جمهوری اسلامی ایران</div></div></header>
 <nav class="navbar nav" aria-label="ناوبری اصلی"><div class="wrap nav-inner"><a href="/">صفحه نخست</a><a href="/desk/rights">حقوق ملت</a><a href="/desk/judiciary">حقوق و قضا</a><a href="/desk/politics">سیاست و حکمرانی</a><a href="/desk/society">اجتماعی</a><a href="/desk/economy">اقتصاد</a><a href="/desk/culture">فرهنگ و رسانه</a><a href="/desk/world">بین‌الملل</a><a href="/desk/investigations">تحقیقات</a><a href="/desk/data">داده و راستی‌آزمایی</a><a href="/desk/multimedia">چندرسانه‌ای</a></div></nav>
 <div class="breaking"><div class="wrap breaking-inner"><span class="breaking-label">رویکرد فصل سوم</span><span class="breaking-text">حقوق ملت، قانون اساسی، عدالت و مسائل روز جامعه؛ با تکیه بر سند، روایت و راستی‌آزمایی</span></div></div>
-\${body}
+${body}
 <footer><div class="wrap"><div class="footer-grid"><div><div class="footer-brand">فصل سوم</div><p>فصل سوم، رسانه‌ای با تمرکز بر حقوق ملت و فصل سوم قانون اساسی است؛ بستری برای روایت دقیق مسائل عمومی، تحلیل حقوقی و پیگیری مسئولانه مطالبات جامعه.</p></div><div><h3>میزهای خبری</h3><div class="footer-links"><a href="/desk/rights">حقوق ملت و قانون اساسی</a><a href="/desk/judiciary">حقوق و قضا</a><a href="/desk/society">اجتماعی</a><a href="/desk/economy">اقتصاد</a><a href="/desk/data">داده و راستی‌آزمایی</a></div></div><div><h3>دسترسی سریع</h3><div class="footer-links"><a href="/#latest">آخرین خبرها</a><a href="/feed.xml">خوراک خبری</a><a href="/sitemap.xml">نقشه سایت</a><a href="/panel">ورود تحریریه</a></div></div></div><div class="copyright">© فصل سوم — انتشار و بازنشر مطالب با ذکر منبع</div></div></footer>
-</body></html>\`;
+</body></html>`;
 };
 
-const storyCard = (a, i, featured = false) => \`<article class="story \${featured ? "feature" : ""}"><span class="tag">\${esc(a.desk_title || "گزارش")}</span><h3><a href="/news/\${encodeURIComponent(a.slug)}">\${esc(a.title)}</a></h3>\${a.lead ? \`<p>\${esc(clip(a.lead, featured ? 260 : 170))}</p>\` : ""}<div class="meta">\${esc(dateFa(a.published_at))}</div></article>\`;
+const storyCard = (a, i, featured = false) => `<article class="story ${featured ? "feature" : ""}"><span class="tag">${esc(a.desk_title || "گزارش")}</span><h3><a href="/news/${encodeURIComponent(a.slug)}">${esc(a.title)}</a></h3>${a.lead ? `<p>${esc(clip(a.lead, featured ? 260 : 170))}</p>` : ""}<div class="meta">${esc(dateFa(a.published_at))}</div></article>`;
 
 export async function renderHome(request, env) {
   const url = new URL(request.url);
@@ -81,13 +81,13 @@ export async function renderHome(request, env) {
   const lead = articles[0];
   const side = articles.slice(1, 5);
   const rest = articles.slice(5);
-  const leadPanel = lead ? \`<a class="lead-panel" href="/news/\${encodeURIComponent(lead.slug)}"><span class="kicker">\${esc(lead.desk_title || "خبر ویژه")}</span><h1>\${esc(lead.title)}</h1>\${lead.lead ? \`<p>\${esc(clip(lead.lead, 260))}</p>\` : ""}<span class="lead-meta">\${esc(dateFa(lead.published_at))}　·　مطالعه گزارش</span></a>\` : \`<div class="lead-panel"><span class="kicker">فصل سوم؛ حقوق ملت</span><h1>روایت حقوق ملت؛ پیگیری آنچه بر زندگی مردم اثر می‌گذارد</h1><p>خبر، تحلیل و گزارش‌های مستند درباره قانون اساسی، عدالت و مسائل جامعه.</p></div>\`;
-  const sideCards = side.map(a => \`<article class="side-item"><span class="tag">\${esc(a.desk_title || "گزارش")}</span><h3><a href="/news/\${encodeURIComponent(a.slug)}">\${esc(a.title)}</a></h3><time>\${esc(dateFa(a.published_at))}</time></article>\`).join("");
-  const deskCards = desks.map((d, i) => \`<a class="desk-card" href="/desk/\${encodeURIComponent(d.code)}"><span class="desk-no">\${String(i + 1).padStart(2, "۰")}</span><strong>\${esc(d.title)}</strong></a>\`).join("");
-  const body = \`<main><section class="hero"><div class="wrap hero-grid">\${leadPanel}<aside class="side-headlines"><div class="side-title"><h2>در کانون خبر</h2><span>آخرین رویدادها</span></div>\${sideCards || \`<div class="empty">\${unavailable ? "دریافت خبرها موقتاً ممکن نیست." : "پس از انتشار خبرها، تازه‌ترین مطالب در این بخش نمایش داده می‌شوند."}</div>\`}</aside></div></section>
-<section class="section wrap" id="latest"><div class="section-title"><h2>تازه‌ترین خبرها و گزارش‌ها</h2><span><a href="#desks">مرور میزهای خبری ←</a></span></div>\${rest.length ? \`<div class="news-grid">\${rest.map((a, i) => storyCard(a, i)).join("")}</div>\` : \`<div class="empty">\${unavailable ? "در حال حاضر دریافت مطالب ممکن نیست. لطفاً کمی بعد دوباره مراجعه کنید." : articles.length ? "خبر تازه‌تری برای نمایش وجود ندارد." : "هنوز مطلبی برای انتشار ثبت نشده است. مطالب پس از تأیید تحریریه در این بخش نمایش داده می‌شوند."}</div>\`}</section>
-<section class="section wrap" id="desks"><div class="section-title"><h2>میزهای خبری فصل سوم</h2><span>پوشش تخصصی رویدادها و مسائل عمومی</span></div>\${deskCards ? \`<div class="desks">\${deskCards}</div>\` : \`<div class="empty">میزهای خبری در دسترس نیستند.</div>\`}</section>
-<section class="wrap"><div class="mission"><div><strong>چرا فصل سوم؟</strong><p>تمرکز بر حقوق ملت و فصل سوم قانون اساسی؛ از خبر و گزارش تا تحلیل و راستی‌آزمایی.</p></div><span class="mission-mark">حقوق ملت</span></div></section></main>\`;
+  const leadPanel = lead ? `<a class="lead-panel" href="/news/${encodeURIComponent(lead.slug)}"><span class="kicker">${esc(lead.desk_title || "خبر ویژه")}</span><h1>${esc(lead.title)}</h1>${lead.lead ? `<p>${esc(clip(lead.lead, 260))}</p>` : ""}<span class="lead-meta">${esc(dateFa(lead.published_at))}　·　مطالعه گزارش</span></a>` : `<div class="lead-panel"><span class="kicker">فصل سوم؛ حقوق ملت</span><h1>روایت حقوق ملت؛ پیگیری آنچه بر زندگی مردم اثر می‌گذارد</h1><p>خبر، تحلیل و گزارش‌های مستند درباره قانون اساسی، عدالت و مسائل جامعه.</p></div>`;
+  const sideCards = side.map(a => `<article class="side-item"><span class="tag">${esc(a.desk_title || "گزارش")}</span><h3><a href="/news/${encodeURIComponent(a.slug)}">${esc(a.title)}</a></h3><time>${esc(dateFa(a.published_at))}</time></article>`).join("");
+  const deskCards = desks.map((d, i) => `<a class="desk-card" href="/desk/${encodeURIComponent(d.code)}"><span class="desk-no">${String(i + 1).padStart(2, "۰")}</span><strong>${esc(d.title)}</strong></a>`).join("");
+  const body = `<main><section class="hero"><div class="wrap hero-grid">${leadPanel}<aside class="side-headlines"><div class="side-title"><h2>در کانون خبر</h2><span>آخرین رویدادها</span></div>${sideCards || `<div class="empty">${unavailable ? "دریافت خبرها موقتاً ممکن نیست." : "پس از انتشار خبرها، تازه‌ترین مطالب در این بخش نمایش داده می‌شوند."}</div>`}</aside></div></section>
+<section class="section wrap" id="latest"><div class="section-title"><h2>تازه‌ترین خبرها و گزارش‌ها</h2><span><a href="#desks">مرور میزهای خبری ←</a></span></div>${rest.length ? `<div class="news-grid">${rest.map((a, i) => storyCard(a, i)).join("")}</div>` : `<div class="empty">${unavailable ? "در حال حاضر دریافت مطالب ممکن نیست. لطفاً کمی بعد دوباره مراجعه کنید." : articles.length ? "خبر تازه‌تری برای نمایش وجود ندارد." : "هنوز مطلبی برای انتشار ثبت نشده است. مطالب پس از تأیید تحریریه در این بخش نمایش داده می‌شوند."}</div>`}</section>
+<section class="section wrap" id="desks"><div class="section-title"><h2>میزهای خبری فصل سوم</h2><span>پوشش تخصصی رویدادها و مسائل عمومی</span></div>${deskCards ? `<div class="desks">${deskCards}</div>` : `<div class="empty">میزهای خبری در دسترس نیستند.</div>`}</section>
+<section class="wrap"><div class="mission"><div><strong>چرا فصل سوم؟</strong><p>تمرکز بر حقوق ملت و فصل سوم قانون اساسی؛ از خبر و گزارش تا تحلیل و راستی‌آزمایی.</p></div><span class="mission-mark">حقوق ملت</span></div></section></main>`;
   const schema = { "@context": "https://schema.org", "@type": "NewsMediaOrganization", name: "فصل سوم", url: canonical, description };
   return new Response(page("فصل سوم | رسانه حقوق ملت و جامعه", description, body, canonical, schema), {
     status: 200,
@@ -104,7 +104,7 @@ export async function renderArticle(request, env, slug) {
   if (!article) return new Response("مطلب موردنظر پیدا نشد.", { status: 404, headers: { "content-type": "text/plain; charset=utf-8", "x-content-type-options": "nosniff" } });
   const canonical = url.origin + "/news/" + encodeURIComponent(article.slug);
   const description = clip(article.lead || article.body, 180);
-  const body = \`<main class="wrap"><article class="article"><div class="article-topline"><span class="tag">\${esc(article.desk_title || "فصل سوم")}</span><a class="back" href="/">بازگشت به صفحه نخست ←</a></div><h1>\${esc(article.title)}</h1><div class="meta">\${esc(dateFa(article.published_at))}</div>\${article.lead ? \`<p class="lead">\${esc(article.lead)}</p>\` : ""}<div class="articlebody">\${esc(article.body)}</div></article></main>\`;
+  const body = `<main class="wrap"><article class="article"><div class="article-topline"><span class="tag">${esc(article.desk_title || "فصل سوم")}</span><a class="back" href="/">بازگشت به صفحه نخست ←</a></div><h1>${esc(article.title)}</h1><div class="meta">${esc(dateFa(article.published_at))}</div>${article.lead ? `<p class="lead">${esc(article.lead)}</p>` : ""}<div class="articlebody">${esc(article.body)}</div></article></main>`;
   const schema = { "@context": "https://schema.org", "@type": "NewsArticle", headline: article.title, datePublished: article.published_at, articleBody: clip(article.body, 5000), description, mainEntityOfPage: canonical, publisher: { "@type": "Organization", name: "فصل سوم" } };
   return new Response(page(article.title + " | فصل سوم", description, body, canonical, schema), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=60, s-maxage=120", "x-content-type-options": "nosniff" } });
 }
@@ -123,6 +123,6 @@ export async function renderDesk(request, env, code) {
   const canonical = url.origin + "/desk/" + encodeURIComponent(desk.code);
   const cards = articles.map((a, i) => storyCard(a, i)).join("");
   const description = clip(desk.description || ("مطالب و گزارش‌های میز " + desk.title + " در فصل سوم."), 180);
-  const body = \`<main class="wrap"><section class="archive-head"><span class="kicker">آرشیو تخصصی فصل سوم</span><h1>\${esc(desk.title)}</h1><p>\${esc(desk.description || "آخرین خبرها و گزارش‌های این حوزه")}</p></section><section class="section"><div class="section-title"><h2>مطالب منتشرشده</h2><span>\${articles.length} مطلب اخیر</span></div>\${cards ? \`<div class="news-grid">\${cards}</div>\` : '<div class="empty">هنوز مطلبی در این میز منتشر نشده است.</div>'}</section></main>\`;
+  const body = `<main class="wrap"><section class="archive-head"><span class="kicker">آرشیو تخصصی فصل سوم</span><h1>${esc(desk.title)}</h1><p>${esc(desk.description || "آخرین خبرها و گزارش‌های این حوزه")}</p></section><section class="section"><div class="section-title"><h2>مطالب منتشرشده</h2><span>${articles.length} مطلب اخیر</span></div>${cards ? `<div class="news-grid">${cards}</div>` : '<div class="empty">هنوز مطلبی در این میز منتشر نشده است.</div>'}</section></main>`;
   return new Response(page(desk.title + " | فصل سوم", description, body, canonical, { "@context":"https://schema.org", "@type":"CollectionPage", name:desk.title, url:canonical }), { headers:{ "content-type":"text/html; charset=utf-8", "cache-control":"public, max-age=60, s-maxage=120", "x-content-type-options":"nosniff" } });
 }
