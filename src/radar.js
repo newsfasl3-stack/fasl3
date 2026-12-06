@@ -69,7 +69,7 @@ export async function runRadar(env){
    for(const item of items){
     const id=uid();
     const result=await env.DB.prepare("INSERT OR IGNORE INTO radar_items (id,source_id,title,summary,item_url,published_at) VALUES (?,?,?,?,?,?)")
-      .bind(id,source.id,item.title,item.summary||null,item.url,item.date?new Date(item.date).toISOString():null).run();
+      .bind(id,source.id,item.title,item.summary||null,item.url,item.date&&Number.isFinite(Date.parse(item.date))?new Date(item.date).toISOString():null).run();
     added+=Number(result.meta?.changes||0);
    }
    await env.DB.prepare("UPDATE radar_sources SET last_checked_at=?,last_error=NULL,updated_at=? WHERE id=?").bind(stamp(),stamp(),source.id).run();
@@ -122,6 +122,7 @@ export async function radarFetch(request,env){
  }
  const dismiss=path.match(/^\/api\/radar\/items\/([^/]+)\/dismiss$/);
  if(dismiss&&method==="POST"){
+  if(!canManage(actor))return json({error:"اجازه رد کردن سوژه را ندارید."},403);
   const id=decodeURIComponent(dismiss[1]);await env.DB.prepare("UPDATE radar_items SET status='dismissed' WHERE id=? AND status!='promoted'").bind(id).run();return json({ok:true});
  }
  return json({error:"مسیر رادار پیدا نشد."},404);
