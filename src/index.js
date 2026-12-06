@@ -22,10 +22,14 @@ async function readToken(value, secret) {
   const p = JSON.parse(new TextDecoder().decode(unb64(parts[1])));
   return p.sub && p.exp > Math.floor(Date.now() / 1000) ? p : null;
 }
-async function passwordHash(password) {
+async function passwordHash(password, onStage = () => {}) {
+  onStage("hash_password_random_salt");
   const salt = crypto.getRandomValues(new Uint8Array(16));
+  onStage("hash_password_import_key");
   const key = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
+  onStage("hash_password_derive_bits");
   const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt, iterations: 120000, hash: "SHA-256" }, key, 256);
+  onStage("hash_password_encode");
   return "pbkdf2$120000$" + b64(salt) + "$" + b64(new Uint8Array(bits));
 }
 async function passwordMatches(password, stored) {
@@ -133,7 +137,7 @@ async function api(req, env) {
       const b = await bodyOf(req), name = text(b.display_name, 120), email = text(b.email, 254).toLowerCase(), password = typeof b.password === "string" ? b.password : "";
       if (!name || !emailOK(email) || password.length < 12) return json({ error: "نام، ایمیل معتبر و گذرواژه حداقل ۱۲ نویسه‌ای لازم است." }, 400);
       stage = "hash_password";
-      const hash = await passwordHash(password);
+      const hash = await passwordHash(password, (substage) => { stage = substage; });
       const userId = uid();
       stage = "insert_user";
       await env.DB.prepare("INSERT INTO users (id,display_name,email,password_hash,status) VALUES (?,?,?,?,'active')").bind(userId, name, email, hash).run();
