@@ -10,6 +10,37 @@ const PANEL_HEADERS = {
   "referrer-policy": "no-referrer",
   "content-security-policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 };
+const SITE = "https://dlf.ir";
+const xml = (value = "") => String(value).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" }[c]));
+const xmlResponse = (body, type = "application/xml; charset=utf-8") => new Response(body, {
+  headers: { "content-type": type, "cache-control": "public, max-age=300, s-maxage=900", "x-content-type-options": "nosniff" }
+});
+
+async function sitemap(env) {
+  const [articles, desks] = await Promise.all([
+    env.DB.prepare("SELECT slug,updated_at,published_at FROM articles WHERE status='published' ORDER BY published_at DESC LIMIT 5000").all(),
+    env.DB.prepare("SELECT code FROM desks WHERE is_active=1 ORDER BY title LIMIT 100").all()
+  ]);
+  const urls = [
+    `<url><loc>${SITE}/</loc></url>`,
+    ...(desks.results || []).map(d => `<url><loc>${SITE}/desk/${encodeURIComponent(d.code)}</loc></url>`),
+    ...(articles.results || []).map(a => {
+      const modified = a.updated_at || a.published_at;
+      return `<url><loc>${SITE}/news/${encodeURIComponent(a.slug)}</loc>${modified ? `<lastmod>${xml(new Date(modified).toISOString())}</lastmod>` : ""}</url>`;
+    })
+  ];
+  return xmlResponse(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.join("")}</urlset>`);
+}
+
+async function feed(env) {
+  const rows = await env.DB.prepare("SELECT a.title,a.slug,a.lead,a.published_at,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id WHERE a.status='published' ORDER BY a.published_at DESC LIMIT 30").all();
+  const items = (rows.results || []).map(a => {
+    const link = `${SITE}/news/${encodeURIComponent(a.slug)}`;
+    const date = a.published_at ? new Date(a.published_at).toUTCString() : "";
+    return `<item><title>${xml(a.title)}</title><link>${xml(link)}</link><guid isPermaLink="true">${xml(link)}</guid>${date ? `<pubDate>${xml(date)}</pubDate>` : ""}<description>${xml(a.lead || "")}</description><category>${xml(a.desk_title || "فصل سوم")}</category></item>`;
+  }).join("");
+  return xmlResponse(`<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>فصل سوم</title><link>${SITE}</link><description>تازه‌ترین خبرها و گزارش‌های فصل سوم</description><language>fa</language>${items}</channel></rss>`, "application/rss+xml; charset=utf-8");
+}
 
 export default {
   async fetch(request, env, ctx) {
@@ -19,6 +50,21 @@ export default {
       return Response.redirect(url.toString(), 301);
     }
     const { pathname } = url;
+    if (pathname === "/robots.txt" && (request.method === "GET" || request.method === "HEAD")) {
+      const response = new Response("User-agent: *\nAllow: /\nDisallow: /panel\nDisallow: /api/\nSitemap: https://dlf.ir/sitemap.xml\n", {
+        headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "public, max-age=3600", "x-content-type-options": "nosniff" }
+      });
+      return request.method === "HEAD" ? new Response(null, response) : response;
+    }
+    if ((pathname === "/sitemap.xml" || pathname === "/feed.xml") && (request.method === "GET" || request.method === "HEAD")) {
+      try {
+        const response = pathname === "/sitemap.xml" ? await sitemap(env) : await feed(env);
+        return request.method === "HEAD" ? new Response(null, response) : response;
+      } catch (error) {
+        console.error("SEO feed generation failed", error);
+        return new Response("سرویس موقتاً در دسترس نیست.", { status: 503, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
+      }
+    }
     if (pathname === "/" && (request.method === "GET" || request.method === "HEAD")) {
       const response = await renderHome(request, env);
       return request.method === "HEAD" ? new Response(null, response) : response;
@@ -27,12 +73,16 @@ export default {
       return new Response(request.method === "HEAD" ? null : PANEL_HTML, { headers: PANEL_HEADERS });
     }
     if (pathname.startsWith("/desk/") && (request.method === "GET" || request.method === "HEAD")) {
-      const code = decodeURIComponent(pathname.slice("/desk/".length));
+      let code;
+      try { code = decodeURIComponent(pathname.slice("/desk/".length)); }
+      catch { return new Response("نشانی معتبر نیست.", { status: 400 }); }
       const response = await renderDesk(request, env, code);
       return request.method === "HEAD" ? new Response(null, response) : response;
     }
     if (pathname.startsWith("/news/") && (request.method === "GET" || request.method === "HEAD")) {
-      const slug = decodeURIComponent(pathname.slice("/news/".length));
+      let slug;
+      try { slug = decodeURIComponent(pathname.slice("/news/".length)); }
+      catch { return new Response("نشانی معتبر نیست.", { status: 400 }); }
       const response = await renderArticle(request, env, slug);
       return request.method === "HEAD" ? new Response(null, response) : response;
     }
