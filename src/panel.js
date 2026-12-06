@@ -137,7 +137,25 @@ function usersView(box){
  box.appendChild(formBox);box.appendChild(list);load()}
 
 
-function articlesView(box){
+function function organizationView(box){
+ var units=h("div",{}),members=h("div",{}),groups=h("div",{}),unit=h("select",{}),user=h("select",{}),role=h("select",{}),chat=h("select",{}),unitGroup=h("select",{}),purpose=h("select",{},[["coordination","هماهنگی اجرایی"],["editorial","اتاق خبر و تحریریه"],["announcements","اطلاع‌رسانی"],["publication","انتشار عمومی خبر"],["finance","امور مالی و پشتیبانی"],["research","پژوهش و ارزیابی"],["provincial","شبکه استانی"],["multimedia","چندرسانه‌ای"],["oversight","نظارت و بازرسی"]].map(function(x){return h("option",{value:x[0]},[x[1]])})),note=inp("text","توضیح انتصاب"),can=has(["admin","media_manager","chief_editor"]);
+ function opts(s,a,label){s.textContent="";s.appendChild(h("option",{value:""},[label]));a.forEach(function(x){s.appendChild(h("option",{value:x.id},[x.title||x.display_name]))})}
+ function load(){Promise.all([api("/api/radar/organization"),api("/api/radar/organization-members"),api("/api/radar/organization-telegram-groups"),api("/api/users"),api("/api/roles"),api("/api/radar/telegram-discover")]).then(function(r){
+ var us=r[0].units||[],ms=r[1].members||[],gs=r[2].groups||[];
+ units.textContent="";us.forEach(function(x){var duties=[];try{duties=JSON.parse(x.responsibilities_json||"[]")}catch(e){}units.appendChild(h("div",{class:"card"},[h("strong",{},[x.title]),h("p",{class:"mut"},[x.mission]),x.parent_title?h("p",{class:"meta"},["زیرمجموعه: "+x.parent_title]):null,h("ul",{},duties.map(function(z){return h("li",{},[z])})),h("p",{class:"meta"},["اعضا: "+fa(x.member_count)+" | گروه‌های فعال: "+fa(x.telegram_group_count)])]))});
+ opts(unit,us,"انتخاب واحد سازمانی");opts(unitGroup,us,"انتخاب واحد سازمانی");opts(user,(r[3].users||[]).filter(function(x){return x.status==="active"}),"انتخاب همکار");role.textContent="";role.appendChild(h("option",{value:""},["انتخاب سمت"]));(r[4].roles||[]).forEach(function(x){role.appendChild(h("option",{value:x.code},[x.title]))});
+ chat.textContent="";chat.appendChild(h("option",{value:""},["انتخاب گروه شناسایی‌شده"]));(r[5].chats||[]).forEach(function(x){chat.appendChild(h("option",{value:x.id},[x.title+" — "+x.id])));
+ members.textContent="";ms.forEach(function(x){members.appendChild(h("div",{class:"card"},[h("strong",{},[x.display_name+" — "+x.unit_title]),h("p",{class:"meta"},[x.role_title+" — "+x.email]),can?h("button",{class:"btn ghost",type:"button",onclick:function(){api("/api/radar/organization-members/"+encodeURIComponent(x.id),"DELETE",{}).then(load).catch(fail)}},["حذف انتصاب"]):null]))});
+ groups.textContent="";gs.forEach(function(x){groups.appendChild(h("div",{class:"card"},[h("strong",{},[x.unit_title+" — "+(x.chat_title||x.chat_id)]),h("p",{class:"meta"},[x.chat_id+" — "+x.group_purpose]),can?h("button",{class:"btn ghost",type:"button",onclick:function(){api("/api/radar/organization-telegram-groups/"+encodeURIComponent(x.id),"PATCH",{is_active:!x.is_active}).then(load).catch(fail)}},[x.is_active?"توقف":"فعال‌سازی"]):null]))})
+ }).catch(fail)}
+ if(can){var assign=h("button",{class:"btn",type:"button",onclick:function(){if(!unit.value||!user.value||!role.value){toast("واحد، همکار و سمت را انتخاب کنید.",true);return}api("/api/radar/organization-members","POST",{org_unit_id:unit.value,user_id:user.value,role_code:role.value,note:note.value}).then(function(){toast("انتصاب ثبت شد.");load()}).catch(fail)}},["ثبت انتصاب"]);
+ box.appendChild(h("div",{class:"card"},[h("strong",{},["انتصاب سازمانی"]),field("واحد",unit),field("همکار",user),field("سمت",role),field("توضیح",note),assign]));
+ var refresh=h("button",{class:"btn ghost",type:"button",onclick:function(){api("/api/radar/telegram-discover").then(load).catch(fail)}},["شناسایی دوباره گروه‌ها"]);
+ var connect=h("button",{class:"btn",type:"button",onclick:function(){if(!unitGroup.value||!chat.value){toast("واحد و گروه را انتخاب کنید.",true);return}api("/api/radar/organization-telegram-groups","POST",{org_unit_id:unitGroup.value,chat_id:chat.value,group_purpose:purpose.value}).then(function(){toast("گروه متصل شد.");load()}).catch(fail)}},["اتصال گروه"]);
+ box.appendChild(h("div",{class:"card"},[h("strong",{},["اتصال گروه تلگرام به رکن سازمانی"]),h("p",{class:"mut"},["گروه را ابتدا در تلگرام ایجاد و ربات را به آن اضافه کنید؛ سپس شناسایی و اتصال را انجام دهید."]),field("واحد سازمانی",unitGroup),field("گروه شناسایی‌شده",chat),field("کاربری",purpose),h("div",{class:"row"},[refresh,connect])]))}
+ box.appendChild(h("h2",{},["چارت سازمانی"]));box.appendChild(units);box.appendChild(h("h2",{},["اعضای منصوب‌شده"]));box.appendChild(members);box.appendChild(h("h2",{},["گروه‌های تلگرامی"]));box.appendChild(groups);load()
+}
+\nfunction articlesView(box){
  var title=inp("text","عنوان مطلب"),slug=inp("text","نشانی لاتین مطلب"),lead=h("textarea",{rows:"2",placeholder:"لید مطلب"}),body=h("textarea",{rows:"6",placeholder:"متن کامل مطلب"}),seoTitle=inp("text","عنوان سئو (اختیاری)"),metaDescription=h("textarea",{rows:"2",placeholder:"توضیحات متا؛ حدود ۱۲۰ تا ۱۶۰ نویسه"}),desk=deskSel("انتخاب میز خبری");
  var form=h("form",{class:"card"},[h("strong",{},["ایجاد مطلب جدید"]),field("عنوان",title),field("نشانی لاتین",slug),field("لید",lead),field("متن",body),field("عنوان سئو",seoTitle),field("توضیحات متا",metaDescription),field("میز خبری",desk),h("button",{class:"btn",type:"submit"},["ذخیره پیش‌نویس"])]);
  var list=h("div",{});
@@ -356,9 +374,9 @@ function accountView(box){
 
 function appView(){
  var tabs=[["dashboard","نمای کلی"],["ideas","سوژه‌ها"],["radar","رادار خبری"],["articles","مطالب"],["factcheck","راستی‌آزمایی"],["telegram","تلگرام"],["assignments","مأموریت‌ها"],["sources","منابع"],["desks","میزهای خبری"],["account","حساب کاربری"]];
- if(has(["admin","media_manager"]))tabs.push(["users","کاربران"]);
+ if(has(["admin","media_manager"]))tabs.push(["users","کاربران"]);\n  if(has(["admin","media_manager","chief_editor","auditor"]))tabs.push(["organization","ساختار سازمانی"]);
  if(!tabs.some(function(t){return t[0]===S.tab}))S.tab="dashboard";
- var main=h("main",{}),titleMap={dashboard:"نمای کلی تحریریه",ideas:"مدیریت سوژه‌ها",radar:"رادار خبری",articles:"مدیریت مطالب",factcheck:"راستی‌آزمایی",telegram:"اتصال تلگرام",assignments:"مأموریت‌های تحریریه",sources:"بانک منابع",desks:"میزهای خبری",account:"حساب کاربری",users:"مدیریت کاربران"};
+ var main=h("main",{}),titleMap={dashboard:"نمای کلی تحریریه",ideas:"مدیریت سوژه‌ها",radar:"رادار خبری",articles:"مدیریت مطالب",factcheck:"راستی‌آزمایی",telegram:"اتصال تلگرام",assignments:"مأموریت‌های تحریریه",sources:"بانک منابع",desks:"میزهای خبری",account:"حساب کاربری",users:"مدیریت کاربران",organization:"ساختار سازمانی"};
  var sidebar=h("aside",{class:"sidebar"},[
   h("div",{class:"sidebar-label"},["فضای کاری"]),
   h("nav",{},tabs.map(function(t){return h("button",{class:S.tab===t[0]?"on":"",type:"button",onclick:function(){S.tab=t[0];render()}},[t[1]])})),
@@ -374,7 +392,7 @@ function appView(){
  ])]));
  var theme=mem("theme")||"green";document.documentElement.setAttribute("data-theme",theme);
  var themeSelect=sidebar.querySelector("select");if(themeSelect)themeSelect.value=theme;
- loadDesks().then(function(){if(S.tab==="dashboard")dashboardView(main);else if(S.tab==="ideas")ideasView(main);else if(S.tab==="radar")radarView(main);else if(S.tab==="articles")articlesView(main);else if(S.tab==="factcheck")factCheckView(main);else if(S.tab==="telegram")telegramView(main);else if(S.tab==="assignments")assignmentsView(main);else if(S.tab==="sources")sourcesView(main);else if(S.tab==="desks")desksView(main);else if(S.tab==="account")accountView(main);else usersView(main)}).catch(fail)
+ loadDesks().then(function(){if(S.tab==="dashboard")dashboardView(main);else if(S.tab==="ideas")ideasView(main);else if(S.tab==="radar")radarView(main);else if(S.tab==="articles")articlesView(main);else if(S.tab==="factcheck")factCheckView(main);else if(S.tab==="telegram")telegramView(main);else if(S.tab==="assignments")assignmentsView(main);else if(S.tab==="sources")sourcesView(main);else if(S.tab==="desks")desksView(main);else if(S.tab==="account")accountView(main);else if(S.tab==="organization")organizationView(main);else usersView(main)}).catch(fail)
 }
 
 function render(){root.textContent="";if(S.user)appView();else authView()}
