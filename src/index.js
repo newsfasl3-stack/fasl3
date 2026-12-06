@@ -381,14 +381,14 @@ async function api(req, env) {
     if (!article) return json({ error: "مطلب پیدا نشد." }, 404);
     const canReview = hasRole(actor, ["admin","media_manager","chief_editor","desk_editor","seo_editor","fact_checker"]);
     if (!canReview && article.author_id !== actor.id) return json({ error: "اجازه بررسی این مطلب را ندارید." }, 403);
-    const plain = String(article.body || "").replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/&[a-z#0-9]+;/gi, " ").replace(/\\s+/g, " ").trim();
+    const plain = String(article.body || "").replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/&[a-z#0-9]+;/gi, " ").replace(/\s+/g, " ").trim();
     const words = plain ? plain.split(" ").length : 0;
     const titleLength = Array.from(article.seo_title || article.title || "").length;
     const descriptionLength = Array.from(article.meta_description || "").length;
     const leadLength = Array.from(article.lead || "").length;
-    const headings = (String(article.body || "").match(/<h[2-3]\\b|^#{2,3}\\s/gim) || []).length;
+    const headings = (String(article.body || "").match(/<h[2-3]\\b|^#{2,3}\s/gim) || []).length;
     const images = String(article.body || "").match(/<img\\b[^>]*>/gi) || [];
-    const missingAlt = images.filter(tag => !/\\balt\\s*=\\s*["'][^"']+["']/i.test(tag)).length;
+    const missingAlt = images.filter(tag => !/\balt\s*=\\s*["'][^"']+["']/i.test(tag)).length;
     const issues = [];
     let score = 100;
     const add = (code, severity, message, penalty) => { issues.push({ code, severity, message }); score -= penalty; };
