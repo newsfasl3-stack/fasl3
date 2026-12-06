@@ -229,12 +229,28 @@ function radarView(box){
 }
 
 function telegramView(box){
- var desk=deskSel("انتخاب میز خبری"),chat=inp("text","شناسه عددی گروه یا @نام‌کانال"),list=h("div",{}),found=h("select",{},[h("option",{value:""} ,["ابتدا گروه‌ها را شناسایی کنید"])]),discover=h("button",{class:"btn ghost",type:"button"},["شناسایی گروه‌های تلگرام"]),setup=h("button",{class:"btn",type:"button"},["راه‌اندازی ربات و منو"]),useFound=h("button",{class:"btn",type:"button"},["اتصال گروه انتخاب‌شده"]);
+ var desk=deskSel("انتخاب میز خبری"),chat=inp("text","شناسه عددی گروه یا @نام‌کانال"),list=h("div",{}),diagnostics=h("div",{}),diagBtn=h("button",{class:"btn ghost",type:"button"},["بررسی وضعیت واقعی اتصال تلگرام"]),found=h("select",{},[h("option",{value:""} ,["ابتدا گروه‌ها را شناسایی کنید"])]),discover=h("button",{class:"btn ghost",type:"button"},["شناسایی گروه‌های تلگرام"]),setup=h("button",{class:"btn",type:"button"},["راه‌اندازی ربات و منو"]),useFound=h("button",{class:"btn",type:"button"},["اتصال گروه انتخاب‌شده"]);
  var form=h("form",{class:"card"},[h("strong",{},["اتصال گروه تلگرام به میز خبری"]),field("میز خبری",desk),field("شناسه گروه یا کانال (ورود دستی)",chat),h("p",{class:"mut"},["ربات باید عضو گروه باشد و اجازه ارسال پیام داشته باشد. توکن ربات فقط در تنظیمات محرمانه Cloudflare نگهداری می‌شود."]),h("button",{class:"btn",type:"submit"},["ذخیره مقصد"])]);
  function saveTarget(id){
   if(!desk.value){toast("ابتدا میز خبری را انتخاب کنید.",true);return}
   api("/api/radar/telegram-channels","POST",{desk_id:desk.value,chat_id:id}).then(function(){chat.value="";toast("گروه به میز خبری متصل شد.");load()}).catch(fail)
  }
+ diagBtn.addEventListener("click",function(){
+  diagBtn.disabled=true;diagBtn.textContent="در حال بررسی تلگرام…";diagnostics.textContent="در حال دریافت گزارش اتصال…";
+  api("/api/radar/telegram-diagnostics").then(function(d){
+   diagnostics.textContent="";
+   diagnostics.appendChild(h("div",{class:"card"},[
+    h("strong",{},["گزارش فنی اتصال تلگرام"]),
+    h("p",{},["نام ربات: "+(d.bot&&d.bot.username?"@"+d.bot.username:"نامشخص")]),
+    h("p",{},["نشانی وب‌هوک: "+(d.webhook&&d.webhook.url?d.webhook.url:"ثبت نشده")]),
+    h("p",{},["رویدادهای در انتظار: "+(d.webhook?fa(d.webhook.pending_update_count):"نامشخص")]),
+    h("p",{},["گروه‌های ثبت‌شده در پایگاه داده: "+fa(d.stored_groups)]),
+    h("p",{},["آخرین خطای تلگرام: "+(d.webhook&&d.webhook.last_error_message?d.webhook.last_error_message:"گزارشی ثبت نشده")]),
+    h("p",{},["خطای ارتباط با API: "+(d.api_error||"ندارد")]),
+    h("p",{},["رویدادهای مجاز: "+(d.webhook&&d.webhook.allowed_updates?d.webhook.allowed_updates.join("، "):"نامشخص")])
+   ]));
+  }).catch(function(e){diagnostics.textContent="گزارش‌گیری ناموفق بود: "+(e.message||"خطای نامشخص")}).finally(function(){diagBtn.disabled=false;diagBtn.textContent="بررسی دوباره وضعیت اتصال تلگرام"})
+ });
  setup.addEventListener("click",function(){setup.disabled=true;setup.textContent="در حال راه‌اندازی…";api("/api/radar/telegram/setup","POST",{}).then(function(){toast("منوی فارسی ربات فعال شد؛ اکنون در گروه‌ها دستور /start را بفرستید.")}).catch(fail).finally(function(){setup.disabled=false;setup.textContent="راه‌اندازی دوباره ربات"})});
  discover.addEventListener("click",function(){
   discover.disabled=true;discover.textContent="در حال شناسایی…";
@@ -259,6 +275,7 @@ function telegramView(box){
    if(!(d.channels||[]).length)list.appendChild(h("p",{class:"mut"},["هنوز مقصد تلگرامی ثبت نشده است."]));
   }).catch(fail)
  }
+ box.appendChild(h("div",{class:"card"},[h("strong",{},["عیب‌یابی اتصال ربات"]),h("p",{class:"mut"},["این گزارش نشان می‌دهد تلگرام پیام‌ها را به وب‌هوک تحویل می‌دهد یا خیر؛ بدون نمایش توکن محرمانه."]),diagBtn,diagnostics]));
  box.appendChild(h("div",{class:"card"},[h("strong",{},["راه‌اندازی ربات و منوی تلگرام"]),h("p",{class:"mut"},["ابتدا منوی فارسی و وب‌هوک امن ربات را فعال کنید. سپس در هر گروه خبری دستور /start را بفرستید تا گروه در فهرست شناسایی شود."]),setup]));
  box.appendChild(h("div",{class:"card"},[h("strong",{},["شناسایی خودکار گروه‌ها و کانال‌ها"]),h("p",{class:"mut"},["پس از راه‌اندازی ربات و فرستادن /start در گروه‌ها، گروه‌ها را شناسایی کنید؛ سپس میز خبری را انتخاب و اتصال را ثبت کنید. هر میز می‌تواند چند گروه داشته باشد."]),discover,field("گروه‌های شناسایی‌شده",found),h("div",{class:"row"},[desk,useFound])]));
  box.appendChild(form);box.appendChild(h("h2",{},["مقصدهای فعال تلگرام"]));box.appendChild(list);load();
