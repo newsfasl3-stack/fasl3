@@ -375,6 +375,34 @@ async function api(req, env) {
     return json({ok:true,article:{id,title,slug,lead,body,status:"draft"}},201);
   }
   const artm = path.match(/^\/api\/articles\/([^/]+)$/);
+  if (artm && method === "GET") {
+    const id = decodeURIComponent(artm[1]);
+    const article = await env.DB.prepare("SELECT id,author_id,title,slug,lead,body,seo_title,meta_description,status FROM articles WHERE id=?").bind(id).first();
+    if (!article) return json({ error: "مطلب پیدا نشد." }, 404);
+    const canReview = hasRole(actor, ["admin","media_manager","chief_editor","desk_editor","seo_editor","fact_checker"]);
+    if (!canReview && article.author_id !== actor.id) return json({ error: "اجازه بررسی این مطلب را ندارید." }, 403);
+    const plain = String(article.body || "").replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/&[a-z#0-9]+;/gi, " ").replace(/\\s+/g, " ").trim();
+    const words = plain ? plain.split(" ").length : 0;
+    const titleLength = Array.from(article.seo_title || article.title || "").length;
+    const descriptionLength = Array.from(article.meta_description || "").length;
+    const leadLength = Array.from(article.lead || "").length;
+    const headings = (String(article.body || "").match(/<h[2-3]\\b|^#{2,3}\\s/gim) || []).length;
+    const images = String(article.body || "").match(/<img\\b[^>]*>/gi) || [];
+    const missingAlt = images.filter(tag => !/\\balt\\s*=\\s*["'][^"']+["']/i.test(tag)).length;
+    const issues = [];
+    let score = 100;
+    const add = (code, severity, message, penalty) => { issues.push({ code, severity, message }); score -= penalty; };
+    if (titleLength < 30 || titleLength > 70) add("title_length", "warning", "عنوان سئو بهتر است حدود ۳۰ تا ۷۰ نویسه باشد.", 10);
+    if (descriptionLength < 120 || descriptionLength > 160) add("meta_description", "warning", "توضیحات متا را به حدود ۱۲۰ تا ۱۶۰ نویسه برسانید.", 15);
+    if (leadLength < 80) add("lead_length", "warning", "لید مطلب کوتاه است؛ زمینه و اصل خبر را روشن‌تر بیان کنید.", 10);
+    if (words < 180) add("body_length", "warning", "متن برای ارزیابی کامل، کوتاه به نظر می‌رسد؛ کفایت محتوا را بررسی کنید.", 15);
+    if (!headings && words >= 300) add("structure", "warning", "برای متن بلند، میان‌تیترهای معنادار اضافه کنید.", 10);
+    if (missingAlt) add("image_alt", "warning", "برای " + missingAlt + " تصویر، متن جایگزین توصیفی ثبت نشده است.", 10);
+    if (!article.seo_title) add("seo_title", "info", "عنوان سئو جداگانه تنظیم نشده و عنوان اصلی استفاده می‌شود.", 5);
+    if (!article.meta_description) add("meta_missing", "warning", "توضیحات متا ثبت نشده است.", 15);
+    score = Math.max(0, score);
+    return json({ quality: { score, grade: score >= 85 ? "خوب" : score >= 65 ? "نیازمند بهبود" : "ضعیف", words, title_length: titleLength, description_length: descriptionLength, lead_length: leadLength, headings, images: images.length, missing_alt: missingAlt, issues, note: "این ارزیابی ماشینی راهنماست و جایگزین داوری دبیر، راستی‌آزمایی یا سنجش کیفیت محتوایی نیست." } });
+  }
   if (artm && method === "PATCH") {
     const id=decodeURIComponent(artm[1]);
     const old=await env.DB.prepare("SELECT * FROM articles WHERE id=?").bind(id).first();
