@@ -157,7 +157,8 @@ function organizationView(box){
  box.appendChild(h("div",{class:"card"},[h("strong",{},["اتصال کانال رسمی تلگرام"]),h("p",{class:"mut"},["فقط یک کانال رسمی برای انتشار اخبار کافی است. یک‌بار کانال را شناسایی و با کاربری «کانال رسمی انتشار اخبار همه دپارتمان‌ها» متصل کنید؛ از آن پس خبرهای هر شش دپارتمان در همین کانال منتشر می‌شود. برای این اتصال، واحد «اتاق خبر آنلاین» را انتخاب کنید. ربات برای دریافت سوژه‌ها و امور تحریریه نیز فعال می‌ماند."]),field("واحد مرجع",unitGroup),field("کانال شناسایی‌شده",chat),field("کاربری",purpose),h("div",{class:"row"},[refresh,connect])]))}
  box.appendChild(h("h2",{},["چارت سازمانی"]));box.appendChild(units);box.appendChild(h("h2",{},["اعضای منصوب‌شده"]));box.appendChild(members);box.appendChild(h("h2",{},["گروه‌های تلگرامی"]));box.appendChild(groups);load()
 }
-\nfunction articlesView(box){
+
+function articlesView(box){
  var deptIds=S.user.departmentDeskIds||[],deptOnly=deptIds.length>0&&!has(["admin","media_manager","chief_editor","desk_editor"]);
  var title=inp("text","عنوان مطلب"),slug=inp("text","نشانی لاتین مطلب"),lead=h("textarea",{rows:"2",placeholder:"لید مطلب"}),body=h("textarea",{rows:"6",placeholder:"متن کامل مطلب"}),seoTitle=inp("text","عنوان سئو (اختیاری)"),metaDescription=h("textarea",{rows:"2",placeholder:"توضیحات متا؛ حدود ۱۲۰ تا ۱۶۰ نویسه"}),desk=deskSel("انتخاب دپارتمان خبری");
  if(deptOnly){desk.textContent="";desk.appendChild(h("option",{value:""},["انتخاب دپارتمان"]));S.desks.filter(function(d){return deptIds.includes(d.id)&&d.is_active}).forEach(function(d){desk.appendChild(h("option",{value:d.id},[d.title]))});if(deptIds.length===1)desk.value=deptIds[0]}
@@ -455,7 +456,8 @@ function accountView(box){
 function appView(){
  var tabs=[["dashboard","نمای کلی"],["ideas","سوژه‌ها"],["radar","رادار خبری"],["articles","مطالب"],["factcheck","راستی‌آزمایی"],["telegram","تلگرام"],["assignments","مأموریت‌ها"],["sources","منابع"],["desks","میزهای خبری"],["account","حساب کاربری"]];
  if(has(["admin","chief_editor"]))tabs.splice(5,0,["finalapproval","تأیید نهایی"]);
- if(has(["admin","media_manager"]))tabs.push(["users","کاربران"]);\n  if(has(["admin","media_manager","chief_editor","auditor"]))tabs.push(["organization","ساختار سازمانی"]);
+ if(has(["admin","media_manager"]))tabs.push(["users","کاربران"]);
+  if(has(["admin","media_manager","chief_editor","auditor"]))tabs.push(["organization","ساختار سازمانی"]);
  if(!tabs.some(function(t){return t[0]===S.tab}))S.tab="dashboard";
  var main=h("main",{}),titleMap={dashboard:"نمای کلی تحریریه",ideas:"مدیریت سوژه‌ها",radar:"رادار خبری",articles:"مدیریت مطالب",factcheck:"راستی‌آزمایی",finalapproval:"میز تأیید نهایی",telegram:"اتصال تلگرام",assignments:"مأموریت‌های تحریریه",sources:"بانک منابع",desks:"میزهای خبری",account:"حساب کاربری",users:"مدیریت کاربران",organization:"ساختار سازمانی"};
  var sidebar=h("aside",{class:"sidebar"},[
