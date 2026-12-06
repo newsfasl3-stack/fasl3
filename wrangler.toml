@@ -1,5 +1,5 @@
 name = "fasl3"
-main = "src/worker.js"
+main = "src/main.js"
 compatibility_date = "2026-12-05"
 workers_dev = true
 
