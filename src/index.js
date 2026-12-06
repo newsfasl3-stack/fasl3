@@ -49,6 +49,25 @@ async function bodyOf(req) {
   return b;
 }
 const emailOK = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
+async function digestKey(value) {
+  const digest = await crypto.subtle.digest("SHA-256", enc.encode(value));
+  return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
+}
+async function loginLimit(db, key, limit, now, increment = false) {
+  let row = await db.prepare("SELECT attempts,window_started_at,blocked_until FROM auth_login_limits WHERE bucket_key=?").bind(key).first();
+  if (row && Number(row.blocked_until) > now) return Number(row.blocked_until) - now;
+  if (!increment) return 0;
+  const reset = now - 900;
+  await db.prepare(`INSERT INTO auth_login_limits (bucket_key,attempts,window_started_at,blocked_until)
+    VALUES (?,1,?,0)
+    ON CONFLICT(bucket_key) DO UPDATE SET
+      attempts=CASE WHEN window_started_at < ? THEN 1 ELSE attempts+1 END,
+      window_started_at=CASE WHEN window_started_at < ? THEN ? ELSE window_started_at END,
+      blocked_until=CASE WHEN (CASE WHEN window_started_at < ? THEN 1 ELSE attempts+1 END) >= ? THEN ? ELSE blocked_until END`)
+    .bind(key, now, reset, reset, now, reset, limit, now + 900).run();
+  row = await db.prepare("SELECT blocked_until FROM auth_login_limits WHERE bucket_key=?").bind(key).first();
+  return row && Number(row.blocked_until) > now ? Number(row.blocked_until) - now : 0;
+}
 async function audit(db, actor, action, type, entity, details = {}) {
   await db.prepare("INSERT INTO audit_logs (id, actor_user_id, action, entity_type, entity_id, details_json) VALUES (?, ?, ?, ?, ?, ?)")
     .bind(uid(), actor || null, action, type, entity || null, JSON.stringify(details)).run();
@@ -111,8 +130,24 @@ async function api(req, env) {
   if (path === "/api/auth/login" && method === "POST") {
     if (!env.AUTH_SECRET || env.AUTH_SECRET.length < 32) return json({ error: "کلید احراز هویت تنظیم نشده است." }, 503);
     const b = await bodyOf(req), email = text(b.email, 254).toLowerCase(), password = typeof b.password === "string" ? b.password : "";
+    if (!emailOK(email) || password.length > 200) return json({ error: "ایمیل یا گذرواژه نادرست است." }, 401);
+    const now = Math.floor(Date.now() / 1000);
+    const ip = text(req.headers.get("CF-Connecting-IP") || "unknown", 80);
+    const pairKey = await digestKey("login:" + email + ":" + ip);
+    const ipKey = await digestKey("ip:" + ip);
+    const waitPair = await loginLimit(env.DB, pairKey, 8, now);
+    const waitIp = await loginLimit(env.DB, ipKey, 30, now);
+    const wait = Math.max(waitPair, waitIp);
+    if (wait > 0) return json({ error: "تعداد تلاش‌های ورود بیش از حد مجاز است؛ کمی بعد دوباره تلاش کنید." }, 429, { "retry-after": String(wait) });
     const u = await env.DB.prepare("SELECT id,display_name,email,password_hash,status FROM users WHERE email = ?").bind(email).first();
-    if (!u || u.status !== "active" || !(await passwordMatches(password, u.password_hash))) return json({ error: "ایمیل یا گذرواژه نادرست است." }, 401);
+    const matches = u && u.password_hash ? await passwordMatches(password, u.password_hash) : (await passwordHash(password), false);
+    if (!u || u.status !== "active" || !matches) {
+      await loginLimit(env.DB, pairKey, 8, now, true);
+      await loginLimit(env.DB, ipKey, 30, now, true);
+      await env.DB.prepare("DELETE FROM auth_login_limits WHERE window_started_at < ?").bind(now - 86400).run();
+      return json({ error: "ایمیل یا گذرواژه نادرست است." }, 401);
+    }
+    await env.DB.prepare("DELETE FROM auth_login_limits WHERE bucket_key IN (?,?)").bind(pairKey, ipKey).run();
     const rs = await env.DB.prepare("SELECT r.code FROM roles r JOIN user_roles ur ON ur.role_id=r.id WHERE ur.user_id=?").bind(u.id).all();
     const a = { id: u.id, display_name: u.display_name, email: u.email, roles: (rs.results || []).map(x => x.code) };
     return json({ ok: true, user: a, token: await issue(a, env) });
