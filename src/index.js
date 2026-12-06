@@ -69,13 +69,16 @@ async function issue(a, env) {
   return tokenFor({ sub: a.id, iat: t, exp: t + 28800 }, env.AUTH_SECRET);
 }
 function cors(req) {
-  return {
-    "access-control-allow-origin": req.headers.get("Origin") || "*",
+  const origin = req.headers.get("Origin") || "";
+  const allowed = new Set(["https://dlf.ir", "https://www.dlf.ir"]);
+  const headers = {
     "access-control-allow-methods": "GET,POST,PATCH,OPTIONS",
     "access-control-allow-headers": "Authorization,Content-Type,X-Bootstrap-Token",
     "access-control-max-age": "86400",
     "vary": "Origin"
   };
+  if (allowed.has(origin)) headers["access-control-allow-origin"] = origin;
+  return headers;
 }
 async function api(req, env) {
   if (!env.DB) return json({ error: "اتصال پایگاه داده تنظیم نشده است." }, 503);
