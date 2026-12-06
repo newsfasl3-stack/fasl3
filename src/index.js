@@ -214,6 +214,13 @@ async function api(req, env) {
     return json({ ok: true, user: a, token: await issue(a, env) });
   }
 
+  // The session probe is intentionally public: an expired or missing session
+  // must return a clean unauthenticated state so the panel can render its login form.
+  if (path === "/api/auth/me" && method === "GET") {
+    const currentActor = await actorOf(req, env);
+    return json({ user: currentActor || null });
+  }
+
   const actor = await actorOf(req, env);
   if (!actor) return json({ error: "برای دسترسی به این بخش باید وارد شوید." }, 401);
   if (path === "/api/dashboard/summary" && method === "GET") {
@@ -231,7 +238,6 @@ async function api(req, env) {
       radar_new: Number(radar.count || 0), my_assignments: Number(assignments.count || 0)
     }});
   }
-  if (path === "/api/auth/me" && method === "GET") return json({ user: actor });
   if (path === "/api/auth/change-password" && method === "POST") {
     const b = await bodyOf(req), current = typeof b.current_password === "string" ? b.current_password : "", next = typeof b.new_password === "string" ? b.new_password : "";
     if (next.length < 12 || next.length > 200) return json({ error: "گذرواژه جدید باید دست‌کم ۱۲ نویسه داشته باشد." },400);
