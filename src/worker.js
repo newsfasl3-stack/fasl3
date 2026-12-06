@@ -53,7 +53,7 @@ export default {
     const { pathname } = url;
     if (pathname.startsWith("/api/radar/")) return radarFetch(request, env);
     if (pathname === "/robots.txt" && (request.method === "GET" || request.method === "HEAD")) {
-      const response = new Response("User-agent: *\\nAllow: /\\nDisallow: /panel\\nDisallow: /api/\\nSitemap: https://dlf.ir/sitemap.xml\\n", {
+      const response = new Response("User-agent: *\nAllow: /\nDisallow: /panel\nDisallow: /api/\nSitemap: https://dlf.ir/sitemap.xml\n", {
         headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "public, max-age=3600", "x-content-type-options": "nosniff" }
       });
       return request.method === "HEAD" ? new Response(null, response) : response;
