@@ -108,8 +108,17 @@ async function api(req, env) {
     endpoints: ["/api/health/db", "/api/auth/bootstrap", "/api/auth/login", "/api/auth/me", "/api/users", "/api/roles", "/api/desks", "/api/story-ideas"]
   });
   if (path === "/api/health/db" && method === "GET") {
-    const counts = await env.DB.prepare("SELECT (SELECT COUNT(*) FROM users) users, (SELECT COUNT(*) FROM roles) roles, (SELECT COUNT(*) FROM desks) desks, (SELECT COUNT(*) FROM story_ideas) story_ideas, (SELECT COUNT(*) FROM radar_sources) radar_sources, (SELECT COUNT(*) FROM radar_items) radar_items, (SELECT COUNT(*) FROM article_claims) article_claims, (SELECT COUNT(*) FROM claim_evidence) claim_evidence, (SELECT COUNT(*) FROM radar_items WHERE ai_score IS NOT NULL) radar_ai_scored, (SELECT COUNT(*) FROM desk_telegram_channels) telegram_channels").first();
-    return json({ ok: true, database: "connected", counts });
+    const counts = await env.DB.prepare("SELECT (SELECT COUNT(*) FROM users) users, (SELECT COUNT(*) FROM roles) roles, (SELECT COUNT(*) FROM desks) desks, (SELECT COUNT(*) FROM story_ideas) story_ideas, (SELECT COUNT(*) FROM radar_sources) radar_sources, (SELECT COUNT(*) FROM radar_items) radar_items, (SELECT COUNT(*) FROM article_claims) article_claims, (SELECT COUNT(*) FROM claim_evidence) claim_evidence, (SELECT COUNT(*) FROM radar_items WHERE ai_score IS NOT NULL) radar_ai_scored, (SELECT COUNT(*) FROM desk_telegram_channels) telegram_channels, (SELECT COUNT(*) FROM roles WHERE id='role-admin' AND code='admin') admin_role").first();
+    const adminCount = await env.DB.prepare("SELECT COUNT(*) count FROM user_roles WHERE role_id='role-admin'").first();
+    return json({
+      ok: true, database: "connected", counts,
+      bootstrap: {
+        auth_secret_ready: typeof env.AUTH_SECRET === "string" && env.AUTH_SECRET.length >= 32,
+        bootstrap_token_ready: typeof env.BOOTSTRAP_TOKEN === "string" && env.BOOTSTRAP_TOKEN.length >= 24,
+        admin_role_ready: Number(counts.admin_role || 0) === 1,
+        admin_exists: Number(adminCount.count || 0) > 0
+      }
+    });
   }
 
   if (path === "/api/auth/bootstrap" && method === "POST") {
