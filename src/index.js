@@ -81,7 +81,7 @@ async function sendPublishedArticleToTelegram(env, article) {
   if (!article.desk_id) return { enabled: true, sent: 0, errors: 0, reason: "مطلب به میز خبری متصل نیست." };
   const channels = await env.DB.prepare("SELECT id,chat_id FROM desk_telegram_channels WHERE desk_id=? AND is_active=1").bind(article.desk_id).all();
   let sent = 0, errors = 0;
-  const plain = value => String(value || "").replace(/<[^>]*>/g, " ").replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&quot;/gi, '"').replace(/&#39;/gi, "'").replace(/\\s+/g, " ").trim();
+  const plain = value => String(value || "").replace(/<[^>]*>/g, " ").replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&quot;/gi, '"').replace(/&#39;/gi, "'").replace(/\s+/g, " ").trim();
   const link = "https://dlf.ir/news/" + encodeURIComponent(article.slug);
   const message = ("خبر منتشرشده | فصل سوم\n" + article.title + "\n\n" + plain(article.lead).slice(0, 1100) + "\n\n" + (article.desk_title || "میز خبری") + "\n" + link).slice(0, 4000);
   for (const channel of channels.results || []) {
