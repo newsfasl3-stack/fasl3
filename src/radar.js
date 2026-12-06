@@ -22,7 +22,7 @@ async function auth(req,env){
  }catch{return null}
 }
 const canManage=a=>a&&a.roles.some(x=>["admin","media_manager","chief_editor","desk_editor"].includes(x));
-const canRead=a=>a&&a.roles.some(x=>["admin","media_manager","chief_editor","desk_editor","reporter","researcher","fact_checker","auditor"].includes(x));
+const canRead=a=>a&&a.roles.some(x=>["admin","media_manager","chief_editor","desk_editor","reporter","researcher","fact_checker","auditor","managing_director","development_manager","finance_support_manager","research_evaluation_manager","provincial_coordinator","dept_citizenship_editor","dept_society_editor","dept_education_editor","dept_business_editor","dept_multimedia_editor","provincial_reporter","volunteer_writer","scientific_collaborator","finance_officer","technical_support","multimedia_producer"].includes(x));
 const xmlText=s=>String(s||"").replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g,"$1").replace(/<[^>]*>/g," ").replace(/&amp;/g,"&").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&quot;/g,'"').replace(/&#39;|&apos;/g,"'").replace(/&#(\d+);/g,(_,n)=>String.fromCodePoint(Number(n))).replace(/&#x([\da-f]+);/gi,(_,n)=>String.fromCodePoint(parseInt(n,16))).replace(/\s+/g," ").trim();
 function tags(block,names){
  for(const n of names){const re=new RegExp("<"+n+"(?:\\s[^>]*)?>([\\s\\S]*?)<\\/"+n+"\\s*>","i");const m=block.match(re);if(m)return xmlText(m[1]);}
@@ -281,13 +281,16 @@ export async function radarFetch(request,env){
  if(path==="/api/radar/organization-telegram-groups"&&method==="POST"){
   if(!actor.roles.some(x=>["admin","media_manager","chief_editor"].includes(x)))return json({error:"اجازه اتصال گروه سازمانی را ندارید."},403);
   const b=await request.json(),unit=clean(b.org_unit_id,80),chat=clean(b.chat_id,120),purpose=clean(b.group_purpose,32)||"coordination";
-  if(!["coordination","editorial","announcements","finance","research","provincial","multimedia","oversight"].includes(purpose))return json({error:"کاربری گروه معتبر نیست."},400);
-  const org=await env.DB.prepare("SELECT id FROM org_units WHERE id=? AND is_active=1").bind(unit).first();
+  if(!["coordination","editorial","announcements","publication","finance","research","provincial","multimedia","oversight"].includes(purpose))return json({error:"کاربری گروه معتبر نیست."},400);
+  const org=await env.DB.prepare("SELECT id,linked_desk_id FROM org_units WHERE id=? AND is_active=1").bind(unit).first();
   const found=await env.DB.prepare("SELECT chat_id,title,chat_type FROM telegram_discovered_chats WHERE chat_id=?").bind(chat).first();
   if(!org||!found||!["group","supergroup","channel"].includes(found.chat_type))return json({error:"واحد سازمانی یا گروه شناسایی‌شده معتبر نیست؛ ابتدا ربات را به گروه اضافه و گروه را شناسایی کنید."},400);
   const id=uid();
   await env.DB.prepare("INSERT INTO org_unit_telegram_groups(id,org_unit_id,chat_id,chat_title,group_purpose,created_by) VALUES(?,?,?,?,?,?) ON CONFLICT(org_unit_id,chat_id) DO UPDATE SET chat_title=excluded.chat_title,group_purpose=excluded.group_purpose,is_active=1,updated_at=?").bind(id,unit,chat,found.title,purpose,actor.id,stamp()).run();
-  return json({ok:true,chat_title:found.title});
+  if(purpose==="publication"&&org.linked_desk_id){
+   await env.DB.prepare("INSERT INTO desk_telegram_channels(id,desk_id,chat_id,created_by) VALUES(?,?,?,?) ON CONFLICT(desk_id,chat_id) DO UPDATE SET is_active=1,updated_at=?").bind(uid(),org.linked_desk_id,chat,actor.id,stamp()).run();
+  }
+  return json({ok:true,chat_title:found.title,publication_linked:purpose==="publication"&&!!org.linked_desk_id});
  }
  const orgTelegramMatch=path.match(/^\/api\/radar\/organization-telegram-groups\/([^/]+)$/);
  if(orgTelegramMatch&&method==="PATCH"){
