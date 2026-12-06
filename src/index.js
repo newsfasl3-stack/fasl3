@@ -437,7 +437,7 @@ async function api(req, env) {
     await audit(env.DB,actor.id,"article_source_linked","article",articleId,{source_id:sourceId});
     return json({ok:true});
   }
-  const claimsForArticle = path.match(/^\\/api\\/articles\\/([^/]+)\\/claims$/);
+  const claimsForArticle = path.match(/^\/api\/articles\/([^/]+)\/claims$/);
   if (claimsForArticle && (method === "GET" || method === "POST")) {
     const articleId = decodeURIComponent(claimsForArticle[1]);
     const article = await env.DB.prepare("SELECT id,author_id FROM articles WHERE id=?").bind(articleId).first();
@@ -455,7 +455,7 @@ async function api(req, env) {
     await audit(env.DB,actor.id,"claim_created","article_claim",claimId,{article_id:articleId});
     return json({ ok:true, claim:{id:claimId,article_id:articleId,claim_text:claim,status:"unverified"} },201);
   }
-  const claimMatch = path.match(/^\\/api\\/claims\\/([^/]+)$/);
+  const claimMatch = path.match(/^\/api\/claims\/([^/]+)$/);
   if (claimMatch && (method === "GET" || method === "PATCH")) {
     const claimId = decodeURIComponent(claimMatch[1]);
     const claim = await env.DB.prepare("SELECT c.*,a.author_id FROM article_claims c JOIN articles a ON a.id=c.article_id WHERE c.id=?").bind(claimId).first();
@@ -474,7 +474,7 @@ async function api(req, env) {
     await audit(env.DB,actor.id,"claim_assessed","article_claim",claimId,{status});
     return json({ok:true,status,checked_at:checkedAt});
   }
-  const evidenceMatch = path.match(/^\\/api\\/claims\\/([^/]+)\\/evidence$/);
+  const evidenceMatch = path.match(/^\/api\/claims\/([^/]+)\/evidence$/);
   if (evidenceMatch && (method === "GET" || method === "POST")) {
     const claimId = decodeURIComponent(evidenceMatch[1]);
     const claim = await env.DB.prepare("SELECT c.id,a.author_id FROM article_claims c JOIN articles a ON a.id=c.article_id WHERE c.id=?").bind(claimId).first();
@@ -486,7 +486,7 @@ async function api(req, env) {
       return json({ evidence: rows.results || [] });
     }
     const b = await bodyOf(req), title = text(b.evidence_title, 240), urlValue = text(b.evidence_url, 1500), excerpt = text(b.excerpt, 3000), relation = text(b.relation, 20), sourceId = text(b.source_id, 80);
-    if (!title || !["supports","contradicts","context"].includes(relation) || (urlValue && !/^https?:\\/\\//i.test(urlValue))) return json({ error: "عنوان، نوع ارتباط و نشانی معتبر مستند لازم است." }, 400);
+    if (!title || !["supports","contradicts","context"].includes(relation) || (urlValue && !/^https?:\/\//i.test(urlValue))) return json({ error: "عنوان، نوع ارتباط و نشانی معتبر مستند لازم است." }, 400);
     if (sourceId && !await env.DB.prepare("SELECT id FROM sources WHERE id=?").bind(sourceId).first()) return json({ error: "منبع ثبت‌شده پیدا نشد." }, 400);
     const evidenceId = uid();
     await env.DB.prepare("INSERT INTO claim_evidence (id,claim_id,source_id,evidence_title,evidence_url,excerpt,relation,created_by) VALUES (?,?,?,?,?,?,?,?)").bind(evidenceId,claimId,sourceId || null,title,urlValue || null,excerpt || null,relation,actor.id).run();
