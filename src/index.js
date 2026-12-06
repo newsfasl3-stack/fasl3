@@ -437,6 +437,62 @@ async function api(req, env) {
     await audit(env.DB,actor.id,"article_source_linked","article",articleId,{source_id:sourceId});
     return json({ok:true});
   }
+  const claimsForArticle = path.match(/^\\/api\\/articles\\/([^/]+)\\/claims$/);
+  if (claimsForArticle && (method === "GET" || method === "POST")) {
+    const articleId = decodeURIComponent(claimsForArticle[1]);
+    const article = await env.DB.prepare("SELECT id,author_id FROM articles WHERE id=?").bind(articleId).first();
+    if (!article) return json({ error: "مطلب پیدا نشد." }, 404);
+    const editor = hasRole(actor, ["admin","media_manager","chief_editor","desk_editor","fact_checker"]);
+    if (!editor && article.author_id !== actor.id) return json({ error: "اجازه دسترسی به راستی‌آزمایی این مطلب را ندارید." }, 403);
+    if (method === "GET") {
+      const rows = await env.DB.prepare("SELECT c.*,u.display_name creator_name,v.display_name checker_name FROM article_claims c LEFT JOIN users u ON u.id=c.created_by LEFT JOIN users v ON v.id=c.checked_by WHERE c.article_id=? ORDER BY c.created_at DESC LIMIT 100").bind(articleId).all();
+      return json({ claims: rows.results || [] });
+    }
+    const b = await bodyOf(req), claim = text(b.claim_text, 2000);
+    if (!claim || claim.length < 12) return json({ error: "متن ادعا باید دست‌کم ۱۲ نویسه داشته باشد." }, 400);
+    const claimId = uid();
+    await env.DB.prepare("INSERT INTO article_claims (id,article_id,claim_text,created_by) VALUES (?,?,?,?)").bind(claimId,articleId,claim,actor.id).run();
+    await audit(env.DB,actor.id,"claim_created","article_claim",claimId,{article_id:articleId});
+    return json({ ok:true, claim:{id:claimId,article_id:articleId,claim_text:claim,status:"unverified"} },201);
+  }
+  const claimMatch = path.match(/^\\/api\\/claims\\/([^/]+)$/);
+  if (claimMatch && (method === "GET" || method === "PATCH")) {
+    const claimId = decodeURIComponent(claimMatch[1]);
+    const claim = await env.DB.prepare("SELECT c.*,a.author_id FROM article_claims c JOIN articles a ON a.id=c.article_id WHERE c.id=?").bind(claimId).first();
+    if (!claim) return json({ error: "ادعا پیدا نشد." }, 404);
+    const editor = hasRole(actor, ["admin","media_manager","chief_editor","desk_editor","fact_checker"]);
+    if (!editor && claim.author_id !== actor.id) return json({ error: "اجازه دسترسی به این ادعا را ندارید." }, 403);
+    if (method === "GET") {
+      const evidence = await env.DB.prepare("SELECT e.*,s.title source_title,u.display_name creator_name FROM claim_evidence e LEFT JOIN sources s ON s.id=e.source_id LEFT JOIN users u ON u.id=e.created_by WHERE e.claim_id=? ORDER BY e.created_at DESC LIMIT 50").bind(claimId).all();
+      return json({ claim, evidence: evidence.results || [] });
+    }
+    if (!hasRole(actor, ["admin","media_manager","chief_editor","desk_editor","fact_checker"])) return json({ error: "ثبت نتیجه راستی‌آزمایی فقط در اختیار راستی‌آزما یا سردبیر است." }, 403);
+    const b = await bodyOf(req), status = text(b.status, 20), assessment = text(b.assessment, 3000);
+    if (!["unverified","verified","false","misleading","unverifiable"].includes(status)) return json({ error: "نتیجه راستی‌آزمایی معتبر نیست." }, 400);
+    const checkedAt = status === "unverified" ? null : stamp();
+    await env.DB.prepare("UPDATE article_claims SET status=?,assessment=?,checked_by=?,checked_at=?,updated_at=? WHERE id=?").bind(status,assessment || null,status === "unverified" ? null : actor.id,checkedAt,stamp(),claimId).run();
+    await audit(env.DB,actor.id,"claim_assessed","article_claim",claimId,{status});
+    return json({ok:true,status,checked_at:checkedAt});
+  }
+  const evidenceMatch = path.match(/^\\/api\\/claims\\/([^/]+)\\/evidence$/);
+  if (evidenceMatch && (method === "GET" || method === "POST")) {
+    const claimId = decodeURIComponent(evidenceMatch[1]);
+    const claim = await env.DB.prepare("SELECT c.id,a.author_id FROM article_claims c JOIN articles a ON a.id=c.article_id WHERE c.id=?").bind(claimId).first();
+    if (!claim) return json({ error: "ادعا پیدا نشد." }, 404);
+    const editor = hasRole(actor, ["admin","media_manager","chief_editor","desk_editor","fact_checker"]);
+    if (!editor && claim.author_id !== actor.id) return json({ error: "اجازه دسترسی به مستندات این ادعا را ندارید." }, 403);
+    if (method === "GET") {
+      const rows = await env.DB.prepare("SELECT e.*,s.title source_title,u.display_name creator_name FROM claim_evidence e LEFT JOIN sources s ON s.id=e.source_id LEFT JOIN users u ON u.id=e.created_by WHERE e.claim_id=? ORDER BY e.created_at DESC LIMIT 50").bind(claimId).all();
+      return json({ evidence: rows.results || [] });
+    }
+    const b = await bodyOf(req), title = text(b.evidence_title, 240), urlValue = text(b.evidence_url, 1500), excerpt = text(b.excerpt, 3000), relation = text(b.relation, 20), sourceId = text(b.source_id, 80);
+    if (!title || !["supports","contradicts","context"].includes(relation) || (urlValue && !/^https?:\\/\\//i.test(urlValue))) return json({ error: "عنوان، نوع ارتباط و نشانی معتبر مستند لازم است." }, 400);
+    if (sourceId && !await env.DB.prepare("SELECT id FROM sources WHERE id=?").bind(sourceId).first()) return json({ error: "منبع ثبت‌شده پیدا نشد." }, 400);
+    const evidenceId = uid();
+    await env.DB.prepare("INSERT INTO claim_evidence (id,claim_id,source_id,evidence_title,evidence_url,excerpt,relation,created_by) VALUES (?,?,?,?,?,?,?,?)").bind(evidenceId,claimId,sourceId || null,title,urlValue || null,excerpt || null,relation,actor.id).run();
+    await audit(env.DB,actor.id,"claim_evidence_added","claim_evidence",evidenceId,{claim_id:claimId,relation});
+    return json({ok:true,id:evidenceId},201);
+  }
   return json({ error: "مسیر موردنظر پیدا نشد." }, 404);
 }
 
