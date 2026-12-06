@@ -1,7 +1,7 @@
 import app from "./index.js";
 import { PANEL_HTML } from "./panel.js";
 import { renderHome, renderArticle, renderDesk } from "./home.js";
-import { radarFetch, runRadar, sendTelegramDigest } from "./radar.js";
+import { radarFetch, runRadar, sendTelegramDigest, telegramWebhook } from "./radar.js";
 
 const PANEL_HEADERS = {
   "content-type": "text/html; charset=utf-8",
@@ -51,6 +51,7 @@ export default {
       return Response.redirect(url.toString(), 301);
     }
     const { pathname } = url;
+    if (pathname === "/api/telegram/webhook" && request.method === "POST") return telegramWebhook(request, env);
     if (pathname.startsWith("/api/radar/")) return radarFetch(request, env);
     if (pathname === "/robots.txt" && (request.method === "GET" || request.method === "HEAD")) {
       const response = new Response("User-agent: *\nAllow: /\nDisallow: /panel\nDisallow: /api/\nSitemap: https://dlf.ir/sitemap.xml\n", {
