@@ -142,7 +142,7 @@ export async function sendTelegramDigest(env) {
  for(const items of grouped.values()){
   if(!items.length)continue;
   const first=items[0];
-  const lines=items.map((x,i)=>(i+1)+") "+x.title+" — اولویت "+x.ai_score+"/۱۰۰\n"+(x.ai_summary||"")+"\n"+x.item_url);
+  const lines=items.map((x,i)=>(i+1)+") "+clean(x.title,160)+" — اولویت "+x.ai_score+"/۱۰۰\n"+clean(x.ai_summary,120)+"\n"+clean(x.item_url,220));
   const message="خلاصه تحریریه فصل سوم\nمیز: "+first.desk_title+"\nبازه: ۶ ساعت گذشته\n\n"+lines.join("\n\n")+"\n\nاین موارد پیشنهاد هوش مصنوعی برای پیگیری‌اند؛ صحت و جزئیات باید پیش از انتشار بررسی شوند.";
   try{
    const response=await fetch("https://api.telegram.org/bot"+env.TELEGRAM_BOT_TOKEN+"/sendMessage",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({chat_id:first.chat_id,text:message,disable_web_page_preview:true}),signal:AbortSignal.timeout(10000)});
