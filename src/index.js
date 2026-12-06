@@ -491,7 +491,8 @@ async function api(req, env) {
     if (departmentEditor && (!deskId || !departmentDeskIds.includes(deskId))) return json({error:"مطلب باید در میز اختصاصی دپارتمان باقی بماند."},403);
     if (departmentEditor && !["draft","fact_check","editing","approved","published"].includes(status)) return json({error:"این مرحله برای دپارتمان مجاز نیست."},403);
     if (b.status!==undefined && status!==old.status && !editor && !(status==="fact_check" && hasRole(actor,["fact_checker"])) && !(status==="seo_review" && hasRole(actor,["seo_editor"]))) return json({error:"اجازه تغییر مرحله مطلب را ندارید."},403);
-    if (status==="published" && !(hasRole(actor,["admin","media_manager","chief_editor"]) || departmentEditor)) return json({error:"انتشار نهایی فقط با تأیید سردبیر، مدیر رسانه یا دبیر همان دپارتمان انجام می‌شود."},403);
+    if (status==="published" && !hasRole(actor,["admin","chief_editor"])) return json({error:"انتشار نهایی فقط در اختیار مدیر اصلی یا سردبیر کل است."},403);
+    if (status==="published" && old.status!=="approved") return json({error:"فقط مطلبی که از مرحله بررسی دپارتمان عبور کرده و آماده تأیید نهایی است منتشر می‌شود."},409);
     if (status==="published" && (!body.trim() || !lead.trim())) return json({error:"برای انتشار، متن و لید مطلب باید تکمیل باشد."},400);
     if (deskId && !(await env.DB.prepare("SELECT id FROM desks WHERE id=?").bind(deskId).first())) return json({error:"میز خبری پیدا نشد."},400);
     const publishedAt=status==="published"?(old.published_at || stamp()):old.published_at;
@@ -506,12 +507,20 @@ async function api(req, env) {
     return json({ok:true,status,published_at:publishedAt,telegram});
   }
   const asrc = path.match(/^\/api\/articles\/([^/]+)\/sources$/);
-  if (asrc && method === "POST") {
+  if (asrc && (method === "GET" || method === "POST")) {
     if (!hasRole(actor,["admin","media_manager","chief_editor","desk_editor","reporter","researcher","fact_checker"])) return json({error:"اجازه پیوند منبع ندارید."},403);
     const articleId=decodeURIComponent(asrc[1]), b=await bodyOf(req), sourceId=text(b.source_id,80), note=text(b.note,1000);
-    const linkedArticle = await env.DB.prepare("SELECT id,author_id,status FROM articles WHERE id=?").bind(articleId).first();
+    const linkedArticle = await env.DB.prepare("SELECT id,author_id,status,desk_id FROM articles WHERE id=?").bind(articleId).first();
     if (!linkedArticle) return json({error:"مطلب پیدا نشد."},404);
-    if (!hasRole(actor,["admin","media_manager","chief_editor","desk_editor"]) && (linkedArticle.author_id!==actor.id || ["published","corrected","archived"].includes(linkedArticle.status))) return json({error:"اجازه پیوند منبع به این مطلب را ندارید."},403);
+    const sourceEditor=hasRole(actor,["admin","media_manager","chief_editor","desk_editor","fact_checker"]);
+    const sourceDepartmentAccess=(actor.departmentDeskIds||[]).includes(linkedArticle.desk_id);
+    if (!sourceEditor && !sourceDepartmentAccess && linkedArticle.author_id!==actor.id) return json({error:"اجازه دسترسی به منابع این مطلب را ندارید."},403);
+    if (method === "GET") {
+      const rows=await env.DB.prepare("SELECT s.id,s.title,s.source_type,s.url,asr.note FROM article_sources asr JOIN sources s ON s.id=asr.source_id WHERE asr.article_id=? ORDER BY s.title").bind(articleId).all();
+      return json({sources:rows.results||[]});
+    }
+    if (!hasRole(actor,["admin","media_manager","chief_editor","desk_editor","reporter","researcher","fact_checker"]) && linkedArticle.author_id!==actor.id) return json({error:"اجازه پیوند منبع به این مطلب را ندارید."},403);
+    if (["published","corrected","archived"].includes(linkedArticle.status) && !hasRole(actor,["admin","media_manager","chief_editor","desk_editor"])) return json({error:"برای مطلب نهایی‌شده اجازه تغییر منبع ندارید."},403);
     if (!(await env.DB.prepare("SELECT id FROM sources WHERE id=?").bind(sourceId).first())) return json({error:"منبع پیدا نشد."},404);
     await env.DB.prepare("INSERT OR REPLACE INTO article_sources (article_id,source_id,note) VALUES (?,?,?)").bind(articleId,sourceId,note || null).run();
     await audit(env.DB,actor.id,"article_source_linked","article",articleId,{source_id:sourceId});
