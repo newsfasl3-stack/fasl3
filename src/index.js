@@ -328,7 +328,7 @@ async function api(req, env) {
     if (!old) return json({error:"مطلب پیدا نشد."},404);
     const editor=hasRole(actor,["admin","media_manager","chief_editor","desk_editor"]);
     const seo=hasRole(actor,["admin","media_manager","chief_editor","seo_editor"]);
-    if (!editor && old.author_id!==actor.id) return json({error:"اجازه ویرایش این مطلب را ندارید."},403);
+    if (!editor && (old.author_id!==actor.id || ["published","corrected","archived"].includes(old.status))) return json({error:"اجازه ویرایش این مطلب را ندارید."},403);
     const b=await bodyOf(req), title=b.title===undefined?old.title:text(b.title,240), slug=b.slug===undefined?old.slug:text(b.slug,180).toLowerCase().replace(/[^a-z0-9-]/g,"-").replace(/-+/g,"-").replace(/^-|-$/g,""), lead=b.lead===undefined?old.lead:text(b.lead,1200), body=b.body===undefined?old.body:text(b.body,50000), deskId=b.desk_id===undefined?old.desk_id:(text(b.desk_id,80)||null);
     const seoTitle=b.seo_title===undefined?old.seo_title:(seo?text(b.seo_title,240):old.seo_title), meta=b.meta_description===undefined?old.meta_description:(seo?text(b.meta_description,320):old.meta_description);
     const status=b.status===undefined?old.status:text(b.status,30);
@@ -348,7 +348,9 @@ async function api(req, env) {
   if (asrc && method === "POST") {
     if (!hasRole(actor,["admin","media_manager","chief_editor","desk_editor","reporter","researcher","fact_checker"])) return json({error:"اجازه پیوند منبع ندارید."},403);
     const articleId=decodeURIComponent(asrc[1]), b=await bodyOf(req), sourceId=text(b.source_id,80), note=text(b.note,1000);
-    if (!(await env.DB.prepare("SELECT id FROM articles WHERE id=?").bind(articleId).first())) return json({error:"مطلب پیدا نشد."},404);
+    const linkedArticle = await env.DB.prepare("SELECT id,author_id,status FROM articles WHERE id=?").bind(articleId).first();
+    if (!linkedArticle) return json({error:"مطلب پیدا نشد."},404);
+    if (!hasRole(actor,["admin","media_manager","chief_editor","desk_editor"]) && (linkedArticle.author_id!==actor.id || ["published","corrected","archived"].includes(linkedArticle.status))) return json({error:"اجازه پیوند منبع به این مطلب را ندارید."},403);
     if (!(await env.DB.prepare("SELECT id FROM sources WHERE id=?").bind(sourceId).first())) return json({error:"منبع پیدا نشد."},404);
     await env.DB.prepare("INSERT OR REPLACE INTO article_sources (article_id,source_id,note) VALUES (?,?,?)").bind(articleId,sourceId,note || null).run();
     await audit(env.DB,actor.id,"article_source_linked","article",articleId,{source_id:sourceId});
