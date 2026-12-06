@@ -264,8 +264,9 @@ export async function radarFetch(request,env){
   const b=await request.json(),desk=clean(b.desk_id,80),chat=clean(b.chat_id,120);
   if(!desk||!chat||!/^(-?\d{5,20}|@[a-zA-Z0-9_]{5,32})$/.test(chat))return json({error:"میز خبری و شناسه گروه یا کانال معتبر لازم است."},400);
   if(!await env.DB.prepare("SELECT id FROM desks WHERE id=? AND is_active=1").bind(desk).first())return json({error:"میز خبری فعال پیدا نشد."},400);
-  const id=uid();
-  await env.DB.prepare("INSERT INTO desk_telegram_channels (id,desk_id,chat_id,created_by) VALUES (?,?,?,?) ON CONFLICT(desk_id) DO UPDATE SET chat_id=excluded.chat_id,is_active=1,updated_at=?").bind(id,desk,chat,actor.id,stamp()).run();
+  const existing=await env.DB.prepare("SELECT id FROM desk_telegram_channels WHERE desk_id=? AND chat_id=?").bind(desk,chat).first();
+  if(existing)await env.DB.prepare("UPDATE desk_telegram_channels SET is_active=1,updated_at=? WHERE id=?").bind(stamp(),existing.id).run();
+  else await env.DB.prepare("INSERT INTO desk_telegram_channels (id,desk_id,chat_id,created_by) VALUES (?,?,?,?)").bind(uid(),desk,chat,actor.id).run();
   return json({ok:true});
  }
  const telegramChannel=path.match(/^\/api\/radar\/telegram-channels\/([^/]+)$/);
