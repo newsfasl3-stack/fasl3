@@ -38,7 +38,7 @@ footer{margin-top:35px;background:#142b27;color:#d9e3dd;padding:24px 0;font-size
 ${ld}
 </head>
 <body>
-<header class="top"><div class="wrap topline"><a class="brand" href="/">فصل سوم<small>رسانه‌ای برای حقوق ملت و جامعه</small></a><nav class="nav" aria-label="ناوبری اصلی"><a href="/">خانه</a><a href="/#latest">تازه‌ترین خبرها</a><a href="/panel">ورود تحریریه</a></nav></div></header>
+<header class="top"><div class="wrap topline"><a class="brand" href="/">فصل سوم<small>رسانه‌ای برای حقوق ملت و جامعه</small></a><nav class="nav" aria-label="ناوبری اصلی"><a href="/">خانه</a><a href="/#latest">تازه‌ترین خبرها</a><a href="/desk/rights">حقوق شهروندی</a><a href="/desk/society">حقوق و جامعه</a><a href="/desk/education-public">آموزش و مشاوره حقوقی عمومی</a><a href="/desk/economy">حقوق کسب‌وکار، نوآوری و اقتصاد</a><a href="/desk/multimedia">چندرسانه‌ای و شبکه‌های اجتماعی</a><a href="/panel">ورود تحریریه</a></nav></div></header>
 ${body}
 <footer><div class="wrap footerrow"><span>فصل سوم؛ روایت مسئله‌ها، پیگیری حقوق ملت</span><span>© فصل سوم</span></div></footer>
 </body></html>`;
@@ -52,7 +52,7 @@ export async function renderHome(request, env) {
     if (!env.DB) throw new Error("D1 binding unavailable");
     const [a, d] = await Promise.all([
       env.DB.prepare("SELECT a.id,a.title,a.slug,a.lead,a.seo_title,a.published_at,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id WHERE a.status='published' ORDER BY a.published_at DESC LIMIT 12").all(),
-      env.DB.prepare("SELECT code,title FROM desks WHERE is_active=1 ORDER BY title LIMIT 12").all()
+      env.DB.prepare("SELECT d.code,CASE WHEN u.title LIKE 'دپارتمان %' THEN substr(u.title,10) ELSE u.title END AS title FROM org_units u JOIN desks d ON d.id=u.linked_desk_id WHERE u.unit_type='editorial' AND u.is_active=1 AND d.is_active=1 ORDER BY u.sort_order").all()
     ]);
     articles = a.results || [];
     desks = d.results || [];
