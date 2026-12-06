@@ -77,7 +77,7 @@ Secret موردنیاز مخزن GitHub با نام `CLOUDFLARE_API_TOKEN` در 
 | GET/POST | `/api/sources` | فهرست و ثبت منابع |
 | GET/POST | `/api/assignments` | فهرست و ارجاع مأموریت |
 | PATCH | `/api/assignments/:id` | تغییر وضعیت مأموریت |
-| GET/POST | `/api/articles` | فهرست و ایجاد پیش‌نویس |
+| GET/POST | `/api/articles` | فهرست و ایجاد پیش‌نویس؛ هنگام ایجاد می‌توان `seo_title` و `meta_description` را نیز فرستاد |
 | PATCH | `/api/articles/:id` | ویرایش، ثبت نسخه و تغییر مرحله مطلب |
 | GET | `/api/articles/:id/quality` | ارزیابی پایه کیفیت محتوا و سئو |
 | GET/POST | `/api/articles/:id/claims` | فهرست و ثبت ادعاهای قابل بررسی |
