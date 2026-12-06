@@ -127,14 +127,28 @@ async function api(req, env) {
     const count = await env.DB.prepare("SELECT COUNT(*) count FROM user_roles WHERE role_id = 'role-admin'").first();
     if (Number(count.count) > 0) return json({ error: "مدیر اولیه قبلاً ایجاد شده است." }, 409);
     if (!env.AUTH_SECRET || env.AUTH_SECRET.length < 32) return json({ error: "کلید احراز هویت باید حداقل ۳۲ نویسه باشد." }, 503);
-    const b = await bodyOf(req), name = text(b.display_name, 120), email = text(b.email, 254).toLowerCase(), password = typeof b.password === "string" ? b.password : "";
-    if (!name || !emailOK(email) || password.length < 12) return json({ error: "نام، ایمیل معتبر و گذرواژه حداقل ۱۲ نویسه‌ای لازم است." }, 400);
-    const userId = uid();
-    await env.DB.prepare("INSERT INTO users (id,display_name,email,password_hash,status) VALUES (?,?,?,?,'active')").bind(userId, name, email, await passwordHash(password)).run();
-    await env.DB.prepare("INSERT INTO user_roles (user_id,role_id) VALUES (?,'role-admin')").bind(userId).run();
-    await audit(env.DB, userId, "bootstrap_admin_created", "user", userId);
-    const a = { id: userId, display_name: name, email, roles: ["admin"] };
-    return json({ ok: true, user: a, token: await issue(a, env) }, 201);
+
+    let stage = "read_request";
+    try {
+      const b = await bodyOf(req), name = text(b.display_name, 120), email = text(b.email, 254).toLowerCase(), password = typeof b.password === "string" ? b.password : "";
+      if (!name || !emailOK(email) || password.length < 12) return json({ error: "نام، ایمیل معتبر و گذرواژه حداقل ۱۲ نویسه‌ای لازم است." }, 400);
+      stage = "hash_password";
+      const hash = await passwordHash(password);
+      const userId = uid();
+      stage = "insert_user";
+      await env.DB.prepare("INSERT INTO users (id,display_name,email,password_hash,status) VALUES (?,?,?,?,'active')").bind(userId, name, email, hash).run();
+      stage = "assign_admin_role";
+      await env.DB.prepare("INSERT INTO user_roles (user_id,role_id) VALUES (?,'role-admin')").bind(userId).run();
+      stage = "write_audit";
+      await audit(env.DB, userId, "bootstrap_admin_created", "user", userId);
+      const a = { id: userId, display_name: name, email, roles: ["admin"] };
+      stage = "issue_session";
+      const sessionToken = await issue(a, env);
+      return json({ ok: true, user: a, token: sessionToken }, 201);
+    } catch (e) {
+      console.error("bootstrap failed", { stage, error: String(e && e.message || "unknown").slice(0, 180) });
+      return json({ error: "راه‌اندازی مدیر در مرحله «" + stage + "» ناموفق بود. لطفاً گزارش این مرحله را ارسال کنید.", code: "BOOTSTRAP_FAILED", stage }, 500);
+    }
   }
   if (path === "/api/auth/login" && method === "POST") {
     if (!env.AUTH_SECRET || env.AUTH_SECRET.length < 32) return json({ error: "کلید احراز هویت تنظیم نشده است." }, 503);
