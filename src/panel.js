@@ -177,7 +177,30 @@ function function organizationView(box){
 }
 
 function finalApprovalView(box){
- var list=h("div",{}),notice=h("p",{class:"mut"},["در این بخش فقط مطالبی نمایش داده می‌شوند که دبیر دپارتمان برای تصمیم نهایی ارسال کرده است. انتشار عمومی فقط پس از اقدام شما انجام می‌شود."]);
+ var list=h("div",{}),notice=h("p",{class:"mut"},["مطالبی که بررسی دپارتمان را گذرانده‌اند در این بخش برای تصمیم نهایی نمایش داده می‌شوند."]);
+ function addDetails(card,a){
+  api("/api/articles/"+encodeURIComponent(a.id)+"/sources").then(function(d){
+   var refs=d.sources||[],section=h("div",{class:"card"},[h("strong",{},["منابع ثبت‌شده"])]);
+   if(!refs.length)section.appendChild(h("p",{class:"mut"},["برای این مطلب منبعی پیوند نشده است."]));
+   refs.forEach(function(x){section.appendChild(h("div",{},[h("strong",{},[x.title]),x.source_type?h("span",{class:"tag"},[x.source_type]):null,x.url?h("a",{href:x.url,target:"_blank",rel:"noopener"},["مشاهده منبع"]):null,x.note?h("p",{class:"mut"},[x.note]):null]))});
+   card.insertBefore(section,card.lastChild);
+  }).catch(function(){});
+  api("/api/articles/"+encodeURIComponent(a.id)+"/claims").then(function(d){
+   var claims=d.claims||[],section=h("div",{class:"card"},[h("strong",{},["ادعاها و راستی‌آزمایی"])]);
+   if(!claims.length)section.appendChild(h("p",{class:"mut"},["برای این مطلب ادعای مستقلی در بخش راستی‌آزمایی ثبت نشده است."]));
+   var labels={unverified:"بررسی‌نشده",verified:"تأییدشده",false:"نادرست",misleading:"گمراه‌کننده",unverifiable:"غیرقابل‌احراز"};
+   claims.forEach(function(c){
+    var item=h("div",{class:"card"},[h("strong",{},[c.claim_text]),h("span",{class:"tag"},[labels[c.status]||c.status]),c.assessment?h("p",{},[c.assessment]):null]);
+    api("/api/claims/"+encodeURIComponent(c.id)).then(function(detail){
+     (detail.evidence||[]).forEach(function(e){
+      item.appendChild(h("div",{},[h("strong",{},[e.evidence_title]),h("span",{class:"tag"},[{supports:"مؤید",contradicts:"مخالف",context:"زمینه"}[e.relation]||e.relation]),e.evidence_url?h("a",{href:e.evidence_url,target:"_blank",rel:"noopener"},["مشاهده مستند"]):null,e.excerpt?h("p",{class:"mut"},[e.excerpt]):null]));
+     });
+    }).catch(function(){});
+    section.appendChild(item);
+   });
+   card.insertBefore(section,card.lastChild);
+  }).catch(function(){});
+ }
  function load(){
   list.textContent="در حال دریافت مطالب آماده تأیید…";
   api("/api/articles?limit=100&status=approved").then(function(d){
@@ -192,7 +215,6 @@ function finalApprovalView(box){
      h("strong",{},["متن کامل"]),
      h("div",{style:"white-space:pre-wrap;max-height:360px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:12px;background:var(--surface2)"},[a.body||"متن مطلب خالی است."]),
      h("div",{class:"row"},[
-      h("a",{href:"/news/"+encodeURIComponent(a.slug),target:"_blank",rel:"noopener"},["پیش‌نمایش مطلب"]),
       h("button",{class:"btn",type:"button",onclick:function(){
        if(!confirm("این مطلب منتشر و در سایت و کانال‌های متصل توزیع شود؟"))return;
        var btn=this;btn.disabled=true;
@@ -210,13 +232,17 @@ function finalApprovalView(box){
       }},["رد مطلب"])
      ])
     ]);
-    api("/api/articles/"+encodeURIComponent(a.id)+"/sources").then(function(s){
-     var refs=s.sources||[],section=h("div",{class:"card"},[h("strong",{},["منابع ثبت‌شده"])]);
-     if(!refs.length)section.appendChild(h("p",{class:"mut"},["برای این مطلب منبع مستقلی در سامانه پیوند نشده است."]));
-     refs.forEach(function(x){section.appendChild(h("div",{},[x.title,x.url?h("a",{href:x.url,target:"_blank",rel:"noopener"},[" — مشاهده منبع"]):""]))});
-     card.insertBefore(section,card.lastChild);
-    }).catch(function(){});
+    var imageMatches=Array.from(String(a.body||"").matchAll(/<img\b[^>]*>/gi));
+    var imageSection=h("div",{class:"card"},[h("strong",{},["تصاویر درج‌شده در متن"])]);
+    if(!imageMatches.length)imageSection.appendChild(h("p",{class:"mut"},["تصویری در متن مطلب شناسایی نشد."]));
+    imageMatches.forEach(function(match){
+     var tag=match[0],src=(tag.match(/\bsrc\s*=\s*["']([^"']+)["']/i)||[])[1],alt=(tag.match(/\balt\s*=\s*["']([^"']*)["']/i)||[])[1]||"بدون متن جایگزین";
+     if(src&&/^https:\/\//i.test(src))imageSection.appendChild(h("div",{class:"card"},[h("img",{src:src,alt:alt,loading:"lazy",style:"display:block;max-width:100%;max-height:240px;object-fit:contain;border-radius:10px"}),h("span",{class:"mut"},[alt])]));
+     else imageSection.appendChild(h("p",{class:"mut"},["نشانی تصویر معتبر یا قابل نمایش نیست."]));
+    });
+    card.appendChild(imageSection);
     list.appendChild(card);
+    addDetails(card,a);
    });
   }).catch(fail)
  }
