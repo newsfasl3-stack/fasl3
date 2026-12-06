@@ -230,13 +230,13 @@ function radarView(box){
      actions.push(h("button",{class:"btn",type:"button",onclick:function(){api("/api/radar/items/"+encodeURIComponent(x.id)+"/promote","POST",{}).then(function(){toast("سوژه به فهرست تحریریه منتقل شد.");load()}).catch(fail)}},["انتقال به سوژه‌ها"]));
      actions.push(h("button",{class:"btn ghost",type:"button",onclick:function(){api("/api/radar/items/"+encodeURIComponent(x.id)+"/dismiss","POST",{}).then(load).catch(fail)}},["نامناسب"]));
     }else actions.push(h("span",{class:"tag"},[x.status==="promoted"?"وارد سوژه‌ها شد":"رد شده"]));
-    items.appendChild(h("article",{class:"card"},[h("div",{class:"row"},[h("strong",{},[x.title]),h("span",{class:"tag"},[x.source_title||"منبع"])]),x.summary?h("p",{},[x.summary.slice(0,420)]):null,h("div",{class:"meta"},[x.desk_title||"بدون میز",x.published_at?fdate(x.published_at):fdate(x.discovered_at)]),h("a",{href:x.item_url,target:"_blank",rel:"noopener"},["مشاهده مطلب اصلی"]),h("div",{class:"row"},actions)]));
+    items.appendChild(h("article",{class:"card"},[h("div",{class:"row"},[h("strong",{},[x.title]),h("span",{class:"tag"},[x.source_title||"منبع"]),x.ai_score!==null&&x.ai_score!==undefined?h("span",{class:"tag"},["اولویت هوش مصنوعی: "+fa(x.ai_score)+"/۱۰۰"]):null]),x.ai_summary?h("p",{},[h("strong",{},["خلاصه پیشنهادی: "]),x.ai_summary]):(x.summary?h("p",{},[x.summary.slice(0,420)]):null),x.ai_reason?h("p",{class:"mut"},["دلیل اولویت: "+x.ai_reason]):null,h("div",{class:"meta"},[x.desk_title||"بدون میز",x.published_at?fdate(x.published_at):fdate(x.discovered_at),x.ai_model?"مدل: "+x.ai_model:""]),h("a",{href:x.item_url,target:"_blank",rel:"noopener"},["مشاهده مطلب اصلی"]),h("div",{class:"row"},actions)]));
    });
    if(!(r[1].items||[]).length)items.appendChild(h("p",{class:"mut"},["هنوز سوژه‌ای از منابع رصدشده دریافت نشده است."]));
   }).catch(fail)
  }
  form.addEventListener("submit",function(e){e.preventDefault();api("/api/radar/sources","POST",{title:title.value,feed_url:url.value,desk_id:desk.value}).then(function(){title.value="";url.value="";toast("منبع به رادار افزوده شد.");load()}).catch(fail)});
- run.addEventListener("click",function(){run.disabled=true;run.textContent="در حال بررسی منابع…";api("/api/radar/run","POST",{}).then(function(d){toast("بررسی تمام شد؛ "+fa(d.added)+" مورد تازه پیدا شد.");load()}).catch(fail).finally(function(){run.disabled=false;run.textContent="اکنون منابع را بررسی کن"})});
+ run.addEventListener("click",function(){run.disabled=true;run.textContent="در حال بررسی منابع…";api("/api/radar/run","POST",{}).then(function(d){toast("بررسی تمام شد؛ "+fa(d.added)+" مورد تازه پیدا شد."+(d.ai&&d.ai.enabled?"؛ "+fa(d.ai.scored)+" مورد با هوش مصنوعی ارزیابی شد.":"؛ امتیازدهی هوش مصنوعی هنوز پیکربندی نشده است."));load()}).catch(fail).finally(function(){run.disabled=false;run.textContent="اکنون منابع را بررسی کن"})});
  box.appendChild(form);box.appendChild(h("div",{class:"bar"},[run]));box.appendChild(h("h2",{},["منابع رصد"]));box.appendChild(sources);box.appendChild(h("h2",{},["سوژه‌های کشف‌شده"]));box.appendChild(items);load();
 }
 
