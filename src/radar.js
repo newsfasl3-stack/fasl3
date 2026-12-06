@@ -246,6 +246,19 @@ export async function radarFetch(request,env){
   return json({channels:r.results||[],configured:Boolean(env.TELEGRAM_BOT_TOKEN)});
  }
 
+ if(path==="/api/radar/telegram-diagnostics"&&method==="GET"){
+  if(!canManage(actor))return json({error:"فقط مدیران تحریریه به گزارش اتصال دسترسی دارند."},403);
+  if(!env.TELEGRAM_BOT_TOKEN)return json({error:"توکن ربات در تنظیمات محرمانه سرور ثبت نشده است."},409);
+  let me=null,hook=null,apiError=null;
+  try{
+   const [mr,hr]=await Promise.all([tgCall(env,"getMe",{}),tgCall(env,"getWebhookInfo",{})]);
+   me={username:mr.result?.username||null,first_name:mr.result?.first_name||null};
+   const h=hr.result||{};
+   hook={url:h.url||"",has_custom_certificate:!!h.has_custom_certificate,pending_update_count:Number(h.pending_update_count||0),last_error_date:h.last_error_date||null,last_error_message:clean(h.last_error_message,240)||null,allowed_updates:h.allowed_updates||[]};
+  }catch(e){apiError=clean(e.message,240);}
+  const count=await env.DB.prepare("SELECT COUNT(*) count FROM telegram_discovered_chats").first();
+  return json({ok:!apiError,bot:me,webhook:hook,stored_groups:Number(count?.count||0),api_error:apiError});
+ }
  if(path==="/api/radar/telegram-discover"&&method==="GET"){if(!canManage(actor))return json({error:"فقط مدیران تحریریه می‌توانند گروه‌ها را شناسایی کنند."},403);if(!env.TELEGRAM_BOT_TOKEN)return json({error:"توکن ربات در تنظیمات محرمانه سرور ثبت نشده است."},409);try{await tgCall(env,"setWebhook",{url:"https://dlf.ir/api/telegram/webhook",secret_token:await tgSecret(env),allowed_updates:["message","channel_post","callback_query","my_chat_member"],drop_pending_updates:false});}catch(e){return json({error:"اتصال وب‌هوک تلگرام برقرار نیست: "+clean(e.message,180)},502);}const rows=await env.DB.prepare("SELECT chat_id id,title,chat_type type,username FROM telegram_discovered_chats ORDER BY last_seen_at DESC LIMIT 50").all();return json({ok:true,chats:rows.results||[],hint:rows.results?.length?null:"ربات هنوز رویدادی از هیچ گروهی دریافت نکرده است. پس از این مرحله، در هر گروه دستور /start@fasl3_bot را ارسال کنید."});}
  const telegramTest=path.match(/^\/api\/radar\/telegram-channels\/([^/]+)\/test$/);
  if(telegramTest&&method==="POST"){
