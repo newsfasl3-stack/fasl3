@@ -240,6 +240,24 @@ function radarView(box){
  box.appendChild(form);box.appendChild(h("div",{class:"bar"},[run]));box.appendChild(h("h2",{},["منابع رصد"]));box.appendChild(sources);box.appendChild(h("h2",{},["سوژه‌های کشف‌شده"]));box.appendChild(items);load();
 }
 
+function telegramView(box){
+ var desk=deskSel("انتخاب میز خبری"),chat=inp("text","شناسه عددی گروه یا @نام‌کانال"),list=h("div",{});
+ var form=h("form",{class:"card"},[h("strong",{},["اتصال گروه تلگرام به میز خبری"]),field("میز خبری",desk),field("شناسه گروه یا کانال",chat),h("p",{class:"mut"},["ربات باید عضو گروه باشد و اجازه ارسال پیام داشته باشد. توکن ربات فقط در تنظیمات محرمانه Cloudflare ثبت می‌شود."]),h("button",{class:"btn",type:"submit"},["ذخیره مقصد"])]);
+ function load(){
+  list.textContent="در حال دریافت مقصدهای تلگرام…";
+  api("/api/radar/telegram-channels").then(function(d){
+   list.textContent="";
+   list.appendChild(h("p",{class:"mut"},[d.configured?"توکن ربات در سرور تنظیم شده است.":"توکن ربات هنوز در تنظیمات Cloudflare ثبت نشده است. ارسال پیام تا زمان ثبت توکن فعال نمی‌شود."]));
+   (d.channels||[]).forEach(function(x){
+    list.appendChild(h("div",{class:"card"},[h("div",{class:"row"},[h("strong",{},[x.desk_title]),h("span",{class:"tag"},[x.is_active?"فعال":"متوقف"])]),h("div",{class:"meta"},[x.chat_id]),h("button",{class:"btn ghost",type:"button",onclick:function(){api("/api/radar/telegram-channels/"+encodeURIComponent(x.id),"PATCH",{is_active:!x.is_active}).then(load).catch(fail)}},[x.is_active?"توقف ارسال":"فعال‌سازی ارسال"])]));
+   });
+   if(!(d.channels||[]).length)list.appendChild(h("p",{class:"mut"},["هنوز مقصد تلگرامی ثبت نشده است."]));
+  }).catch(fail)
+ }
+ form.addEventListener("submit",function(e){e.preventDefault();api("/api/radar/telegram-channels","POST",{desk_id:desk.value,chat_id:chat.value}).then(function(){chat.value="";toast("مقصد تلگرامی ذخیره شد.");load()}).catch(fail)});
+ box.appendChild(form);box.appendChild(h("h2",{},["مقصدهای فعال تلگرام"]));box.appendChild(list);load();
+}
+
 function factCheckView(box){
  var list=h("div",{}),workspace=h("div",{});
  var reviewer=has(["admin","media_manager","chief_editor","desk_editor","fact_checker"]);
@@ -311,14 +329,14 @@ function accountView(box){
 }
 
 function appView(){
- var tabs=[["dashboard","نمای کلی"],["ideas","سوژه‌ها"],["radar","رادار"],["articles","مطالب"],["factcheck","راستی‌آزمایی"],["assignments","مأموریت‌ها"],["sources","منابع"],["desks","میزها"],["account","حساب کاربری"]];
+ var tabs=[["dashboard","نمای کلی"],["ideas","سوژه‌ها"],["radar","رادار"],["articles","مطالب"],["factcheck","راستی‌آزمایی"],["telegram","تلگرام"],["assignments","مأموریت‌ها"],["sources","منابع"],["desks","میزها"],["account","حساب کاربری"]];
  if(has(["admin","media_manager"]))tabs.push(["users","کاربران"]);
  if(!tabs.some(function(t){return t[0]===S.tab}))S.tab="dashboard";
  var main=h("main",{});
  root.appendChild(h("header",{},[h("div",{},[h("h1",{},["پنل تحریریه فصل سوم"]),h("span",{class:"mut"},[S.user.display_name])]),h("button",{class:"btn ghost",type:"button",onclick:logout},["خروج"])]));
  root.appendChild(main);
  root.appendChild(h("nav",{},tabs.map(function(t){return h("button",{class:S.tab===t[0]?"on":"",type:"button",onclick:function(){S.tab=t[0];render()}},[t[1]])})));
- loadDesks().then(function(){if(S.tab==="dashboard")dashboardView(main);else if(S.tab==="ideas")ideasView(main);else if(S.tab==="radar")radarView(main);else if(S.tab==="articles")articlesView(main);else if(S.tab==="factcheck")factCheckView(main);else if(S.tab==="assignments")assignmentsView(main);else if(S.tab==="sources")sourcesView(main);else if(S.tab==="desks")desksView(main);else if(S.tab==="account")accountView(main);else usersView(main)}).catch(fail)}
+ loadDesks().then(function(){if(S.tab==="dashboard")dashboardView(main);else if(S.tab==="ideas")ideasView(main);else if(S.tab==="radar")radarView(main);else if(S.tab==="articles")articlesView(main);else if(S.tab==="factcheck")factCheckView(main);else if(S.tab==="telegram")telegramView(main);else if(S.tab==="assignments")assignmentsView(main);else if(S.tab==="sources")sourcesView(main);else if(S.tab==="desks")desksView(main);else if(S.tab==="account")accountView(main);else usersView(main)}).catch(fail)}
 
 function render(){root.textContent="";if(S.user)appView();else authView()}
 
