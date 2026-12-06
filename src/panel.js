@@ -171,12 +171,16 @@ function sourcesView(box){
 }
 function assignmentsView(box){
  var user=h("select",{}),story=h("select",{}),desk=deskSel("بدون میز"),brief=h("textarea",{rows:"4",placeholder:"شرح مأموریت و خروجی مورد انتظار"}),due=inp("date","");
+ var canAssign=has(["admin","media_manager","chief_editor","desk_editor"]);
  var form=h("form",{class:"card"},[h("strong",{},["ارجاع مأموریت"]),field("خبرنگار",user),field("سوژه مرتبط",story),field("میز",desk),field("شرح مأموریت",brief),field("مهلت",due),h("button",{class:"btn",type:"submit"},["ثبت مأموریت"])]);
  var list=h("div",{});
  function load(){api("/api/assignments?limit=100").then(function(d){list.textContent="";(d.assignments||[]).forEach(function(a){var st=h("select",{},[["assigned","ارجاع‌شده"],["accepted","پذیرفته‌شده"],["in_progress","در حال انجام"],["submitted","تحویل‌شده"],["revision_requested","نیازمند اصلاح"],["completed","تکمیل‌شده"],["cancelled","لغوشده"]].map(function(x){return h("option",{value:x[0]},[x[1]])}));st.value=a.status;st.addEventListener("change",function(){api("/api/assignments/"+encodeURIComponent(a.id),"PATCH",{status:st.value}).then(function(){toast("وضعیت مأموریت به‌روز شد.")}).catch(fail)});list.appendChild(h("div",{class:"card"},[h("strong",{},[a.story_title||"مأموریت تحریریه"]),h("p",{},[a.brief]),h("div",{class:"meta"},[a.assignee_name||a.assigned_to,a.desk_title||"بدون میز",a.due_at||"بدون مهلت"]),st]))})}).catch(fail)}
- Promise.all([api("/api/users?limit=100"),api("/api/story-ideas?limit=100")]).then(function(r){user.appendChild(h("option",{value:""},["انتخاب خبرنگار"]));(r[0].users||[]).forEach(function(x){user.appendChild(h("option",{value:x.id},[x.display_name+" — "+x.email]))});story.appendChild(h("option",{value:""},["بدون سوژه مرتبط"]));(r[1].story_ideas||[]).forEach(function(x){story.appendChild(h("option",{value:x.id},[x.title]))});}).catch(fail);
- form.addEventListener("submit",function(e){e.preventDefault();api("/api/assignments","POST",{assigned_to:user.value,story_idea_id:story.value,desk_id:desk.value,brief:brief.value,due_at:due.value}).then(function(){toast("مأموریت ثبت شد.");brief.value="";load()}).catch(fail)});
- box.appendChild(form);box.appendChild(list);load()
+ if(canAssign){
+  Promise.all([api("/api/users?limit=100"),api("/api/story-ideas?limit=100")]).then(function(r){user.appendChild(h("option",{value:""},["انتخاب خبرنگار"]));(r[0].users||[]).forEach(function(x){user.appendChild(h("option",{value:x.id},[x.display_name+" — "+x.email]))});story.appendChild(h("option",{value:""},["بدون سوژه مرتبط"]));(r[1].story_ideas||[]).forEach(function(x){story.appendChild(h("option",{value:x.id},[x.title]))});}).catch(fail);
+  form.addEventListener("submit",function(e){e.preventDefault();api("/api/assignments","POST",{assigned_to:user.value,story_idea_id:story.value,desk_id:desk.value,brief:brief.value,due_at:due.value}).then(function(){toast("مأموریت ثبت شد.");brief.value="";load()}).catch(fail)});
+  box.appendChild(form);
+ }
+ box.appendChild(list);load()
 }
 
 
