@@ -7,3 +7,11 @@ workers_dev = true
 binding = "DB"
 database_name = "fasl3-db"
 database_id = "f12d2de7-afa0-4133-9844-b2976aed4b07"
+
+[[routes]]
+pattern = "dlf.ir"
+custom_domain = true
+
+[[routes]]
+pattern = "www.dlf.ir"
+custom_domain = true
