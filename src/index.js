@@ -230,12 +230,14 @@ async function api(req, env) {
       env.DB.prepare("SELECT COUNT(*) count FROM articles WHERE status IN ('fact_check','editing','seo_review','approved')").first(),
       env.DB.prepare("SELECT COUNT(*) count FROM story_ideas WHERE status IN ('new','reviewing')").first(),
       env.DB.prepare("SELECT COUNT(*) count FROM radar_items WHERE status='new'").first(),
-      env.DB.prepare("SELECT COUNT(*) count FROM assignments WHERE assigned_to=? AND status IN ('assigned','accepted','in_progress','submitted','revision_requested')").bind(actor.id).first()
+      env.DB.prepare("SELECT COUNT(*) count FROM assignments WHERE assigned_to=? AND status IN ('assigned','accepted','in_progress','submitted','revision_requested')").bind(actor.id).first(),
+      env.DB.prepare("SELECT d.id,d.title,COUNT(a.id) article_count FROM desks d LEFT JOIN articles a ON a.desk_id=d.id GROUP BY d.id,d.title ORDER BY d.title").all()
     ]);
     return json({ summary: {
       published: Number(published.count || 0), drafts: Number(drafts.count || 0),
       in_review: Number(review.count || 0), open_ideas: Number(ideas.count || 0),
-      radar_new: Number(radar.count || 0), my_assignments: Number(assignments.count || 0)
+      radar_new: Number(radar.count || 0), my_assignments: Number(assignments.count || 0),
+      by_desk: (await env.DB.prepare("SELECT d.id,d.title,COUNT(a.id) article_count FROM desks d LEFT JOIN articles a ON a.desk_id=d.id GROUP BY d.id,d.title ORDER BY d.title").all()).results || []
     }});
   }
   if (path === "/api/auth/change-password" && method === "POST") {
