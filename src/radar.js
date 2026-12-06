@@ -188,7 +188,9 @@ export async function telegramWebhook(request,env){
  if(!env.TELEGRAM_BOT_TOKEN||!env.AUTH_SECRET||request.headers.get("X-Telegram-Bot-Api-Secret-Token")!==await tgSecret(env))return json({ok:false},403);
  let u;try{u=await request.json()}catch{return json({ok:false},400)}
  try{
-  const m=u.message||u.channel_post;
+  const memberUpdate=u.my_chat_member;
+  const joined=memberUpdate&&memberUpdate.chat&&["member","administrator"].includes(memberUpdate.new_chat_member?.status);
+  const m=u.message||u.channel_post||(joined?{chat:memberUpdate.chat}:null);
   if(m&&m.chat){
    const ch=m.chat,cid=String(ch.id);
    if(["group","supergroup","channel"].includes(ch.type)){
