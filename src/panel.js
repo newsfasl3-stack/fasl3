@@ -138,7 +138,7 @@ function usersView(box){
 
 
 function function organizationView(box){
- var units=h("div",{}),members=h("div",{}),groups=h("div",{}),unit=h("select",{}),user=h("select",{}),role=h("select",{}),chat=h("select",{}),purpose=h("select",{},["coordination","editorial","announcements","finance","research","provincial","multimedia","oversight"].map(function(x){return h("option",{value:x},[x])})),note=inp("text","توضیح انتصاب"),can=has(["admin","media_manager","chief_editor"]);
+ var units=h("div",{}),members=h("div",{}),groups=h("div",{}),unit=h("select",{}),user=h("select",{}),role=h("select",{}),chat=h("select",{}),purpose=h("select",{},[["coordination","هماهنگی اجرایی"],["editorial","اتاق خبر و تحریریه"],["announcements","اطلاع‌رسانی"],["publication","انتشار عمومی خبر"],["finance","امور مالی و پشتیبانی"],["research","پژوهش و ارزیابی"],["provincial","شبکه استانی"],["multimedia","چندرسانه‌ای"],["oversight","نظارت و بازرسی"]].map(function(x){return h("option",{value:x[0]},[x[1]])})),note=inp("text","توضیح انتصاب"),can=has(["admin","media_manager","chief_editor"]);
  function opts(s,a,label){s.textContent="";s.appendChild(h("option",{value:""},[label]));a.forEach(function(x){s.appendChild(h("option",{value:x.id},[x.title||x.display_name]))})}
  function load(){Promise.all([api("/api/radar/organization"),api("/api/radar/organization-members"),api("/api/radar/organization-telegram-groups"),api("/api/users"),api("/api/roles"),api("/api/radar/telegram-discover")]).then(function(r){
  var us=r[0].units||[],ms=r[1].members||[],gs=r[2].groups||[];
