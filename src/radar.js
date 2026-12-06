@@ -265,7 +265,7 @@ export async function radarFetch(request,env){
   await env.DB.prepare("INSERT OR IGNORE INTO user_roles(user_id,role_id) VALUES(?,?)").bind(user,roleRow.id).run();
   return json({ok:true});
  }
- const orgMemberMatch=path.match(/^\\/api\\/radar\\/organization-members\\/([^/]+)$/);
+ const orgMemberMatch=path.match(/^\/api\/radar\/organization-members\/([^/]+)$/);
  if(orgMemberMatch&&method==="DELETE"){
   if(!actor.roles.some(x=>["admin","media_manager","chief_editor"].includes(x)))return json({error:"اجازه حذف انتصاب را ندارید."},403);
   const id=decodeURIComponent(orgMemberMatch[1]);
@@ -289,7 +289,7 @@ export async function radarFetch(request,env){
   await env.DB.prepare("INSERT INTO org_unit_telegram_groups(id,org_unit_id,chat_id,chat_title,group_purpose,created_by) VALUES(?,?,?,?,?,?) ON CONFLICT(org_unit_id,chat_id) DO UPDATE SET chat_title=excluded.chat_title,group_purpose=excluded.group_purpose,is_active=1,updated_at=?").bind(id,unit,chat,found.title,purpose,actor.id,stamp()).run();
   return json({ok:true,chat_title:found.title});
  }
- const orgTelegramMatch=path.match(/^\\/api\\/radar\\/organization-telegram-groups\\/([^/]+)$/);
+ const orgTelegramMatch=path.match(/^\/api\/radar\/organization-telegram-groups\/([^/]+)$/);
  if(orgTelegramMatch&&method==="PATCH"){
   if(!actor.roles.some(x=>["admin","media_manager","chief_editor"].includes(x)))return json({error:"اجازه تغییر گروه سازمانی را ندارید."},403);
   const id=decodeURIComponent(orgTelegramMatch[1]),b=await request.json(),active=b.is_active===true||b.is_active===1?1:(b.is_active===false||b.is_active===0?0:-1);
