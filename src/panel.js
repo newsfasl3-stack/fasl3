@@ -240,6 +240,69 @@ function radarView(box){
  box.appendChild(form);box.appendChild(h("div",{class:"bar"},[run]));box.appendChild(h("h2",{},["منابع رصد"]));box.appendChild(sources);box.appendChild(h("h2",{},["سوژه‌های کشف‌شده"]));box.appendChild(items);load();
 }
 
+function factCheckView(box){
+ var list=h("div",{}),workspace=h("div",{});
+ var reviewer=has(["admin","media_manager","chief_editor","desk_editor","fact_checker"]);
+ function openArticle(a){
+  workspace.textContent="";
+  workspace.appendChild(h("h2",{},["راستی‌آزمایی: "+a.title]));
+  var claimText=h("textarea",{rows:"3",placeholder:"ادعای مشخص و قابل بررسی را دقیق بنویسید"});
+  var addClaim=h("form",{class:"card"},[h("strong",{},["ثبت ادعای قابل بررسی"]),field("متن ادعا",claimText),h("button",{class:"btn",type:"submit"},["افزودن ادعا"])]);
+  addClaim.addEventListener("submit",function(e){e.preventDefault();api("/api/articles/"+encodeURIComponent(a.id)+"/claims","POST",{claim_text:claimText.value}).then(function(){claimText.value="";toast("ادعا ثبت شد.");loadClaims()}).catch(fail)});
+  workspace.appendChild(addClaim);
+  var claimsBox=h("div",{});
+  workspace.appendChild(claimsBox);
+  function loadClaims(){
+   claimsBox.textContent="در حال بارگذاری ادعاها…";
+   api("/api/articles/"+encodeURIComponent(a.id)+"/claims").then(function(d){
+    claimsBox.textContent="";
+    var claims=d.claims||[];
+    if(!claims.length){claimsBox.appendChild(h("p",{class:"mut"},["هنوز ادعایی برای این مطلب ثبت نشده است."]));return}
+    claims.forEach(function(claim){
+     var status=h("select",{},[["unverified","بررسی‌نشده"],["verified","تأییدشده"],["false","نادرست"],["misleading","گمراه‌کننده"],["unverifiable","غیرقابل احراز"]].map(function(x){return h("option",{value:x[0]},[x[1]])}));
+     status.value=claim.status;
+     var assessment=h("textarea",{rows:"2",placeholder:"مبنای نتیجه، تعارض‌ها و محدودیت‌های بررسی"});
+     assessment.value=claim.assessment||"";
+     var resultForm=h("form",{class:"card"},[h("strong",{},[claim.claim_text]),h("div",{class:"meta"},["ثبت‌کننده: "+(claim.creator_name||"نامشخص"),claim.checker_name?"بررسی‌کننده: "+claim.checker_name:"بدون تأیید نهایی"]),field("نتیجه",status),field("شرح و مستند نتیجه",assessment)]);
+     if(reviewer){
+      resultForm.appendChild(h("button",{class:"btn",type:"submit"},["ثبت نتیجه راستی‌آزمایی"]));
+      resultForm.addEventListener("submit",function(e){e.preventDefault();api("/api/claims/"+encodeURIComponent(claim.id),"PATCH",{status:status.value,assessment:assessment.value}).then(function(){toast("نتیجه راستی‌آزمایی ثبت شد.");loadClaims()}).catch(fail)});
+     }else{
+      status.disabled=true;assessment.disabled=true;
+     }
+     var evidenceBox=h("div",{});
+     var evidenceFormTitle=inp("text","عنوان سند یا منبع"),evidenceUrl=inp("url","نشانی سند (اختیاری)"),excerpt=h("textarea",{rows:"2",placeholder:"بخش مرتبط یا خلاصه مستند"}),relation=h("select",{},[["supports","مؤید ادعا"],["contradicts","مخالف ادعا"],["context","زمینه و توضیح"]].map(function(x){return h("option",{value:x[0]},[x[1]])}));
+     var evidenceForm=h("form",{class:"card"},[h("strong",{},["افزودن مستند"]),field("عنوان",evidenceFormTitle),field("نشانی",evidenceUrl),field("ارتباط با ادعا",relation),field("گزیده یا توضیح",excerpt),h("button",{class:"btn ghost",type:"submit"},["ثبت مستند"])]);
+     evidenceForm.addEventListener("submit",function(e){e.preventDefault();api("/api/claims/"+encodeURIComponent(claim.id)+"/evidence","POST",{evidence_title:evidenceFormTitle.value,evidence_url:evidenceUrl.value,excerpt:excerpt.value,relation:relation.value}).then(function(){toast("مستند ثبت شد.");loadEvidence()}).catch(fail)});
+     function loadEvidence(){
+      evidenceBox.textContent="در حال دریافت مستندات…";
+      api("/api/claims/"+encodeURIComponent(claim.id)).then(function(d){
+       evidenceBox.textContent="";
+       var ev=d.evidence||[];
+       if(!ev.length)evidenceBox.appendChild(h("p",{class:"mut"},["برای این ادعا هنوز مستندی ثبت نشده است."]));
+       ev.forEach(function(x){evidenceBox.appendChild(h("div",{class:"meta"},[h("strong",{},[x.evidence_title]),x.relation==="supports"?"مؤید":x.relation==="contradicts"?"مخالف":"زمینه",x.evidence_url?h("a",{href:x.evidence_url,target:"_blank",rel:"noopener"},["مشاهده سند"]):"",x.excerpt||""]))});
+      }).catch(fail)
+     }
+     resultForm.appendChild(evidenceForm);resultForm.appendChild(evidenceBox);
+     claimsBox.appendChild(resultForm);loadEvidence();
+    });
+   }).catch(fail)
+  }
+  loadClaims();
+ }
+ function loadArticles(){
+  list.textContent="در حال دریافت مطالب در صف راستی‌آزمایی…";
+  api("/api/articles?limit=100&status=fact_check").then(function(d){
+   list.textContent="";
+   var articles=d.articles||[];
+   if(!articles.length)list.appendChild(h("p",{class:"mut"},["مطلبی در صف راستی‌آزمایی این حساب وجود ندارد."]));
+   articles.forEach(function(a){list.appendChild(h("div",{class:"card"},[h("strong",{},[a.title]),h("div",{class:"meta"},[a.desk_title||"بدون میز",a.author_name||""]),h("button",{class:"btn",type:"button",onclick:function(){openArticle(a)}},["بررسی ادعاها و مستندات"])]))});
+  }).catch(fail)
+ }
+ box.appendChild(h("p",{class:"mut"},["هر ادعا باید جداگانه ثبت شود؛ مستندات می‌توانند مؤید، مخالف یا صرفاً توضیح‌دهنده زمینه باشند. نتیجه نهایی فقط با نقش راستی‌آزما یا سردبیر ثبت می‌شود."]));
+ box.appendChild(list);box.appendChild(workspace);loadArticles();
+}
+
 function accountView(box){
  var old=inp("password","گذرواژه فعلی"),next=inp("password","گذرواژه جدید (حداقل ۱۲ نویسه)"),again=inp("password","تکرار گذرواژه جدید");
  var f=h("form",{class:"card"},[h("strong",{},["تغییر گذرواژه"]),field("گذرواژه فعلی",old),field("گذرواژه جدید",next),field("تکرار گذرواژه جدید",again),h("button",{class:"btn",type:"submit"},["ذخیره گذرواژه جدید"])]);
@@ -248,14 +311,14 @@ function accountView(box){
 }
 
 function appView(){
- var tabs=[["dashboard","نمای کلی"],["ideas","سوژه‌ها"],["radar","رادار"],["articles","مطالب"],["assignments","مأموریت‌ها"],["sources","منابع"],["desks","میزها"],["account","حساب کاربری"]];
+ var tabs=[["dashboard","نمای کلی"],["ideas","سوژه‌ها"],["radar","رادار"],["articles","مطالب"],["factcheck","راستی‌آزمایی"],["assignments","مأموریت‌ها"],["sources","منابع"],["desks","میزها"],["account","حساب کاربری"]];
  if(has(["admin","media_manager"]))tabs.push(["users","کاربران"]);
  if(!tabs.some(function(t){return t[0]===S.tab}))S.tab="dashboard";
  var main=h("main",{});
  root.appendChild(h("header",{},[h("div",{},[h("h1",{},["پنل تحریریه فصل سوم"]),h("span",{class:"mut"},[S.user.display_name])]),h("button",{class:"btn ghost",type:"button",onclick:logout},["خروج"])]));
  root.appendChild(main);
  root.appendChild(h("nav",{},tabs.map(function(t){return h("button",{class:S.tab===t[0]?"on":"",type:"button",onclick:function(){S.tab=t[0];render()}},[t[1]])})));
- loadDesks().then(function(){if(S.tab==="dashboard")dashboardView(main);else if(S.tab==="ideas")ideasView(main);else if(S.tab==="radar")radarView(main);else if(S.tab==="articles")articlesView(main);else if(S.tab==="assignments")assignmentsView(main);else if(S.tab==="sources")sourcesView(main);else if(S.tab==="desks")desksView(main);else if(S.tab==="account")accountView(main);else usersView(main)}).catch(fail)}
+ loadDesks().then(function(){if(S.tab==="dashboard")dashboardView(main);else if(S.tab==="ideas")ideasView(main);else if(S.tab==="radar")radarView(main);else if(S.tab==="articles")articlesView(main);else if(S.tab==="factcheck")factCheckView(main);else if(S.tab==="assignments")assignmentsView(main);else if(S.tab==="sources")sourcesView(main);else if(S.tab==="desks")desksView(main);else if(S.tab==="account")accountView(main);else usersView(main)}).catch(fail)}
 
 function render(){root.textContent="";if(S.user)appView();else authView()}
 
