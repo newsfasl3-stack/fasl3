@@ -110,16 +110,17 @@ function ideasView(box){
  box.appendChild(h("div",{class:"bar"},[st,dk,add]));box.appendChild(form);box.appendChild(list);load()}
 
 function desksView(box){
- var can=has(["admin","media_manager","chief_editor"]),list=h("div",{});
+ var can=has(["admin","media_manager","chief_editor"]),list=h("div",{}),counts=[];
  function draw(){list.textContent="";S.desks.forEach(function(d){
-  var b=can?h("button",{class:"btn ghost",type:"button",onclick:function(){api("/api/desks/"+encodeURIComponent(d.id),"PATCH",{is_active:!d.is_active}).then(loadDesks).then(draw).catch(fail)}},[d.is_active?"غیرفعال‌سازی":"فعال‌سازی"]):null;
-  list.appendChild(h("div",{class:"card"},[h("div",{class:"row"},[h("strong",{},[d.title]),h("span",{class:"tag"},[d.is_active?"فعال":"غیرفعال"])]),h("div",{class:"meta"},[d.code]),d.description?h("p",{},[d.description]):null,b]))})}
+  var b=can?h("button",{class:"btn ghost",type:"button",onclick:function(){api("/api/desks/"+encodeURIComponent(d.id),"PATCH",{is_active:!d.is_active}).then(loadDesks).then(function(){api("/api/dashboard/summary").then(function(d){counts=(d.summary||{}).by_desk||[];draw()})}).catch(fail)}},[d.is_active?"غیرفعال‌سازی":"فعال‌سازی"]):null;
+  var count=counts.find(function(x){return x.id===d.id});
+  list.appendChild(h("div",{class:"card"},[h("div",{class:"row"},[h("strong",{},[d.title]),h("span",{class:"tag"},["تعداد مطالب: "+fa(count?count.article_count:0)]),h("span",{class:"tag"},[d.is_active?"فعال":"غیرفعال"])]),h("div",{class:"meta"},[d.code]),d.description?h("p",{},[d.description]):null,b]))})}
  if(can){
   var c=inp("text","کد (لاتین، مثل culture)"),t=inp("text","عنوان میز"),ds=inp("text","توضیح (اختیاری)");
   var f=h("form",{class:"card"},[h("strong",{},["میز جدید"]),field("کد",c),field("عنوان",t),field("توضیح",ds),h("button",{class:"btn",type:"submit"},["افزودن میز"])]);
-  f.addEventListener("submit",function(e){e.preventDefault();api("/api/desks","POST",{code:c.value,title:t.value,description:ds.value}).then(loadDesks).then(function(){c.value="";t.value="";ds.value="";toast("میز افزوده شد.");draw()}).catch(fail)});
+  f.addEventListener("submit",function(e){e.preventDefault();api("/api/desks","POST",{code:c.value,title:t.value,description:ds.value}).then(loadDesks).then(function(){c.value="";t.value="";ds.value="";toast("میز افزوده شد.");api("/api/dashboard/summary").then(function(d){counts=(d.summary||{}).by_desk||[];draw()})}).catch(fail)});
   box.appendChild(f)}
- box.appendChild(list);draw()}
+ api("/api/dashboard/summary").then(function(d){counts=(d.summary||{}).by_desk||[];draw()}).catch(fail);box.appendChild(list)}
 
 function usersView(box){
  var admin=has(["admin"]),list=h("div",{}),formBox=h("div",{});
@@ -303,6 +304,15 @@ function dashboardView(box){
     return h("button",{class:"card",type:"button",style:"text-align:right;cursor:pointer",onclick:function(){S.tab=x[2];render()}},[h("span",{class:"mut"},[x[0]]),h("strong",{style:"font-size:26px"},[fa(x[1]||0)])]);
    }));
    wrap.appendChild(grid);
+   var deskCounts=h("div",{style:"display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px"});
+   deskCounts.appendChild(h("div",{class:"content-head",style:"grid-column:1/-1;margin:8px 0 0"},[h("h2",{},["تعداد مطالب ثبت‌شده در هر دپارتمان"])]));
+   (s.by_desk||[]).forEach(function(d){
+    deskCounts.appendChild(h("div",{class:"card",style:"margin:0"},[
+     h("div",{class:"row"},[h("strong",{},[d.title]),h("span",{class:"tag"},["مجموع مطالب"])]),
+     h("strong",{style:"font-size:25px"},[fa(d.article_count||0)])
+    ]));
+   });
+   wrap.appendChild(deskCounts);
    wrap.appendChild(h("p",{class:"mut"},["آمار به‌صورت زنده از پایگاه داده تحریریه دریافت می‌شود. موارد رادار تا زمان تأیید دبیر، خودکار به خبر یا مطلب منتشرشده تبدیل نمی‌شوند."]));
   }).catch(fail)
  }
