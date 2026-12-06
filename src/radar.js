@@ -172,10 +172,12 @@ async function tgSend(env,chatId,text,markup){
  return tgCall(env,"sendMessage",{chat_id:chatId,text,disable_web_page_preview:true,...(markup?{reply_markup:markup}:{})});
 }
 async function tgMenu(env,chatId){
- return tgSend(env,chatId,"به ربات تحریریه فصل سوم خوش آمدید.",{inline_keyboard:[
-  [{text:"میزهای خبری",callback_data:"menu:desks"},{text:"سوژه‌های تازه",callback_data:"menu:ideas"}],
-  [{text:"وضعیت اتصال",callback_data:"menu:status"},{text:"راهنما",callback_data:"menu:help"}]
- ]});
+ const departments=await env.DB.prepare("SELECT d.code,CASE WHEN o.title LIKE 'دپارتمان %' THEN substr(o.title,10) ELSE o.title END AS title FROM org_units o JOIN desks d ON d.id=o.linked_desk_id WHERE o.unit_type='editorial' AND o.is_active=1 AND d.is_active=1 ORDER BY o.sort_order").all();
+ const rows=(departments.results||[]).map(x=>({text:clean(x.title,60),callback_data:"dept:"+x.code}));
+ const keyboard=[];for(let i=0;i<rows.length;i+=2)keyboard.push(rows.slice(i,i+2));
+ keyboard.push([{text:"سوژه‌های تازه",callback_data:"menu:ideas"},{text:"وضعیت اتصال",callback_data:"menu:status"}]);
+ keyboard.push([{text:"راهنما",callback_data:"menu:help"}]);
+ return tgSend(env,chatId,"به ربات تحریریه فصل سوم خوش آمدید.\nدپارتمان موردنظر را انتخاب کنید:",{inline_keyboard:keyboard});
 }
 export async function setupTelegramBot(env){
  if(!env.TELEGRAM_BOT_TOKEN||!env.AUTH_SECRET)throw new Error("توکن ربات یا کلید امن سرور تنظیم نشده است.");
@@ -203,8 +205,8 @@ export async function telegramWebhook(request,env){
    if(cmd==="/start"||cmd==="/menu")await tgMenu(env,cid);
    else if(cmd==="/help")await tgSend(env,cid,"راهنما: /start منوی اصلی، /desks میزها، /ideas سوژه‌های تازه، /status وضعیت اتصال.");
    else if(cmd==="/desks"){
-    const a=await env.DB.prepare("SELECT title FROM desks WHERE is_active=1 ORDER BY title").all();
-    await tgSend(env,cid,"میزهای خبری فصل سوم:\n"+(a.results||[]).map((x,i)=>(i+1)+". "+x.title).join("\n"));
+    const a=await env.DB.prepare("SELECT CASE WHEN o.title LIKE 'دپارتمان %' THEN substr(o.title,10) ELSE o.title END AS title FROM org_units o JOIN desks d ON d.id=o.linked_desk_id WHERE o.unit_type='editorial' AND o.is_active=1 AND d.is_active=1 ORDER BY o.sort_order").all();
+    await tgSend(env,cid,"دپارتمان‌های فصل سوم:\n"+(a.results||[]).map((x,i)=>(i+1)+". "+x.title).join("\n"));
    }else if(cmd==="/status"){
     const a=await env.DB.prepare("SELECT d.title,ch.is_active FROM desk_telegram_channels ch JOIN desks d ON d.id=ch.desk_id WHERE ch.chat_id=?").bind(cid).first();
     await tgSend(env,cid,a?"اتصال به میز "+a.title+"؛ "+(a.is_active?"فعال":"متوقف")+".":"این گروه هنوز به میز خبری متصل نیست.");
@@ -220,8 +222,9 @@ export async function telegramWebhook(request,env){
   if(u.callback_query){
    const q=u.callback_query,p=clean(q.data,100).split(":"),cid=q.message&&String(q.message.chat.id);
    await tgCall(env,"answerCallbackQuery",{callback_query_id:q.id});
+   if(p[0]==="dept"&&cid&&p[1]){const d=await env.DB.prepare("SELECT d.title,d.code FROM org_units o JOIN desks d ON d.id=o.linked_desk_id WHERE d.code=? AND o.unit_type='editorial' AND o.is_active=1 AND d.is_active=1 LIMIT 1").bind(p[1]).first();if(d)await tgSend(env,cid,d.title+"\nمشاهده خبرها و گزارش‌های این دپارتمان:\nhttps://dlf.ir/desk/"+encodeURIComponent(d.code));}
    if(p[0]==="menu"&&cid){
-    if(p[1]==="desks"){const a=await env.DB.prepare("SELECT title FROM desks WHERE is_active=1 ORDER BY title").all();await tgSend(env,cid,"میزهای خبری:\n"+(a.results||[]).map(x=>x.title).join("\n"));}
+    if(p[1]==="desks"){const a=await env.DB.prepare("SELECT CASE WHEN o.title LIKE 'دپارتمان %' THEN substr(o.title,10) ELSE o.title END AS title FROM org_units o JOIN desks d ON d.id=o.linked_desk_id WHERE o.unit_type='editorial' AND o.is_active=1 AND d.is_active=1 ORDER BY o.sort_order").all();await tgSend(env,cid,"دپارتمان‌های خبری:\n"+(a.results||[]).map(x=>x.title).join("\n"));}
     else if(p[1]==="status"){const a=await env.DB.prepare("SELECT d.title,ch.is_active FROM desk_telegram_channels ch JOIN desks d ON d.id=ch.desk_id WHERE ch.chat_id=?").bind(cid).first();await tgSend(env,cid,a?"اتصال: "+a.title+" — "+(a.is_active?"فعال":"متوقف"):"گروه متصل نیست.");}
     else await tgSend(env,cid,p[1]==="ideas"?"برای سوژه‌های تازه دستور /ideas را در گروه بفرستید.":"دستورات: /start، /desks، /ideas، /status، /help");
    }
