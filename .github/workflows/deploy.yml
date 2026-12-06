@@ -107,5 +107,18 @@ jobs:
             if (!ok) failed = true;
             if (response) await response.body?.cancel();
           }
+          for (const [label, origin, expected] of [
+            ["same-origin CORS", "https://dlf.ir", "https://dlf.ir"],
+            ["foreign-origin CORS", "https://untrusted.example", null]
+          ]) {
+            const response = await fetch("https://dlf.ir/api/auth/login", {
+              method: "OPTIONS",
+              headers: { "Origin": origin, "Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "content-type" }
+            });
+            const actual = response.headers.get("access-control-allow-origin");
+            const ok = actual === expected;
+            console.log(`${ok ? "PASS" : "FAIL"} ${label}: ${actual || "no allow-origin"}`);
+            if (!ok) failed = true;
+          }
           if (failed) process.exit(1);
           NODE
