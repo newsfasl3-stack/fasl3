@@ -137,7 +137,7 @@ export async function sendTelegramDigest(env) {
  const since=new Date(Date.now()-6*60*60*1000).toISOString();
  const r=await env.DB.prepare("SELECT i.id,i.title,i.ai_score,i.ai_summary,i.item_url,d.id desk_id,d.title desk_title,ch.chat_id FROM radar_items i JOIN radar_sources s ON s.id=i.source_id JOIN desks d ON d.id=s.desk_id JOIN desk_telegram_channels ch ON ch.desk_id=d.id AND ch.is_active=1 WHERE i.status!='dismissed' AND i.ai_score IS NOT NULL AND i.discovered_at>=? AND i.telegram_digest_sent_at IS NULL ORDER BY d.title,i.ai_score DESC,i.discovered_at DESC LIMIT 120").bind(since).all();
  const grouped=new Map();
- for(const item of r.results||[]){if(!grouped.has(item.desk_id))grouped.set(item.desk_id,[]);if(grouped.get(item.desk_id).length<12)grouped.get(item.desk_id).push(item)}
+ for(const item of r.results||[]){if(!grouped.has(item.desk_id))grouped.set(item.desk_id,[]);if(grouped.get(item.desk_id).length<7)grouped.get(item.desk_id).push(item)}
  let sent=0,errors=0;
  for(const items of grouped.values()){
   if(!items.length)continue;
