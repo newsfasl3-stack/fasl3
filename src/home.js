@@ -84,3 +84,22 @@ export async function renderArticle(request, env, slug) {
   const schema = { "@context": "https://schema.org", "@type": "NewsArticle", headline: article.title, datePublished: article.published_at, articleBody: clip(article.body, 5000), description, mainEntityOfPage: canonical, publisher: { "@type": "Organization", name: "فصل سوم" } };
   return new Response(page(article.title + " | فصل سوم", description, body, canonical, schema), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=60, s-maxage=120", "x-content-type-options": "nosniff" } });
 }
+
+
+export async function renderDesk(request, env, code) {
+  const url = new URL(request.url);
+  let desk = null, articles = [];
+  try {
+    desk = await env.DB.prepare("SELECT id,code,title,description FROM desks WHERE code=? AND is_active=1 LIMIT 1").bind(code).first();
+    if (desk) {
+      const rows = await env.DB.prepare("SELECT title,slug,lead,published_at FROM articles WHERE desk_id=? AND status='published' ORDER BY published_at DESC LIMIT 50").bind(desk.id).all();
+      articles = rows.results || [];
+    }
+  } catch (e) { console.error("Desk page D1 read failed", e); }
+  if (!desk) return new Response("میز خبری موردنظر پیدا نشد.", { status: 404, headers: { "content-type": "text/plain; charset=utf-8", "x-content-type-options": "nosniff" } });
+  const canonical = url.origin + "/desk/" + encodeURIComponent(desk.code);
+  const cards = articles.map(a => `<article class="story"><h3><a href="/news/${encodeURIComponent(a.slug)}">${esc(a.title)}</a></h3>${a.lead ? `<p>${esc(clip(a.lead,210))}</p>` : ""}<div class="meta">${esc(dateFa(a.published_at))}</div></article>`).join("");
+  const description = clip(desk.description || ("مطالب و گزارش‌های میز " + desk.title + " در فصل سوم."),180);
+  const body = `<main class="wrap"><section class="hero"><div class="eyebrow">میز خبری فصل سوم</div><h1>${esc(desk.title)}</h1><p>${esc(desk.description || "آخرین خبرها و گزارش‌های این حوزه")}</p></section><section class="section"><div class="sectionhead"><h2>مطالب منتشرشده</h2></div>${cards ? `<div class="grid">${cards}</div>` : '<div class="empty">هنوز مطلبی در این میز منتشر نشده است.</div>'}</section></main>`;
+  return new Response(page(desk.title + " | فصل سوم", description, body, canonical, { "@context":"https://schema.org", "@type":"CollectionPage", name:desk.title, url:canonical }), { headers:{ "content-type":"text/html; charset=utf-8", "cache-control":"public, max-age=60, s-maxage=120", "x-content-type-options":"nosniff" } });
+}
