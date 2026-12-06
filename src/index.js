@@ -522,7 +522,7 @@ async function api(req, env) {
     const sourceDepartmentAccess=(actor.departmentDeskIds||[]).includes(linkedArticle.desk_id);
     if (!sourceEditor && !sourceDepartmentAccess && linkedArticle.author_id!==actor.id) return json({error:"اجازه دسترسی به منابع این مطلب را ندارید."},403);
     if (method === "GET") {
-      const rows=await env.DB.prepare("SELECT s.id,s.title,s.source_type,s.url,asr.note FROM article_sources asr JOIN sources s ON s.id=asr.source_id WHERE asr.article_id=? ORDER BY s.title").bind(articleId).all();
+      const rows=await env.DB.prepare("SELECT s.id,s.title,s.source_type,s.url,s.reliability_note,asr.note FROM article_sources asr JOIN sources s ON s.id=asr.source_id WHERE asr.article_id=? ORDER BY s.title").bind(articleId).all();
       return json({sources:rows.results||[]});
     }
     if (!hasRole(actor,["admin","media_manager","chief_editor","desk_editor","reporter","researcher","fact_checker"]) && linkedArticle.author_id!==actor.id) return json({error:"اجازه پیوند منبع به این مطلب را ندارید."},403);
