@@ -117,7 +117,8 @@ async function actorOf(req, env) {
   const user = await env.DB.prepare("SELECT id, display_name, email, status FROM users WHERE id = ?").bind(p.sub).first();
   if (!user || user.status !== "active") return null;
   const rs = await env.DB.prepare("SELECT r.code FROM roles r JOIN user_roles ur ON ur.role_id = r.id WHERE ur.user_id = ?").bind(user.id).all();
-  return { ...user, roles: (rs.results || []).map(x => x.code) };
+  const departments = await env.DB.prepare("SELECT DISTINCT o.linked_desk_id AS desk_id FROM org_unit_members m JOIN roles r ON r.id=m.role_id JOIN org_units o ON o.id=m.org_unit_id WHERE m.user_id=? AND o.is_active=1 AND o.unit_type='editorial' AND o.linked_desk_id IS NOT NULL AND r.code IN ('dept_citizenship_editor','dept_society_editor','dept_education_editor','dept_business_editor','dept_multimedia_editor')").bind(user.id).all();
+  return { ...user, roles: (rs.results || []).map(x => x.code), departmentDeskIds: (departments.results || []).map(x => x.desk_id) };
 }
 const hasRole = (a, roles) => a && a.roles.some(r => roles.includes(r));
 async function issue(a, env) {
@@ -413,20 +414,27 @@ async function api(req, env) {
   if (path === "/api/articles" && method === "GET") {
     const limit = Math.min(Math.max(Number(url.searchParams.get("limit") || 50),1),100);
     const status = text(url.searchParams.get("status"),30);
-    const canSeeAll = hasRole(actor,["admin","media_manager","chief_editor","desk_editor","seo_editor","fact_checker"]);
+    const globalArticleEditor = hasRole(actor,["admin","media_manager","chief_editor","desk_editor","seo_editor","fact_checker"]);
+    const departmentDeskIds = actor.departmentDeskIds || [];
+    const canSeeAll = globalArticleEditor;
     let sql = "SELECT a.id,a.title,a.slug,a.lead,a.body,a.status,a.seo_title,a.meta_description,a.desk_id,a.author_id,a.editor_id,a.published_at,a.created_at,a.updated_at,d.title desk_title,u.display_name author_name FROM articles a LEFT JOIN desks d ON d.id=a.desk_id LEFT JOIN users u ON u.id=a.author_id";
     const where=[], values=[];
     if (status) { where.push("a.status=?"); values.push(status); }
-    if (!canSeeAll) { where.push("a.author_id=?"); values.push(actor.id); }
+    if (!canSeeAll && departmentDeskIds.length) { where.push("a.desk_id IN (" + departmentDeskIds.map(() => "?").join(",") + ")"); values.push(...departmentDeskIds); }
+    else if (!canSeeAll) { where.push("a.author_id=?"); values.push(actor.id); }
     if (where.length) sql += " WHERE " + where.join(" AND ");
     sql += " ORDER BY a.updated_at DESC LIMIT ?"; values.push(limit);
     const rows = await env.DB.prepare(sql).bind(...values).all();
     return json({articles:rows.results || []});
   }
   if (path === "/api/articles" && method === "POST") {
-    if (!hasRole(actor,["admin","media_manager","chief_editor","desk_editor","reporter","researcher"])) return json({error:"اجازه ایجاد مطلب ندارید."},403);
+    const departmentDeskIds = actor.departmentDeskIds || [];
+    const globalArticleEditor = hasRole(actor,["admin","media_manager","chief_editor","desk_editor"]);
+    const departmentEditor = !globalArticleEditor && departmentDeskIds.length > 0;
+    if (!globalArticleEditor && !departmentEditor && !hasRole(actor,["reporter","researcher"])) return json({error:"اجازه ایجاد مطلب ندارید."},403);
     const b = await bodyOf(req), title=text(b.title,240), slug=text(b.slug,180).toLowerCase().replace(/[^a-z0-9-]/g,"-").replace(/-+/g,"-").replace(/^-|-$/g,""), lead=text(b.lead,1200), body=text(b.body,50000), deskId=text(b.desk_id,80), seoTitle=text(b.seo_title,240), metaDescription=text(b.meta_description,320);
     if (!title || !slug) return json({error:"عنوان و نشانی یکتای مطلب الزامی است."},400);
+    if (departmentEditor && (!deskId || !departmentDeskIds.includes(deskId))) return json({error:"هر دپارتمان فقط می‌تواند مطلب را در میز خبری اختصاصی خود ثبت کند."},403);
     if (deskId && !(await env.DB.prepare("SELECT id FROM desks WHERE id=? AND is_active=1").bind(deskId).first())) return json({error:"میز خبری فعال پیدا نشد."},400);
     const id=uid();
     await env.DB.prepare("INSERT INTO articles (id,desk_id,author_id,title,slug,lead,body,seo_title,meta_description,status) VALUES (?,?,?,?,?,?,?,?,?,'draft')").bind(id,deskId || null,actor.id,title,slug,lead || null,body,seoTitle || null,metaDescription || null).run();
@@ -439,7 +447,7 @@ async function api(req, env) {
     const id = decodeURIComponent(qualityMatch[1]);
     const article = await env.DB.prepare("SELECT id,author_id,title,slug,lead,body,seo_title,meta_description,status FROM articles WHERE id=?").bind(id).first();
     if (!article) return json({ error: "مطلب پیدا نشد." }, 404);
-    const canReview = hasRole(actor, ["admin","media_manager","chief_editor","desk_editor","seo_editor","fact_checker"]);
+    const canReview = hasRole(actor, ["admin","media_manager","chief_editor","desk_editor","seo_editor","fact_checker"]) || (actor.departmentDeskIds || []).includes(article.desk_id);
     if (!canReview && article.author_id !== actor.id) return json({ error: "اجازه بررسی این مطلب را ندارید." }, 403);
     const plain = String(article.body || "").replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/&[a-z#0-9]+;/gi, " ").replace(/\s+/g, " ").trim();
     const words = plain ? plain.split(" ").length : 0;
@@ -468,16 +476,22 @@ async function api(req, env) {
     const id=decodeURIComponent(artm[1]);
     const old=await env.DB.prepare("SELECT * FROM articles WHERE id=?").bind(id).first();
     if (!old) return json({error:"مطلب پیدا نشد."},404);
-    const editor=hasRole(actor,["admin","media_manager","chief_editor","desk_editor"]);
+    const globalEditor=hasRole(actor,["admin","media_manager","chief_editor","desk_editor"]);
+    const departmentDeskIds=actor.departmentDeskIds||[];
+    const departmentEditor=!globalEditor && departmentDeskIds.includes(old.desk_id);
+    const editor=globalEditor||departmentEditor;
     const seo=hasRole(actor,["admin","media_manager","chief_editor","seo_editor"]);
     if (!editor && (old.author_id!==actor.id || ["published","corrected","archived"].includes(old.status))) return json({error:"اجازه ویرایش این مطلب را ندارید."},403);
+    if (!globalEditor && departmentDeskIds.length && !departmentEditor) return json({error:"این مطلب به دپارتمان شما تعلق ندارد."},403);
     const b=await bodyOf(req), title=b.title===undefined?old.title:text(b.title,240), slug=b.slug===undefined?old.slug:text(b.slug,180).toLowerCase().replace(/[^a-z0-9-]/g,"-").replace(/-+/g,"-").replace(/^-|-$/g,""), lead=b.lead===undefined?old.lead:text(b.lead,1200), body=b.body===undefined?old.body:text(b.body,50000), deskId=b.desk_id===undefined?old.desk_id:(text(b.desk_id,80)||null);
     const seoTitle=b.seo_title===undefined?old.seo_title:(seo?text(b.seo_title,240):old.seo_title), meta=b.meta_description===undefined?old.meta_description:(seo?text(b.meta_description,320):old.meta_description);
     const status=b.status===undefined?old.status:text(b.status,30);
     const statuses=["draft","fact_check","editing","seo_review","approved","published","corrected","archived"];
     if (!title || !slug || !statuses.includes(status)) return json({error:"عنوان، نشانی یا وضعیت مطلب معتبر نیست."},400);
+    if (departmentEditor && deskId && !departmentDeskIds.includes(deskId)) return json({error:"انتقال مطلب به میز دپارتمان دیگر مجاز نیست."},403);
+    if (departmentEditor && !["draft","fact_check","editing","approved","published"].includes(status)) return json({error:"این مرحله برای دپارتمان مجاز نیست."},403);
     if (b.status!==undefined && status!==old.status && !editor && !(status==="fact_check" && hasRole(actor,["fact_checker"])) && !(status==="seo_review" && hasRole(actor,["seo_editor"]))) return json({error:"اجازه تغییر مرحله مطلب را ندارید."},403);
-    if (status==="published" && !hasRole(actor,["admin","media_manager","chief_editor"])) return json({error:"انتشار نهایی فقط با تأیید سردبیر یا مدیر رسانه انجام می‌شود."},403);
+    if (status==="published" && !(hasRole(actor,["admin","media_manager","chief_editor"]) || departmentEditor)) return json({error:"انتشار نهایی فقط با تأیید سردبیر، مدیر رسانه یا دبیر همان دپارتمان انجام می‌شود."},403);
     if (status==="published" && (!body.trim() || !lead.trim())) return json({error:"برای انتشار، متن و لید مطلب باید تکمیل باشد."},400);
     if (deskId && !(await env.DB.prepare("SELECT id FROM desks WHERE id=?").bind(deskId).first())) return json({error:"میز خبری پیدا نشد."},400);
     const publishedAt=status==="published"?(old.published_at || stamp()):old.published_at;
