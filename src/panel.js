@@ -232,12 +232,12 @@ function finalApprovalView(box){
       }},["رد مطلب"])
      ])
     ]);
-    var imageMatches=Array.from(String(a.body||"").matchAll(/<img\\b[^>]*>/gi));
+    var imageMatches=Array.from(String(a.body||"").matchAll(/<img\b[^>]*>/gi));
     var imageSection=h("div",{class:"card"},[h("strong",{},["تصاویر درج‌شده در متن"])]);
     if(!imageMatches.length)imageSection.appendChild(h("p",{class:"mut"},["تصویری در متن مطلب شناسایی نشد."]));
     imageMatches.forEach(function(match){
-     var tag=match[0],src=(tag.match(/\\bsrc\\s*=\\s*["']([^"']+)["']/i)||[])[1],alt=(tag.match(/\\balt\\s*=\\s*["']([^"']*)["']/i)||[])[1]||"بدون متن جایگزین";
-     if(src&&/^https:\\/\\//i.test(src))imageSection.appendChild(h("div",{class:"card"},[h("img",{src:src,alt:alt,loading:"lazy",style:"display:block;max-width:100%;max-height:240px;object-fit:contain;border-radius:10px"}),h("span",{class:"mut"},[alt])]));
+     var tag=match[0],src=(tag.match(/\bsrc\s*=\s*["']([^"']+)["']/i)||[])[1],alt=(tag.match(/\balt\s*=\s*["']([^"']*)["']/i)||[])[1]||"بدون متن جایگزین";
+     if(src&&/^https:\/\//i.test(src))imageSection.appendChild(h("div",{class:"card"},[h("img",{src:src,alt:alt,loading:"lazy",style:"display:block;max-width:100%;max-height:240px;object-fit:contain;border-radius:10px"}),h("span",{class:"mut"},[alt])]));
      else imageSection.appendChild(h("p",{class:"mut"},["نشانی تصویر معتبر یا قابل نمایش نیست."]));
     });
     card.appendChild(imageSection);
