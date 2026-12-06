@@ -118,6 +118,15 @@ async function api(req, env) {
   const actor = await actorOf(req, env);
   if (!actor) return json({ error: "برای دسترسی به این بخش باید وارد شوید." }, 401);
   if (path === "/api/auth/me" && method === "GET") return json({ user: actor });
+  if (path === "/api/auth/change-password" && method === "POST") {
+    const b = await bodyOf(req), current = typeof b.current_password === "string" ? b.current_password : "", next = typeof b.new_password === "string" ? b.new_password : "";
+    if (next.length < 12 || next.length > 200) return json({ error: "گذرواژه جدید باید دست‌کم ۱۲ نویسه داشته باشد." },400);
+    const row = await env.DB.prepare("SELECT password_hash FROM users WHERE id=?").bind(actor.id).first();
+    if (!row || !(await passwordMatches(current,row.password_hash))) return json({ error: "گذرواژه فعلی صحیح نیست." },401);
+    await env.DB.prepare("UPDATE users SET password_hash=?,updated_at=? WHERE id=?").bind(await passwordHash(next),stamp(),actor.id).run();
+    await audit(env.DB,actor.id,"password_changed","user",actor.id);
+    return json({ok:true,message:"گذرواژه با موفقیت تغییر کرد."});
+  }
 
   if (path === "/api/roles" && method === "GET") {
     if (!hasRole(actor, ["admin", "media_manager", "chief_editor", "desk_editor"])) return json({ error: "اجازه دسترسی ندارید." }, 403);
