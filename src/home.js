@@ -5,7 +5,7 @@ const clip = (v, n = 180) => String(v || "").replace(/\s+/g, " ").trim().slice(0
 
 const stripArticleMetadata = (value = "") => {
   let s = String(value || "");
-  s = s.replace(/^\\s*(?:<p>\\s*)?(?:<strong>)?تاریخ رویداد\\s*[:：][\\s\\S]{0,100}?(?:<\\/strong>\\s*)?(?:<strong>)?منبع اصلی\\s*[:：][\\s\\S]{0,180}?(?:<\\/strong>\\s*)?(?:<strong>)?نشانی منبع\\s*[:：]\\s*/i, "");
+  s = s.replace(/^\s*(?:<p>\s*)?(?:<strong>)?تاریخ رویداد\s*[:：][\s\S]{0,100}?(?:<\/strong>\s*)?(?:<strong>)?منبع اصلی\s*[:：][\s\S]{0,180}?(?:<\/strong>\s*)?(?:<strong>)?نشانی منبع\s*[:：]\s*/i, "");
   s = s.replace(/<p>\\s*(?:<strong>)?تاریخ رویداد\s*[:：][\s\S]*?(?:منبع اصلی|نشانی منبع)[\s\S]*?<\/p>/gi, " ");
   s = s.replace(/(?:تاریخ رویداد\s*[:：]\s*[^<\n]{0,80}\s*)?(?:منبع اصلی\s*[:：]\s*[^<\n]{0,180}\s*)?نشانی منبع\s*[:：]\s*https?:\/\/[^\s<]+/gi, " ");
   s = s.replace(/(?:^|\s)وضعیت راستی‌آزمایی\s*[:：][\s\S]*?(?=<p>|$)/gi, " ");
