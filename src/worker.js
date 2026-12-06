@@ -1,5 +1,6 @@
 import app from "./index.js";
 import { PANEL_HTML } from "./panel.js";
+import { renderHome, renderArticle } from "./home.js";
 
 const PANEL_HEADERS = {
   "content-type": "text/html; charset=utf-8",
@@ -13,8 +14,17 @@ const PANEL_HEADERS = {
 export default {
   async fetch(request, env, ctx) {
     const { pathname } = new URL(request.url);
-    if ((pathname === "/" || pathname === "/panel") && (request.method === "GET" || request.method === "HEAD")) {
+    if (pathname === "/" && (request.method === "GET" || request.method === "HEAD")) {
+      const response = await renderHome(request, env);
+      return request.method === "HEAD" ? new Response(null, response) : response;
+    }
+    if (pathname === "/panel" && (request.method === "GET" || request.method === "HEAD")) {
       return new Response(request.method === "HEAD" ? null : PANEL_HTML, { headers: PANEL_HEADERS });
+    }
+    if (pathname.startsWith("/news/") && (request.method === "GET" || request.method === "HEAD")) {
+      const slug = decodeURIComponent(pathname.slice("/news/".length));
+      const response = await renderArticle(request, env, slug);
+      return request.method === "HEAD" ? new Response(null, response) : response;
     }
     return app.fetch(request, env, ctx);
   }
