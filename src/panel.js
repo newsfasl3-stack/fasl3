@@ -5,34 +5,23 @@ export const PANEL_HTML = String.raw`<!doctype html>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>پنل تحریریه فصل سوم</title>
 <style>
-:root{--bg:#f6f5f1;--card:#fff;--ink:#1d1d1b;--mut:#6b6b66;--line:#e3e1da;--acc:#1f5f4a;--on:#fff;--bad:#b3261e}
-@media (prefers-color-scheme:dark){:root{--bg:#141413;--card:#1f1f1d;--ink:#eeede8;--mut:#9a9992;--line:#34332f;--acc:#5fb394;--on:#10201a;--bad:#f2867e}}
-*{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.8 system-ui,"Segoe UI",Tahoma,sans-serif}
-#app{max-width:760px;margin:0 auto;padding:0 14px 84px}
-header{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:14px 0;border-bottom:1px solid var(--line);margin-bottom:14px}
-h1{font-size:17px;margin:0}
-.mut,.meta{color:var(--mut);font-size:13px}
-.meta{display:flex;flex-wrap:wrap;gap:10px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:10px;display:flex;flex-direction:column;gap:8px}
-.card p{margin:0}
-.row{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
-.bar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
-.btn{background:var(--acc);color:var(--on);border:0;border-radius:10px;padding:9px 16px;font:inherit;cursor:pointer}
-.btn.ghost{background:transparent;color:var(--acc);border:1px solid var(--acc)}
-input,select,textarea{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px 10px;width:100%}
-.bar select{width:auto;flex:1;min-width:130px}
-.f{display:flex;flex-direction:column;gap:4px}
-.f span{font-size:13px;color:var(--mut)}
-.chk{display:flex;flex-wrap:wrap;gap:6px 14px}
-.chk label{display:flex;align-items:center;gap:6px}
-.chk input{width:auto}
-.tag{font-size:12px;border:1px solid var(--line);border-radius:20px;padding:1px 10px;color:var(--mut)}
-nav{position:fixed;bottom:0;right:0;left:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0)}
-nav button{flex:1;padding:14px 4px;border:0;background:none;color:var(--mut);font:inherit;cursor:pointer}
-nav button.on{color:var(--acc);font-weight:700}
-#toast{position:fixed;top:12px;right:50%;transform:translateX(50%);background:var(--ink);color:var(--bg);padding:8px 16px;border-radius:10px;display:none;z-index:9;max-width:90%}
-#toast.bad{background:var(--bad);color:#fff}
+:root{color-scheme:light;--bg:#f3f5f7;--surface:#fff;--surface2:#f8fafb;--ink:#17232d;--mut:#71808b;--line:#e4e9ed;--accent:#176b52;--accent-soft:#e8f3ee;--accent-ink:#fff;--danger:#b42318;--shadow:0 8px 28px rgba(22,39,51,.055);--radius:16px}
+:root[data-theme="navy"]{--bg:#eef2f8;--surface:#fff;--surface2:#f6f8fc;--ink:#17263d;--mut:#6d7d94;--line:#e0e6ef;--accent:#244c7a;--accent-soft:#eaf0f8;--accent-ink:#fff}
+:root[data-theme="graphite"]{--bg:#eff0f1;--surface:#fff;--surface2:#f7f7f8;--ink:#252a30;--mut:#737980;--line:#e2e4e7;--accent:#454d57;--accent-soft:#eceef0;--accent-ink:#fff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.85 system-ui,"Segoe UI",Tahoma,sans-serif}button,input,select,textarea{font:inherit}
+#app{min-height:100vh;max-width:1600px;margin:0 auto;padding:0 26px 36px}
+header{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:20px 0;margin-bottom:22px;border-bottom:1px solid var(--line)}
+header h1{font-size:20px;line-height:1.4;margin:0;font-weight:800}.mut,.meta{color:var(--mut);font-size:12px}.meta{display:flex;flex-wrap:wrap;gap:8px 14px}
+.brand{display:flex;align-items:center;gap:12px}.brand-mark{width:42px;height:42px;border-radius:14px;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;font-size:19px;font-weight:900}.header-actions{display:flex;align-items:center;gap:10px}.user-chip{display:flex;align-items:center;gap:8px;background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:6px 12px;color:var(--mut)}.user-dot{width:8px;height:8px;border-radius:50%;background:#21a179}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:17px;margin-bottom:13px;display:flex;flex-direction:column;gap:10px;box-shadow:var(--shadow)}.card p{margin:0}.row{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}.bar{display:flex;gap:9px;flex-wrap:wrap;margin-bottom:16px;align-items:center}
+.btn{background:var(--accent);color:var(--accent-ink);border:1px solid var(--accent);border-radius:10px;padding:9px 16px;font-weight:650;cursor:pointer}.btn:hover{filter:brightness(.96)}.btn:disabled{opacity:.55;cursor:wait}.btn.ghost{background:var(--surface);color:var(--accent);border:1px solid var(--line)}
+input,select,textarea{font:inherit;color:var(--ink);background:var(--surface2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;width:100%;outline:none;min-height:42px}input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}textarea{resize:vertical}.bar select{width:auto;flex:1;min-width:145px}.f{display:flex;flex-direction:column;gap:5px}.f span{font-size:12px;color:var(--mut);font-weight:650}.chk{display:flex;flex-wrap:wrap;gap:8px 16px}.chk label{display:flex;align-items:center;gap:6px}.chk input{width:auto;min-height:0}
+.tag{font-size:11px;border:1px solid var(--line);background:var(--surface2);border-radius:999px;padding:3px 10px;color:var(--mut);white-space:nowrap}
+main{min-width:0;max-width:1160px;margin:0 auto}.workspace{display:grid;grid-template-columns:224px minmax(0,1fr);gap:22px;align-items:start}.sidebar{position:sticky;top:18px;background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:12px;box-shadow:var(--shadow)}.sidebar-label{font-size:11px;color:var(--mut);font-weight:800;padding:9px 12px 7px}.sidebar nav{display:flex;flex-direction:column;gap:4px}.sidebar nav button{width:100%;display:flex;align-items:center;gap:10px;text-align:right;padding:10px 12px;border:0;border-radius:10px;background:transparent;color:var(--mut);font:inherit;cursor:pointer}.sidebar nav button:before{content:"";width:7px;height:7px;border-radius:50%;background:var(--line);flex:0 0 7px}.sidebar nav button.on{background:var(--accent-soft);color:var(--accent);font-weight:800}.sidebar nav button.on:before{background:var(--accent)}
+.content-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:0 0 16px}.content-head h2{font-size:19px;margin:0;font-weight:800}.content-head p{margin:3px 0 0;color:var(--mut);font-size:12px}
+#toast{position:fixed;top:14px;right:50%;transform:translateX(50%);background:var(--ink);color:#fff;padding:9px 17px;border-radius:11px;display:none;z-index:99;max-width:90%}#toast.bad{background:var(--danger);color:#fff}.auth-shell{max-width:460px;margin:9vh auto 0}.auth-brand{text-align:center;margin-bottom:22px}.auth-brand .brand-mark{margin:0 auto 12px;width:54px;height:54px;font-size:23px}.auth-brand h1{font-size:23px}
+@media(max-width:850px){#app{padding:0 16px 30px}.workspace{grid-template-columns:1fr}.sidebar{position:static}.sidebar nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}.sidebar nav button{justify-content:flex-start;font-size:12px;padding:9px 8px}.sidebar-label{padding-top:4px}}
+@media(max-width:560px){#app{padding:0 12px 22px}header{padding:14px 0;margin-bottom:15px}header h1{font-size:17px}.brand-mark{width:36px;height:36px;border-radius:11px}.header-actions .user-chip{display:none}.workspace{gap:12px}.sidebar{padding:8px;border-radius:14px}.sidebar nav{grid-template-columns:repeat(2,minmax(0,1fr))}.sidebar nav button{font-size:12px;padding:8px 7px}.content-head h2{font-size:17px}.card{padding:13px;border-radius:13px}.btn{padding:8px 12px;font-size:13px}.meta{font-size:11px}}
 </style>
 </head>
 <body>
@@ -82,8 +71,7 @@ function authView(){
   f=h("form",{class:"card"},[h("strong",{},["ساخت مدیر اولیه"]),h("span",{class:"mut"},["فقط یک‌بار، پیش از وجود هر مدیری، قابل استفاده است."]),field("نام",nm),field("ایمیل",em2),field("گذرواژه",pw2),field("توکن راه‌اندازی",tk),h("button",{class:"btn",type:"submit"},["ساخت مدیر"])]);
   f.addEventListener("submit",function(e){e.preventDefault();api("/api/auth/bootstrap","POST",{display_name:nm.value,email:em2.value,password:pw2.value},{"X-Bootstrap-Token":tk.value}).then(enter).catch(fail)});
  }
- root.appendChild(h("header",{},[h("h1",{},["پنل تحریریه فصل سوم"])]));
- root.appendChild(f);
+ root.appendChild(h("div",{class:"auth-shell"},[h("div",{class:"auth-brand"},[h("div",{class:"brand-mark"},["ف"]),h("h1",{},["فصل سوم"]),h("span",{class:"mut"},["سامانه مدیریت و سردبیری رسانه"])]),f]));
  root.appendChild(h("button",{class:"btn ghost",type:"button",onclick:function(){S.auth=boot?"login":"boot";render()}},[boot?"بازگشت به ورود":"راه‌اندازی مدیر اولیه"]));
 }
 
@@ -329,14 +317,27 @@ function accountView(box){
 }
 
 function appView(){
- var tabs=[["dashboard","نمای کلی"],["ideas","سوژه‌ها"],["radar","رادار"],["articles","مطالب"],["factcheck","راستی‌آزمایی"],["telegram","تلگرام"],["assignments","مأموریت‌ها"],["sources","منابع"],["desks","میزها"],["account","حساب کاربری"]];
+ var tabs=[["dashboard","نمای کلی"],["ideas","سوژه‌ها"],["radar","رادار خبری"],["articles","مطالب"],["factcheck","راستی‌آزمایی"],["telegram","تلگرام"],["assignments","مأموریت‌ها"],["sources","منابع"],["desks","میزهای خبری"],["account","حساب کاربری"]];
  if(has(["admin","media_manager"]))tabs.push(["users","کاربران"]);
  if(!tabs.some(function(t){return t[0]===S.tab}))S.tab="dashboard";
- var main=h("main",{});
- root.appendChild(h("header",{},[h("div",{},[h("h1",{},["پنل تحریریه فصل سوم"]),h("span",{class:"mut"},[S.user.display_name])]),h("button",{class:"btn ghost",type:"button",onclick:logout},["خروج"])]));
- root.appendChild(main);
- root.appendChild(h("nav",{},tabs.map(function(t){return h("button",{class:S.tab===t[0]?"on":"",type:"button",onclick:function(){S.tab=t[0];render()}},[t[1]])})));
- loadDesks().then(function(){if(S.tab==="dashboard")dashboardView(main);else if(S.tab==="ideas")ideasView(main);else if(S.tab==="radar")radarView(main);else if(S.tab==="articles")articlesView(main);else if(S.tab==="factcheck")factCheckView(main);else if(S.tab==="telegram")telegramView(main);else if(S.tab==="assignments")assignmentsView(main);else if(S.tab==="sources")sourcesView(main);else if(S.tab==="desks")desksView(main);else if(S.tab==="account")accountView(main);else usersView(main)}).catch(fail)}
+ var main=h("main",{}),titleMap={dashboard:"نمای کلی تحریریه",ideas:"مدیریت سوژه‌ها",radar:"رادار خبری",articles:"مدیریت مطالب",factcheck:"راستی‌آزمایی",telegram:"اتصال تلگرام",assignments:"مأموریت‌های تحریریه",sources:"بانک منابع",desks:"میزهای خبری",account:"حساب کاربری",users:"مدیریت کاربران"};
+ var sidebar=h("aside",{class:"sidebar"},[
+  h("div",{class:"sidebar-label"},["فضای کاری"]),
+  h("nav",{},tabs.map(function(t){return h("button",{class:S.tab===t[0]?"on":"",type:"button",onclick:function(){S.tab=t[0];render()}},[t[1]])})),
+  h("div",{class:"sidebar-label"},["پوسته پنل"]),
+  h("select",{"aria-label":"انتخاب پوسته",onchange:function(e){document.documentElement.setAttribute("data-theme",e.target.value);mem("theme",e.target.value)}},[h("option",{value:"green"},["سبز"]),h("option",{value:"navy"},["سرمه‌ای"]),h("option",{value:"graphite"},["مدادی"])])
+ ]);
+ root.appendChild(h("header",{},[
+  h("div",{class:"brand"},[h("div",{class:"brand-mark"},["ف"]),h("div",{},[h("h1",{},["فصل سوم"]),h("span",{class:"mut"},["سامانه مدیریت و سردبیری رسانه"])])]),
+  h("div",{class:"header-actions"},[h("div",{class:"user-chip"},[h("span",{class:"user-dot"}),S.user.display_name]),h("button",{class:"btn ghost",type:"button",onclick:logout},["خروج"])])
+ ]));
+ root.appendChild(h("div",{class:"workspace"},[sidebar,h("section",{},[
+  h("div",{class:"content-head"},[h("div",{},[h("h2",{},[titleMap[S.tab]||"پنل تحریریه"]),h("p",{},["مدیریت جریان خبر، محتوا و عملکرد تحریریه"])])]),main
+ ])]));
+ var theme=mem("theme")||"green";document.documentElement.setAttribute("data-theme",theme);
+ var themeSelect=sidebar.querySelector("select");if(themeSelect)themeSelect.value=theme;
+ loadDesks().then(function(){if(S.tab==="dashboard")dashboardView(main);else if(S.tab==="ideas")ideasView(main);else if(S.tab==="radar")radarView(main);else if(S.tab==="articles")articlesView(main);else if(S.tab==="factcheck")factCheckView(main);else if(S.tab==="telegram")telegramView(main);else if(S.tab==="assignments")assignmentsView(main);else if(S.tab==="sources")sourcesView(main);else if(S.tab==="desks")desksView(main);else if(S.tab==="account")accountView(main);else usersView(main)}).catch(fail)
+}
 
 function render(){root.textContent="";if(S.user)appView();else authView()}
 
