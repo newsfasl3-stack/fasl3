@@ -187,6 +187,21 @@ export async function radarFetch(request,env){
    return json({ok:true,chats:Array.from(chats.values()).slice(-50)});
   }catch(e){return json({error:"دریافت اطلاعات گروه‌ها از تلگرام ناموفق بود: "+clean(e.message,180)},502)}
  }
+ const telegramTest=path.match(/^\/api\/radar\/telegram-channels\/([^/]+)\/test$/);
+ if(telegramTest&&method==="POST"){
+  if(!canManage(actor))return json({error:"فقط مدیران تحریریه می‌توانند پیام آزمایشی بفرستند."},403);
+  if(!env.TELEGRAM_BOT_TOKEN)return json({error:"توکن ربات در تنظیمات محرمانه سرور ثبت نشده است."},409);
+  const id=decodeURIComponent(telegramTest[1]);
+  const target=await env.DB.prepare("SELECT ch.chat_id,ch.is_active,d.title desk_title FROM desk_telegram_channels ch JOIN desks d ON d.id=ch.desk_id WHERE ch.id=?").bind(id).first();
+  if(!target)return json({error:"مقصد تلگرام پیدا نشد."},404);
+  if(!target.is_active)return json({error:"این مقصد متوقف است؛ ابتدا آن را فعال کنید."},409);
+  try{
+   const response=await fetch("https://api.telegram.org/bot"+env.TELEGRAM_BOT_TOKEN+"/sendMessage",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({chat_id:target.chat_id,text:"آزمایش اتصال تلگرام — فصل سوم\\nمیز خبری: "+target.desk_title+"\\n\\nاگر این پیام را دریافت کرده‌اید، اتصال ربات و مجوز ارسال صحیح است.",disable_web_page_preview:true}),signal:AbortSignal.timeout(10000)});
+   const result=await response.json();
+   if(!response.ok||!result.ok)return json({error:clean(result.description||("Telegram "+response.status),220)},502);
+   return json({ok:true});
+  }catch(e){return json({error:"ارسال پیام آزمایشی ناموفق بود: "+clean(e.message,180)},502)}
+ }
  if(path==="/api/radar/telegram-channels"&&method==="POST"){
   if(!canManage(actor))return json({error:"فقط مدیران تحریریه می‌توانند مقصد تلگرام ثبت کنند."},403);
   const b=await request.json(),desk=clean(b.desk_id,80),chat=clean(b.chat_id,120);
