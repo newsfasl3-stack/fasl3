@@ -252,8 +252,8 @@ export async function radarFetch(request,env){
   let me=null,hook=null,apiError=null;
   try{
    const [mr,hr]=await Promise.all([tgCall(env,"getMe",{}),tgCall(env,"getWebhookInfo",{})]);
-   me={username:mr.result?.username||null,first_name:mr.result?.first_name||null};
-   const h=hr.result||{};
+   me={username:mr.username||null,first_name:mr.first_name||null};
+   const h=hr||{};
    hook={url:h.url||"",has_custom_certificate:!!h.has_custom_certificate,pending_update_count:Number(h.pending_update_count||0),last_error_date:h.last_error_date||null,last_error_message:clean(h.last_error_message,240)||null,allowed_updates:h.allowed_updates||[]};
   }catch(e){apiError=clean(e.message,240);}
   const count=await env.DB.prepare("SELECT COUNT(*) count FROM telegram_discovered_chats").first();
