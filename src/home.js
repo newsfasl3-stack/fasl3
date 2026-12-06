@@ -1,9 +1,11 @@
-const esc = (v = "") => String(v).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const faText = (v = "") => String(v ?? "").replace(/[0-9]/g, d => "۰۱۲۳۴۵۶۷۸۹"[Number(d)]);
+const esc = (v = "") => faText(v).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const escUrl = (v = "") => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const clip = (v, n = 180) => String(v || "").replace(/\s+/g, " ").trim().slice(0, n);
-const faNum = (v) => String(v ?? "").replace(/[0-9]/g, d => "۰۱۲۳۴۵۶۷۸۹"[Number(d)]);
+const faNum = faText;
 const dateFa = (v) => {
   if (!v) return "";
-  try { return new Intl.DateTimeFormat("fa-IR", { dateStyle: "long" }).format(new Date(v)); }
+  try { return new Intl.DateTimeFormat("fa-IR-u-ca-persian-nu-arabext", { dateStyle: "long", calendar: "persian", numberingSystem: "arabext", timeZone: "Asia/Tehran" }).format(new Date(v)); }
   catch { return ""; }
 };
 const page = (title, description, body, canonical, jsonLd = null) => {
@@ -16,13 +18,13 @@ const page = (title, description, body, canonical, jsonLd = null) => {
 <title>${esc(title)}</title>
 <meta name="description" content="${esc(description)}">
 <meta name="robots" content="index,follow,max-image-preview:large">
-<link rel="canonical" href="${esc(canonical)}">
+<link rel="canonical" href="${escUrl(canonical)}">
 <meta property="og:type" content="website">
 <meta property="og:locale" content="fa_IR">
 <meta property="og:site_name" content="فصل سوم">
 <meta property="og:title" content="${esc(title)}">
 <meta property="og:description" content="${esc(description)}">
-<meta property="og:url" content="${esc(canonical)}">
+<meta property="og:url" content="${escUrl(canonical)}">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#102b26">
 <link rel="preconnect" href="https://fonts.googleapis.com">
