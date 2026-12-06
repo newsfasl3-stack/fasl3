@@ -187,6 +187,8 @@ export async function setupTelegramBot(env){
 export async function telegramWebhook(request,env){
  if(!env.TELEGRAM_BOT_TOKEN||!env.AUTH_SECRET||request.headers.get("X-Telegram-Bot-Api-Secret-Token")!==await tgSecret(env))return json({ok:false},403);
  let u;try{u=await request.json()}catch{return json({ok:false},400)}
+ const eventId=uid(),eventType=Object.keys(u||{}).find(k=>["message","channel_post","callback_query","my_chat_member"].includes(k))||"unknown";
+ try{await env.DB.prepare("INSERT INTO telegram_webhook_events(id,event_type,received_at,status) VALUES(?,?,?,?)").bind(eventId,eventType,stamp(),"received").run()}catch(e){console.error("Telegram event log insert failed",clean(e.message,220))}
  try{
   const memberUpdate=u.my_chat_member;
   const joined=memberUpdate&&memberUpdate.chat&&["member","administrator"].includes(memberUpdate.new_chat_member?.status);
@@ -230,7 +232,8 @@ export async function telegramWebhook(request,env){
     await tgSend(env,cid,(q.from.first_name||"همکار")+(p[0]==="take"?" این سوژه را برای پیگیری برداشت.":" این سوژه را مناسب ندانست."));
    }
   }
- }catch(e){console.error("Telegram webhook error",clean(e.message,220))}
+  await env.DB.prepare("UPDATE telegram_webhook_events SET status=?,error=NULL WHERE id=?").bind("processed",eventId).run();
+ }catch(e){const message=clean(e.message,220);console.error("Telegram webhook error",message);try{await env.DB.prepare("UPDATE telegram_webhook_events SET status=?,error=? WHERE id=?").bind("failed",message,eventId).run()}catch(logError){console.error("Telegram event log update failed",clean(logError.message,180))}}
  return json({ok:true});
 }
 
@@ -257,7 +260,9 @@ export async function radarFetch(request,env){
    hook={url:h.url||"",has_custom_certificate:!!h.has_custom_certificate,pending_update_count:Number(h.pending_update_count||0),last_error_date:h.last_error_date||null,last_error_message:clean(h.last_error_message,240)||null,allowed_updates:h.allowed_updates||[]};
   }catch(e){apiError=clean(e.message,240);}
   const count=await env.DB.prepare("SELECT COUNT(*) count FROM telegram_discovered_chats").first();
-  return json({ok:!apiError,bot:me,webhook:hook,stored_groups:Number(count?.count||0),api_error:apiError});
+  const latest=await env.DB.prepare("SELECT event_type,status,error,received_at FROM telegram_webhook_events ORDER BY received_at DESC LIMIT 1").first();
+  const eventCount=await env.DB.prepare("SELECT COUNT(*) count FROM telegram_webhook_events").first();
+  return json({ok:!apiError,bot:me,webhook:hook,stored_groups:Number(count?.count||0),webhook_events:Number(eventCount?.count||0),last_webhook_event:latest||null,api_error:apiError});
  }
  if(path==="/api/radar/telegram-discover"&&method==="GET"){if(!canManage(actor))return json({error:"فقط مدیران تحریریه می‌توانند گروه‌ها را شناسایی کنند."},403);if(!env.TELEGRAM_BOT_TOKEN)return json({error:"توکن ربات در تنظیمات محرمانه سرور ثبت نشده است."},409);try{await tgCall(env,"setWebhook",{url:"https://dlf.ir/api/telegram/webhook",secret_token:await tgSecret(env),allowed_updates:["message","channel_post","callback_query","my_chat_member"],drop_pending_updates:false});}catch(e){return json({error:"اتصال وب‌هوک تلگرام برقرار نیست: "+clean(e.message,180)},502);}const rows=await env.DB.prepare("SELECT chat_id id,title,chat_type type,username FROM telegram_discovered_chats ORDER BY last_seen_at DESC LIMIT 50").all();return json({ok:true,chats:rows.results||[],hint:rows.results?.length?null:"ربات هنوز رویدادی از هیچ گروهی دریافت نکرده است. پس از این مرحله، در هر گروه دستور /start@fasl3_bot را ارسال کنید."});}
  const telegramTest=path.match(/^\/api\/radar\/telegram-channels\/([^/]+)\/test$/);
