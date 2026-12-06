@@ -365,14 +365,14 @@ async function api(req, env) {
   }
   if (path === "/api/articles" && method === "POST") {
     if (!hasRole(actor,["admin","media_manager","chief_editor","desk_editor","reporter","researcher"])) return json({error:"اجازه ایجاد مطلب ندارید."},403);
-    const b = await bodyOf(req), title=text(b.title,240), slug=text(b.slug,180).toLowerCase().replace(/[^a-z0-9-]/g,"-").replace(/-+/g,"-").replace(/^-|-$/g,""), lead=text(b.lead,1200), body=text(b.body,50000), deskId=text(b.desk_id,80);
+    const b = await bodyOf(req), title=text(b.title,240), slug=text(b.slug,180).toLowerCase().replace(/[^a-z0-9-]/g,"-").replace(/-+/g,"-").replace(/^-|-$/g,""), lead=text(b.lead,1200), body=text(b.body,50000), deskId=text(b.desk_id,80), seoTitle=text(b.seo_title,240), metaDescription=text(b.meta_description,320);
     if (!title || !slug) return json({error:"عنوان و نشانی یکتای مطلب الزامی است."},400);
     if (deskId && !(await env.DB.prepare("SELECT id FROM desks WHERE id=? AND is_active=1").bind(deskId).first())) return json({error:"میز خبری فعال پیدا نشد."},400);
     const id=uid();
-    await env.DB.prepare("INSERT INTO articles (id,desk_id,author_id,title,slug,lead,body,status) VALUES (?,?,?,?,?,?,?,'draft')").bind(id,deskId || null,actor.id,title,slug,lead || null,body).run();
-    await env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,1,?,?,?)").bind(uid(),id,JSON.stringify({title,slug,lead,body,status:"draft"}),actor.id,"نسخه نخست").run();
+    await env.DB.prepare("INSERT INTO articles (id,desk_id,author_id,title,slug,lead,body,seo_title,meta_description,status) VALUES (?,?,?,?,?,?,?,?,?,'draft')").bind(id,deskId || null,actor.id,title,slug,lead || null,body,seoTitle || null,metaDescription || null).run();
+    await env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,1,?,?,?)").bind(uid(),id,JSON.stringify({title,slug,lead,body,seo_title:seoTitle || null,meta_description:metaDescription || null,status:"draft"}),actor.id,"نسخه نخست").run();
     await audit(env.DB,actor.id,"article_created","article",id,{slug});
-    return json({ok:true,article:{id,title,slug,lead,body,status:"draft"}},201);
+    return json({ok:true,article:{id,title,slug,lead,body,seo_title:seoTitle || null,meta_description:metaDescription || null,status:"draft"}},201);
   }
   const qualityMatch = path.match(/^\/api\/articles\/([^/]+)\/quality$/);
   if (qualityMatch && method === "GET") {
