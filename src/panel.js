@@ -110,17 +110,17 @@ function ideasView(box){
  box.appendChild(h("div",{class:"bar"},[st,dk,add]));box.appendChild(form);box.appendChild(list);load()}
 
 function desksView(box){
- var can=has(["admin","media_manager","chief_editor"]),list=h("div",{});
- function draw(counts){list.textContent="";S.desks.forEach(function(d){
-  var b=can?h("button",{class:"btn ghost",type:"button",onclick:function(){api("/api/desks/"+encodeURIComponent(d.id),"PATCH",{is_active:!d.is_active}).then(loadDesks).then(draw).catch(fail)}},[d.is_active?"غیرفعال‌سازی":"فعال‌سازی"]):null;
-  var count=(counts||[]).find(function(x){return x.id===d.id});
+ var can=has(["admin","media_manager","chief_editor"]),list=h("div",{}),counts=[];
+ function draw(){list.textContent="";S.desks.forEach(function(d){
+  var b=can?h("button",{class:"btn ghost",type:"button",onclick:function(){api("/api/desks/"+encodeURIComponent(d.id),"PATCH",{is_active:!d.is_active}).then(loadDesks).then(function(){api("/api/dashboard/summary").then(function(d){counts=(d.summary||{}).by_desk||[];draw()})}).catch(fail)}},[d.is_active?"غیرفعال‌سازی":"فعال‌سازی"]):null;
+  var count=counts.find(function(x){return x.id===d.id});
   list.appendChild(h("div",{class:"card"},[h("div",{class:"row"},[h("strong",{},[d.title]),h("span",{class:"tag"},["تعداد مطالب: "+fa(count?count.article_count:0)]),h("span",{class:"tag"},[d.is_active?"فعال":"غیرفعال"])]),h("div",{class:"meta"},[d.code]),d.description?h("p",{},[d.description]):null,b]))})}
  if(can){
   var c=inp("text","کد (لاتین، مثل culture)"),t=inp("text","عنوان میز"),ds=inp("text","توضیح (اختیاری)");
   var f=h("form",{class:"card"},[h("strong",{},["میز جدید"]),field("کد",c),field("عنوان",t),field("توضیح",ds),h("button",{class:"btn",type:"submit"},["افزودن میز"])]);
-  f.addEventListener("submit",function(e){e.preventDefault();api("/api/desks","POST",{code:c.value,title:t.value,description:ds.value}).then(loadDesks).then(function(){c.value="";t.value="";ds.value="";toast("میز افزوده شد.");draw()}).catch(fail)});
+  f.addEventListener("submit",function(e){e.preventDefault();api("/api/desks","POST",{code:c.value,title:t.value,description:ds.value}).then(loadDesks).then(function(){c.value="";t.value="";ds.value="";toast("میز افزوده شد.");api("/api/dashboard/summary").then(function(d){counts=(d.summary||{}).by_desk||[];draw()})}).catch(fail)});
   box.appendChild(f)}
- api("/api/dashboard/summary").then(function(d){draw((d.summary||{}).by_desk||[])}).catch(fail);box.appendChild(list)}
+ api("/api/dashboard/summary").then(function(d){counts=(d.summary||{}).by_desk||[];draw()}).catch(fail);box.appendChild(list)}
 
 function usersView(box){
  var admin=has(["admin"]),list=h("div",{}),formBox=h("div",{});
