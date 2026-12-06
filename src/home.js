@@ -6,7 +6,7 @@ const dateFa = (v) => {
   catch { return ""; }
 };
 const page = (title, description, body, canonical, jsonLd = null) => {
-  const ld = jsonLd ? '<script type="application/ld+json">' + JSON.stringify(jsonLd).replace(/</g, "\\u003c") + '</script>' : "";
+  const ld = jsonLd ? '<script type="application/ld+json">' + JSON.stringify(jsonLd).replace(/</g, "\\u003c") + "</script>" : "";
   return `<!doctype html>
 <html lang="fa" dir="rtl">
 <head>
@@ -22,27 +22,44 @@ const page = (title, description, body, canonical, jsonLd = null) => {
 <meta property="og:title" content="${esc(title)}">
 <meta property="og:description" content="${esc(description)}">
 <meta property="og:url" content="${esc(canonical)}">
-<meta name="twitter:card" content="summary">
-<meta name="theme-color" content="#142b27">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#102b26">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:light;--ink:#172521;--muted:#66736d;--line:#e4e9e5;--paper:#f5f7f4;--card:#fff;--green:#17624d;--gold:#bd9650}
-*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/2 system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif}
-a{color:inherit;text-decoration:none}a:hover{color:var(--green)}.wrap{max-width:1120px;margin:auto;padding:0 22px}
-.top{background:#142b27;color:#fff;border-bottom:3px solid var(--gold)}.topline{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:17px 0}.brand{font-size:25px;font-weight:850;letter-spacing:-1px}.brand small{display:block;color:#c5d5cd;font-size:12px;font-weight:400;letter-spacing:0}.nav{display:flex;gap:22px;font-size:14px;color:#e0e9e4}
-.hero{padding:42px 0 34px;border-bottom:1px solid var(--line)}.eyebrow{color:var(--green);font-weight:750;font-size:13px}.hero h1{font-size:clamp(27px,4vw,43px);line-height:1.55;margin:8px 0 10px;max-width:800px}.hero p{color:var(--muted);max-width:760px;margin:0}
-.section{padding:30px 0}.sectionhead{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:18px}.sectionhead h2{font-size:21px;margin:0}.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}.story{background:var(--card);border:1px solid var(--line);border-radius:13px;padding:19px;min-height:190px;display:flex;flex-direction:column;align-items:flex-start}.story.feature{grid-column:span 2;background:#eaf1ec}.tag{font-size:12px;color:var(--green);font-weight:750}.story h3{font-size:19px;line-height:1.7;margin:8px 0}.story p{font-size:14px;color:var(--muted);margin:0 0 10px}.meta{font-size:12px;color:var(--muted);margin-top:auto;padding-top:10px}.empty{background:#fff;border:1px dashed #cbd5ce;border-radius:12px;padding:24px;color:var(--muted)}
-footer{margin-top:35px;background:#142b27;color:#d9e3dd;padding:24px 0;font-size:13px}.footerrow{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
-.article{max-width:820px;margin:40px auto;background:#fff;border:1px solid var(--line);border-radius:14px;padding:clamp(20px,5vw,48px)}.article h1{font-size:clamp(27px,4vw,40px);line-height:1.7}.lead{font-size:19px;color:#53645c;line-height:2.1}.articlebody{white-space:pre-wrap;line-height:2.3}.back{color:var(--green);font-weight:700}
-@media(max-width:720px){.wrap{padding:0 16px}.topline{align-items:flex-start;flex-direction:column;gap:8px}.nav{gap:15px;flex-wrap:wrap}.hero{padding:28px 0}.grid{grid-template-columns:1fr}.story.feature{grid-column:auto}.section{padding:22px 0}}
+:root{color-scheme:light;--ink:#17231f;--muted:#69766f;--line:#e4e9e4;--paper:#f4f6f2;--card:#fff;--green:#17624d;--deep:#102b26;--gold:#c49a54;--red:#b84035;--soft:#eaf0eb}
+*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--paper);color:var(--ink);font:15px/2 "Vazirmatn",Tahoma,sans-serif}a{color:inherit;text-decoration:none}a:hover{color:var(--green)}button,input{font:inherit}.wrap{width:min(1200px,calc(100% - 40px));margin:auto}
+.utility{background:#0b211d;color:#c9d6ce;font-size:11px}.utility .wrap{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:5px 0}.utility a{color:#e6d5b5}
+.masthead{background:var(--deep);color:#fff;border-bottom:4px solid var(--gold)}.masthead-inner{display:flex;align-items:center;justify-content:space-between;gap:25px;padding:21px 0}.brand{display:flex;align-items:center;gap:13px;min-width:220px}.brandmark{width:53px;height:53px;border:1px solid rgba(220,190,130,.65);border-radius:50%;display:grid;place-items:center;color:#e5c78e;font-size:25px;font-weight:900;box-shadow:inset 0 0 0 4px rgba(255,255,255,.035)}.brandname{font-size:29px;font-weight:900;line-height:1.2;letter-spacing:-1px}.brandname small{display:block;color:#c7d4cc;font-size:11px;font-weight:500;letter-spacing:0;margin-top:5px}.masthead-note{max-width:390px;text-align:left;color:#cbd8d0;font-size:12px;line-height:1.9}
+.navbar{background:#173a32;color:#e7eee9}.nav-inner{display:flex;align-items:center;gap:0;min-height:48px;overflow-x:auto;scrollbar-width:none}.nav-inner::-webkit-scrollbar{display:none}.nav a{white-space:nowrap;padding:10px 14px;font-size:12px;border-left:1px solid rgba(255,255,255,.08)}.nav a:first-child{padding-right:0}.nav a:hover,.nav a.active{color:#f0d39a}
+.breaking{background:#fff;border-bottom:1px solid var(--line)}.breaking-inner{display:flex;align-items:center;gap:14px;min-height:42px;font-size:12px}.breaking-label{background:var(--red);color:white;padding:2px 12px;border-radius:3px;font-weight:800;white-space:nowrap}.breaking-text{color:#5d6962;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hero{padding:31px 0 25px}.hero-grid{display:grid;grid-template-columns:1.6fr .9fr;gap:20px}.lead-panel{position:relative;overflow:hidden;min-height:310px;border-radius:5px;background:linear-gradient(125deg,#102b26 0%,#1d5143 65%,#315f4d 100%);color:white;padding:30px;display:flex;flex-direction:column;justify-content:flex-end;isolation:isolate}.lead-panel:before{content:"";position:absolute;inset:0;background:radial-gradient(circle at 18% 18%,rgba(211,177,111,.22),transparent 30%),linear-gradient(110deg,transparent 45%,rgba(255,255,255,.04) 45%,transparent 46%);z-index:-1}.lead-panel:after{content:"۰۳";position:absolute;left:24px;top:-35px;color:rgba(255,255,255,.055);font-size:230px;font-weight:900;line-height:1;z-index:-1}.kicker{display:inline-flex;align-self:flex-start;align-items:center;gap:7px;color:#e9cb91;font-size:12px;font-weight:800}.kicker:before{content:"";width:20px;height:2px;background:var(--gold)}.lead-panel h1{font-size:clamp(25px,3vw,39px);line-height:1.65;margin:10px 0 8px;max-width:780px}.lead-panel p{color:#d4e0d8;margin:0;max-width:720px;font-size:14px;line-height:2}.lead-meta{margin-top:20px;color:#c0d0c6;font-size:11px}
+.side-headlines{background:#fff;border:1px solid var(--line);border-radius:5px;padding:18px 20px}.side-title,.section-title{display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:8px}.side-title h2,.section-title h2{font-size:17px;margin:0;font-weight:900}.side-title span,.section-title span{font-size:10px;color:var(--muted)}.side-item{padding:12px 0;border-bottom:1px solid #edf0ec}.side-item:last-child{border:0}.side-item .tag,.tag{font-size:10px;color:var(--green);font-weight:800}.side-item h3{font-size:14px;line-height:1.9;margin:3px 0}.side-item time{font-size:10px;color:var(--muted)}
+.section{padding:16px 0 28px}.section-title{margin-bottom:16px;border-bottom:2px solid var(--deep)}.section-title h2{position:relative;padding-bottom:8px}.section-title h2:after{content:"";position:absolute;bottom:-2px;right:0;width:42px;height:2px;background:var(--gold)}.section-title a{font-size:11px;color:var(--green);font-weight:700}
+.news-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:15px}.story{background:var(--card);border:1px solid var(--line);border-radius:5px;padding:18px;min-height:190px;display:flex;flex-direction:column;align-items:flex-start;transition:transform .18s ease,box-shadow .18s ease}.story:hover{transform:translateY(-3px);box-shadow:0 10px 25px rgba(20,45,35,.07)}.story h3{font-size:16px;line-height:1.9;margin:7px 0}.story p{font-size:12px;color:var(--muted);line-height:2;margin:0 0 8px}.meta{font-size:10px;color:var(--muted);margin-top:auto;padding-top:10px}.story.feature{grid-column:span 2;background:var(--soft);border-color:#dbe5dc}.story.feature h3{font-size:21px;line-height:1.8}
+.desks{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}.desk-card{background:#fff;border:1px solid var(--line);border-radius:4px;padding:15px 13px;min-height:86px;display:flex;align-items:center;gap:10px}.desk-no{width:30px;height:30px;flex:none;border-radius:50%;background:#edf2ed;color:var(--green);display:grid;place-items:center;font-size:11px;font-weight:900}.desk-card strong{font-size:12px;line-height:1.8}.desk-card:hover{border-color:#b9cbbd;background:#fafffb}
+.empty{background:#fff;border:1px dashed #cbd5ce;border-radius:5px;padding:22px;color:var(--muted);font-size:13px}.mission{margin:8px 0 32px;background:#e8eee8;border-right:4px solid var(--gold);padding:19px 22px;display:flex;justify-content:space-between;gap:20px;align-items:center}.mission strong{font-size:16px}.mission p{margin:3px 0 0;color:var(--muted);font-size:12px}.mission-mark{font-size:35px;font-weight:900;color:#b8c8bb;white-space:nowrap}
+footer{margin-top:20px;background:#102b26;color:#d5e0d9;padding:30px 0 18px;font-size:12px}.footer-grid{display:grid;grid-template-columns:1.5fr 1fr 1fr;gap:30px}.footer-brand{font-size:21px;font-weight:900;color:white}.footer-grid p{color:#b9c9bf;font-size:11px;line-height:2}.footer-grid h3{font-size:13px;color:#e6c98f;margin:0 0 9px}.footer-links{display:grid;gap:5px;color:#c9d5cd;font-size:11px}.copyright{border-top:1px solid rgba(255,255,255,.13);margin-top:20px;padding-top:12px;color:#9eb0a5;font-size:10px}
+.article{max-width:850px;margin:30px auto 45px;background:#fff;border:1px solid var(--line);border-radius:5px;padding:clamp(22px,5vw,55px)}.article h1{font-size:clamp(25px,4vw,39px);line-height:1.8;margin:8px 0}.article .lead{font-size:18px;color:#53645c;line-height:2.2;border-right:3px solid var(--gold);padding-right:16px;margin:20px 0}.articlebody{white-space:pre-wrap;line-height:2.35;font-size:15px}.back{color:var(--green);font-weight:800;font-size:12px}.article-topline{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:15px}
+.archive-head{padding:28px 0 20px}.archive-head h1{font-size:30px;margin:4px 0}.archive-head p{color:var(--muted);margin:0}
+@media(max-width:850px){.hero-grid{grid-template-columns:1fr}.lead-panel{min-height:280px}.desks{grid-template-columns:repeat(3,minmax(0,1fr))}.masthead-note{display:none}.footer-grid{grid-template-columns:1fr 1fr}.footer-grid>div:first-child{grid-column:span 2}}
+@media(max-width:600px){.wrap{width:calc(100% - 28px)}.utility .wrap{font-size:10px}.masthead-inner{padding:15px 0}.brandmark{width:45px;height:45px;font-size:21px}.brandname{font-size:25px}.nav a{padding:9px 11px;font-size:11px}.breaking-inner{gap:8px;min-height:39px}.breaking-label{font-size:10px;padding:1px 8px}.breaking-text{font-size:10px}.hero{padding:18px 0 10px}.lead-panel{padding:22px;min-height:275px}.lead-panel h1{font-size:25px}.lead-panel p{font-size:12px}.lead-panel:after{font-size:170px}.side-headlines{padding:15px}.news-grid{grid-template-columns:1fr}.story.feature{grid-column:auto}.story.feature h3{font-size:18px}.desks{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.desk-card{padding:11px 9px;min-height:74px}.desk-card strong{font-size:11px}.mission{padding:14px;gap:8px}.mission-mark{font-size:25px}.mission strong{font-size:14px}.footer-grid{grid-template-columns:1fr}.footer-grid>div:first-child{grid-column:auto}.article{margin:15px auto 30px;padding:22px}.article h1{font-size:25px}.article .lead{font-size:16px}.archive-head h1{font-size:25px}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
 </style>
 ${ld}
 </head>
 <body>
-<header class="top"><div class="wrap topline"><a class="brand" href="/">فصل سوم<small>رسانه‌ای برای حقوق ملت و جامعه</small></a><nav class="nav" aria-label="ناوبری اصلی"><a href="/">خانه</a><a href="/#latest">تازه‌ترین خبرها</a><a href="/desk/rights">حقوق شهروندی</a><a href="/desk/society">حقوق و جامعه</a><a href="/desk/education-public">آموزش و مشاوره حقوقی عمومی</a><a href="/desk/economy">حقوق کسب‌وکار، نوآوری و اقتصاد</a><a href="/desk/multimedia">چندرسانه‌ای و شبکه‌های اجتماعی</a><a href="/panel">ورود تحریریه</a></nav></div></header>
+<div class="utility"><div class="wrap"><span>رسانه‌ای برای حقوق ملت و جامعه</span><span>فصل سوم قانون اساسی؛ حقوق ملت <a href="/desk/rights">بیشتر بخوانید</a></span></div></div>
+<header class="masthead"><div class="wrap masthead-inner"><a class="brand" href="/"><span class="brandmark">۳</span><span class="brandname">فصل سوم<small>روایت حقوق ملت؛ پیگیری مسائل جامعه</small></span></a><div class="masthead-note">خبرنگاری مسئولانه، تحلیل مستند و پیگیری حقوق عمومی<br>با تمرکز بر فصل سوم قانون اساسی جمهوری اسلامی ایران</div></div></header>
+<nav class="navbar nav" aria-label="ناوبری اصلی"><div class="wrap nav-inner"><a href="/">صفحه نخست</a><a href="/desk/rights">حقوق ملت</a><a href="/desk/judiciary">حقوق و قضا</a><a href="/desk/politics">سیاست و حکمرانی</a><a href="/desk/society">اجتماعی</a><a href="/desk/economy">اقتصاد</a><a href="/desk/culture">فرهنگ و رسانه</a><a href="/desk/world">بین‌الملل</a><a href="/desk/investigations">تحقیقات</a><a href="/desk/data">داده و راستی‌آزمایی</a><a href="/desk/multimedia">چندرسانه‌ای</a></div></nav>
+<div class="breaking"><div class="wrap breaking-inner"><span class="breaking-label">رویکرد فصل سوم</span><span class="breaking-text">حقوق ملت، قانون اساسی، عدالت و مسائل روز جامعه؛ با تکیه بر سند، روایت و راستی‌آزمایی</span></div></div>
 ${body}
-<footer><div class="wrap footerrow"><span>فصل سوم؛ روایت مسئله‌ها، پیگیری حقوق ملت</span><span>© فصل سوم</span></div></footer>
+<footer><div class="wrap"><div class="footer-grid"><div><div class="footer-brand">فصل سوم</div><p>فصل سوم، رسانه‌ای با تمرکز بر حقوق ملت و فصل سوم قانون اساسی است؛ بستری برای روایت دقیق مسائل عمومی، تحلیل حقوقی و پیگیری مسئولانه مطالبات جامعه.</p></div><div><h3>میزهای خبری</h3><div class="footer-links"><a href="/desk/rights">حقوق ملت و قانون اساسی</a><a href="/desk/judiciary">حقوق و قضا</a><a href="/desk/society">اجتماعی</a><a href="/desk/economy">اقتصاد</a><a href="/desk/data">داده و راستی‌آزمایی</a></div></div><div><h3>دسترسی سریع</h3><div class="footer-links"><a href="/#latest">آخرین خبرها</a><a href="/feed.xml">خوراک خبری</a><a href="/sitemap.xml">نقشه سایت</a><a href="/panel">ورود تحریریه</a></div></div></div><div class="copyright">© فصل سوم — انتشار و بازنشر مطالب با ذکر منبع</div></div></footer>
 </body></html>`;
 };
+
+const storyCard = (a, i, featured = false) => `<article class="story ${featured ? "feature" : ""}"><span class="tag">${esc(a.desk_title || "گزارش")}</span><h3><a href="/news/${encodeURIComponent(a.slug)}">${esc(a.title)}</a></h3>${a.lead ? `<p>${esc(clip(a.lead, featured ? 260 : 170))}</p>` : ""}<div class="meta">${esc(dateFa(a.published_at))}</div></article>`;
 
 export async function renderHome(request, env) {
   const url = new URL(request.url);
@@ -51,8 +68,8 @@ export async function renderHome(request, env) {
   try {
     if (!env.DB) throw new Error("D1 binding unavailable");
     const [a, d] = await Promise.all([
-      env.DB.prepare("SELECT a.id,a.title,a.slug,a.lead,a.seo_title,a.published_at,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id WHERE a.status='published' ORDER BY a.published_at DESC LIMIT 12").all(),
-      env.DB.prepare("SELECT d.code,CASE WHEN u.title LIKE 'دپارتمان %' THEN substr(u.title,10) ELSE u.title END AS title FROM org_units u JOIN desks d ON d.id=u.linked_desk_id WHERE u.unit_type='editorial' AND u.is_active=1 AND d.is_active=1 ORDER BY u.sort_order").all()
+      env.DB.prepare("SELECT a.id,a.title,a.slug,a.lead,a.seo_title,a.published_at,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id WHERE a.status='published' ORDER BY a.published_at DESC LIMIT 13").all(),
+      env.DB.prepare("SELECT code,title,description FROM desks WHERE is_active=1 ORDER BY CASE code WHEN 'rights' THEN 1 WHEN 'judiciary' THEN 2 WHEN 'politics' THEN 3 WHEN 'society' THEN 4 WHEN 'economy' THEN 5 WHEN 'culture' THEN 6 WHEN 'world' THEN 7 WHEN 'investigations' THEN 8 WHEN 'data' THEN 9 WHEN 'multimedia' THEN 10 ELSE 11 END,title").all()
     ]);
     articles = a.results || [];
     desks = d.results || [];
@@ -60,10 +77,17 @@ export async function renderHome(request, env) {
     console.error("Homepage D1 read failed", e);
     unavailable = true;
   }
-  const description = "فصل سوم؛ رسانه‌ای برای پیگیری حقوق ملت، قانون اساسی، عدالت و مسائل جامعه.";
-  const cards = articles.map((a, i) => `<article class="story ${i === 0 ? "feature" : ""}"><span class="tag">${esc(a.desk_title || "گزارش")}</span><h3><a href="/news/${encodeURIComponent(a.slug)}">${esc(a.title)}</a></h3>${a.lead ? `<p>${esc(clip(a.lead, 210))}</p>` : ""}<div class="meta">${esc(dateFa(a.published_at))}</div></article>`).join("");
-  const deskLinks = desks.map(d => `<a class="tag" href="/desk/${encodeURIComponent(d.code)}">${esc(d.title)}</a>`).join("　");
-  const body = `<main><section class="hero"><div class="wrap"><div class="eyebrow">رسانه مستقل؛ با تمرکز بر حقوق ملت</div><h1>خبر، فراتر از تیتر؛ پیگیری آنچه بر زندگی مردم اثر می‌گذارد</h1><p>فصل سوم، مسائل عمومی را با تکیه بر سند، روایت و راستی‌آزمایی دنبال می‌کند؛ از حقوق ملت و قانون اساسی تا عدالت، حکمرانی و زندگی روزمره.</p></div></section><section class="section wrap" id="latest"><div class="sectionhead"><h2>تازه‌ترین خبرها و گزارش‌ها</h2><span class="tag">آخرین مطالب منتشرشده</span></div>${cards ? `<div class="grid">${cards}</div>` : `<div class="empty">${unavailable ? "در حال حاضر دریافت مطالب ممکن نیست. لطفاً کمی بعد دوباره مراجعه کنید." : "هنوز مطلبی برای انتشار ثبت نشده است. مطالب پس از تأیید تحریریه در این بخش نمایش داده می‌شوند."}</div>`}</section><section class="section wrap"><div class="sectionhead"><h2>میزهای خبری</h2></div><div class="empty">${deskLinks || "میزهای خبری به‌زودی معرفی می‌شوند."}</div></section></main>`;
+  const description = "فصل سوم؛ رسانه‌ای برای پیگیری حقوق ملت، فصل سوم قانون اساسی، عدالت و مسائل جامعه.";
+  const lead = articles[0];
+  const side = articles.slice(1, 5);
+  const rest = articles.slice(5);
+  const leadPanel = lead ? `<a class="lead-panel" href="/news/${encodeURIComponent(lead.slug)}"><span class="kicker">${esc(lead.desk_title || "خبر ویژه")}</span><h1>${esc(lead.title)}</h1>${lead.lead ? `<p>${esc(clip(lead.lead, 260))}</p>` : ""}<span class="lead-meta">${esc(dateFa(lead.published_at))}　·　مطالعه گزارش</span></a>` : `<div class="lead-panel"><span class="kicker">فصل سوم؛ حقوق ملت</span><h1>روایت حقوق ملت؛ پیگیری آنچه بر زندگی مردم اثر می‌گذارد</h1><p>خبر، تحلیل و گزارش‌های مستند درباره قانون اساسی، عدالت و مسائل جامعه.</p></div>`;
+  const sideCards = side.map(a => `<article class="side-item"><span class="tag">${esc(a.desk_title || "گزارش")}</span><h3><a href="/news/${encodeURIComponent(a.slug)}">${esc(a.title)}</a></h3><time>${esc(dateFa(a.published_at))}</time></article>`).join("");
+  const deskCards = desks.map((d, i) => `<a class="desk-card" href="/desk/${encodeURIComponent(d.code)}"><span class="desk-no">${String(i + 1).padStart(2, "۰")}</span><strong>${esc(d.title)}</strong></a>`).join("");
+  const body = `<main><section class="hero"><div class="wrap hero-grid">${leadPanel}<aside class="side-headlines"><div class="side-title"><h2>در کانون خبر</h2><span>آخرین رویدادها</span></div>${sideCards || `<div class="empty">${unavailable ? "دریافت خبرها موقتاً ممکن نیست." : "پس از انتشار خبرها، تازه‌ترین مطالب در این بخش نمایش داده می‌شوند."}</div>`}</aside></div></section>
+<section class="section wrap" id="latest"><div class="section-title"><h2>تازه‌ترین خبرها و گزارش‌ها</h2><span><a href="#desks">مرور میزهای خبری ←</a></span></div>${rest.length ? `<div class="news-grid">${rest.map((a, i) => storyCard(a, i)).join("")}</div>` : `<div class="empty">${unavailable ? "در حال حاضر دریافت مطالب ممکن نیست. لطفاً کمی بعد دوباره مراجعه کنید." : articles.length ? "خبر تازه‌تری برای نمایش وجود ندارد." : "هنوز مطلبی برای انتشار ثبت نشده است. مطالب پس از تأیید تحریریه در این بخش نمایش داده می‌شوند."}</div>`}</section>
+<section class="section wrap" id="desks"><div class="section-title"><h2>میزهای خبری فصل سوم</h2><span>پوشش تخصصی رویدادها و مسائل عمومی</span></div>${deskCards ? `<div class="desks">${deskCards}</div>` : `<div class="empty">میزهای خبری در دسترس نیستند.</div>`}</section>
+<section class="wrap"><div class="mission"><div><strong>چرا فصل سوم؟</strong><p>تمرکز بر حقوق ملت و فصل سوم قانون اساسی؛ از خبر و گزارش تا تحلیل و راستی‌آزمایی.</p></div><span class="mission-mark">حقوق ملت</span></div></section></main>`;
   const schema = { "@context": "https://schema.org", "@type": "NewsMediaOrganization", name: "فصل سوم", url: canonical, description };
   return new Response(page("فصل سوم | رسانه حقوق ملت و جامعه", description, body, canonical, schema), {
     status: 200,
@@ -80,11 +104,10 @@ export async function renderArticle(request, env, slug) {
   if (!article) return new Response("مطلب موردنظر پیدا نشد.", { status: 404, headers: { "content-type": "text/plain; charset=utf-8", "x-content-type-options": "nosniff" } });
   const canonical = url.origin + "/news/" + encodeURIComponent(article.slug);
   const description = clip(article.lead || article.body, 180);
-  const body = `<main class="wrap"><article class="article"><a class="back" href="/">بازگشت به صفحه نخست</a><div class="eyebrow">${esc(article.desk_title || "فصل سوم")}</div><h1>${esc(article.title)}</h1><div class="meta">${esc(dateFa(article.published_at))}</div>${article.lead ? `<p class="lead">${esc(article.lead)}</p>` : ""}<div class="articlebody">${esc(article.body)}</div></article></main>`;
+  const body = `<main class="wrap"><article class="article"><div class="article-topline"><span class="tag">${esc(article.desk_title || "فصل سوم")}</span><a class="back" href="/">بازگشت به صفحه نخست ←</a></div><h1>${esc(article.title)}</h1><div class="meta">${esc(dateFa(article.published_at))}</div>${article.lead ? `<p class="lead">${esc(article.lead)}</p>` : ""}<div class="articlebody">${esc(article.body)}</div></article></main>`;
   const schema = { "@context": "https://schema.org", "@type": "NewsArticle", headline: article.title, datePublished: article.published_at, articleBody: clip(article.body, 5000), description, mainEntityOfPage: canonical, publisher: { "@type": "Organization", name: "فصل سوم" } };
   return new Response(page(article.title + " | فصل سوم", description, body, canonical, schema), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=60, s-maxage=120", "x-content-type-options": "nosniff" } });
 }
-
 
 export async function renderDesk(request, env, code) {
   const url = new URL(request.url);
@@ -92,14 +115,14 @@ export async function renderDesk(request, env, code) {
   try {
     desk = await env.DB.prepare("SELECT id,code,title,description FROM desks WHERE code=? AND is_active=1 LIMIT 1").bind(code).first();
     if (desk) {
-      const rows = await env.DB.prepare("SELECT title,slug,lead,published_at FROM articles WHERE desk_id=? AND status='published' ORDER BY published_at DESC LIMIT 50").bind(desk.id).all();
+      const rows = await env.DB.prepare("SELECT a.title,a.slug,a.lead,a.published_at,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id WHERE a.desk_id=? AND a.status='published' ORDER BY a.published_at DESC LIMIT 50").bind(desk.id).all();
       articles = rows.results || [];
     }
   } catch (e) { console.error("Desk page D1 read failed", e); }
   if (!desk) return new Response("میز خبری موردنظر پیدا نشد.", { status: 404, headers: { "content-type": "text/plain; charset=utf-8", "x-content-type-options": "nosniff" } });
   const canonical = url.origin + "/desk/" + encodeURIComponent(desk.code);
-  const cards = articles.map(a => `<article class="story"><h3><a href="/news/${encodeURIComponent(a.slug)}">${esc(a.title)}</a></h3>${a.lead ? `<p>${esc(clip(a.lead,210))}</p>` : ""}<div class="meta">${esc(dateFa(a.published_at))}</div></article>`).join("");
-  const description = clip(desk.description || ("مطالب و گزارش‌های میز " + desk.title + " در فصل سوم."),180);
-  const body = `<main class="wrap"><section class="hero"><div class="eyebrow">میز خبری فصل سوم</div><h1>${esc(desk.title)}</h1><p>${esc(desk.description || "آخرین خبرها و گزارش‌های این حوزه")}</p></section><section class="section"><div class="sectionhead"><h2>مطالب منتشرشده</h2></div>${cards ? `<div class="grid">${cards}</div>` : '<div class="empty">هنوز مطلبی در این میز منتشر نشده است.</div>'}</section></main>`;
+  const cards = articles.map((a, i) => storyCard(a, i)).join("");
+  const description = clip(desk.description || ("مطالب و گزارش‌های میز " + desk.title + " در فصل سوم."), 180);
+  const body = `<main class="wrap"><section class="archive-head"><span class="kicker">آرشیو تخصصی فصل سوم</span><h1>${esc(desk.title)}</h1><p>${esc(desk.description || "آخرین خبرها و گزارش‌های این حوزه")}</p></section><section class="section"><div class="section-title"><h2>مطالب منتشرشده</h2><span>${articles.length} مطلب اخیر</span></div>${cards ? `<div class="news-grid">${cards}</div>` : '<div class="empty">هنوز مطلبی در این میز منتشر نشده است.</div>'}</section></main>`;
   return new Response(page(desk.title + " | فصل سوم", description, body, canonical, { "@context":"https://schema.org", "@type":"CollectionPage", name:desk.title, url:canonical }), { headers:{ "content-type":"text/html; charset=utf-8", "cache-control":"public, max-age=60, s-maxage=120", "x-content-type-options":"nosniff" } });
 }
