@@ -192,7 +192,7 @@ export async function telegramWebhook(request,env){
  try{
   const memberUpdate=u.my_chat_member;
   const joined=memberUpdate&&memberUpdate.chat&&["member","administrator"].includes(memberUpdate.new_chat_member?.status);
-  const m=u.message||u.channel_post||(joined?{chat:memberUpdate.chat}:null);
+  const m=u.message||u.channel_post||(u.callback_query?.message?.chat?{chat:u.callback_query.message.chat}:null)||(joined?{chat:memberUpdate.chat}:null);
   if(m&&m.chat){
    const ch=m.chat,cid=String(ch.id);
    if(["group","supergroup","channel"].includes(ch.type)){
