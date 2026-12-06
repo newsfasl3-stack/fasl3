@@ -40,6 +40,13 @@ jobs:
           node --input-type=module --check < src/worker.js
           node --input-type=module --check < src/home.js
           node --input-type=module --check < src/panel.js
+          node --input-type=module --check < src/radar.js
+
+      - name: Apply D1 migrations
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: bd1a9a9505cf4cdf812a8d6b505d329b
+        run: npx --yes wrangler@4 d1 migrations apply fasl3-db --remote
 
       - name: Deploy Worker
         env:
@@ -57,6 +64,7 @@ jobs:
             ["health", "https://dlf.ir/health", 200],
             ["database", "https://dlf.ir/api/health/db", 200],
             ["protected articles API", "https://dlf.ir/api/articles", 401],
+            ["protected radar API", "https://dlf.ir/api/radar/items", 401],
             ["sitemap", "https://dlf.ir/sitemap.xml", 200],
             ["RSS feed", "https://dlf.ir/feed.xml", 200],
             ["robots.txt", "https://dlf.ir/robots.txt", 200],
