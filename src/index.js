@@ -28,9 +28,9 @@ async function passwordHash(password, onStage = () => {}) {
   onStage("hash_password_import_key");
   const key = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
   onStage("hash_password_derive_bits");
-  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt, iterations: 120000, hash: "SHA-256" }, key, 256);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt, iterations: 100000, hash: "SHA-256" }, key, 256);
   onStage("hash_password_encode");
-  return "pbkdf2$120000$" + b64(salt) + "$" + b64(new Uint8Array(bits));
+  return "pbkdf2$100000$" + b64(salt) + "$" + b64(new Uint8Array(bits));
 }
 async function passwordMatches(password, stored) {
   if (!stored) return false;
