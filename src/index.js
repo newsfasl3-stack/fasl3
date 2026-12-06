@@ -510,10 +510,11 @@ async function api(req, env) {
   if (asrc && (method === "GET" || method === "POST")) {
     if (!hasRole(actor,["admin","media_manager","chief_editor","desk_editor","reporter","researcher","fact_checker"])) return json({error:"اجازه پیوند منبع ندارید."},403);
     const articleId=decodeURIComponent(asrc[1]), b=await bodyOf(req), sourceId=text(b.source_id,80), note=text(b.note,1000);
-    const linkedArticle = await env.DB.prepare("SELECT id,author_id,status FROM articles WHERE id=?").bind(articleId).first();
+    const linkedArticle = await env.DB.prepare("SELECT id,author_id,status,desk_id FROM articles WHERE id=?").bind(articleId).first();
     if (!linkedArticle) return json({error:"مطلب پیدا نشد."},404);
-    const sourceEditor=hasRole(actor,["admin","media_manager","chief_editor","desk_editor","fact_checker"]) || (actor.departmentDeskIds||[]).length>0;
-    if (!sourceEditor && linkedArticle.author_id!==actor.id) return json({error:"اجازه دسترسی به منابع این مطلب را ندارید."},403);
+    const sourceEditor=hasRole(actor,["admin","media_manager","chief_editor","desk_editor","fact_checker"]);
+    const sourceDepartmentAccess=(actor.departmentDeskIds||[]).includes(linkedArticle.desk_id);
+    if (!sourceEditor && !sourceDepartmentAccess && linkedArticle.author_id!==actor.id) return json({error:"اجازه دسترسی به منابع این مطلب را ندارید."},403);
     if (method === "GET") {
       const rows=await env.DB.prepare("SELECT s.id,s.title,s.source_type,s.url,asr.note FROM article_sources asr JOIN sources s ON s.id=asr.source_id WHERE asr.article_id=? ORDER BY s.title").bind(articleId).all();
       return json({sources:rows.results||[]});
