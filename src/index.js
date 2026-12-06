@@ -120,7 +120,7 @@ async function api(req, env) {
   if (path === "/api/auth/me" && method === "GET") return json({ user: actor });
 
   if (path === "/api/roles" && method === "GET") {
-    if (!hasRole(actor, ["admin", "media_manager"])) return json({ error: "اجازه دسترسی ندارید." }, 403);
+    if (!hasRole(actor, ["admin", "media_manager", "chief_editor", "desk_editor"])) return json({ error: "اجازه دسترسی ندارید." }, 403);
     const rows = await env.DB.prepare("SELECT id,code,title FROM roles ORDER BY title").all();
     return json({ roles: rows.results || [] });
   }
