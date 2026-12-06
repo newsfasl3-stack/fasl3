@@ -13,7 +13,12 @@ const PANEL_HEADERS = {
 
 export default {
   async fetch(request, env, ctx) {
-    const { pathname } = new URL(request.url);
+    const url = new URL(request.url);
+    if (url.hostname === "www.dlf.ir") {
+      url.hostname = "dlf.ir";
+      return Response.redirect(url.toString(), 301);
+    }
+    const { pathname } = url;
     if (pathname === "/" && (request.method === "GET" || request.method === "HEAD")) {
       const response = await renderHome(request, env);
       return request.method === "HEAD" ? new Response(null, response) : response;
