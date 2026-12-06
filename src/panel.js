@@ -253,7 +253,7 @@ function telegramView(box){
    list.textContent="";
    list.appendChild(h("p",{class:"mut"},[d.configured?"توکن ربات در سرور تنظیم شده است.":"توکن ربات هنوز در تنظیمات Cloudflare ثبت نشده است. ارسال پیام تا زمان ثبت توکن فعال نمی‌شود."]));
    (d.channels||[]).forEach(function(x){
-    list.appendChild(h("div",{class:"card"},[h("div",{class:"row"},[h("strong",{},[x.desk_title]),h("span",{class:"tag"},[x.is_active?"فعال":"متوقف"])]),h("div",{class:"meta"},[x.chat_id]),h("button",{class:"btn ghost",type:"button",onclick:function(){api("/api/radar/telegram-channels/"+encodeURIComponent(x.id),"PATCH",{is_active:!x.is_active}).then(load).catch(fail)}},[x.is_active?"توقف ارسال":"فعال‌سازی ارسال"])]));
+    list.appendChild(h("div",{class:"card"},[h("div",{class:"row"},[h("strong",{},[x.desk_title]),h("span",{class:"tag"},[x.is_active?"فعال":"متوقف"])]),h("div",{class:"meta"},[x.chat_id]),h("div",{class:"row"},[h("button",{class:"btn",type:"button",onclick:function(){var b=this;b.disabled=true;b.textContent="در حال ارسال…";api("/api/radar/telegram-channels/"+encodeURIComponent(x.id)+"/test","POST",{}).then(function(){toast("پیام آزمایشی به تلگرام ارسال شد.")}).catch(fail).finally(function(){b.disabled=false;b.textContent="ارسال پیام آزمایشی"})}},["ارسال پیام آزمایشی"]),h("button",{class:"btn ghost",type:"button",onclick:function(){api("/api/radar/telegram-channels/"+encodeURIComponent(x.id),"PATCH",{is_active:!x.is_active}).then(load).catch(fail)}},[x.is_active?"توقف ارسال":"فعال‌سازی ارسال"])]) ]));
    });
    if(!(d.channels||[]).length)list.appendChild(h("p",{class:"mut"},["هنوز مقصد تلگرامی ثبت نشده است."]));
   }).catch(fail)
