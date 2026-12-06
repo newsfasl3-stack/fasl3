@@ -150,8 +150,8 @@ function usersView(box){
 
 
 function articlesView(box){
- var title=inp("text","عنوان مطلب"),slug=inp("text","نشانی لاتین مطلب"),lead=h("textarea",{rows:"2",placeholder:"لید مطلب"}),body=h("textarea",{rows:"6",placeholder:"متن کامل مطلب"}),desk=deskSel("انتخاب میز خبری");
- var form=h("form",{class:"card"},[h("strong",{},["ایجاد مطلب جدید"]),field("عنوان",title),field("نشانی لاتین",slug),field("لید",lead),field("متن",body),field("میز خبری",desk),h("button",{class:"btn",type:"submit"},["ذخیره پیش‌نویس"])]);
+ var title=inp("text","عنوان مطلب"),slug=inp("text","نشانی لاتین مطلب"),lead=h("textarea",{rows:"2",placeholder:"لید مطلب"}),body=h("textarea",{rows:"6",placeholder:"متن کامل مطلب"}),seoTitle=inp("text","عنوان سئو (اختیاری)"),metaDescription=h("textarea",{rows:"2",placeholder:"توضیحات متا؛ حدود ۱۲۰ تا ۱۶۰ نویسه"}),desk=deskSel("انتخاب میز خبری");
+ var form=h("form",{class:"card"},[h("strong",{},["ایجاد مطلب جدید"]),field("عنوان",title),field("نشانی لاتین",slug),field("لید",lead),field("متن",body),field("عنوان سئو",seoTitle),field("توضیحات متا",metaDescription),field("میز خبری",desk),h("button",{class:"btn",type:"submit"},["ذخیره پیش‌نویس"])]);
  var list=h("div",{});
  function load(){list.textContent="در حال بارگذاری…";api("/api/articles?limit=100").then(function(d){list.textContent="";(d.articles||[]).forEach(function(a){
   var st=h("select",{},Object.keys({draft:"پیش‌نویس",fact_check:"راستی‌آزمایی",editing:"ویرایش",seo_review:"بررسی سئو",approved:"تأییدشده",published:"منتشرشده",corrected:"اصلاح‌شده",archived:"بایگانی"}).map(function(k){return h("option",{value:k},[{draft:"پیش‌نویس",fact_check:"راستی‌آزمایی",editing:"ویرایش",seo_review:"بررسی سئو",approved:"تأییدشده",published:"منتشرشده",corrected:"اصلاح‌شده",archived:"بایگانی"}[k]])}));
@@ -160,7 +160,7 @@ function articlesView(box){
   var qa=h("button",{class:"btn ghost",type:"button",onclick:function(){qa.disabled=true;qa.textContent="در حال بررسی…";api("/api/articles/"+encodeURIComponent(a.id)+"/quality").then(function(d){var q=d.quality||{},panel=h("div",{class:"card"},[h("strong",{},["امتیاز کیفیت و سئو: "+fa(q.score)+"/۱۰۰ — "+q.grade]),h("div",{class:"meta"},["واژه‌ها: "+fa(q.words),"عنوان: "+fa(q.title_length),"توضیحات متا: "+fa(q.description_length),"میان‌تیترها: "+fa(q.headings),"تصاویر بدون متن جایگزین: "+fa(q.missing_alt)]),(q.issues||[]).length?h("ul",{},q.issues.map(function(i){return h("li",{},[i.message])})):h("p",{},["مورد قابل اصلاحی در بررسی پایه پیدا نشد."]),h("p",{class:"mut"},[q.note||""])]);card.appendChild(panel)}).catch(fail).finally(function(){qa.disabled=false;qa.textContent="کنترل کیفیت و سئو"})}},["کنترل کیفیت و سئو"]);
   card.appendChild(qa);list.appendChild(card)
  })}).catch(fail)}
- form.addEventListener("submit",function(e){e.preventDefault();api("/api/articles","POST",{title:title.value,slug:slug.value,lead:lead.value,body:body.value,desk_id:desk.value}).then(function(){toast("پیش‌نویس ذخیره شد.");title.value="";slug.value="";lead.value="";body.value="";load()}).catch(fail)});
+ form.addEventListener("submit",function(e){e.preventDefault();api("/api/articles","POST",{title:title.value,slug:slug.value,lead:lead.value,body:body.value,seo_title:seoTitle.value,meta_description:metaDescription.value,desk_id:desk.value}).then(function(){toast("پیش‌نویس ذخیره شد.");title.value="";slug.value="";lead.value="";body.value="";seoTitle.value="";metaDescription.value="";load()}).catch(fail)});
  box.appendChild(form);box.appendChild(list);load()
 }
 function sourcesView(box){
