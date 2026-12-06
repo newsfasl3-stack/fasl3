@@ -229,8 +229,24 @@ function radarView(box){
 }
 
 function telegramView(box){
- var desk=deskSel("انتخاب میز خبری"),chat=inp("text","شناسه عددی گروه یا @نام‌کانال"),list=h("div",{});
- var form=h("form",{class:"card"},[h("strong",{},["اتصال گروه تلگرام به میز خبری"]),field("میز خبری",desk),field("شناسه گروه یا کانال",chat),h("p",{class:"mut"},["ربات باید عضو گروه باشد و اجازه ارسال پیام داشته باشد. توکن ربات فقط در تنظیمات محرمانه Cloudflare ثبت می‌شود."]),h("button",{class:"btn",type:"submit"},["ذخیره مقصد"])]);
+ var desk=deskSel("انتخاب میز خبری"),chat=inp("text","شناسه عددی گروه یا @نام‌کانال"),list=h("div",{}),found=h("select",{},[h("option",{value:""} ,["ابتدا گروه‌ها را شناسایی کنید"])]),discover=h("button",{class:"btn ghost",type:"button"},["شناسایی گروه‌های تلگرام"]),useFound=h("button",{class:"btn",type:"button"},["اتصال گروه انتخاب‌شده"]);
+ var form=h("form",{class:"card"},[h("strong",{},["اتصال گروه تلگرام به میز خبری"]),field("میز خبری",desk),field("شناسه گروه یا کانال (ورود دستی)",chat),h("p",{class:"mut"},["ربات باید عضو گروه باشد و اجازه ارسال پیام داشته باشد. توکن ربات فقط در تنظیمات محرمانه Cloudflare نگهداری می‌شود."]),h("button",{class:"btn",type:"submit"},["ذخیره مقصد"])]);
+ function saveTarget(id){
+  if(!desk.value){toast("ابتدا میز خبری را انتخاب کنید.",true);return}
+  api("/api/radar/telegram-channels","POST",{desk_id:desk.value,chat_id:id}).then(function(){chat.value="";toast("گروه به میز خبری متصل شد.");load()}).catch(fail)
+ }
+ discover.addEventListener("click",function(){
+  discover.disabled=true;discover.textContent="در حال شناسایی…";
+  api("/api/radar/telegram-discover").then(function(d){
+   found.textContent="";
+   found.appendChild(h("option",{value:""},["انتخاب گروه یا کانال شناسایی‌شده"]));
+   (d.chats||[]).forEach(function(c){found.appendChild(h("option",{value:c.id},[c.title+" — "+c.type+" — "+c.id]))});
+   if(!(d.chats||[]).length)toast("گروهی پیدا نشد؛ در هر گروه یک پیام یا دستور برای ربات بفرستید.",true);
+   else toast(fa(d.chats.length)+" گروه یا کانال شناسایی شد.");
+  }).catch(fail).finally(function(){discover.disabled=false;discover.textContent="شناسایی دوباره گروه‌ها"})
+ });
+ useFound.addEventListener("click",function(){if(!found.value){toast("یک گروه شناسایی‌شده انتخاب کنید.",true);return}saveTarget(found.value)});
+ form.addEventListener("submit",function(e){e.preventDefault();saveTarget(chat.value)});
  function load(){
   list.textContent="در حال دریافت مقصدهای تلگرام…";
   api("/api/radar/telegram-channels").then(function(d){
@@ -242,7 +258,7 @@ function telegramView(box){
    if(!(d.channels||[]).length)list.appendChild(h("p",{class:"mut"},["هنوز مقصد تلگرامی ثبت نشده است."]));
   }).catch(fail)
  }
- form.addEventListener("submit",function(e){e.preventDefault();api("/api/radar/telegram-channels","POST",{desk_id:desk.value,chat_id:chat.value}).then(function(){chat.value="";toast("مقصد تلگرامی ذخیره شد.");load()}).catch(fail)});
+ box.appendChild(h("div",{class:"card"},[h("strong",{},["شناسایی خودکار گروه‌ها و کانال‌ها"]),h("p",{class:"mut"},["پس از افزودن ربات به گروه و فرستادن یک پیام یا دستور در آن، گروه‌ها را شناسایی کنید؛ سپس میز خبری را انتخاب و اتصال را ثبت کنید."]),discover,field("گروه‌های شناسایی‌شده",found),h("div",{class:"row"},[desk,useFound])]));
  box.appendChild(form);box.appendChild(h("h2",{},["مقصدهای فعال تلگرام"]));box.appendChild(list);load();
 }
 
