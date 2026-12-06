@@ -374,9 +374,9 @@ async function api(req, env) {
     await audit(env.DB,actor.id,"article_created","article",id,{slug});
     return json({ok:true,article:{id,title,slug,lead,body,status:"draft"}},201);
   }
-  const artm = path.match(/^\/api\/articles\/([^/]+)$/);
-  if (artm && method === "GET") {
-    const id = decodeURIComponent(artm[1]);
+  const qualityMatch = path.match(/^\/api\/articles\/([^/]+)\/quality$/);
+  if (qualityMatch && method === "GET") {
+    const id = decodeURIComponent(qualityMatch[1]);
     const article = await env.DB.prepare("SELECT id,author_id,title,slug,lead,body,seo_title,meta_description,status FROM articles WHERE id=?").bind(id).first();
     if (!article) return json({ error: "مطلب پیدا نشد." }, 404);
     const canReview = hasRole(actor, ["admin","media_manager","chief_editor","desk_editor","seo_editor","fact_checker"]);
@@ -403,6 +403,7 @@ async function api(req, env) {
     score = Math.max(0, score);
     return json({ quality: { score, grade: score >= 85 ? "خوب" : score >= 65 ? "نیازمند بهبود" : "ضعیف", words, title_length: titleLength, description_length: descriptionLength, lead_length: leadLength, headings, images: images.length, missing_alt: missingAlt, issues, note: "این ارزیابی ماشینی راهنماست و جایگزین داوری دبیر، راستی‌آزمایی یا سنجش کیفیت محتوایی نیست." } });
   }
+  const artm = path.match(/^\/api\/articles\/([^/]+)$/);
   if (artm && method === "PATCH") {
     const id=decodeURIComponent(artm[1]);
     const old=await env.DB.prepare("SELECT * FROM articles WHERE id=?").bind(id).first();
