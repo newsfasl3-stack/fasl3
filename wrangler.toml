@@ -2,3 +2,8 @@ name = "fasl3"
 main = "src/index.js"
 compatibility_date = "2026-12-05"
 workers_dev = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "fasl3-db"
+database_id = "f12d2de7-afa0-4133-9844-b2976aed4b07"
