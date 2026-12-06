@@ -3,11 +3,35 @@ const esc = (v = "") => faText(v).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<":
 const escUrl = (v = "") => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const clip = (v, n = 180) => String(v || "").replace(/\s+/g, " ").trim().slice(0, n);
 
+const stripArticleMetadata = (value = "") => {
+  let s = String(value || "");
+  s = s.replace(/<p>\s*(?:<strong>)?تاریخ رویداد\s*[:：][\s\S]*?(?:منبع اصلی|نشانی منبع)[\s\S]*?<\/p>/gi, " ");
+  s = s.replace(/(?:تاریخ رویداد\s*[:：]\s*[^<\n]{0,80}\s*)?(?:منبع اصلی\s*[:：]\s*[^<\n]{0,180}\s*)?نشانی منبع\s*[:：]\s*https?:\/\/[^\s<]+/gi, " ");
+  s = s.replace(/(?:^|\s)وضعیت راستی‌آزمایی\s*[:：][\s\S]*?(?=<p>|$)/gi, " ");
+  s = s.replace(/<p>\s*(?:<strong>)?یادداشت تحریریه\s*[:：][\s\S]*?<\/p>/gi, " ");
+  s = s.replace(/<strong>تصویر پیشنهادی\s*[:：]<\/strong>[\s\S]*?(?=<strong>منبع\s*[:：]<\/strong>|<\/p>|$)/gi, " ");
+  return s;
+};
+const articlePlainText = (value = "") => stripArticleMetadata(value)
+  .replace(/<[^>]*>/g, " ").replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&")
+  .replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/\s+/g, " ").trim();
+const eventDateFrom = (value = "") => {
+  const match = String(value || "").match(/تاریخ رویداد\s*[:：]\s*([^<\n]{2,80}?)(?=\s*(?:منبع اصلی|نشانی منبع)\s*[:：]|<|$)/i);
+  return match ? match[1].trim() : "";
+};
+const normalizeLead = (lead = "", body = "") => {
+  let result = articlePlainText(lead);
+  const firstParagraph = (String(body || "").match(/<p\b[^>]*>([\s\S]*?)<\/p>/i) || [,""])[1];
+  const firstText = articlePlainText(firstParagraph);
+  if ((!result || /(?:^|\s)[\p{L}]{1,2}$/u.test(result) || result.length < 45) && firstText.length > result.length) result = firstText;
+  if (result && !/[.!؟؛…»”"')\]]$/.test(result)) result += "。";
+  return result;
+};
 const cleanArticleHtml = (value = "") => {
-  let html = String(value || "");
-  html = html.replace(/<p>\s*<strong>یادداشت تحریریه:<\/strong>[\s\S]*?<\/p>/gi, "");
-  html = html.replace(/<strong>تصویر پیشنهادی:<\/strong>[\s\S]*?(?=<strong>منبع:<\/strong>|<\/p>|$)/gi, "");
-  html = html.replace(/<strong>(?:رویداد و منبع|متن گزارش|تحلیل حقوقی|منبع):<\/strong>\s*/gi, "");
+  let html = stripArticleMetadata(value);
+  html = html.replace(/<p>\s*<strong>تحلیل حقوقی(?: فصل سوم)?\s*[:：]<\/strong>\s*([\s\S]*?)<\/p>/gi, '<h2>تحلیل حقوقی</h2><p>$1</p>');
+  html = html.replace(/<strong>(?:رویداد و منبع|متن گزارش|تحلیل حقوقی|منبع)\s*[:：]<\/strong>\s*/gi, "");
+  html = html.replace(/<p>\s*(?:تاریخ رویداد|منبع اصلی|نشانی منبع|وضعیت راستی‌آزمایی)\s*[:：][\s\S]*?<\/p>/gi, "");
   return html.replace(/<\/?([a-z0-9]+)(\s[^>]*)?>/gi, (tag, name, attrs = "") => {
     const t = name.toLowerCase(), closing = /^<\//.test(tag);
     if (!["p","strong","b","em","i","ul","ol","li","h2","h3","blockquote","a"].includes(t)) return "";
@@ -20,10 +44,6 @@ const cleanArticleHtml = (value = "") => {
     return "<" + t + ">";
   });
 };
-const articlePlainText = (value = "") => String(value || "")
-  .replace(/<p>\s*<strong>یادداشت تحریریه:<\/strong>[\s\S]*?<\/p>/gi, " ")
-  .replace(/<strong>تصویر پیشنهادی:<\/strong>[\s\S]*?(?=<strong>منبع:<\/strong>|<\/p>|$)/gi, " ")
-  .replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
 
 const faNum = faText;
 const dateFa = (v) => {
@@ -67,7 +87,7 @@ const page = (title, description, body, canonical, jsonLd = null) => {
 .desks{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}.desk-card{background:#fff;border:1px solid var(--line);border-radius:4px;padding:15px 13px;min-height:86px;display:flex;align-items:center;gap:10px}.desk-no{width:30px;height:30px;flex:none;border-radius:50%;background:#eaf1f5;color:var(--green);display:grid;place-items:center;font-size:11px;font-weight:900}.desk-card strong{font-size:12px;line-height:1.8}.desk-card:hover{border-color:#b9cbbd;background:#fafffb}
 .empty{background:#fff;border:1px dashed #cbd5ce;border-radius:5px;padding:22px;color:var(--muted);font-size:13px}.mission{margin:8px 0 32px;background:#e8eee8;border-right:4px solid var(--gold);padding:19px 22px;display:flex;justify-content:space-between;gap:20px;align-items:center}.mission strong{font-size:16px}.mission p{margin:3px 0 0;color:var(--muted);font-size:12px}.mission-mark{font-size:35px;font-weight:900;color:#b8c8bb;white-space:nowrap}
 footer{margin-top:20px;background:#102f45;color:#d5e0e9;padding:30px 0 18px;font-size:12px}.footer-grid{display:grid;grid-template-columns:1.5fr 1fr 1fr;gap:30px}.footer-brand{font-size:21px;font-weight:900;color:white}.footer-grid p{color:#b9c9bf;font-size:11px;line-height:2}.footer-grid h3{font-size:13px;color:#e6c98f;margin:0 0 9px}.footer-links{display:grid;gap:5px;color:#c9d5cd;font-size:11px}.copyright{border-top:1px solid rgba(255,255,255,.13);margin-top:20px;padding-top:12px;color:#9eb0a5;font-size:10px}
-.article{max-width:850px;margin:30px auto 45px;background:#fff;border:1px solid var(--line);border-radius:5px;padding:clamp(22px,5vw,55px)}.article h1{font-size:clamp(25px,4vw,39px);line-height:1.8;margin:8px 0}.article .lead{font-size:18px;color:#53645c;line-height:2.2;border-right:3px solid var(--gold);padding-right:16px;margin:20px 0}.articlebody{white-space:pre-wrap;line-height:2.35;font-size:15px}.article-sources{margin-top:24px;padding-top:12px;border-top:1px solid var(--line);font-size:11px;line-height:1.9;color:var(--muted)}.article-sources strong{font-weight:700;color:#667783}.article-sources ul{display:flex;flex-wrap:wrap;gap:4px 14px;list-style:none;padding:0;margin:3px 0 0}.article-sources a{color:#607987;text-decoration:underline;text-underline-offset:2px}.article-sources a:hover{color:var(--green)}.back{color:var(--green);font-weight:800;font-size:12px}.article-topline{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:15px}
+.article{max-width:850px;margin:30px auto 45px;background:#fff;border:1px solid var(--line);border-radius:5px;padding:clamp(22px,5vw,55px)}.article h1{font-size:clamp(25px,4vw,39px);line-height:1.8;margin:8px 0}.article .lead{font-size:18px;color:#53645c;line-height:2.2;border-right:3px solid var(--gold);padding-right:16px;margin:20px 0}.article .meta{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;margin:0 0 16px}.article .event-date{font-size:10px;color:var(--muted);padding:2px 8px;background:var(--soft);border-radius:3px}.articlebody{white-space:normal;line-height:2.35;font-size:15px}.articlebody p{margin:0 0 17px}.articlebody h2{font-size:18px;color:var(--deep);margin:26px 0 8px;padding-right:11px;border-right:3px solid var(--gold)}.article-sources{margin-top:24px;padding-top:12px;border-top:1px solid var(--line);font-size:11px;line-height:1.9;color:var(--muted)}.article-sources strong{font-weight:700;color:#667783}.article-sources ul{display:flex;flex-wrap:wrap;gap:4px 14px;list-style:none;padding:0;margin:3px 0 0}.article-sources a{color:#607987;text-decoration:underline;text-underline-offset:2px}.article-sources a:hover{color:var(--green)}.back{color:var(--green);font-weight:800;font-size:12px}.article-topline{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:15px}
 .archive-head{padding:28px 0 20px}.archive-head h1{font-size:30px;margin:4px 0}.archive-head p{color:var(--muted);margin:0}
 @media(max-width:850px){.hero-grid{grid-template-columns:1fr}.lead-panel{min-height:280px}.desks{grid-template-columns:repeat(3,minmax(0,1fr))}.masthead-note{display:none}.footer-grid{grid-template-columns:1fr 1fr}.footer-grid>div:first-child{grid-column:span 2}}
 @media(max-width:600px){.wrap{width:calc(100% - 28px)}.utility .wrap{font-size:10px}.masthead-inner{padding:15px 0}.brandmark{width:45px;height:45px;font-size:21px}.brandname{font-size:25px}.nav a{padding:9px 11px;font-size:11px}.breaking-inner{gap:8px;min-height:39px}.breaking-label{font-size:10px;padding:1px 8px}.breaking-text{font-size:10px}.hero{padding:18px 0 10px}.lead-panel{padding:22px;min-height:275px}.lead-panel h1{font-size:25px}.lead-panel p{font-size:12px}.lead-panel:after{font-size:170px}.side-headlines{padding:15px}.news-grid{grid-template-columns:1fr}.story.feature{grid-column:auto}.story.feature h3{font-size:18px}.desks{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.desk-card{padding:11px 9px;min-height:74px}.desk-card strong{font-size:11px}.mission{padding:14px;gap:8px}.mission-mark{font-size:25px}.mission strong{font-size:14px}.footer-grid{grid-template-columns:1fr}.footer-grid>div:first-child{grid-column:auto}.article{margin:15px auto 30px;padding:22px}.article h1{font-size:25px}.article .lead{font-size:16px}.archive-head h1{font-size:25px}}
@@ -85,7 +105,7 @@ ${body}
 </body></html>`;
 };
 
-const storyCard = (a, i, featured = false) => `<article class="story ${featured ? "feature" : ""}"><span class="tag">${esc(a.desk_title || "گزارش")}</span><h3><a href="/news/${encodeURIComponent(a.slug)}">${esc(a.title)}</a></h3>${a.lead ? `<p>${esc(clip(a.lead, featured ? 260 : 170))}</p>` : ""}<div class="meta">${esc(dateFa(a.published_at))}</div></article>`;
+const storyCard = (a, i, featured = false) => { const lead = normalizeLead(a.lead || "", a.body || ""); return `<article class="story ${featured ? "feature" : ""}"><span class="tag">${esc(a.desk_title || "گزارش")}</span><h3><a href="/news/${encodeURIComponent(a.slug)}">${esc(a.title)}</a></h3>${lead ? `<p>${esc(clip(lead, featured ? 260 : 170))}</p>` : ""}<div class="meta">${esc(dateFa(a.published_at))}</div></article>`; };
 
 export async function renderHome(request, env) {
   const url = new URL(request.url);
@@ -125,7 +145,7 @@ export async function renderArticle(request, env, slug) {
   const url = new URL(request.url);
   let article = null;
   try {
-    article = await env.DB.prepare("SELECT a.title,a.slug,a.lead,a.body,a.published_at,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id WHERE a.slug=? AND a.status='published' LIMIT 1").bind(slug).first();
+    article = await env.DB.prepare("SELECT a.id,a.title,a.slug,a.lead,a.body,a.published_at,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id WHERE a.slug=? AND a.status='published' LIMIT 1").bind(slug).first();
   } catch (e) { console.error("Article D1 read failed", e); }
   if (!article) return new Response("مطلب موردنظر پیدا نشد.", { status: 404, headers: { "content-type": "text/plain; charset=utf-8", "x-content-type-options": "nosniff" } });
   const canonical = url.origin + "/news/" + encodeURIComponent(article.slug);
@@ -134,11 +154,18 @@ export async function renderArticle(request, env, slug) {
     const sourceRows = await env.DB.prepare("SELECT s.title,s.url FROM article_sources x JOIN sources s ON s.id=x.source_id WHERE x.article_id=? ORDER BY s.title").bind(article.id).all();
     articleSources = sourceRows.results || [];
   } catch (e) { console.error("Article sources read failed", e); }
-  const sourceHtml = articleSources.length ? `<div class="article-sources"><strong>منابع خبر</strong><ul>${articleSources.map(s => { const href = /^https:\/\//i.test(String(s.url || "")) ? String(s.url) : ""; return `<li>${href ? `<a href="${escUrl(href)}" target="_blank" rel="nofollow noopener">${esc(s.title)}</a>` : esc(s.title)}</li>`; }).join("")}</ul></div>` : "";
+  const rawEventDate = eventDateFrom(article.lead + " " + article.body);
+  const lead = normalizeLead(article.lead, article.body);
+  const bodySourceText = String(article.body || "");
+  const sourceMeta = bodySourceText.match(/منبع اصلی\s*[:：]\s*([^<\n]{2,180})/i);
+  const sourceUrl = (bodySourceText.match(/نشانی منبع\s*[:：]\s*(https:\/\/[^\s<]+)/i) || [,""])[1];
+  if (!articleSources.length && sourceUrl) articleSources.push({title:(sourceMeta?.[1] || "منبع اصلی").trim(),url:sourceUrl});
+  const sourceHtml = articleSources.length ? `<div class="article-sources"><strong>منبع</strong><ul>${articleSources.map(s => { const href = /^https:\/\//i.test(String(s.url || "")) ? String(s.url) : ""; return `<li>${href ? `<a href="${escUrl(href)}" target="_blank" rel="nofollow noopener">${esc(s.title)}</a>` : esc(s.title)}</li>`; }).join("")}</ul></div>` : "";
   const cleanBody = cleanArticleHtml(article.body);
   const plainBody = articlePlainText(article.body);
-  const description = clip(article.lead || plainBody, 180);
-  const body = `<main class="wrap"><article class="article"><h1>${esc(article.title)}</h1><div class="meta">${esc(dateFa(article.published_at))}</div>${article.lead ? `<p class="lead">${esc(article.lead)}</p>` : ""}<div class="articlebody">${cleanBody}</div>${sourceHtml}</article></main>`;
+  const description = clip(lead || plainBody, 180);
+  const eventHtml = rawEventDate ? `<span class="event-date">تاریخ رویداد: ${esc(rawEventDate)}</span>` : "";
+  const body = `<main class="wrap"><article class="article"><h1>${esc(article.title)}</h1><div class="meta"><span>انتشار: ${esc(dateFa(article.published_at))}</span>${eventHtml}</div>${lead ? `<p class="lead">${esc(lead)}</p>` : ""}<div class="articlebody">${cleanBody}</div>${sourceHtml}</article></main>`;
   const schema = { "@context": "https://schema.org", "@type": "NewsArticle", headline: article.title, datePublished: article.published_at, articleBody: clip(plainBody, 5000), description, mainEntityOfPage: canonical, publisher: { "@type": "Organization", name: "فصل سوم" } };
   return new Response(page(article.title + " | فصل سوم", description, body, canonical, schema), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=60, s-maxage=120", "x-content-type-options": "nosniff" } });
 }
@@ -149,7 +176,7 @@ export async function renderDesk(request, env, code) {
   try {
     desk = await env.DB.prepare("SELECT id,code,title,description FROM desks WHERE code=? AND is_active=1 LIMIT 1").bind(code).first();
     if (desk) {
-      const rows = await env.DB.prepare("SELECT a.title,a.slug,a.lead,a.published_at,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id WHERE a.desk_id=? AND a.status='published' ORDER BY a.published_at DESC LIMIT 50").bind(desk.id).all();
+      const rows = await env.DB.prepare("SELECT a.title,a.slug,a.lead,a.body,a.published_at,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id WHERE a.desk_id=? AND a.status='published' ORDER BY a.published_at DESC LIMIT 50").bind(desk.id).all();
       articles = rows.results || [];
     }
   } catch (e) { console.error("Desk page D1 read failed", e); }
