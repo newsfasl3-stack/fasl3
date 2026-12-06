@@ -154,39 +154,96 @@ export async function sendTelegramDigest(env) {
  return {enabled:true,sent,errors};
 }
 
+
+const TELEGRAM_COMMANDS=[
+ {command:"start",description:"شروع و نمایش منوی اصلی"},
+ {command:"menu",description:"نمایش منوی ربات"},
+ {command:"desks",description:"فهرست میزهای خبری"},
+ {command:"ideas",description:"سوژه‌های تازه این گروه"},
+ {command:"status",description:"وضعیت اتصال این گروه"},
+ {command:"help",description:"راهنمای استفاده"}
+];
+async function tgCall(env,method,payload){
+ const r=await fetch("https://api.telegram.org/bot"+env.TELEGRAM_BOT_TOKEN+"/"+method,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(payload||{}),signal:AbortSignal.timeout(10000)});
+ const d=await r.json();if(!r.ok||!d.ok)throw new Error(clean(d.description||("Telegram "+r.status),220));return d.result;
+}
+async function tgSend(env,chatId,text,markup){
+ return tgCall(env,"sendMessage",{chat_id:chatId,text,disable_web_page_preview:true,...(markup?{reply_markup:markup}:{})});
+}
+async function tgMenu(env,chatId){
+ return tgSend(env,chatId,"به ربات تحریریه فصل سوم خوش آمدید.",{inline_keyboard:[
+  [{text:"میزهای خبری",callback_data:"menu:desks"},{text:"سوژه‌های تازه",callback_data:"menu:ideas"}],
+  [{text:"وضعیت اتصال",callback_data:"menu:status"},{text:"راهنما",callback_data:"menu:help"}]
+ ]});
+}
+export async function setupTelegramBot(env){
+ if(!env.TELEGRAM_BOT_TOKEN||!env.AUTH_SECRET)throw new Error("توکن ربات یا کلید امن سرور تنظیم نشده است.");
+ await tgCall(env,"setMyCommands",{commands:TELEGRAM_COMMANDS,scope:{type:"default"},language_code:"fa"});
+ await tgCall(env,"setChatMenuButton",{menu_button:{type:"commands"}});
+ await tgCall(env,"setWebhook",{url:"https://dlf.ir/api/telegram/webhook",secret_token:env.AUTH_SECRET,allowed_updates:["message","channel_post","callback_query","my_chat_member"],drop_pending_updates:false});
+ return {ok:true,webhook:"فعال",commands:TELEGRAM_COMMANDS.length};
+}
+export async function telegramWebhook(request,env){
+ if(!env.TELEGRAM_BOT_TOKEN||!env.AUTH_SECRET||request.headers.get("X-Telegram-Bot-Api-Secret-Token")!==env.AUTH_SECRET)return json({ok:false},403);
+ let u;try{u=await request.json()}catch{return json({ok:false},400)}
+ try{
+  const m=u.message||u.channel_post;
+  if(m&&m.chat){
+   const ch=m.chat,cid=String(ch.id);
+   if(["group","supergroup","channel"].includes(ch.type)){
+    await env.DB.prepare("INSERT INTO telegram_discovered_chats(chat_id,title,chat_type,username,last_seen_at) VALUES(?,?,?,?,?) ON CONFLICT(chat_id) DO UPDATE SET title=excluded.title,chat_type=excluded.chat_type,username=excluded.username,last_seen_at=excluded.last_seen_at")
+     .bind(cid,clean(ch.title||ch.username||cid,180),ch.type,ch.username?("@"+ch.username):null,stamp()).run();
+   }
+   const cmd=clean(m.text,500).split(/\s+/)[0].split("@")[0].toLowerCase();
+   if(cmd==="/start"||cmd==="/menu")await tgMenu(env,cid);
+   else if(cmd==="/help")await tgSend(env,cid,"راهنما: /start منوی اصلی، /desks میزها، /ideas سوژه‌های تازه، /status وضعیت اتصال.");
+   else if(cmd==="/desks"){
+    const a=await env.DB.prepare("SELECT title FROM desks WHERE is_active=1 ORDER BY title").all();
+    await tgSend(env,cid,"میزهای خبری فصل سوم:\n"+(a.results||[]).map((x,i)=>(i+1)+". "+x.title).join("\n"));
+   }else if(cmd==="/status"){
+    const a=await env.DB.prepare("SELECT d.title,ch.is_active FROM desk_telegram_channels ch JOIN desks d ON d.id=ch.desk_id WHERE ch.chat_id=?").bind(cid).first();
+    await tgSend(env,cid,a?"اتصال به میز "+a.title+"؛ "+(a.is_active?"فعال":"متوقف")+".":"این گروه هنوز به میز خبری متصل نیست.");
+   }else if(cmd==="/ideas"){
+    const a=await env.DB.prepare("SELECT desk_id FROM desk_telegram_channels WHERE chat_id=? AND is_active=1 LIMIT 1").bind(cid).first();
+    if(!a)await tgSend(env,cid,"این گروه به میز خبری فعالی متصل نیست.");
+    else{
+     const rows=await env.DB.prepare("SELECT title,summary FROM story_ideas WHERE desk_id=? AND status IN ('new','reviewing','approved','assigned') ORDER BY created_at DESC LIMIT 8").bind(a.desk_id).all();
+     await tgSend(env,cid,(rows.results||[]).length?"سوژه‌های تازه:\n"+rows.results.map((x,i)=>(i+1)+". "+x.title+(x.summary?"\n"+clean(x.summary,150):"")).join("\n\n"):"سوژه تازه‌ای ثبت نشده است.");
+    }
+   }
+  }
+  if(u.callback_query){
+   const q=u.callback_query,p=clean(q.data,100).split(":"),cid=q.message&&String(q.message.chat.id);
+   await tgCall(env,"answerCallbackQuery",{callback_query_id:q.id});
+   if(p[0]==="menu"&&cid){
+    if(p[1]==="desks"){const a=await env.DB.prepare("SELECT title FROM desks WHERE is_active=1 ORDER BY title").all();await tgSend(env,cid,"میزهای خبری:\n"+(a.results||[]).map(x=>x.title).join("\n"));}
+    else if(p[1]==="status"){const a=await env.DB.prepare("SELECT d.title,ch.is_active FROM desk_telegram_channels ch JOIN desks d ON d.id=ch.desk_id WHERE ch.chat_id=?").bind(cid).first();await tgSend(env,cid,a?"اتصال: "+a.title+" — "+(a.is_active?"فعال":"متوقف"):"گروه متصل نیست.");}
+    else await tgSend(env,cid,p[1]==="ideas"?"برای سوژه‌های تازه دستور /ideas را در گروه بفرستید.":"دستورات: /start، /desks، /ideas، /status، /help");
+   }
+   if((p[0]==="take"||p[0]==="skip")&&p[1]&&q.from&&cid){
+    await env.DB.prepare("INSERT INTO telegram_item_responses(id,radar_item_id,telegram_user_id,telegram_username,action,chat_id) VALUES(?,?,?,?,?,?) ON CONFLICT(radar_item_id,telegram_user_id) DO UPDATE SET action=excluded.action,chat_id=excluded.chat_id,created_at=?")
+     .bind(uid(),p[1],String(q.from.id),clean(q.from.username,80)||null,p[0],cid,stamp()).run();
+    if(p[0]==="take")await env.DB.prepare("UPDATE radar_items SET status='reviewing' WHERE id=? AND status='new'").bind(p[1]).run();
+    await tgSend(env,cid,(q.from.first_name||"همکار")+(p[0]==="take"?" این سوژه را برای پیگیری برداشت.":" این سوژه را مناسب ندانست."));
+   }
+  }
+ }catch(e){console.error("Telegram webhook error",clean(e.message,220))}
+ return json({ok:true});
+}
+
 export async function radarFetch(request,env){
  if(!env.DB)return json({error:"پایگاه داده در دسترس نیست."},503);
  const actor=await auth(request,env);if(!actor)return json({error:"برای دسترسی باید وارد شوید."},401);
  if(!canRead(actor))return json({error:"اجازه دسترسی ندارید."},403);
  const url=new URL(request.url),path=url.pathname,method=request.method;
+ if(path==="/api/radar/telegram/setup"&&method==="POST"){if(!canManage(actor))return json({error:"فقط مدیران تحریریه می‌توانند ربات را راه‌اندازی کنند."},403);try{return json(await setupTelegramBot(env))}catch(e){return json({error:"راه‌اندازی ربات ناموفق بود: "+clean(e.message,220)},502)}}
  if(path==="/api/radar/telegram-channels"&&method==="GET"){
   if(!canManage(actor))return json({error:"فقط مدیران تحریریه به تنظیمات تلگرام دسترسی دارند."},403);
   const r=await env.DB.prepare("SELECT ch.id,ch.desk_id,ch.chat_id,ch.is_active,ch.created_at,ch.updated_at,d.title desk_title,d.code desk_code FROM desk_telegram_channels ch JOIN desks d ON d.id=ch.desk_id ORDER BY d.title LIMIT 100").all();
   return json({channels:r.results||[],configured:Boolean(env.TELEGRAM_BOT_TOKEN)});
  }
 
- if(path==="/api/radar/telegram-discover"&&method==="GET"){
-  if(!canManage(actor))return json({error:"فقط مدیران تحریریه می‌توانند گروه‌های تلگرام را شناسایی کنند."},403);
-  if(!env.TELEGRAM_BOT_TOKEN)return json({error:"توکن ربات در تنظیمات محرمانه سرور ثبت نشده است."},409);
-  try{
-   const response=await fetch("https://api.telegram.org/bot"+env.TELEGRAM_BOT_TOKEN+"/getUpdates?limit=100&allowed_updates="+encodeURIComponent(JSON.stringify(["message","channel_post","my_chat_member"])),{headers:{"accept":"application/json"},signal:AbortSignal.timeout(10000)});
-   const result=await response.json();
-   if(!response.ok||!result.ok){
-    const description=clean(result.description||"ارتباط با تلگرام برقرار نشد.",240);
-    if(response.status===409)return json({error:"برای این ربات وب‌هوک فعال است و تلگرام اجازه دریافت هم‌زمان به روش getUpdates را نمی‌دهد. باید روش دریافت به وب‌هوک تغییر کند."},409);
-    return json({error:description},502);
-   }
-   const chats=new Map();
-   for(const update of result.result||[]){
-    const msg=update.message||update.channel_post||null;
-    const c=msg&&msg.chat?msg.chat:(update.my_chat_member&&update.my_chat_member.chat)||null;
-    if(!c||!["group","supergroup","channel"].includes(c.type))continue;
-    const id=String(c.id);
-    chats.set(id,{id,title:clean(c.title||c.username||id,180),type:c.type,username:c.username?("@"+c.username):null});
-   }
-   return json({ok:true,chats:Array.from(chats.values()).slice(-50)});
-  }catch(e){return json({error:"دریافت اطلاعات گروه‌ها از تلگرام ناموفق بود: "+clean(e.message,180)},502)}
- }
+ if(path==="/api/radar/telegram-discover"&&method==="GET"){if(!canManage(actor))return json({error:"فقط مدیران تحریریه می‌توانند گروه‌ها را شناسایی کنند."},403);if(!env.TELEGRAM_BOT_TOKEN)return json({error:"توکن ربات در تنظیمات محرمانه سرور ثبت نشده است."},409);const rows=await env.DB.prepare("SELECT chat_id id,title,chat_type type,username FROM telegram_discovered_chats ORDER BY last_seen_at DESC LIMIT 50").all();return json({ok:true,chats:rows.results||[]});}
  const telegramTest=path.match(/^\/api\/radar\/telegram-channels\/([^/]+)\/test$/);
  if(telegramTest&&method==="POST"){
   if(!canManage(actor))return json({error:"فقط مدیران تحریریه می‌توانند پیام آزمایشی بفرستند."},403);
