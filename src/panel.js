@@ -184,6 +184,35 @@ function assignmentsView(box){
 }
 
 
+
+function radarView(box){
+ var title=inp("text","نام منبع خبری"),url=inp("url","نشانی مستقیم خوراک RSS یا Atom با HTTPS"),desk=deskSel("بدون میز مشخص");
+ var form=h("form",{class:"card"},[h("strong",{},["افزودن منبع به رادار"]),field("نام منبع",title),field("نشانی خوراک",url),field("میز مقصد",desk),h("span",{class:"mut"},["نشانی باید مستقیماً به خوراک RSS یا Atom برسد و با HTTPS آغاز شود."]),h("button",{class:"btn",type:"submit"},["ثبت منبع"])]);
+ var sources=h("div",{}),items=h("div",{}),run=h("button",{class:"btn",type:"button"},["اکنون منابع را بررسی کن"]);
+ function load(){
+  Promise.all([api("/api/radar/sources"),api("/api/radar/items?limit=100")]).then(function(r){
+   sources.textContent="";items.textContent="";
+   (r[0].sources||[]).forEach(function(s){
+    var toggle=h("button",{class:"btn ghost",type:"button",onclick:function(){api("/api/radar/sources/"+encodeURIComponent(s.id),"PATCH",{is_active:!s.is_active}).then(load).catch(fail)}},[s.is_active?"توقف رصد":"فعال‌سازی"]);
+    sources.appendChild(h("div",{class:"card"},[h("div",{class:"row"},[h("strong",{},[s.title]),h("span",{class:"tag"},[s.is_active?"در حال رصد":"متوقف"])]),h("div",{class:"meta"},[s.feed_url, "موارد کشف‌شده: "+fa(s.item_count||0)]),s.last_checked_at?h("span",{class:"mut"},["آخرین بررسی: "+fdate(s.last_checked_at)]):null,s.last_error?h("span",{class:"mut"},["خطا: "+s.last_error]):null,toggle]));
+   });
+   if(!(r[0].sources||[]).length)sources.appendChild(h("p",{class:"mut"},["هنوز منبعی برای رصد ثبت نشده است."]));
+   (r[1].items||[]).forEach(function(x){
+    var actions=[];
+    if(x.status==="new"){
+     actions.push(h("button",{class:"btn",type:"button",onclick:function(){api("/api/radar/items/"+encodeURIComponent(x.id)+"/promote","POST",{}).then(function(){toast("سوژه به فهرست تحریریه منتقل شد.");load()}).catch(fail)}},["انتقال به سوژه‌ها"]));
+     actions.push(h("button",{class:"btn ghost",type:"button",onclick:function(){api("/api/radar/items/"+encodeURIComponent(x.id)+"/dismiss","POST",{}).then(load).catch(fail)}},["نامناسب"]));
+    }else actions.push(h("span",{class:"tag"},[x.status==="promoted"?"وارد سوژه‌ها شد":"رد شده"]));
+    items.appendChild(h("article",{class:"card"},[h("div",{class:"row"},[h("strong",{},[x.title]),h("span",{class:"tag"},[x.source_title||"منبع"])]),x.summary?h("p",{},[x.summary.slice(0,420)]):null,h("div",{class:"meta"},[x.desk_title||"بدون میز",x.published_at?fdate(x.published_at):fdate(x.discovered_at)]),h("a",{href:x.item_url,target:"_blank",rel:"noopener"},["مشاهده مطلب اصلی"]),h("div",{class:"row"},actions)]));
+   });
+   if(!(r[1].items||[]).length)items.appendChild(h("p",{class:"mut"},["هنوز سوژه‌ای از منابع رصدشده دریافت نشده است."]));
+  }).catch(fail)
+ }
+ form.addEventListener("submit",function(e){e.preventDefault();api("/api/radar/sources","POST",{title:title.value,feed_url:url.value,desk_id:desk.value}).then(function(){title.value="";url.value="";toast("منبع به رادار افزوده شد.");load()}).catch(fail)});
+ run.addEventListener("click",function(){run.disabled=true;run.textContent="در حال بررسی منابع…";api("/api/radar/run","POST",{}).then(function(d){toast("بررسی تمام شد؛ "+fa(d.added)+" مورد تازه پیدا شد.");load()}).catch(fail).finally(function(){run.disabled=false;run.textContent="اکنون منابع را بررسی کن"})});
+ box.appendChild(form);box.appendChild(h("div",{class:"bar"},[run]));box.appendChild(h("h2",{},["منابع رصد"]));box.appendChild(sources);box.appendChild(h("h2",{},["سوژه‌های کشف‌شده"]));box.appendChild(items);load();
+}
+
 function accountView(box){
  var old=inp("password","گذرواژه فعلی"),next=inp("password","گذرواژه جدید (حداقل ۱۲ نویسه)"),again=inp("password","تکرار گذرواژه جدید");
  var f=h("form",{class:"card"},[h("strong",{},["تغییر گذرواژه"]),field("گذرواژه فعلی",old),field("گذرواژه جدید",next),field("تکرار گذرواژه جدید",again),h("button",{class:"btn",type:"submit"},["ذخیره گذرواژه جدید"])]);
@@ -192,14 +221,14 @@ function accountView(box){
 }
 
 function appView(){
- var tabs=[["ideas","سوژه‌ها"],["articles","مطالب"],["assignments","مأموریت‌ها"],["sources","منابع"],["desks","میزها"],["account","حساب کاربری"]];
+ var tabs=[["ideas","سوژه‌ها"],["radar","رادار"],["articles","مطالب"],["assignments","مأموریت‌ها"],["sources","منابع"],["desks","میزها"],["account","حساب کاربری"]];
  if(has(["admin","media_manager"]))tabs.push(["users","کاربران"]);
  if(!tabs.some(function(t){return t[0]===S.tab}))S.tab="ideas";
  var main=h("main",{});
  root.appendChild(h("header",{},[h("div",{},[h("h1",{},["پنل تحریریه فصل سوم"]),h("span",{class:"mut"},[S.user.display_name])]),h("button",{class:"btn ghost",type:"button",onclick:logout},["خروج"])]));
  root.appendChild(main);
  root.appendChild(h("nav",{},tabs.map(function(t){return h("button",{class:S.tab===t[0]?"on":"",type:"button",onclick:function(){S.tab=t[0];render()}},[t[1]])})));
- loadDesks().then(function(){if(S.tab==="ideas")ideasView(main);else if(S.tab==="articles")articlesView(main);else if(S.tab==="assignments")assignmentsView(main);else if(S.tab==="sources")sourcesView(main);else if(S.tab==="desks")desksView(main);else if(S.tab==="account")accountView(main);else usersView(main)}).catch(fail)}
+ loadDesks().then(function(){if(S.tab==="ideas")ideasView(main);else if(S.tab==="radar")radarView(main);else if(S.tab==="articles")articlesView(main);else if(S.tab==="assignments")assignmentsView(main);else if(S.tab==="sources")sourcesView(main);else if(S.tab==="desks")desksView(main);else if(S.tab==="account")accountView(main);else usersView(main)}).catch(fail)}
 
 function render(){root.textContent="";if(S.user)appView();else authView()}
 
