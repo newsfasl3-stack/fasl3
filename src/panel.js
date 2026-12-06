@@ -43,7 +43,7 @@ nav button.on{color:var(--acc);font-weight:700}
 var root=document.getElementById("app"),tz=document.getElementById("toast"),tzTimer=null;
 var ST={"new":"تازه",reviewing:"در حال بررسی",approved:"پذیرفته‌شده",assigned:"ارجاع‌شده",rejected:"ردشده",published:"منتشرشده",archived:"بایگانی‌شده"};
 var US={active:"فعال",suspended:"تعلیق‌شده",invited:"دعوت‌شده"};
-var S={token:null,user:null,tab:"ideas",auth:"login",desks:[],roles:[]};
+var S={token:null,user:null,tab:"dashboard",auth:"login",desks:[],roles:[]};
 
 function mem(k,v){try{if(v===undefined)return sessionStorage.getItem(k);if(v===null)sessionStorage.removeItem(k);else sessionStorage.setItem(k,v)}catch(e){return null}}
 function h(t,a,k){var e=document.createElement(t);a=a||{};for(var n in a){if(n==="class")e.className=a[n];else if(n.slice(0,2)==="on")e.addEventListener(n.slice(2),a[n]);else if(a[n]!==null&&a[n]!==undefined)e.setAttribute(n,a[n])}
@@ -185,6 +185,31 @@ function assignmentsView(box){
 
 
 
+
+function dashboardView(box){
+ var wrap=h("div",{}),refresh=h("button",{class:"btn ghost",type:"button"},["به‌روزرسانی آمار"]);
+ function load(){
+  wrap.textContent="در حال دریافت آمار تحریریه…";
+  api("/api/dashboard/summary").then(function(d){
+   wrap.textContent="";var s=d.summary||{};
+   var data=[
+    ["مطالب منتشرشده",s.published,"articles"],
+    ["پیش‌نویس‌ها",s.drafts,"articles"],
+    ["مطالب در گردش بررسی",s.in_review,"articles"],
+    ["سوژه‌های در انتظار بررسی",s.open_ideas,"ideas"],
+    ["سوژه‌های تازه رادار",s.radar_new,"radar"],
+    ["مأموریت‌های باز من",s.my_assignments,"assignments"]
+   ];
+   var grid=h("div",{style:"display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px"},data.map(function(x){
+    return h("button",{class:"card",type:"button",style:"text-align:right;cursor:pointer",onclick:function(){S.tab=x[2];render()}},[h("span",{class:"mut"},[x[0]]),h("strong",{style:"font-size:26px"},[fa(x[1]||0)])]);
+   }));
+   wrap.appendChild(grid);
+   wrap.appendChild(h("p",{class:"mut"},["آمار به‌صورت زنده از پایگاه داده تحریریه دریافت می‌شود. موارد رادار تا زمان تأیید دبیر، خودکار به خبر یا مطلب منتشرشده تبدیل نمی‌شوند."]));
+  }).catch(fail)
+ }
+ refresh.addEventListener("click",load);box.appendChild(h("div",{class:"bar"},[refresh]));box.appendChild(wrap);load();
+}
+
 function radarView(box){
  var title=inp("text","نام منبع خبری"),url=inp("url","نشانی مستقیم خوراک RSS یا Atom با HTTPS"),desk=deskSel("بدون میز مشخص");
  var form=h("form",{class:"card"},[h("strong",{},["افزودن منبع به رادار"]),field("نام منبع",title),field("نشانی خوراک",url),field("میز مقصد",desk),h("span",{class:"mut"},["نشانی باید مستقیماً به خوراک RSS یا Atom برسد و با HTTPS آغاز شود."]),h("button",{class:"btn",type:"submit"},["ثبت منبع"])]);
@@ -221,14 +246,14 @@ function accountView(box){
 }
 
 function appView(){
- var tabs=[["ideas","سوژه‌ها"],["radar","رادار"],["articles","مطالب"],["assignments","مأموریت‌ها"],["sources","منابع"],["desks","میزها"],["account","حساب کاربری"]];
+ var tabs=[["dashboard","نمای کلی"],["ideas","سوژه‌ها"],["radar","رادار"],["articles","مطالب"],["assignments","مأموریت‌ها"],["sources","منابع"],["desks","میزها"],["account","حساب کاربری"]];
  if(has(["admin","media_manager"]))tabs.push(["users","کاربران"]);
- if(!tabs.some(function(t){return t[0]===S.tab}))S.tab="ideas";
+ if(!tabs.some(function(t){return t[0]===S.tab}))S.tab="dashboard";
  var main=h("main",{});
  root.appendChild(h("header",{},[h("div",{},[h("h1",{},["پنل تحریریه فصل سوم"]),h("span",{class:"mut"},[S.user.display_name])]),h("button",{class:"btn ghost",type:"button",onclick:logout},["خروج"])]));
  root.appendChild(main);
  root.appendChild(h("nav",{},tabs.map(function(t){return h("button",{class:S.tab===t[0]?"on":"",type:"button",onclick:function(){S.tab=t[0];render()}},[t[1]])})));
- loadDesks().then(function(){if(S.tab==="ideas")ideasView(main);else if(S.tab==="radar")radarView(main);else if(S.tab==="articles")articlesView(main);else if(S.tab==="assignments")assignmentsView(main);else if(S.tab==="sources")sourcesView(main);else if(S.tab==="desks")desksView(main);else if(S.tab==="account")accountView(main);else usersView(main)}).catch(fail)}
+ loadDesks().then(function(){if(S.tab==="dashboard")dashboardView(main);else if(S.tab==="ideas")ideasView(main);else if(S.tab==="radar")radarView(main);else if(S.tab==="articles")articlesView(main);else if(S.tab==="assignments")assignmentsView(main);else if(S.tab==="sources")sourcesView(main);else if(S.tab==="desks")desksView(main);else if(S.tab==="account")accountView(main);else usersView(main)}).catch(fail)}
 
 function render(){root.textContent="";if(S.user)appView();else authView()}
 
