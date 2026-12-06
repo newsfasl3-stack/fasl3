@@ -134,7 +134,7 @@ export async function renderArticle(request, env, slug) {
     const sourceRows = await env.DB.prepare("SELECT s.title,s.url FROM article_sources x JOIN sources s ON s.id=x.source_id WHERE x.article_id=? ORDER BY s.title").bind(article.id).all();
     articleSources = sourceRows.results || [];
   } catch (e) { console.error("Article sources read failed", e); }
-  const sourceHtml = articleSources.length ? `<div class="article-sources"><strong>منابع خبر</strong><ul>${articleSources.map(s => { const href = /^https:\\/\\//i.test(String(s.url || "")) ? String(s.url) : ""; return `<li>${href ? `<a href="${escUrl(href)}" target="_blank" rel="nofollow noopener">${esc(s.title)}</a>` : esc(s.title)}</li>`; }).join("")}</ul></div>` : "";
+  const sourceHtml = articleSources.length ? `<div class="article-sources"><strong>منابع خبر</strong><ul>${articleSources.map(s => { const href = /^https:\/\//i.test(String(s.url || "")) ? String(s.url) : ""; return `<li>${href ? `<a href="${escUrl(href)}" target="_blank" rel="nofollow noopener">${esc(s.title)}</a>` : esc(s.title)}</li>`; }).join("")}</ul></div>` : "";
   const cleanBody = cleanArticleHtml(article.body);
   const plainBody = articlePlainText(article.body);
   const description = clip(article.lead || plainBody, 180);
