@@ -99,7 +99,7 @@ async function sendTelegramAlerts(env) {
  for(const item of pending.results||[]){
   try{
    const message="سوژه پیشنهادی فصل سوم\n"+item.title+"\n\nاولویت پیگیری: "+item.ai_score+"/۱۰۰\nمیز: "+item.desk_title+"\n\n"+(item.ai_summary||"")+(item.ai_reason?"\n\nدلیل اولویت: "+item.ai_reason:"")+"\n\nمنبع: "+item.item_url+"\n\nاین پیشنهاد خودکار است و صحت خبر باید مستقلاً بررسی شود.";
-   const response=await fetch("https://api.telegram.org/bot"+env.TELEGRAM_BOT_TOKEN+"/sendMessage",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({chat_id:item.chat_id,text:message,disable_web_page_preview:true}),signal:AbortSignal.timeout(10000)});
+   const response=await fetch("https://api.telegram.org/bot"+env.TELEGRAM_BOT_TOKEN+"/sendMessage",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({chat_id:item.chat_id,text:message,disable_web_page_preview:true,reply_markup:{inline_keyboard:[[{text:"برمی‌دارم",callback_data:"take:"+item.id},{text:"مناسب نیست",callback_data:"skip:"+item.id}]]}}),signal:AbortSignal.timeout(10000)});
    const result=await response.json();
    if(!response.ok||!result.ok)throw new Error(clean(result.description||("Telegram "+response.status),220));
    await env.DB.prepare("UPDATE radar_items SET telegram_sent_at=?,telegram_error=NULL WHERE id=? AND telegram_sent_at IS NULL").bind(stamp(),item.id).run();
@@ -137,7 +137,7 @@ export async function sendTelegramDigest(env) {
  const since=new Date(Date.now()-6*60*60*1000).toISOString();
  const r=await env.DB.prepare("SELECT i.id,i.title,i.ai_score,i.ai_summary,i.item_url,d.id desk_id,d.title desk_title,ch.chat_id FROM radar_items i JOIN radar_sources s ON s.id=i.source_id JOIN desks d ON d.id=s.desk_id JOIN desk_telegram_channels ch ON ch.desk_id=d.id AND ch.is_active=1 WHERE i.status!='dismissed' AND i.ai_score IS NOT NULL AND i.discovered_at>=? AND i.telegram_digest_sent_at IS NULL ORDER BY d.title,i.ai_score DESC,i.discovered_at DESC LIMIT 120").bind(since).all();
  const grouped=new Map();
- for(const item of r.results||[]){if(!grouped.has(item.desk_id))grouped.set(item.desk_id,[]);if(grouped.get(item.desk_id).length<7)grouped.get(item.desk_id).push(item)}
+ for(const item of r.results||[]){const key=item.desk_id+":"+item.chat_id;if(!grouped.has(key))grouped.set(key,[]);if(grouped.get(key).length<7)grouped.get(key).push(item)}
  let sent=0,errors=0;
  for(const items of grouped.values()){
   if(!items.length)continue;
