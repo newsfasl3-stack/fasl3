@@ -1,6 +1,6 @@
 import app from "./index.js";
 import { PANEL_HTML } from "./panel.js";
-import { renderHome, renderArticle } from "./home.js";
+import { renderHome, renderArticle, renderDesk } from "./home.js";
 
 const PANEL_HEADERS = {
   "content-type": "text/html; charset=utf-8",
@@ -25,6 +25,11 @@ export default {
     }
     if (pathname === "/panel" && (request.method === "GET" || request.method === "HEAD")) {
       return new Response(request.method === "HEAD" ? null : PANEL_HTML, { headers: PANEL_HEADERS });
+    }
+    if (pathname.startsWith("/desk/") && (request.method === "GET" || request.method === "HEAD")) {
+      const code = decodeURIComponent(pathname.slice("/desk/".length));
+      const response = await renderDesk(request, env, code);
+      return request.method === "HEAD" ? new Response(null, response) : response;
     }
     if (pathname.startsWith("/news/") && (request.method === "GET" || request.method === "HEAD")) {
       const slug = decodeURIComponent(pathname.slice("/news/".length));
