@@ -494,6 +494,12 @@ async function api(req, env) {
     if (status==="published" && !hasRole(actor,["admin","chief_editor"])) return json({error:"انتشار نهایی فقط در اختیار مدیر اصلی یا سردبیر کل است."},403);
     if (status==="published" && old.status!=="approved") return json({error:"فقط مطلبی که از مرحله بررسی دپارتمان عبور کرده و آماده تأیید نهایی است منتشر می‌شود."},409);
     if (status==="published" && (!body.trim() || !lead.trim())) return json({error:"برای انتشار، متن و لید مطلب باید تکمیل باشد."},400);
+    if (status==="published") {
+          const sourceCount=await env.DB.prepare("SELECT COUNT(*) n FROM article_sources WHERE article_id=?").bind(id).first();
+          if (Number(sourceCount?.n||0)<1) return json({error:"برای انتشار، دست‌کم یک منبع ثبت‌شده و پیوندخورده به مطلب لازم است."},409);
+          const pendingClaims=await env.DB.prepare("SELECT COUNT(*) n FROM article_claims WHERE article_id=? AND status<>?").bind(id,"verified").first();
+          if (Number(pendingClaims?.n||0)>0) return json({error:"همه ادعاهای ثبت‌شده باید پیش از انتشار راستی‌آزمایی و تأیید شوند."},409);
+        }
     if (deskId && !(await env.DB.prepare("SELECT id FROM desks WHERE id=?").bind(deskId).first())) return json({error:"میز خبری پیدا نشد."},400);
     const publishedAt=status==="published"?(old.published_at || stamp()):old.published_at;
     await env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,?,?,?,?)").bind(uid(),id,Number((await env.DB.prepare("SELECT COALESCE(MAX(version_number),0)+1 n FROM article_versions WHERE article_id=?").bind(id).first()).n),JSON.stringify({title:old.title,slug:old.slug,lead:old.lead,body:old.body,status:old.status,seo_title:old.seo_title,meta_description:old.meta_description}),actor.id,text(b.change_note,300) || "ثبت نسخه پیش از ویرایش").run();
@@ -516,7 +522,7 @@ async function api(req, env) {
     const sourceDepartmentAccess=(actor.departmentDeskIds||[]).includes(linkedArticle.desk_id);
     if (!sourceEditor && !sourceDepartmentAccess && linkedArticle.author_id!==actor.id) return json({error:"اجازه دسترسی به منابع این مطلب را ندارید."},403);
     if (method === "GET") {
-      const rows=await env.DB.prepare("SELECT s.id,s.title,s.source_type,s.url,asr.note FROM article_sources asr JOIN sources s ON s.id=asr.source_id WHERE asr.article_id=? ORDER BY s.title").bind(articleId).all();
+      const rows=await env.DB.prepare("SELECT s.id,s.title,s.source_type,s.url,s.reliability_note,asr.note FROM article_sources asr JOIN sources s ON s.id=asr.source_id WHERE asr.article_id=? ORDER BY s.title").bind(articleId).all();
       return json({sources:rows.results||[]});
     }
     if (!hasRole(actor,["admin","media_manager","chief_editor","desk_editor","reporter","researcher","fact_checker"]) && linkedArticle.author_id!==actor.id) return json({error:"اجازه پیوند منبع به این مطلب را ندارید."},403);

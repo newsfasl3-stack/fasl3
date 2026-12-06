@@ -182,7 +182,7 @@ function finalApprovalView(box){
   api("/api/articles/"+encodeURIComponent(a.id)+"/sources").then(function(d){
    var refs=d.sources||[],section=h("div",{class:"card"},[h("strong",{},["منابع ثبت‌شده"])]);
    if(!refs.length)section.appendChild(h("p",{class:"mut"},["برای این مطلب منبعی پیوند نشده است."]));
-   refs.forEach(function(x){section.appendChild(h("div",{},[h("strong",{},[x.title]),x.source_type?h("span",{class:"tag"},[x.source_type]):null,x.url?h("a",{href:x.url,target:"_blank",rel:"noopener"},["مشاهده منبع"]):null,x.note?h("p",{class:"mut"},[x.note]):null]))});
+   refs.forEach(function(x){section.appendChild(h("div",{},[h("strong",{},[x.title]),x.source_type?h("span",{class:"tag"},[x.source_type]):null,x.url?h("a",{href:x.url,target:"_blank",rel:"noopener"},["مشاهده منبع"]):null,x.reliability_note?h("p",{class:"mut"},["ارزیابی اعتبار: "+x.reliability_note]):null,x.note?h("p",{class:"mut"},["یادداشت پیوند: "+x.note]):null]))});
    card.insertBefore(section,card.lastChild);
   }).catch(function(){});
   api("/api/articles/"+encodeURIComponent(a.id)+"/claims").then(function(d){
