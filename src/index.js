@@ -76,6 +76,39 @@ async function audit(db, actor, action, type, entity, details = {}) {
   await db.prepare("INSERT INTO audit_logs (id, actor_user_id, action, entity_type, entity_id, details_json) VALUES (?, ?, ?, ?, ?, ?)")
     .bind(uid(), actor || null, action, type, entity || null, JSON.stringify(details)).run();
 }
+async function sendPublishedArticleToTelegram(env, article) {
+  if (!env.TELEGRAM_BOT_TOKEN) return { enabled: false, sent: 0, errors: 0, reason: "توکن ربات تنظیم نشده است." };
+  if (!article.desk_id) return { enabled: true, sent: 0, errors: 0, reason: "مطلب به میز خبری متصل نیست." };
+  const channels = await env.DB.prepare("SELECT id,chat_id FROM desk_telegram_channels WHERE desk_id=? AND is_active=1").bind(article.desk_id).all();
+  let sent = 0, errors = 0;
+  const plain = value => String(value || "").replace(/<[^>]*>/g, " ").replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&quot;/gi, '"').replace(/&#39;/gi, "'").replace(/\s+/g, " ").trim();
+  const link = "https://dlf.ir/news/" + encodeURIComponent(article.slug);
+  const message = ("خبر منتشرشده | فصل سوم\n" + article.title + "\n\n" + plain(article.lead).slice(0, 1100) + "\n\n" + (article.desk_title || "میز خبری") + "\n" + link).slice(0, 4000);
+  for (const channel of channels.results || []) {
+    const prior = await env.DB.prepare("SELECT id,status FROM article_telegram_deliveries WHERE article_id=? AND channel_id=?").bind(article.id, channel.id).first();
+    if (prior?.status === "sent") continue;
+    const deliveryId = prior?.id || uid();
+    await env.DB.prepare("INSERT INTO article_telegram_deliveries (id,article_id,channel_id,chat_id,status) VALUES (?,?,?,?,'sending') ON CONFLICT(article_id,channel_id) DO UPDATE SET chat_id=excluded.chat_id,status='sending',error=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(deliveryId, article.id, channel.id, channel.chat_id).run();
+    try {
+      const response = await fetch("https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN + "/sendMessage", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ chat_id: channel.chat_id, text: message, disable_web_page_preview: false }),
+        signal: AbortSignal.timeout(10000)
+      });
+      const result = await response.json();
+      if (!response.ok || !result.ok) throw new Error(text(result.description || ("Telegram " + response.status), 220));
+      await env.DB.prepare("UPDATE article_telegram_deliveries SET status='sent',telegram_message_id=?,sent_at=?,error=NULL,updated_at=? WHERE id=?")
+        .bind(result.result?.message_id || null, stamp(), stamp(), deliveryId).run();
+      sent++;
+    } catch (error) {
+      errors++;
+      await env.DB.prepare("UPDATE article_telegram_deliveries SET status='failed',error=?,updated_at=? WHERE id=?")
+        .bind(text(error?.message, 240) || "ارسال ناموفق بود.", stamp(), deliveryId).run();
+    }
+  }
+  return { enabled: true, sent, errors, channels: (channels.results || []).length };
+}
 async function actorOf(req, env) {
   const auth = req.headers.get("Authorization") || "";
   if (!auth.startsWith("Bearer ") || !env.AUTH_SECRET || env.AUTH_SECRET.length < 32) return null;
@@ -451,7 +484,12 @@ async function api(req, env) {
     await env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,?,?,?,?)").bind(uid(),id,Number((await env.DB.prepare("SELECT COALESCE(MAX(version_number),0)+1 n FROM article_versions WHERE article_id=?").bind(id).first()).n),JSON.stringify({title:old.title,slug:old.slug,lead:old.lead,body:old.body,status:old.status,seo_title:old.seo_title,meta_description:old.meta_description}),actor.id,text(b.change_note,300) || "ثبت نسخه پیش از ویرایش").run();
     await env.DB.prepare("UPDATE articles SET title=?,slug=?,lead=?,body=?,desk_id=?,seo_title=?,meta_description=?,status=?,published_at=?,editor_id=?,updated_at=? WHERE id=?").bind(title,slug,lead || null,body,deskId,seoTitle || null,meta || null,status,publishedAt,editor?actor.id:old.editor_id,stamp(),id).run();
     await audit(env.DB,actor.id,"article_updated","article",id,{status});
-    return json({ok:true,status,published_at:publishedAt});
+    let telegram = null;
+    if (status === "published") {
+      const publishedArticle = await env.DB.prepare("SELECT a.id,a.desk_id,a.title,a.slug,a.lead,d.title desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id WHERE a.id=?").bind(id).first();
+      telegram = await sendPublishedArticleToTelegram(env, publishedArticle);
+    }
+    return json({ok:true,status,published_at:publishedAt,telegram});
   }
   const asrc = path.match(/^\/api\/articles\/([^/]+)\/sources$/);
   if (asrc && method === "POST") {
