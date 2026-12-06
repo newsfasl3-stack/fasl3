@@ -386,9 +386,9 @@ async function api(req, env) {
     const titleLength = Array.from(article.seo_title || article.title || "").length;
     const descriptionLength = Array.from(article.meta_description || "").length;
     const leadLength = Array.from(article.lead || "").length;
-    const headings = (String(article.body || "").match(/<h[2-3]\\b|^#{2,3}\s/gim) || []).length;
-    const images = String(article.body || "").match(/<img\\b[^>]*>/gi) || [];
-    const missingAlt = images.filter(tag => !/\balt\s*=\\s*["'][^"']+["']/i.test(tag)).length;
+    const headings = (String(article.body || "").match(/<h[2-3]\b|^#{2,3}\s/gim) || []).length;
+    const images = String(article.body || "").match(/<img\b[^>]*>/gi) || [];
+    const missingAlt = images.filter(tag => !/\balt\s*=\s*["'][^"']+["']/i.test(tag)).length;
     const issues = [];
     let score = 100;
     const add = (code, severity, message, penalty) => { issues.push({ code, severity, message }); score -= penalty; };
