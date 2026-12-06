@@ -445,7 +445,7 @@ async function api(req, env) {
   const qualityMatch = path.match(/^\/api\/articles\/([^/]+)\/quality$/);
   if (qualityMatch && method === "GET") {
     const id = decodeURIComponent(qualityMatch[1]);
-    const article = await env.DB.prepare("SELECT id,author_id,title,slug,lead,body,seo_title,meta_description,status FROM articles WHERE id=?").bind(id).first();
+    const article = await env.DB.prepare("SELECT id,author_id,desk_id,title,slug,lead,body,seo_title,meta_description,status FROM articles WHERE id=?").bind(id).first();
     if (!article) return json({ error: "مطلب پیدا نشد." }, 404);
     const canReview = hasRole(actor, ["admin","media_manager","chief_editor","desk_editor","seo_editor","fact_checker"]) || (actor.departmentDeskIds || []).includes(article.desk_id);
     if (!canReview && article.author_id !== actor.id) return json({ error: "اجازه بررسی این مطلب را ندارید." }, 403);
@@ -488,7 +488,7 @@ async function api(req, env) {
     const status=b.status===undefined?old.status:text(b.status,30);
     const statuses=["draft","fact_check","editing","seo_review","approved","published","corrected","archived"];
     if (!title || !slug || !statuses.includes(status)) return json({error:"عنوان، نشانی یا وضعیت مطلب معتبر نیست."},400);
-    if (departmentEditor && deskId && !departmentDeskIds.includes(deskId)) return json({error:"انتقال مطلب به میز دپارتمان دیگر مجاز نیست."},403);
+    if (departmentEditor && (!deskId || !departmentDeskIds.includes(deskId))) return json({error:"مطلب باید در میز اختصاصی دپارتمان باقی بماند."},403);
     if (departmentEditor && !["draft","fact_check","editing","approved","published"].includes(status)) return json({error:"این مرحله برای دپارتمان مجاز نیست."},403);
     if (b.status!==undefined && status!==old.status && !editor && !(status==="fact_check" && hasRole(actor,["fact_checker"])) && !(status==="seo_review" && hasRole(actor,["seo_editor"]))) return json({error:"اجازه تغییر مرحله مطلب را ندارید."},403);
     if (status==="published" && !(hasRole(actor,["admin","media_manager","chief_editor"]) || departmentEditor)) return json({error:"انتشار نهایی فقط با تأیید سردبیر، مدیر رسانه یا دبیر همان دپارتمان انجام می‌شود."},403);
