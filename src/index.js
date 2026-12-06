@@ -108,7 +108,7 @@ async function api(req, env) {
     endpoints: ["/api/health/db", "/api/auth/bootstrap", "/api/auth/login", "/api/auth/me", "/api/users", "/api/roles", "/api/desks", "/api/story-ideas"]
   });
   if (path === "/api/health/db" && method === "GET") {
-    const counts = await env.DB.prepare("SELECT (SELECT COUNT(*) FROM users) users, (SELECT COUNT(*) FROM roles) roles, (SELECT COUNT(*) FROM desks) desks, (SELECT COUNT(*) FROM story_ideas) story_ideas, (SELECT COUNT(*) FROM radar_sources) radar_sources, (SELECT COUNT(*) FROM radar_items) radar_items").first();
+    const counts = await env.DB.prepare("SELECT (SELECT COUNT(*) FROM users) users, (SELECT COUNT(*) FROM roles) roles, (SELECT COUNT(*) FROM desks) desks, (SELECT COUNT(*) FROM story_ideas) story_ideas, (SELECT COUNT(*) FROM radar_sources) radar_sources, (SELECT COUNT(*) FROM radar_items) radar_items, (SELECT COUNT(*) FROM article_claims) article_claims, (SELECT COUNT(*) FROM claim_evidence) claim_evidence").first();
     return json({ ok: true, database: "connected", counts });
   }
 
