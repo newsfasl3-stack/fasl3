@@ -407,8 +407,4 @@ if(t0){S.token=t0;api("/api/auth/me").then(function(d){S.user=d.user;render()}).
 })();
 </script>
 </body>
-</html>`; function faText(v){return String(v==null?"":v).replace(/[0-9]/g,function(d){return "۰۱۲۳۴۵۶۷۸۹"[Number(d)]})}
- function h(t,a,k){var e=document.createElement(t);a=a||{};for(var n in a){if(n==="class")e.className=a[n];else if(n.slice(0,2)==="on")e.addEventListener(n.slice(2),a[n]);else if(a[n]!==null&&a[n]!==undefined)e.setAttribute(n,a[n])}
- (k||[]).forEach(function(c){if(c===null||c===undefined)return;e.appendChild(typeof c==="string"?document.createTextNode(faText(c)):c)});return e}
- function fa(n){try{return Number(n).toLocaleString("fa-IR-u-nu-arabext",{numberingSystem:"arabext"})}catch(e){return faText(n)}}
- function fdate(s){try{return new Intl.DateTimeFormat("fa-IR-u-ca-persian-nu-arabext",{calendar:"persian",numberingSystem:"arabext",timeZone:"Asia/Tehran",dateStyle:"long"}).format(new Date(s))}catch(e){return ""}}
+</html>`;
