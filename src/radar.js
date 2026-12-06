@@ -290,18 +290,30 @@ export async function radarFetch(request,env){
   if(!org||!found||!["group","supergroup","channel"].includes(found.chat_type))return json({error:"واحد سازمانی یا گروه شناسایی‌شده معتبر نیست؛ ابتدا ربات را به گروه اضافه و گروه را شناسایی کنید."},400);
   const id=uid();
   await env.DB.prepare("INSERT INTO org_unit_telegram_groups(id,org_unit_id,chat_id,chat_title,group_purpose,created_by) VALUES(?,?,?,?,?,?) ON CONFLICT(org_unit_id,chat_id) DO UPDATE SET chat_title=excluded.chat_title,group_purpose=excluded.group_purpose,is_active=1,updated_at=?").bind(id,unit,chat,found.title,purpose,actor.id,stamp()).run();
-  if(purpose==="publication"&&org.linked_desk_id){
-   await env.DB.prepare("INSERT INTO desk_telegram_channels(id,desk_id,chat_id,created_by) VALUES(?,?,?,?) ON CONFLICT(desk_id,chat_id) DO UPDATE SET is_active=1,updated_at=?").bind(uid(),org.linked_desk_id,chat,actor.id,stamp()).run();
+  if(purpose==="publication"){
+   const desks=await env.DB.prepare("SELECT linked_desk_id AS id FROM org_units WHERE unit_type='editorial' AND is_active=1 AND linked_desk_id IS NOT NULL").all();
+   const deskIds=[...new Set((desks.results||[]).map(x=>x.id).filter(Boolean))];
+   if(!deskIds.length)return json({error:"هیچ میز خبری فعالی به دپارتمان‌های تحریریه متصل نیست."},409);
+   await env.DB.prepare("UPDATE desk_telegram_channels SET is_active=0,updated_at=? WHERE desk_id IN ("+deskIds.map(()=>"?").join(",")+")").bind(stamp(),...deskIds).run();
+   for(const deskId of deskIds){
+    await env.DB.prepare("INSERT INTO desk_telegram_channels(id,desk_id,chat_id,created_by) VALUES(?,?,?,?) ON CONFLICT(desk_id,chat_id) DO UPDATE SET is_active=1,updated_at=?").bind(uid(),deskId,chat,actor.id,stamp()).run();
+   }
   }
-  return json({ok:true,chat_title:found.title,publication_linked:purpose==="publication"&&!!org.linked_desk_id});
+  return json({ok:true,chat_title:found.title,publication_linked:purpose==="publication",publication_scope:purpose==="publication"?"all_editorial_departments":"single_unit"});
  }
  const orgTelegramMatch=path.match(/^\/api\/radar\/organization-telegram-groups\/([^/]+)$/);
  if(orgTelegramMatch&&method==="PATCH"){
   if(!actor.roles.some(x=>["admin","media_manager","chief_editor"].includes(x)))return json({error:"اجازه تغییر گروه سازمانی را ندارید."},403);
   const id=decodeURIComponent(orgTelegramMatch[1]),b=await request.json(),active=b.is_active===true||b.is_active===1?1:(b.is_active===false||b.is_active===0?0:-1);
   if(active<0)return json({error:"وضعیت معتبر نیست."},400);
+  const mapping=await env.DB.prepare("SELECT chat_id,group_purpose FROM org_unit_telegram_groups WHERE id=?").bind(id).first();
   const result=await env.DB.prepare("UPDATE org_unit_telegram_groups SET is_active=?,updated_at=? WHERE id=?").bind(active,stamp(),id).run();
   if(!result.meta?.changes)return json({error:"اتصال گروه پیدا نشد."},404);
+  if(mapping?.group_purpose==="publication"&&active===0){
+   const desks=await env.DB.prepare("SELECT linked_desk_id AS id FROM org_units WHERE unit_type='editorial' AND is_active=1 AND linked_desk_id IS NOT NULL").all();
+   const deskIds=[...new Set((desks.results||[]).map(x=>x.id).filter(Boolean))];
+   if(deskIds.length)await env.DB.prepare("UPDATE desk_telegram_channels SET is_active=0,updated_at=? WHERE chat_id=? AND desk_id IN ("+deskIds.map(()=>"?").join(",")+")").bind(stamp(),mapping.chat_id,...deskIds).run();
+  }
   return json({ok:true});
  }
  if(path==="/api/radar/telegram/setup"&&method==="POST"){if(!canManage(actor))return json({error:"فقط مدیران تحریریه می‌توانند ربات را راه‌اندازی کنند."},403);try{return json(await setupTelegramBot(env))}catch(e){return json({error:"راه‌اندازی ربات ناموفق بود: "+clean(e.message,220)},502)}}
