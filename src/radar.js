@@ -91,6 +91,24 @@ async function scoreRadarItems(env) {
  return {enabled:true,scored};
 }
 
+async function sendTelegramAlerts(env) {
+ if(!env.TELEGRAM_BOT_TOKEN) return {enabled:false,sent:0};
+ const threshold=Math.max(0,Math.min(100,Number(env.TELEGRAM_MIN_SCORE)||65));
+ const pending=await env.DB.prepare("SELECT i.id,i.title,i.ai_score,i.ai_summary,i.ai_reason,i.item_url,s.desk_id,d.title desk_title,ch.chat_id FROM radar_items i JOIN radar_sources s ON s.id=i.source_id JOIN desks d ON d.id=s.desk_id JOIN desk_telegram_channels ch ON ch.desk_id=d.id AND ch.is_active=1 WHERE i.status='new' AND i.ai_score>=? AND i.telegram_sent_at IS NULL ORDER BY i.ai_score DESC,i.discovered_at DESC LIMIT 10").bind(threshold).all();
+ let sent=0,errors=0;
+ for(const item of pending.results||[]){
+  try{
+   const message="سوژه پیشنهادی فصل سوم\n"+item.title+"\n\nاولویت پیگیری: "+item.ai_score+"/۱۰۰\nمیز: "+item.desk_title+"\n\n"+(item.ai_summary||"")+(item.ai_reason?"\n\nدلیل اولویت: "+item.ai_reason:"")+"\n\nمنبع: "+item.item_url+"\n\nاین پیشنهاد خودکار است و صحت خبر باید مستقلاً بررسی شود.";
+   const response=await fetch("https://api.telegram.org/bot"+env.TELEGRAM_BOT_TOKEN+"/sendMessage",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({chat_id:item.chat_id,text:message,disable_web_page_preview:true}),signal:AbortSignal.timeout(10000)});
+   const result=await response.json();
+   if(!response.ok||!result.ok)throw new Error(clean(result.description||("Telegram "+response.status),220));
+   await env.DB.prepare("UPDATE radar_items SET telegram_sent_at=?,telegram_error=NULL WHERE id=? AND telegram_sent_at IS NULL").bind(stamp(),item.id).run();
+   sent++;
+  }catch(e){errors++;await env.DB.prepare("UPDATE radar_items SET telegram_error=? WHERE id=?").bind(clean(e.message,240),item.id).run();}
+ }
+ return {enabled:true,sent,errors};
+}
+
 export async function runRadar(env){
  const sources=await env.DB.prepare("SELECT id,title,feed_url FROM radar_sources WHERE is_active=1 ORDER BY last_checked_at ASC LIMIT 20").all();
  let checked=0,added=0,errors=0;
@@ -110,13 +128,38 @@ export async function runRadar(env){
  }
  let ai={enabled:Boolean(env.OPENROUTER_API_KEY),scored:0};
  if(env.OPENROUTER_API_KEY){try{ai=await scoreRadarItems(env)}catch(e){ai={enabled:true,scored:0,error:clean(e.message,240)}}}
- return {checked,added,errors,ai};
+ let telegram={enabled:Boolean(env.TELEGRAM_BOT_TOKEN),sent:0,errors:0};
+ if(env.TELEGRAM_BOT_TOKEN){try{telegram=await sendTelegramAlerts(env)}catch(e){telegram={enabled:true,sent:0,errors:1,error:clean(e.message,240)}}}
+ return {checked,added,errors,ai,telegram};
 }
 export async function radarFetch(request,env){
  if(!env.DB)return json({error:"پایگاه داده در دسترس نیست."},503);
  const actor=await auth(request,env);if(!actor)return json({error:"برای دسترسی باید وارد شوید."},401);
  if(!canRead(actor))return json({error:"اجازه دسترسی ندارید."},403);
  const url=new URL(request.url),path=url.pathname,method=request.method;
+ if(path==="/api/radar/telegram-channels"&&method==="GET"){
+  if(!canManage(actor))return json({error:"فقط مدیران تحریریه به تنظیمات تلگرام دسترسی دارند."},403);
+  const r=await env.DB.prepare("SELECT ch.id,ch.desk_id,ch.chat_id,ch.is_active,ch.created_at,ch.updated_at,d.title desk_title,d.code desk_code FROM desk_telegram_channels ch JOIN desks d ON d.id=ch.desk_id ORDER BY d.title LIMIT 100").all();
+  return json({channels:r.results||[],configured:Boolean(env.TELEGRAM_BOT_TOKEN)});
+ }
+ if(path==="/api/radar/telegram-channels"&&method==="POST"){
+  if(!canManage(actor))return json({error:"فقط مدیران تحریریه می‌توانند مقصد تلگرام ثبت کنند."},403);
+  const b=await request.json(),desk=clean(b.desk_id,80),chat=clean(b.chat_id,120);
+  if(!desk||!chat||!/^(-?\\d{5,20}|@[a-zA-Z0-9_]{5,32})$/.test(chat))return json({error:"میز خبری و شناسه گروه یا کانال معتبر لازم است."},400);
+  if(!await env.DB.prepare("SELECT id FROM desks WHERE id=? AND is_active=1").bind(desk).first())return json({error:"میز خبری فعال پیدا نشد."},400);
+  const id=uid();
+  await env.DB.prepare("INSERT INTO desk_telegram_channels (id,desk_id,chat_id,created_by) VALUES (?,?,?,?) ON CONFLICT(desk_id) DO UPDATE SET chat_id=excluded.chat_id,is_active=1,updated_at=?").bind(id,desk,chat,actor.id,stamp()).run();
+  return json({ok:true});
+ }
+ const telegramChannel=path.match(/^\\/api\\/radar\\/telegram-channels\\/([^/]+)$/);
+ if(telegramChannel&&method==="PATCH"){
+  if(!canManage(actor))return json({error:"اجازه تغییر مقصد تلگرام را ندارید."},403);
+  const id=decodeURIComponent(telegramChannel[1]),b=await request.json(),active=b.is_active===true||b.is_active===1?1:(b.is_active===false||b.is_active===0?0:-1);
+  if(active<0)return json({error:"وضعیت معتبر نیست."},400);
+  const result=await env.DB.prepare("UPDATE desk_telegram_channels SET is_active=?,updated_at=? WHERE id=?").bind(active,stamp(),id).run();
+  if(!result.meta?.changes)return json({error:"مقصد تلگرام پیدا نشد."},404);
+  return json({ok:true});
+ }
  if(path==="/api/radar/sources"&&method==="GET"){
   const r=await env.DB.prepare("SELECT s.id,s.title,s.feed_url,s.desk_id,d.title desk_title,s.is_active,s.last_checked_at,s.last_error,s.created_at,(SELECT COUNT(*) FROM radar_items i WHERE i.source_id=s.id) item_count FROM radar_sources s LEFT JOIN desks d ON d.id=s.desk_id ORDER BY s.created_at DESC LIMIT 100").all();
   return json({sources:r.results||[]});
