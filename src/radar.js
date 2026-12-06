@@ -163,6 +163,7 @@ const TELEGRAM_COMMANDS=[
  {command:"status",description:"وضعیت اتصال این گروه"},
  {command:"help",description:"راهنمای استفاده"}
 ];
+async function tgSecret(env){const digest=await crypto.subtle.digest("SHA-256",enc.encode(env.AUTH_SECRET));return btoa(String.fromCharCode(...new Uint8Array(digest))).replace(/=/g,"").replace(/\\+/g,"-").replace(/\\//g,"_");}
 async function tgCall(env,method,payload){
  const r=await fetch("https://api.telegram.org/bot"+env.TELEGRAM_BOT_TOKEN+"/"+method,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(payload||{}),signal:AbortSignal.timeout(10000)});
  const d=await r.json();if(!r.ok||!d.ok)throw new Error(clean(d.description||("Telegram "+r.status),220));return d.result;
@@ -180,11 +181,11 @@ export async function setupTelegramBot(env){
  if(!env.TELEGRAM_BOT_TOKEN||!env.AUTH_SECRET)throw new Error("توکن ربات یا کلید امن سرور تنظیم نشده است.");
  await tgCall(env,"setMyCommands",{commands:TELEGRAM_COMMANDS,scope:{type:"default"},language_code:"fa"});
  await tgCall(env,"setChatMenuButton",{menu_button:{type:"commands"}});
- await tgCall(env,"setWebhook",{url:"https://dlf.ir/api/telegram/webhook",secret_token:env.AUTH_SECRET,allowed_updates:["message","channel_post","callback_query","my_chat_member"],drop_pending_updates:false});
+ await tgCall(env,"setWebhook",{url:"https://dlf.ir/api/telegram/webhook",secret_token:await tgSecret(env),allowed_updates:["message","channel_post","callback_query","my_chat_member"],drop_pending_updates:false});
  return {ok:true,webhook:"فعال",commands:TELEGRAM_COMMANDS.length};
 }
 export async function telegramWebhook(request,env){
- if(!env.TELEGRAM_BOT_TOKEN||!env.AUTH_SECRET||request.headers.get("X-Telegram-Bot-Api-Secret-Token")!==env.AUTH_SECRET)return json({ok:false},403);
+ if(!env.TELEGRAM_BOT_TOKEN||!env.AUTH_SECRET||request.headers.get("X-Telegram-Bot-Api-Secret-Token")!==await tgSecret(env))return json({ok:false},403);
  let u;try{u=await request.json()}catch{return json({ok:false},400)}
  try{
   const m=u.message||u.channel_post;
