@@ -65,6 +65,7 @@ jobs:
             ["database", "https://dlf.ir/api/health/db", 200],
             ["protected articles API", "https://dlf.ir/api/articles", 401],
             ["protected radar API", "https://dlf.ir/api/radar/items", 401],
+            ["protected dashboard API", "https://dlf.ir/api/dashboard/summary", 401],
             ["sitemap", "https://dlf.ir/sitemap.xml", 200],
             ["RSS feed", "https://dlf.ir/feed.xml", 200],
             ["robots.txt", "https://dlf.ir/robots.txt", 200],
@@ -84,7 +85,7 @@ jobs:
             let ok = status === expected;
             if (name === "database" && response && status === 200) {
               const data = await response.clone().json();
-              ok = ok && data.ok === true && data.database === "connected" && data.counts?.roles >= 8 && data.counts?.desks >= 10;
+              ok = ok && data.ok === true && data.database === "connected" && data.counts?.roles >= 8 && data.counts?.desks >= 10 && Number.isInteger(data.counts?.radar_sources) && Number.isInteger(data.counts?.radar_items);
               console.log("D1 counts:", JSON.stringify(data.counts));
             }
             if (name === "sitemap" && response && status === 200) {
