@@ -35,11 +35,12 @@ var US={active:"فعال",suspended:"تعلیق‌شده",invited:"دعوت‌ش
 var S={token:null,user:null,tab:"dashboard",auth:"login",desks:[],roles:[]};
 
 function mem(k,v){try{if(v===undefined)return sessionStorage.getItem(k);if(v===null)sessionStorage.removeItem(k);else sessionStorage.setItem(k,v)}catch(e){return null}}
-function h(t,a,k){var e=document.createElement(t);a=a||{};for(var n in a){if(n==="class")e.className=a[n];else if(n.slice(0,2)==="on")e.addEventListener(n.slice(2),a[n]);else if(a[n]!==null&&a[n]!==undefined)e.setAttribute(n,a[n])}
-(k||[]).forEach(function(c){if(c===null||c===undefined)return;e.appendChild(typeof c==="string"?document.createTextNode(c):c)});return e}
-function fa(n){try{return Number(n).toLocaleString("fa-IR")}catch(e){return String(n)}}
-function fdate(s){try{return new Date(s).toLocaleDateString("fa-IR")}catch(e){return ""}}
-function toast(m,bad){tz.textContent=faText(m);tz.className=bad?"bad":"";tz.style.display="block";clearTimeout(tzTimer);tzTimer=setTimeout(function(){tz.style.display="none"},3500)}
+function faText(v){return String(v==null?"":v).replace(/[0-9]/g,function(d){return "۰۱۲۳۴۵۶۷۸۹"[Number(d)]})}
+ function h(t,a,k){var e=document.createElement(t);a=a||{};for(var n in a){if(n==="class")e.className=a[n];else if(n.slice(0,2)==="on")e.addEventListener(n.slice(2),a[n]);else if(a[n]!==null&&a[n]!==undefined)e.setAttribute(n,a[n])}
+ (k||[]).forEach(function(c){if(c===null||c===undefined)return;e.appendChild(typeof c==="string"?document.createTextNode(faText(c)):c)});return e}
+ function fa(n){try{return Number(n).toLocaleString("fa-IR-u-nu-arabext",{numberingSystem:"arabext"})}catch(e){return faText(n)}}
+ function fdate(s){try{return new Intl.DateTimeFormat("fa-IR-u-ca-persian-nu-arabext",{calendar:"persian",numberingSystem:"arabext",timeZone:"Asia/Tehran",dateStyle:"long"}).format(new Date(s))}catch(e){return ""}}
+ function toast(m,bad){tz.textContent=faText(m);tz.className=bad?"bad":"";tz.style.display="block";clearTimeout(tzTimer);tzTimer=setTimeout(function(){tz.style.display="none"},3500)}
 function fail(e){toast(e&&e.message?e.message:"خطای ناشناخته",true)}
 function has(r){return !!S.user&&S.user.roles.some(function(x){return r.indexOf(x)>-1})}
 function field(l,i){return h("label",{class:"f"},[h("span",{},[l]),i])}
