@@ -179,15 +179,23 @@ function assignmentsView(box){
  box.appendChild(form);box.appendChild(list);load()
 }
 
+
+function accountView(box){
+ var old=inp("password","گذرواژه فعلی"),next=inp("password","گذرواژه جدید (حداقل ۱۲ نویسه)"),again=inp("password","تکرار گذرواژه جدید");
+ var f=h("form",{class:"card"},[h("strong",{},["تغییر گذرواژه"]),field("گذرواژه فعلی",old),field("گذرواژه جدید",next),field("تکرار گذرواژه جدید",again),h("button",{class:"btn",type:"submit"},["ذخیره گذرواژه جدید"])]);
+ f.addEventListener("submit",function(e){e.preventDefault();if(next.value!==again.value){toast("تکرار گذرواژه با مقدار جدید یکسان نیست.",true);return}api("/api/auth/change-password","POST",{current_password:old.value,new_password:next.value}).then(function(){toast("گذرواژه تغییر کرد.");old.value="";next.value="";again.value=""}).catch(fail)});
+ box.appendChild(f);
+}
+
 function appView(){
- var tabs=[["ideas","سوژه‌ها"],["articles","مطالب"],["assignments","مأموریت‌ها"],["sources","منابع"],["desks","میزها"]];
+ var tabs=[["ideas","سوژه‌ها"],["articles","مطالب"],["assignments","مأموریت‌ها"],["sources","منابع"],["desks","میزها"],["account","حساب کاربری"]];
  if(has(["admin","media_manager"]))tabs.push(["users","کاربران"]);
  if(!tabs.some(function(t){return t[0]===S.tab}))S.tab="ideas";
  var main=h("main",{});
  root.appendChild(h("header",{},[h("div",{},[h("h1",{},["پنل تحریریه فصل سوم"]),h("span",{class:"mut"},[S.user.display_name])]),h("button",{class:"btn ghost",type:"button",onclick:logout},["خروج"])]));
  root.appendChild(main);
  root.appendChild(h("nav",{},tabs.map(function(t){return h("button",{class:S.tab===t[0]?"on":"",type:"button",onclick:function(){S.tab=t[0];render()}},[t[1]])})));
- loadDesks().then(function(){if(S.tab==="ideas")ideasView(main);else if(S.tab==="articles")articlesView(main);else if(S.tab==="assignments")assignmentsView(main);else if(S.tab==="sources")sourcesView(main);else if(S.tab==="desks")desksView(main);else usersView(main)}).catch(fail)}
+ loadDesks().then(function(){if(S.tab==="ideas")ideasView(main);else if(S.tab==="articles")articlesView(main);else if(S.tab==="assignments")assignmentsView(main);else if(S.tab==="sources")sourcesView(main);else if(S.tab==="desks")desksView(main);else if(S.tab==="account")accountView(main);else usersView(main)}).catch(fail)}
 
 function render(){root.textContent="";if(S.user)appView();else authView()}
 
