@@ -164,6 +164,29 @@ export async function radarFetch(request,env){
   const r=await env.DB.prepare("SELECT ch.id,ch.desk_id,ch.chat_id,ch.is_active,ch.created_at,ch.updated_at,d.title desk_title,d.code desk_code FROM desk_telegram_channels ch JOIN desks d ON d.id=ch.desk_id ORDER BY d.title LIMIT 100").all();
   return json({channels:r.results||[],configured:Boolean(env.TELEGRAM_BOT_TOKEN)});
  }
+
+ if(path==="/api/radar/telegram-discover"&&method==="GET"){
+  if(!canManage(actor))return json({error:"فقط مدیران تحریریه می‌توانند گروه‌های تلگرام را شناسایی کنند."},403);
+  if(!env.TELEGRAM_BOT_TOKEN)return json({error:"توکن ربات در تنظیمات محرمانه سرور ثبت نشده است."},409);
+  try{
+   const response=await fetch("https://api.telegram.org/bot"+env.TELEGRAM_BOT_TOKEN+"/getUpdates?limit=100&allowed_updates="+encodeURIComponent(JSON.stringify(["message","channel_post","my_chat_member"])),{headers:{"accept":"application/json"},signal:AbortSignal.timeout(10000)});
+   const result=await response.json();
+   if(!response.ok||!result.ok){
+    const description=clean(result.description||"ارتباط با تلگرام برقرار نشد.",240);
+    if(response.status===409)return json({error:"برای این ربات وب‌هوک فعال است و تلگرام اجازه دریافت هم‌زمان به روش getUpdates را نمی‌دهد. باید روش دریافت به وب‌هوک تغییر کند."},409);
+    return json({error:description},502);
+   }
+   const chats=new Map();
+   for(const update of result.result||[]){
+    const msg=update.message||update.channel_post||null;
+    const c=msg&&msg.chat?msg.chat:(update.my_chat_member&&update.my_chat_member.chat)||null;
+    if(!c||!["group","supergroup","channel"].includes(c.type))continue;
+    const id=String(c.id);
+    chats.set(id,{id,title:clean(c.title||c.username||id,180),type:c.type,username:c.username?("@"+c.username):null});
+   }
+   return json({ok:true,chats:Array.from(chats.values()).slice(-50)});
+  }catch(e){return json({error:"دریافت اطلاعات گروه‌ها از تلگرام ناموفق بود: "+clean(e.message,180)},502)}
+ }
  if(path==="/api/radar/telegram-channels"&&method==="POST"){
   if(!canManage(actor))return json({error:"فقط مدیران تحریریه می‌توانند مقصد تلگرام ثبت کنند."},403);
   const b=await request.json(),desk=clean(b.desk_id,80),chat=clean(b.chat_id,120);
