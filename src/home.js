@@ -2,6 +2,29 @@ const faText = (v = "") => String(v ?? "").replace(/[0-9]/g, d => "۰۱۲۳۴۵�
 const esc = (v = "") => faText(v).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const escUrl = (v = "") => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const clip = (v, n = 180) => String(v || "").replace(/\s+/g, " ").trim().slice(0, n);
+
+const cleanArticleHtml = (value = "") => {
+  let html = String(value || "");
+  html = html.replace(/<p>\s*<strong>یادداشت تحریریه:<\/strong>[\s\S]*?<\/p>/gi, "");
+  html = html.replace(/<strong>تصویر پیشنهادی:<\/strong>[\s\S]*?(?=<strong>منبع:<\/strong>|<\/p>|$)/gi, "");
+  html = html.replace(/<strong>(?:رویداد و منبع|متن گزارش|تحلیل حقوقی|منبع):<\/strong>\s*/gi, "");
+  return html.replace(/<\/?([a-z0-9]+)(\s[^>]*)?>/gi, (tag, name, attrs = "") => {
+    const t = name.toLowerCase(), closing = /^<\//.test(tag);
+    if (!["p","strong","b","em","i","ul","ol","li","h2","h3","blockquote","a"].includes(t)) return "";
+    if (closing) return "</" + t + ">";
+    if (t === "a") {
+      const href = (attrs.match(/\bhref\s*=\s*["']([^"'<>]+)["']/i) || [])[1] || "";
+      if (!/^https:\/\//i.test(href)) return "<a>";
+      return '<a href="' + escUrl(href) + '" rel="nofollow noopener" target="_blank">';
+    }
+    return "<" + t + ">";
+  });
+};
+const articlePlainText = (value = "") => String(value || "")
+  .replace(/<p>\s*<strong>یادداشت تحریریه:<\/strong>[\s\S]*?<\/p>/gi, " ")
+  .replace(/<strong>تصویر پیشنهادی:<\/strong>[\s\S]*?(?=<strong>منبع:<\/strong>|<\/p>|$)/gi, " ")
+  .replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
+
 const faNum = faText;
 const dateFa = (v) => {
   if (!v) return "";
@@ -106,9 +129,11 @@ export async function renderArticle(request, env, slug) {
   } catch (e) { console.error("Article D1 read failed", e); }
   if (!article) return new Response("مطلب موردنظر پیدا نشد.", { status: 404, headers: { "content-type": "text/plain; charset=utf-8", "x-content-type-options": "nosniff" } });
   const canonical = url.origin + "/news/" + encodeURIComponent(article.slug);
-  const description = clip(article.lead || article.body, 180);
-  const body = `<main class="wrap"><article class="article"><div class="article-topline"><span class="tag">${esc(article.desk_title || "فصل سوم")}</span><a class="back" href="/">بازگشت به صفحه نخست ←</a></div><h1>${esc(article.title)}</h1><div class="meta">${esc(dateFa(article.published_at))}</div>${article.lead ? `<p class="lead">${esc(article.lead)}</p>` : ""}<div class="articlebody">${esc(article.body)}</div></article></main>`;
-  const schema = { "@context": "https://schema.org", "@type": "NewsArticle", headline: article.title, datePublished: article.published_at, articleBody: clip(article.body, 5000), description, mainEntityOfPage: canonical, publisher: { "@type": "Organization", name: "فصل سوم" } };
+  const cleanBody = cleanArticleHtml(article.body);
+  const plainBody = articlePlainText(article.body);
+  const description = clip(article.lead || plainBody, 180);
+  const body = `<main class="wrap"><article class="article"><h1>${esc(article.title)}</h1><div class="meta">${esc(dateFa(article.published_at))}</div>${article.lead ? `<p class="lead">${esc(article.lead)}</p>` : ""}<div class="articlebody">${cleanBody}</div></article></main>`;
+  const schema = { "@context": "https://schema.org", "@type": "NewsArticle", headline: article.title, datePublished: article.published_at, articleBody: clip(plainBody, 5000), description, mainEntityOfPage: canonical, publisher: { "@type": "Organization", name: "فصل سوم" } };
   return new Response(page(article.title + " | فصل سوم", description, body, canonical, schema), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=60, s-maxage=120", "x-content-type-options": "nosniff" } });
 }
 
