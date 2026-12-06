@@ -1,7 +1,7 @@
 import app from "./index.js";
 import { PANEL_HTML } from "./panel.js";
 import { renderHome, renderArticle, renderDesk } from "./home.js";
-import { radarFetch, runRadar } from "./radar.js";
+import { radarFetch, runRadar, sendTelegramDigest } from "./radar.js";
 
 const PANEL_HEADERS = {
   "content-type": "text/html; charset=utf-8",
@@ -91,6 +91,13 @@ export default {
     return app.fetch(request, env, ctx);
   },
   async scheduled(controller, env, ctx) {
-    ctx.waitUntil(runRadar(env).then(result => console.log("رادار فصل سوم:", JSON.stringify(result))).catch(error => console.error("Radar schedule failed", error)));
+    ctx.waitUntil((async () => {
+      const result = await runRadar(env);
+      console.log("رادار فصل سوم:", JSON.stringify(result));
+      if (["30 2 * * *", "30 8 * * *", "30 14 * * *"].includes(controller.cron)) {
+        const digest = await sendTelegramDigest(env);
+        console.log("خلاصه تلگرامی فصل سوم:", JSON.stringify(digest));
+      }
+    })().catch(error => console.error("Scheduled editorial job failed", error)));
   }
 };
