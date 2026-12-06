@@ -70,6 +70,7 @@ jobs:
             ["protected article claims API", "https://dlf.ir/api/articles/sample/claims", 401],
             ["protected claim API", "https://dlf.ir/api/claims/sample", 401],
             ["protected claim evidence API", "https://dlf.ir/api/claims/sample/evidence", 401],
+            ["protected Telegram channel API", "https://dlf.ir/api/radar/telegram-channels", 401],
             ["sitemap", "https://dlf.ir/sitemap.xml", 200],
             ["RSS feed", "https://dlf.ir/feed.xml", 200],
             ["robots.txt", "https://dlf.ir/robots.txt", 200],
@@ -89,7 +90,7 @@ jobs:
             let ok = status === expected;
             if (name === "database" && response && status === 200) {
               const data = await response.clone().json();
-              ok = ok && data.ok === true && data.database === "connected" && data.counts?.roles >= 8 && data.counts?.desks >= 10 && Number.isInteger(data.counts?.radar_sources) && Number.isInteger(data.counts?.radar_items) && Number.isInteger(data.counts?.article_claims) && Number.isInteger(data.counts?.claim_evidence) && Number.isInteger(data.counts?.radar_ai_scored);
+              ok = ok && data.ok === true && data.database === "connected" && data.counts?.roles >= 8 && data.counts?.desks >= 10 && Number.isInteger(data.counts?.radar_sources) && Number.isInteger(data.counts?.radar_items) && Number.isInteger(data.counts?.article_claims) && Number.isInteger(data.counts?.claim_evidence) && Number.isInteger(data.counts?.radar_ai_scored) && Number.isInteger(data.counts?.telegram_channels);
               console.log("D1 counts:", JSON.stringify(data.counts));
             }
             if (name === "sitemap" && response && status === 200) {
