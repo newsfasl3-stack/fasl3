@@ -242,12 +242,12 @@ async function api(req, env) {
   }
 
   if (path === "/api/roles" && method === "GET") {
-    if (!hasRole(actor, ["admin", "media_manager", "chief_editor", "desk_editor"])) return json({ error: "اجازه دسترسی ندارید." }, 403);
+    if (!hasRole(actor, ["admin", "media_manager", "chief_editor", "desk_editor", "auditor"])) return json({ error: "اجازه دسترسی ندارید." }, 403);
     const rows = await env.DB.prepare("SELECT id,code,title FROM roles ORDER BY title").all();
     return json({ roles: rows.results || [] });
   }
   if (path === "/api/users" && method === "GET") {
-    if (!hasRole(actor, ["admin", "media_manager"])) return json({ error: "اجازه دسترسی ندارید." }, 403);
+    if (!hasRole(actor, ["admin", "media_manager", "auditor"])) return json({ error: "اجازه دسترسی ندارید." }, 403);
     const us = await env.DB.prepare("SELECT id,display_name,email,status,created_at FROM users ORDER BY created_at DESC LIMIT 200").all();
     const rs = await env.DB.prepare("SELECT ur.user_id,r.code,r.title FROM user_roles ur JOIN roles r ON r.id=ur.role_id").all();
     const map = new Map();
