@@ -421,6 +421,7 @@ async function api(req, env) {
 
   if (path === "/api/articles" && method === "GET") {
     const limit = Math.min(Math.max(Number(url.searchParams.get("limit") || 50),1),100);
+    const offset = Math.max(0, Math.min(Number(url.searchParams.get("offset") || 0),100000));
     const status = text(url.searchParams.get("status"),30);
     const globalArticleEditor = hasRole(actor,["admin","media_manager","chief_editor","desk_editor","seo_editor","fact_checker"]);
     const departmentDeskIds = actor.departmentDeskIds || [];
@@ -431,7 +432,7 @@ async function api(req, env) {
     if (!canSeeAll && departmentDeskIds.length) { where.push("a.desk_id IN (" + departmentDeskIds.map(() => "?").join(",") + ")"); values.push(...departmentDeskIds); }
     else if (!canSeeAll) { where.push("a.author_id=?"); values.push(actor.id); }
     if (where.length) sql += " WHERE " + where.join(" AND ");
-    sql += " ORDER BY a.updated_at DESC LIMIT ?"; values.push(limit);
+    sql += " ORDER BY a.updated_at DESC LIMIT ? OFFSET ?"; values.push(limit,offset);
     const rows = await env.DB.prepare(sql).bind(...values).all();
     return json({articles:rows.results || []});
   }
