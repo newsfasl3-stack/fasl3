@@ -433,6 +433,24 @@ async function api(req, env) {
 
   const actor = await actorOf(req, env);
   if (!actor) return json({ error: "برای دسترسی به این بخش باید وارد شوید." }, 401);
+  if (path === "/api/analytics/summary" && method === "GET") {
+    if (!hasRole(actor, ["admin","media_manager","chief_editor","auditor"])) return json({ error: "گزارش تحلیل سایت فقط در اختیار مدیران مجاز است." }, 403);
+    const days = Math.min(90, Math.max(1, Number(url.searchParams.get("days") || 30)));
+    const since = new Date(Date.now() - days * 86400000).toISOString();
+    const [totals,daily,countries,sources,referrers,devices,pages,articles,desks,content] = await Promise.all([
+      env.DB.prepare("SELECT COUNT(*) views,COUNT(DISTINCT visitor_hash) visitors,COUNT(DISTINCT session_hash) sessions,COUNT(DISTINCT country) countries,COALESCE(SUM(CASE WHEN article_id IS NOT NULL THEN 1 ELSE 0 END),0) article_views FROM site_analytics_events WHERE occurred_at>=?").bind(since).first(),
+      env.DB.prepare("SELECT event_date,COUNT(*) views,COUNT(DISTINCT visitor_hash) visitors FROM site_analytics_events WHERE occurred_at>=? GROUP BY event_date ORDER BY event_date").bind(since).all(),
+      env.DB.prepare("SELECT COALESCE(country,'نامشخص') country,COUNT(*) views,COUNT(DISTINCT visitor_hash) visitors FROM site_analytics_events WHERE occurred_at>=? GROUP BY country ORDER BY views DESC LIMIT 20").bind(since).all(),
+      env.DB.prepare("SELECT traffic_source,COUNT(*) views,COUNT(DISTINCT visitor_hash) visitors FROM site_analytics_events WHERE occurred_at>=? GROUP BY traffic_source ORDER BY views DESC").bind(since).all(),
+      env.DB.prepare("SELECT COALESCE(referrer_host,'ورودی مستقیم') host,COUNT(*) views FROM site_analytics_events WHERE occurred_at>=? GROUP BY referrer_host ORDER BY views DESC LIMIT 15").bind(since).all(),
+      env.DB.prepare("SELECT device_type,COUNT(*) views FROM site_analytics_events WHERE occurred_at>=? GROUP BY device_type ORDER BY views DESC").bind(since).all(),
+      env.DB.prepare("SELECT path,COUNT(*) views,COUNT(DISTINCT visitor_hash) visitors FROM site_analytics_events WHERE occurred_at>=? GROUP BY path ORDER BY views DESC LIMIT 20").bind(since).all(),
+      env.DB.prepare("SELECT a.id,a.title,a.slug,d.title desk_title,COUNT(e.id) views,COUNT(DISTINCT e.visitor_hash) visitors FROM site_analytics_events e JOIN articles a ON a.id=e.article_id LEFT JOIN desks d ON d.id=a.desk_id WHERE e.occurred_at>=? AND a.status='published' GROUP BY a.id ORDER BY views DESC LIMIT 20").bind(since).all(),
+      env.DB.prepare("SELECT d.title,COUNT(e.id) views,COUNT(DISTINCT e.visitor_hash) visitors FROM site_analytics_events e JOIN articles a ON a.id=e.article_id JOIN desks d ON d.id=a.desk_id WHERE e.occurred_at>=? GROUP BY d.id ORDER BY views DESC").bind(since).all(),
+      env.DB.prepare("SELECT COUNT(*) total,COALESCE(SUM(status='published'),0) published,COALESCE(SUM(status='draft'),0) drafts,COALESCE(SUM(status='fact_check'),0) fact_check,COALESCE(SUM(status='approved'),0) approved FROM articles").first()
+    ]);
+    return json({days,period:{from:since,to:stamp()},totals:totals||{views:0,visitors:0,sessions:0,countries:0,article_views:0},daily:daily.results||[],countries:countries.results||[],sources:sources.results||[],referrers:referrers.results||[],devices:devices.results||[],pages:pages.results||[],articles:articles.results||[],desks:desks.results||[],content:content||{}});
+  }
   if (path === "/api/dashboard/summary" && method === "GET") {
     const [published,drafts,review,ideas,radar,assignments,deskCounts] = await Promise.all([
       env.DB.prepare("SELECT COUNT(*) count FROM articles WHERE status='published'").first(),
