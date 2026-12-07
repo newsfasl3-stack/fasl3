@@ -574,6 +574,16 @@ export async function radarFetch(request,env){
   const b=await request.json(),active=b.is_active===true||b.is_active===1?1:(b.is_active===false||b.is_active===0?0:-1);if(active<0)return json({error:"وضعیت معتبر نیست."},400);
   await env.DB.prepare("UPDATE radar_sources SET is_active=?,updated_at=? WHERE id=?").bind(active,stamp(),id).run();return json({ok:true});
  }
+ if(path==="/api/radar/classify"&&method==="POST"){
+  if(!canManage(actor))return json({error:"اجازه دسته‌بندی سوژه‌ها را ندارید."},403);
+  if(!env.OPENROUTER_API_KEY)return json({error:"کلید سرویس دسته‌بندی هوشمند تنظیم نشده است.",enabled:false},503);
+  try{
+   const ai=await scoreRadarItems(env);
+   const triage=await triageRadarItems(env);
+   const pending=await env.DB.prepare("SELECT COUNT(*) AS n FROM radar_items WHERE status='new' AND ai_scored_at IS NULL AND (source_id NOT IN (SELECT id FROM radar_sources WHERE desk_id='desk-world') OR translated_at IS NOT NULL)").first();
+   return json({ok:true,ai,triage,remaining:Number(pending?.n||0)});
+  }catch(e){return json({error:"دسته‌بندی هوشمند انجام نشد: "+clean(e.message,240)},502)}
+ }
  if(path==="/api/radar/run"&&method==="POST"){
   if(!canManage(actor))return json({error:"اجازه اجرای رادار را ندارید."},403);
   return json({ok:true,...await runRadar(env)});
