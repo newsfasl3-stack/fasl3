@@ -249,12 +249,27 @@ function finalApprovalView(box){
    var claims=d.claims||[],section=h("div",{class:"card"},[h("strong",{},["ادعاها و راستی‌آزمایی"])]);
    if(!claims.length)section.appendChild(h("p",{class:"mut"},["برای این مطلب ادعای مستقلی در بخش راستی‌آزمایی ثبت نشده است."]));
    var labels={unverified:"بررسی‌نشده",verified:"تأییدشده",false:"نادرست",misleading:"گمراه‌کننده",unverifiable:"غیرقابل‌احراز"};
+   if(has(["admin","media_manager","chief_editor","desk_editor","fact_checker"])){
+    var claimText=h("textarea",{placeholder:"یک ادعای دقیق و قابل سنجش از خبر را وارد کنید"});
+    var claimForm=h("form",{class:"card"},[h("strong",{},["ثبت ادعای قابل بررسی"]),claimText,h("button",{class:"btn",type:"submit"},["ثبت ادعا"])]);
+    claimForm.addEventListener("submit",function(ev){ev.preventDefault();if(!claimText.value.trim())return;api("/api/articles/"+encodeURIComponent(a.id)+"/claims","POST",{claim_text:claimText.value}).then(function(){toast("ادعا ثبت شد؛ اکنون مستند آن را اضافه کنید.");load()}).catch(fail)});
+    section.appendChild(claimForm);
+   }
    claims.forEach(function(c){
     var item=h("div",{class:"card"},[h("strong",{},[c.claim_text]),h("span",{class:"tag"},[labels[c.status]||c.status]),c.assessment?h("p",{},[c.assessment]):null]);
     api("/api/claims/"+encodeURIComponent(c.id)).then(function(detail){
      (detail.evidence||[]).forEach(function(e){
       item.appendChild(h("div",{},[h("strong",{},[e.evidence_title]),h("span",{class:"tag"},[{supports:"مؤید",contradicts:"مخالف",context:"زمینه"}[e.relation]||e.relation]),e.evidence_url?h("a",{href:e.evidence_url,target:"_blank",rel:"noopener"},["مشاهده مستند"]):null,e.excerpt?h("p",{class:"mut"},[e.excerpt]):null]));
      });
+     if(has(["admin","media_manager","chief_editor","desk_editor","fact_checker"])){
+      var evTitle=inp("text","عنوان مستند"),evUrl=inp("url","پیوند مستند (HTTPS)"),evExcerpt=h("textarea",{placeholder:"بخش مرتبط از سند یا توضیح تطبیق"}),evRelation=h("select",{},[h("option",{value:"supports"},["مؤید ادعا"]),h("option",{value:"contradicts"},["مخالف ادعا"]),h("option",{value:"context"},["زمینه تکمیلی"])]);
+      var evForm=h("form",{class:"card"},[h("strong",{},["افزودن مستند برای این ادعا"]),field("عنوان",evTitle),field("نشانی",evUrl),field("نوع ارتباط",evRelation),field("مستند یا توضیح",evExcerpt),h("button",{class:"btn",type:"submit"},["ثبت مستند"])]);
+      evForm.addEventListener("submit",function(ev){ev.preventDefault();api("/api/claims/"+encodeURIComponent(c.id)+"/evidence","POST",{evidence_title:evTitle.value,evidence_url:evUrl.value,excerpt:evExcerpt.value,relation:evRelation.value}).then(function(){toast("مستند ثبت شد؛ ادعا برای بررسی مجدد بازنشانی شد.");load()}).catch(fail)});
+      item.appendChild(evForm);
+      var verify=h("button",{class:"btn",type:"button"},["ثبت نتیجه بررسی ادعا"]);
+      verify.addEventListener("click",function(){var assessment=prompt("نتیجه تطبیق ادعا با مستندات را با ذکر دلیل بنویسید:");if(assessment===null||!assessment.trim())return;api("/api/claims/"+encodeURIComponent(c.id),"PATCH",{status:"verified",assessment:assessment}).then(function(){toast("نتیجه راستی‌آزمایی ثبت شد.");load()}).catch(fail)});
+      item.appendChild(verify);
+     }
     }).catch(function(){});
     section.appendChild(item);
    });

@@ -123,6 +123,204 @@ async function actorOf(req, env) {
   return { ...user, roles: (rs.results || []).map(x => x.code), departmentDeskIds: (departments.results || []).map(x => x.desk_id) };
 }
 const hasRole = (a, roles) => a && a.roles.some(r => roles.includes(r));
+
+port { classifyEditorialRisk } from "./editorial-policy.js";
+import { bytesToArrayBuffer } from "./images.js";
+const HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" };
+const json = (data, status = 200, extra = {}) => new Response(JSON.stringify(data), { status, headers: { ...HEADERS, ...extra } });
+const uid = () => crypto.randomUUID();
+const stamp = () => new Date().toISOString();
+const enc = new TextEncoder();
+const b64 = (bytes) => btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join("")).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
+const unb64 = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - s.length % 4) % 4)), c => c.charCodeAt(0));
+const keyFor = (secret) => crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
+
+async function tokenFor(payload, secret) {
+  const h = b64(enc.encode(JSON.stringify({ alg: "HS256", typ: "JWT" })));
+  const p = b64(enc.encode(JSON.stringify(payload)));
+  const input = h + "." + p;
+  const sig = await crypto.subtle.sign("HMAC", await keyFor(secret), enc.encode(input));
+  return input + "." + b64(new Uint8Array(sig));
+}
+async function readToken(value, secret) {
+  const parts = value.split(".");
+  if (parts.length !== 3) return null;
+  const valid = await crypto.subtle.verify("HMAC", await keyFor(secret), unb64(parts[2]), enc.encode(parts[0] + "." + parts[1]));
+  if (!valid) return null;
+  const p = JSON.parse(new TextDecoder().decode(unb64(parts[1])));
+  return p.sub && p.exp > Math.floor(Date.now() / 1000) ? p : null;
+}
+async function passwordHash(password, onStage = () => {}) {
+  onStage("hash_password_random_salt");
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  onStage("hash_password_import_key");
+  const key = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
+  onStage("hash_password_derive_bits");
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt, iterations: 100000, hash: "SHA-256" }, key, 256);
+  onStage("hash_password_encode");
+  return "pbkdf2$100000$" + b64(salt) + "$" + b64(new Uint8Array(bits));
+}
+async function passwordMatches(password, stored) {
+  if (!stored) return false;
+  const parts = stored.split("$");
+  const rounds = Number(parts[1]);
+  if (parts[0] !== "pbkdf2" || !Number.isInteger(rounds) || rounds < 10000 || rounds > 500000) return false;
+  const key = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt: unb64(parts[2]), iterations: rounds, hash: "SHA-256" }, key, 256);
+  const a = new Uint8Array(bits), b = unb64(parts[3]);
+  if (a.length !== b.length) return false;
+  let diff = 0; for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+  return diff === 0;
+}
+const text = (v, max = 500) => typeof v === "string" ? v.trim().slice(0, max) : "";
+async function bodyOf(req) {
+  const n = Number(req.headers.get("content-length") || 0);
+  if (n > 65536) throw new Error("درخواست بیش از اندازه مجاز است.");
+  const b = await req.json();
+  if (!b || typeof b !== "object" || Array.isArray(b)) throw new Error("بدنه درخواست معتبر نیست.");
+  return b;
+}
+const emailOK = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
+async function digestKey(value) {
+  const digest = await crypto.subtle.digest("SHA-256", enc.encode(value));
+  return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
+}
+async function loginLimit(db, key, limit, now, increment = false) {
+  let row = await db.prepare("SELECT attempts,window_started_at,blocked_until FROM auth_login_limits WHERE bucket_key=?").bind(key).first();
+  if (row && Number(row.blocked_until) > now) return Number(row.blocked_until) - now;
+  if (!increment) return 0;
+  const reset = now - 900;
+  await db.prepare(`INSERT INTO auth_login_limits (bucket_key,attempts,window_started_at,blocked_until)
+    VALUES (?,1,?,0)
+    ON CONFLICT(bucket_key) DO UPDATE SET
+      attempts=CASE WHEN window_started_at < ? THEN 1 ELSE attempts+1 END,
+      window_started_at=CASE WHEN window_started_at < ? THEN ? ELSE window_started_at END,
+      blocked_until=CASE WHEN (CASE WHEN window_started_at < ? THEN 1 ELSE attempts+1 END) >= ? THEN ? ELSE blocked_until END`)
+    .bind(key, now, reset, reset, now, reset, limit, now + 900).run();
+  row = await db.prepare("SELECT blocked_until FROM auth_login_limits WHERE bucket_key=?").bind(key).first();
+  return row && Number(row.blocked_until) > now ? Number(row.blocked_until) - now : 0;
+}
+async function audit(db, actor, action, type, entity, details = {}) {
+  await db.prepare("INSERT INTO audit_logs (id, actor_user_id, action, entity_type, entity_id, details_json) VALUES (?, ?, ?, ?, ?, ?)")
+    .bind(uid(), actor || null, action, type, entity || null, JSON.stringify(details)).run();
+}
+export async function sendPublishedArticleToTelegram(env, article) {
+  if (!env.TELEGRAM_BOT_TOKEN) return { enabled: false, sent: 0, errors: 0, reason: "توکن ربات تنظیم نشده است." };
+  if (!article.desk_id) return { enabled: true, sent: 0, errors: 0, reason: "مطلب به میز خبری متصل نیست." };
+  const channels = await env.DB.prepare("SELECT id,chat_id FROM desk_telegram_channels WHERE desk_id=? AND is_active=1").bind(article.desk_id).all();
+  let sent = 0, errors = 0;
+  const plain = value => String(value || "").replace(/<[^>]*>/g, " ").replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&quot;/gi, '"').replace(/&#39;/gi, "'").replace(/\s+/g, " ").trim();
+  const link = "https://dlf.ir/news/" + encodeURIComponent(article.slug);
+  const message = ("خبر منتشرشده | فصل سوم\n" + article.title + "\n\n" + plain(article.lead).slice(0, 1100) + "\n\n" + (article.desk_title || "میز خبری") + "\n" + link).slice(0, 4000);
+  for (const channel of channels.results || []) {
+    const prior = await env.DB.prepare("SELECT id,status FROM article_telegram_deliveries WHERE article_id=? AND channel_id=?").bind(article.id, channel.id).first();
+    if (prior?.status === "sent") continue;
+    const deliveryId = prior?.id || uid();
+    await env.DB.prepare("INSERT INTO article_telegram_deliveries (id,article_id,channel_id,chat_id,status) VALUES (?,?,?,?,'sending') ON CONFLICT(article_id,channel_id) DO UPDATE SET chat_id=excluded.chat_id,status='sending',error=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(deliveryId, article.id, channel.id, channel.chat_id).run();
+    try {
+      const response = await fetch("https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN + "/sendMessage", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ chat_id: channel.chat_id, text: message, disable_web_page_preview: false }),
+        signal: AbortSignal.timeout(10000)
+      });
+      const result = await response.json();
+      if (!response.ok || !result.ok) throw new Error(text(result.description || ("Telegram " + response.status), 220));
+      await env.DB.prepare("UPDATE article_telegram_deliveries SET status='sent',telegram_message_id=?,sent_at=?,error=NULL,updated_at=? WHERE id=?")
+        .bind(result.result?.message_id || null, stamp(), stamp(), deliveryId).run();
+      sent++;
+    } catch (error) {
+      errors++;
+      await env.DB.prepare("UPDATE article_telegram_deliveries SET status='failed',error=?,updated_at=? WHERE id=?")
+        .bind(text(error?.message, 240) || "ارسال ناموفق بود.", stamp(), deliveryId).run();
+    }
+  }
+  return { enabled: true, sent, errors, channels: (channels.results || []).length };
+}
+async function actorOf(req, env) {
+  const auth = req.headers.get("Authorization") || "";
+  if (!auth.startsWith("Bearer ") || !env.AUTH_SECRET || env.AUTH_SECRET.length < 32) return null;
+  const p = await readToken(auth.slice(7), env.AUTH_SECRET);
+  if (!p) return null;
+  const user = await env.DB.prepare("SELECT id, display_name, email, status FROM users WHERE id = ?").bind(p.sub).first();
+  if (!user || user.status !== "active") return null;
+  const rs = await env.DB.prepare("SELECT r.code FROM roles r JOIN user_roles ur ON ur.role_id = r.id WHERE ur.user_id = ?").bind(user.id).all();
+  const departments = await env.DB.prepare("SELECT DISTINCT o.linked_desk_id AS desk_id FROM org_unit_members m JOIN roles r ON r.id=m.role_id JOIN org_units o ON o.id=m.org_unit_id WHERE m.user_id=? AND o.is_active=1 AND o.unit_type='editorial' AND o.linked_desk_id IS NOT NULL AND ((r.code='dept_citizenship_editor' AND o.code='department-citizenship') OR (r.code='dept_society_editor' AND o.code='department-law-society') OR (r.code='dept_education_editor' AND o.code='department-public-education') OR (r.code='dept_business_editor' AND o.code='department-business-innovation-economy') OR (r.code='dept_multimedia_editor' AND o.code='department-multimedia-social') OR (r.code='dept_international_editor' AND o.code='department-international'))").bind(user.id).all();
+  return { ...user, roles: (rs.results || []).map(x => x.code), departmentDeskIds: (departments.results || []).map(x => x.desk_id) };
+}
+const hasRole = (a, roles) => a && a.roles.some(r => roles.includes(r));
+
+async function publicationReadiness(db, articleId, article) {
+  const sourcesResult = await db.prepare(
+    "SELECT s.id,s.title,s.url,s.reliability_note FROM article_sources x JOIN sources s ON s.id=x.source_id WHERE x.article_id=?"
+  ).bind(articleId).all();
+  const sources = sourcesResult.results || [];
+  if (sources.length < 2) return { ok:false, reason:"برای انتشار، دست‌کم دو منبع مستقل لازم است." };
+  const domains = new Set();
+  for (const source of sources) {
+    let parsed;
+    try { parsed = new URL(source.url || ""); } catch { return { ok:false, reason:"یکی از منابع نشانی معتبر ندارد." }; }
+    if (parsed.protocol !== "https:" || !parsed.hostname || !source.reliability_note?.trim()) {
+      return { ok:false, reason:"نشانی امن و ارزیابی اعتبار همه منابع باید ثبت شده باشد." };
+    }
+    const host = parsed.hostname.toLowerCase();
+    domains.add(host.startsWith("www.") ? host.slice(4) : host);
+    if (/not independently verified|unverified|تأیید نشده|بررسی نشده/i.test(source.reliability_note)) {
+      return { ok:false, reason:"اعتبار یکی از منابع هنوز مستقلاً بررسی نشده است." };
+    }
+    try {
+      let response = await fetch(parsed.toString(), { method:"HEAD", redirect:"follow", signal:AbortSignal.timeout(7000) });
+      if (!response.ok) {
+        response = await fetch(parsed.toString(), { method:"GET", headers:{Range:"bytes=0-0"}, redirect:"follow", signal:AbortSignal.timeout(7000) });
+      }
+      if (!response.ok || !String(response.url || parsed.toString()).startsWith("https://")) {
+        return { ok:false, reason:"یکی از پیوندهای منبع در دسترس نیست یا به نشانی امن هدایت نمی‌شود." };
+      }
+    } catch {
+      return { ok:false, reason:"دسترسی خودکار به یکی از منابع ممکن نشد؛ بررسی دستی لازم است." };
+    }
+  }
+  if (domains.size < 2) return { ok:false, reason:"دو منبع از یک دامنه، دو منبع مستقل محسوب نمی‌شوند." };
+  const claimsResult = await db.prepare(
+    "SELECT id,status,assessment,checked_by,checked_at FROM article_claims WHERE article_id=?"
+  ).bind(articleId).all();
+  const claims = claimsResult.results || [];
+  if (!claims.length) return { ok:false, reason:"ادعاهای اصلی خبر هنوز برای راستی‌آزمایی ثبت نشده‌اند." };
+  for (const claim of claims) {
+    if (claim.status !== "verified" || !claim.assessment?.trim() || !claim.checked_by || !claim.checked_at) {
+      return { ok:false, reason:"همه ادعاهای خبر باید توسط راستی‌آزما بررسی و نتیجه آن مستند شود." };
+    }
+    const evidence = await db.prepare(
+      "SELECT id,source_id,evidence_url,relation FROM claim_evidence WHERE claim_id=?"
+    ).bind(claim.id).all();
+    const supporting = (evidence.results || []).filter(item =>
+      item.relation === "supports" && item.evidence_url
+    );
+    if (!supporting.length) return { ok:false, reason:"برای یکی از ادعاهای تأییدشده، پیوند مستند پشتیبان ثبت نشده است." };
+    for (const item of supporting) {
+      let evidenceUrl;
+      try { evidenceUrl = new URL(item.evidence_url); } catch { return { ok:false, reason:"نشانی یکی از مستندات پشتیبان معتبر نیست." }; }
+      if (evidenceUrl.protocol !== "https:") return { ok:false, reason:"پیوند مستندات پشتیبان باید HTTPS باشد." };
+      try {
+        let response = await fetch(evidenceUrl.toString(), { method:"HEAD", redirect:"follow", signal:AbortSignal.timeout(7000) });
+        if (!response.ok) response = await fetch(evidenceUrl.toString(), { method:"GET", headers:{Range:"bytes=0-0"}, redirect:"follow", signal:AbortSignal.timeout(7000) });
+        if (!response.ok || !String(response.url || evidenceUrl.toString()).startsWith("https://")) {
+          return { ok:false, reason:"یکی از مستندات پشتیبان در دسترس نیست یا به نشانی امن هدایت نمی‌شود." };
+        }
+      } catch {
+        return { ok:false, reason:"دسترسی خودکار به یکی از مستندات پشتیبان ممکن نشد؛ بررسی دستی لازم است." };
+      }
+    }
+  }
+  if (!article.image_url || !article.image_source_url || !article.image_license) {
+    return { ok:false, reason:"تصویر خبر، منشأ تصویر و مجوز انتشار آن باید کامل باشد." };
+  }
+  if (!String(article.image_url).startsWith("https://") || !String(article.image_source_url).startsWith("https://")) {
+    return { ok:false, reason:"نشانی تصویر و منبع تصویر باید امن و معتبر باشد." };
+  }
+  return { ok:true, sources:sources.length, independent_domains:domains.size, claims:claims.length };
+}
+
 async function issue(a, env) {
   const t = Math.floor(Date.now() / 1000);
   return tokenFor({ sub: a.id, iat: t, exp: t + 28800 }, env.AUTH_SECRET);
@@ -592,10 +790,8 @@ async function api(req, env) {
         if (!old.title?.trim() || !old.slug?.trim() || !old.lead?.trim() || !old.body?.trim()) {
           results.push({id,title:old.title,status:"failed",reason:"عنوان، لید یا متن مطلب کامل نیست."}); continue;
         }
-        const sourceCount = await env.DB.prepare("SELECT COUNT(*) n FROM article_sources WHERE article_id=?").bind(id).first();
-        if (Number(sourceCount?.n||0) < 1) { results.push({id,title:old.title,status:"failed",reason:"برای انتشار، دست‌کم یک منبع پیوندخورده لازم است."}); continue; }
-        const pendingClaims = await env.DB.prepare("SELECT COUNT(*) n FROM article_claims WHERE article_id=? AND status<>?").bind(id,"verified").first();
-        if (Number(pendingClaims?.n||0) > 0) { results.push({id,title:old.title,status:"failed",reason:"ادعاهای ثبت‌شده هنوز راستی‌آزمایی نشده‌اند."}); continue; }
+        const readiness = await publicationReadiness(env.DB,id,old);
+        if (!readiness.ok) { results.push({id,title:old.title,status:"fact_check_required",reason:readiness.reason}); continue; }
         const version = Number((await env.DB.prepare("SELECT COALESCE(MAX(version_number),0)+1 n FROM article_versions WHERE article_id=?").bind(id).first()).n);
         await env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,?,?,?,?)")
           .bind(uid(),id,version,JSON.stringify({title:old.title,slug:old.slug,lead:old.lead,body:old.body,status:old.status,seo_title:old.seo_title,meta_description:old.meta_description,image_url:old.image_url,image_alt:old.image_alt,image_credit:old.image_credit,image_license:old.image_license,image_source_url:old.image_source_url}),actor.id,"ثبت نسخه پیش از انتشار گروهی").run();
@@ -646,6 +842,9 @@ async function api(req, env) {
     if (departmentEditor && !["draft","fact_check","editing","approved","published"].includes(status)) return json({error:"این مرحله برای دپارتمان مجاز نیست."},403);
     if (b.status!==undefined && status!==old.status && !editor && !(status==="fact_check" && hasRole(actor,["fact_checker"])) && !(status==="seo_review" && hasRole(actor,["seo_editor"]))) return json({error:"اجازه تغییر مرحله مطلب را ندارید."},403);
     if (status==="published" && !hasRole(actor,["admin","chief_editor"])) return json({error:"انتشار نهایی فقط در اختیار مدیر اصلی یا سردبیر کل است."},403);
+    if (title!==old.title || lead!==old.lead || body!==old.body) {
+      await env.DB.prepare("UPDATE article_claims SET status='unverified',assessment=NULL,checked_by=NULL,checked_at=NULL,updated_at=? WHERE article_id=?").bind(stamp(),id).run();
+    }
     if (status==="published") {
       const deskForRisk = deskId ? await env.DB.prepare("SELECT title FROM desks WHERE id=?").bind(deskId).first() : null;
       const risk = classifyEditorialRisk({ title, lead, body, deskTitle: deskForRisk?.title || "" });
@@ -660,11 +859,9 @@ async function api(req, env) {
     if (status==="published" && old.status!=="published" && old.status!=="approved") return json({error:"فقط مطلبی که از مرحله بررسی دپارتمان عبور کرده و آماده تأیید نهایی است منتشر می‌شود."},409);
     if (status==="published" && (!body.trim() || !lead.trim())) return json({error:"برای انتشار، متن و لید مطلب باید تکمیل باشد."},400);
     if (status==="published") {
-          const sourceCount=await env.DB.prepare("SELECT COUNT(*) n FROM article_sources WHERE article_id=?").bind(id).first();
-          if (Number(sourceCount?.n||0)<1) return json({error:"برای انتشار، دست‌کم یک منبع ثبت‌شده و پیوندخورده به مطلب لازم است."},409);
-          const pendingClaims=await env.DB.prepare("SELECT COUNT(*) n FROM article_claims WHERE article_id=? AND status<>?").bind(id,"verified").first();
-          if (Number(pendingClaims?.n||0)>0) return json({error:"همه ادعاهای ثبت‌شده باید پیش از انتشار راستی‌آزمایی و تأیید شوند."},409);
-        }
+      const readiness = await publicationReadiness(env.DB,id,{...old,image_url:imageUrl,image_source_url:imageSource,image_license:imageLicense});
+      if (!readiness.ok) return json({error:readiness.reason,code:"PUBLICATION_FACT_CHECK_REQUIRED"},409);
+    }
     if (deskId && !(await env.DB.prepare("SELECT id FROM desks WHERE id=? AND is_active=1 AND code IN ('rights','society','education-public','economy','multimedia','world')").bind(deskId).first())) return json({error:"مطلب باید به یکی از شش دپارتمان خبری فصل سوم متصل باشد."},400);
     const publishedAt=status==="published"?(old.published_at || stamp()):old.published_at;
     await env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,?,?,?,?)").bind(uid(),id,Number((await env.DB.prepare("SELECT COALESCE(MAX(version_number),0)+1 n FROM article_versions WHERE article_id=?").bind(id).first()).n),JSON.stringify({title:old.title,slug:old.slug,lead:old.lead,body:old.body,status:old.status,seo_title:old.seo_title,meta_description:old.meta_description,image_url:old.image_url,image_alt:old.image_alt,image_credit:old.image_credit,image_license:old.image_license,image_source_url:old.image_source_url}),actor.id,text(b.change_note,300) || "ثبت نسخه پیش از ویرایش").run();
@@ -694,6 +891,7 @@ async function api(req, env) {
     if (["published","corrected","archived"].includes(linkedArticle.status) && !hasRole(actor,["admin","media_manager","chief_editor","desk_editor"])) return json({error:"برای مطلب نهایی‌شده اجازه تغییر منبع ندارید."},403);
     if (!(await env.DB.prepare("SELECT id FROM sources WHERE id=?").bind(sourceId).first())) return json({error:"منبع پیدا نشد."},404);
     await env.DB.prepare("INSERT OR REPLACE INTO article_sources (article_id,source_id,note) VALUES (?,?,?)").bind(articleId,sourceId,note || null).run();
+    await env.DB.prepare("UPDATE article_claims SET status='unverified',assessment=NULL,checked_by=NULL,checked_at=NULL,updated_at=? WHERE article_id=?").bind(stamp(),articleId).run();
     await audit(env.DB,actor.id,"article_source_linked","article",articleId,{source_id:sourceId});
     return json({ok:true});
   }
@@ -750,6 +948,7 @@ async function api(req, env) {
     if (sourceId && !await env.DB.prepare("SELECT id FROM sources WHERE id=?").bind(sourceId).first()) return json({ error: "منبع ثبت‌شده پیدا نشد." }, 400);
     const evidenceId = uid();
     await env.DB.prepare("INSERT INTO claim_evidence (id,claim_id,source_id,evidence_title,evidence_url,excerpt,relation,created_by) VALUES (?,?,?,?,?,?,?,?)").bind(evidenceId,claimId,sourceId || null,title,urlValue || null,excerpt || null,relation,actor.id).run();
+    await env.DB.prepare("UPDATE article_claims SET status='unverified',assessment=NULL,checked_by=NULL,checked_at=NULL,updated_at=? WHERE id=?").bind(stamp(),claimId).run();
     await audit(env.DB,actor.id,"claim_evidence_added","claim_evidence",evidenceId,{claim_id:claimId,relation});
     return json({ok:true,id:evidenceId},201);
   }
