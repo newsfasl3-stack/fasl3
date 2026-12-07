@@ -52,7 +52,7 @@ const dateFa = (v) => {
   try { return new Intl.DateTimeFormat("fa-IR-u-ca-persian-nu-arabext", { dateStyle: "long", calendar: "persian", numberingSystem: "arabext", timeZone: "Asia/Tehran" }).format(new Date(v)); }
   catch { return ""; }
 };
-const page = (title, description, body, canonical, jsonLd = null) => {
+const page = (title, description, body, canonical, jsonLd = null, breaking = {}) => {
   const ld = jsonLd ? '<script type="application/ld+json">' + JSON.stringify(jsonLd).replace(/</g, "\\u003c") + "</script>" : "";
   return `<!doctype html>
 <html lang="fa" dir="rtl">
@@ -100,7 +100,7 @@ ${ld}
 <div class="utility"><div class="wrap"><span>رسانه‌ای برای حقوق ملت و جامعه</span><span>فصل سوم قانون اساسی؛ حقوق ملت <a href="/desk/rights">بیشتر بخوانید</a></span></div></div>
 <header class="masthead"><div class="wrap masthead-inner"><a class="brand" href="/"><span class="brandmark">۳</span><span class="brandname">فصل سوم<small>روایت حقوق ملت؛ پیگیری مسائل جامعه</small></span></a><div class="masthead-note">خبرنگاری مسئولانه، تحلیل مستند و پیگیری حقوق عمومی<br>با تمرکز بر فصل سوم قانون اساسی جمهوری اسلامی ایران</div></div></header>
 <nav class="navbar nav" aria-label="دپارتمان‌های خبری"><div class="wrap nav-inner"><a href="/desk/rights">حقوق شهروندی</a><a href="/desk/society">حقوق و جامعه</a><a href="/desk/education-public">آموزش حقوقی</a><a href="/desk/economy">حقوق کسب‌وکار و اقتصاد</a><a href="/desk/multimedia">چندرسانه‌ای</a><a href="/desk/world">بین‌الملل</a><form class="site-search" action="/" method="get" role="search"><input name="q" type="search" placeholder="جست‌وجو در خبرها" aria-label="جست‌وجو در خبرها"><button type="submit">جست‌وجو</button></form></div></nav>
-<div class="breaking"><div class="wrap breaking-inner"><span class="breaking-label">${searchQuery ? "جست‌وجو" : "آخرین خبرها"}</span><span class="breaking-text">${searchQuery ? "نتایج جست‌وجو برای: " + esc(searchQuery) : articles.slice(0,4).map(a => esc(a.title)).join("　|　") || "حقوق ملت، قانون اساسی، عدالت و مسائل روز جامعه؛ با تکیه بر سند، روایت و راستی‌آزمایی"}</span></div></div>
+<div class="breaking"><div class="wrap breaking-inner"><span class="breaking-label">${esc(breaking.label || "آخرین خبرها")}</span><span class="breaking-text">${esc(breaking.text || "حقوق ملت، قانون اساسی، عدالت و مسائل روز جامعه؛ با تکیه بر سند، روایت و راستی‌آزمایی")}</span></div></div>
 ${body}
 <footer><div class="wrap"><div class="footer-grid"><div><div class="footer-brand">فصل سوم</div><p>فصل سوم، رسانه‌ای با تمرکز بر حقوق ملت و فصل سوم قانون اساسی است؛ بستری برای روایت دقیق مسائل عمومی، تحلیل حقوقی و پیگیری مسئولانه مطالبات جامعه.</p></div><div><h3>میزهای خبری</h3><div class="footer-links"><a href="/desk/rights">حقوق ملت و قانون اساسی</a><a href="/desk/judiciary">حقوق و قضا</a><a href="/desk/society">اجتماعی</a><a href="/desk/economy">اقتصاد</a><a href="/desk/data">داده و راستی‌آزمایی</a></div></div><div><h3>دسترسی سریع</h3><div class="footer-links"><a href="/#latest">آخرین خبرها</a><a href="/feed.xml">خوراک خبری</a><a href="/sitemap.xml">نقشه سایت</a><a href="/panel">ورود تحریریه</a></div></div></div><div class="copyright">© فصل سوم — انتشار و بازنشر مطالب با ذکر منبع</div></div></footer>
 </body></html>`;
@@ -122,6 +122,7 @@ export async function renderHome(request, env) {
     ]);
     articles = a.results || [];
     desks = d.results || [];
+    popular = p.results || [];
   } catch (e) {
     console.error("Homepage D1 read failed", e);
     unavailable = true;
@@ -139,7 +140,7 @@ export async function renderHome(request, env) {
  <section class="section wrap" id="desks"><div class="section-title"><h2>میزهای خبری فصل سوم</h2><span>پوشش تخصصی رویدادها و مسائل عمومی</span></div>${deskCards ? `<div class="desks">${deskCards}</div>` : `<div class="empty">میزهای خبری در دسترس نیستند.</div>`}</section>
 <section class="wrap"><div class="mission"><div><strong>چرا فصل سوم؟</strong><p>تمرکز بر حقوق ملت و فصل سوم قانون اساسی؛ از خبر و گزارش تا تحلیل و راستی‌آزمایی.</p></div><span class="mission-mark">حقوق ملت</span></div></section></main>`;
   const schema = { "@context": "https://schema.org", "@type": "NewsMediaOrganization", name: "فصل سوم", url: canonical, description };
-  return new Response(page("فصل سوم | رسانه حقوق ملت و جامعه", description, body, canonical, schema), {
+  return new Response(page("فصل سوم | رسانه حقوق ملت و جامعه", description, body, canonical, schema, { label: searchQuery ? "جست‌وجو" : "آخرین خبرها", text: searchQuery ? "نتایج جست‌وجو برای: " + searchQuery : articles.slice(0,4).map(a => a.title).join("　|　") }), {
     status: 200,
     headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=60, s-maxage=120", "x-content-type-options": "nosniff", "referrer-policy": "strict-origin-when-cross-origin" }
   });
@@ -191,5 +192,5 @@ export async function renderDesk(request, env, code) {
   const cards = articles.map((a, i) => storyCard(a, i)).join("");
   const description = clip(desk.description || ("مطالب و گزارش‌های میز " + desk.title + " در فصل سوم."), 180);
   const body = `<main class="wrap"><section class="archive-head"><span class="kicker">آرشیو تخصصی فصل سوم</span><h1>${esc(desk.title)}</h1><p>${esc(desk.description || "آخرین خبرها و گزارش‌های این حوزه")}</p></section><section class="section"><div class="section-title"><h2>مطالب منتشرشده</h2><span>${faNum(articles.length)} مطلب اخیر</span></div>${cards ? `<div class="news-grid">${cards}</div>` : '<div class="empty">هنوز مطلبی در این میز منتشر نشده است.</div>'}</section></main>`;
-  return new Response(page(desk.title + " | فصل سوم", description, body, canonical, { "@context":"https://schema.org", "@type":"CollectionPage", name:desk.title, url:canonical }), { headers:{ "content-type":"text/html; charset=utf-8", "cache-control":"public, max-age=60, s-maxage=120", "x-content-type-options":"nosniff" } });
+  return new Response(page(desk.title + " | فصل سوم", description, body, canonical, { "@context":"https://schema.org", "@type":"CollectionPage", name:desk.title, url:canonical }, { label: desk.title, text: articles.slice(0,4).map(a => a.title).join("　|　") }), { headers:{ "content-type":"text/html; charset=utf-8", "cache-control":"public, max-age=60, s-maxage=120", "x-content-type-options":"nosniff" } });
 }
