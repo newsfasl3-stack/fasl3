@@ -327,8 +327,21 @@ async function api(req, env) {
     return json({days,period:{from:since,to:stamp()},totals:totals||{views:0,visitors:0,sessions:0,countries:0,article_views:0},daily:daily.results||[],countries:countries.results||[],sources:sources.results||[],referrers:referrers.results||[],devices:devices.results||[],pages:pages.results||[],articles:articles.results||[],desks:desks.results||[],content:content||{}});
   }
   if (path === "/api/dashboard/summary" && method === "GET") {
-    const [published,drafts,review,ideas,radar,assignments,deskCounts] = await Promise.all([
-      env.DB.prepare("SELECT COUNT(*) count FROM articles WHERE status='published'").first(),
+    const ids=actor.departmentDeskIds||[],global=hasRole(actor,["admin","media_manager","chief_editor","desk_editor"]);
+    if(ids.length&&!global){const q=ids.map(()=>"?").join(",");
+      const [p,d,r,i,ra,a,by]=await Promise.all([
+        env.DB.prepare("SELECT COUNT(*) count FROM articles WHERE status IN ('published','corrected') AND desk_id IN ("+q+")").bind(...ids).first(),
+        env.DB.prepare("SELECT COUNT(*) count FROM articles WHERE status='draft' AND desk_id IN ("+q+")").bind(...ids).first(),
+        env.DB.prepare("SELECT COUNT(*) count FROM articles WHERE status IN ('fact_check','editing','seo_review','approved') AND desk_id IN ("+q+")").bind(...ids).first(),
+        env.DB.prepare("SELECT COUNT(*) count FROM story_ideas WHERE status IN ('new','reviewing','approved','assigned') AND desk_id IN ("+q+")").bind(...ids).first(),
+        env.DB.prepare("SELECT COUNT(*) count FROM radar_items i JOIN radar_sources s ON s.id=i.source_id WHERE i.status IN ('new','promoted') AND s.desk_id IN ("+q+")").bind(...ids).first(),
+        env.DB.prepare("SELECT COUNT(*) count FROM assignments WHERE desk_id IN ("+q+") AND status IN ('assigned','accepted','in_progress','submitted','revision_requested')").bind(...ids).first(),
+        env.DB.prepare("SELECT d.id,d.title,COUNT(a.id) article_count FROM desks d LEFT JOIN articles a ON a.desk_id=d.id WHERE d.is_active=1 AND d.id IN ("+q+") GROUP BY d.id,d.title").bind(...ids).all()
+      ]);
+      return json({summary:{published:+p.count||0,drafts:+d.count||0,in_review:+r.count||0,open_ideas:+i.count||0,radar_new:+ra.count||0,my_assignments:+a.count||0,by_desk:by.results||[],department_only:true}});
+    }
+    const [published,drafts,review,ideas,radar,assignments,deskCounts]=await Promise.all([
+      env.DB.prepare("SELECT COUNT(*) count FROM articles WHERE status IN ('published','corrected')").first(),
       env.DB.prepare("SELECT COUNT(*) count FROM articles WHERE status='draft'").first(),
       env.DB.prepare("SELECT COUNT(*) count FROM articles WHERE status IN ('fact_check','editing','seo_review','approved')").first(),
       env.DB.prepare("SELECT COUNT(*) count FROM story_ideas WHERE status IN ('new','reviewing')").first(),
@@ -336,14 +349,9 @@ async function api(req, env) {
       env.DB.prepare("SELECT COUNT(*) count FROM assignments WHERE assigned_to=? AND status IN ('assigned','accepted','in_progress','submitted','revision_requested')").bind(actor.id).first(),
       env.DB.prepare("SELECT d.id,d.title,COUNT(a.id) article_count FROM desks d LEFT JOIN articles a ON a.desk_id=d.id WHERE d.is_active=1 AND d.code IN ('rights','society','education-public','economy','multimedia','world') GROUP BY d.id,d.title ORDER BY CASE d.code WHEN 'rights' THEN 1 WHEN 'society' THEN 2 WHEN 'education-public' THEN 3 WHEN 'economy' THEN 4 WHEN 'multimedia' THEN 5 WHEN 'world' THEN 6 END").all()
     ]);
-    return json({ summary: {
-      published: Number(published.count || 0), drafts: Number(drafts.count || 0),
-      in_review: Number(review.count || 0), open_ideas: Number(ideas.count || 0),
-      radar_new: Number(radar.count || 0), my_assignments: Number(assignments.count || 0),
-      by_desk: deskCounts.results || []
-    }});
+    return json({summary:{published:+published.count||0,drafts:+drafts.count||0,in_review:+review.count||0,open_ideas:+ideas.count||0,radar_new:+radar.count||0,my_assignments:+assignments.count||0,by_desk:deskCounts.results||[]}});
   }
-  if (path === "/api/auth/change-password" && method === "POST") {
+    if (path === "/api/auth/change-password" && method === "POST") {
     const b = await bodyOf(req), current = typeof b.current_password === "string" ? b.current_password : "", next = typeof b.new_password === "string" ? b.new_password : "";
     if (next.length < 12 || next.length > 200) return json({ error: "گذرواژه جدید باید دست‌کم ۱۲ نویسه داشته باشد." },400);
     const row = await env.DB.prepare("SELECT password_hash FROM users WHERE id=?").bind(actor.id).first();
@@ -351,6 +359,31 @@ async function api(req, env) {
     await env.DB.prepare("UPDATE users SET password_hash=?,updated_at=? WHERE id=?").bind(await passwordHash(next),stamp(),actor.id).run();
     await audit(env.DB,actor.id,"password_changed","user",actor.id);
     return json({ok:true,message:"گذرواژه با موفقیت تغییر کرد."});
+  }
+
+  if(path==="/api/messages/contacts"&&method==="GET"){
+    const ids=actor.departmentDeskIds||[],global=hasRole(actor,["admin","media_manager","chief_editor"]);let rows;
+    if(global)rows=await env.DB.prepare("SELECT id,display_name,email FROM users WHERE status='active' AND id<>? ORDER BY display_name LIMIT 100").bind(actor.id).all();
+    else if(ids.length)rows=await env.DB.prepare("SELECT DISTINCT u.id,u.display_name,u.email FROM users u WHERE u.status='active' AND u.id<>? AND (EXISTS(SELECT 1 FROM org_unit_members m JOIN org_units o ON o.id=m.org_unit_id WHERE m.user_id=u.id AND o.linked_desk_id IN ("+ids.map(()=>"?").join(",")+")) OR EXISTS(SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=u.id AND r.code IN ('admin','media_manager','chief_editor'))) ORDER BY u.display_name LIMIT 100").bind(actor.id,...ids).all();
+    else rows=await env.DB.prepare("SELECT id,display_name,email FROM users WHERE status='active' AND id IN (SELECT sender_id FROM editorial_messages WHERE recipient_id=? UNION SELECT recipient_id FROM editorial_messages WHERE sender_id=?) ORDER BY display_name LIMIT 100").bind(actor.id,actor.id).all();
+    return json({contacts:rows.results||[]});
+  }
+  if(path==="/api/messages"&&(method==="GET"||method==="POST")){
+    const ids=actor.departmentDeskIds||[],global=hasRole(actor,["admin","media_manager","chief_editor"]);
+    if(method==="POST"){
+      const b=await bodyOf(req),peer=text(b.recipient_id,80),body=text(b.body,4000);
+      if(!peer||peer===actor.id||!body)return json({error:"مخاطب و متن پیام الزامی است."},400);
+      const allowed=global?await env.DB.prepare("SELECT id FROM users WHERE id=? AND status='active'").bind(peer).first():ids.length?await env.DB.prepare("SELECT u.id FROM users u WHERE u.id=? AND u.status='active' AND (EXISTS(SELECT 1 FROM org_unit_members m JOIN org_units o ON o.id=m.org_unit_id WHERE m.user_id=u.id AND o.linked_desk_id IN ("+ids.map(()=>"?").join(",")+")) OR EXISTS(SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=u.id AND r.code IN ('admin','media_manager','chief_editor')))").bind(peer,...ids).first():null;
+      if(!allowed)return json({error:"این همکار در فهرست مجاز گفت‌وگوی شما نیست."},403);
+      const id=uid(),created=stamp();await env.DB.prepare("INSERT INTO editorial_messages(id,sender_id,recipient_id,body,created_at) VALUES(?,?,?,?,?)").bind(id,actor.id,peer,body,created).run();
+      await audit(env.DB,actor.id,"editorial_message_sent","message",id,{recipient_id:peer});return json({ok:true,message:{id,sender_id:actor.id,recipient_id:peer,body,created_at:created}},201);
+    }
+    const peer=text(url.searchParams.get("with"),80);if(!peer||peer===actor.id)return json({error:"مخاطب گفت‌وگو معتبر نیست."},400);
+    const allowed=global?await env.DB.prepare("SELECT id FROM users WHERE id=? AND status='active'").bind(peer).first():ids.length?await env.DB.prepare("SELECT u.id FROM users u WHERE u.id=? AND u.status='active' AND (EXISTS(SELECT 1 FROM org_unit_members m JOIN org_units o ON o.id=m.org_unit_id WHERE m.user_id=u.id AND o.linked_desk_id IN ("+ids.map(()=>"?").join(",")+")) OR EXISTS(SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=u.id AND r.code IN ('admin','media_manager','chief_editor')))").bind(peer,...ids).first():null;
+    if(!allowed)return json({error:"این همکار در فهرست مجاز گفت‌وگوی شما نیست."},403);
+    const rows=await env.DB.prepare("SELECT id,sender_id,recipient_id,body,created_at,read_at FROM editorial_messages WHERE (sender_id=? AND recipient_id=?) OR (sender_id=? AND recipient_id=?) ORDER BY created_at DESC LIMIT 100").bind(actor.id,peer,peer,actor.id).all();
+    await env.DB.prepare("UPDATE editorial_messages SET read_at=? WHERE sender_id=? AND recipient_id=? AND read_at IS NULL").bind(stamp(),peer,actor.id).run();
+    return json({messages:(rows.results||[]).reverse()});
   }
 
   if (path === "/api/roles" && method === "GET") {
@@ -435,18 +468,15 @@ async function api(req, env) {
   }
 
   if (path === "/api/story-ideas" && method === "GET") {
-    const limit = Math.min(Math.max(Number(url.searchParams.get("limit") || 50), 1), 100);
-    const status = text(url.searchParams.get("status"), 30), desk = text(url.searchParams.get("desk_id"), 80);
-    let sql = "SELECT s.id,s.title,s.summary,s.desk_id,d.title desk_title,s.status,s.priority,s.source_url,s.created_by,s.assigned_editor_id,s.created_at,s.updated_at FROM story_ideas s LEFT JOIN desks d ON d.id=s.desk_id AND d.is_active=1";
-    const where = [], values = [];
-    if (status) { where.push("s.status=?"); values.push(status); }
-    if (desk) { where.push("s.desk_id=?"); values.push(desk); }
-    if (where.length) sql += " WHERE " + where.join(" AND ");
-    sql += " ORDER BY s.created_at DESC LIMIT ?"; values.push(limit);
-    const rows = await env.DB.prepare(sql).bind(...values).all();
-    return json({ story_ideas: rows.results || [] });
+    const limit=Math.min(Math.max(Number(url.searchParams.get("limit")||50),1),100),status=text(url.searchParams.get("status"),30),desk=text(url.searchParams.get("desk_id"),80);
+    let sql="SELECT s.id,s.title,s.summary,s.desk_id,d.title desk_title,s.status,s.priority,s.source_url,s.created_by,s.assigned_editor_id,s.created_at,s.updated_at FROM story_ideas s LEFT JOIN desks d ON d.id=s.desk_id AND d.is_active=1";
+    const where=[],values=[],ids=actor.departmentDeskIds||[];
+    if(status){where.push("s.status=?");values.push(status)}if(desk){where.push("s.desk_id=?");values.push(desk)}
+    if(ids.length&&!hasRole(actor,["admin","media_manager","chief_editor","desk_editor"])){where.push("s.desk_id IN ("+ids.map(()=>"?").join(",")+")");values.push(...ids)}
+    if(where.length)sql+=" WHERE "+where.join(" AND ");sql+=" ORDER BY s.created_at DESC LIMIT ?";values.push(limit);
+    const rows=await env.DB.prepare(sql).bind(...values).all();return json({story_ideas:rows.results||[]});
   }
-  if (path === "/api/story-ideas" && method === "POST") {
+    if (path === "/api/story-ideas" && method === "POST") {
     const b = await bodyOf(req), title = text(b.title, 240), summary = text(b.summary, 3000), deskId = text(b.desk_id, 80);
     const priority = Number(b.priority ?? 3), sourceUrl = text(b.source_url, 1000);
     if (!title || !Number.isInteger(priority) || priority < 1 || priority > 5) return json({ error: "عنوان و اولویت معتبر الزامی است." }, 400);
@@ -458,10 +488,11 @@ async function api(req, env) {
   }
   const sm = path.match(/^\/api\/story-ideas\/([^/]+)$/);
   if (sm && method === "PATCH") {
-    if (!hasRole(actor, ["admin","media_manager","chief_editor","desk_editor"])) return json({ error: "اجازه تغییر سوژه را ندارید." }, 403);
-    const storyId = decodeURIComponent(sm[1]);
-    const old = await env.DB.prepare("SELECT id,status,priority,desk_id FROM story_ideas WHERE id=?").bind(storyId).first();
-    if (!old) return json({ error: "سوژه پیدا نشد." }, 404);
+    const ids=actor.departmentDeskIds||[],global=hasRole(actor,["admin","media_manager","chief_editor","desk_editor"]);
+    if(!global&&!ids.length)return json({error:"اجازه تغییر سوژه را ندارید."},403);
+    const storyId=decodeURIComponent(sm[1]),old=await env.DB.prepare("SELECT id,status,priority,desk_id FROM story_ideas WHERE id=?").bind(storyId).first();
+    if(!old)return json({error:"سوژه پیدا نشد."},404);
+    if(!global&&!ids.includes(old.desk_id))return json({error:"این سوژه خارج از دپارتمان منصوب‌شده شماست."},403);
     const b = await bodyOf(req), allowed = ["new","reviewing","approved","assigned","rejected","published","archived"];
     const status = b.status === undefined ? old.status : b.status, priority = b.priority === undefined ? old.priority : Number(b.priority);
     const deskId = b.desk_id === undefined ? old.desk_id : (text(b.desk_id, 80) || null);
@@ -508,10 +539,9 @@ async function api(req, env) {
 
   if (path === "/api/assignments" && method === "GET") {
     const limit = Math.min(Math.max(Number(url.searchParams.get("limit") || 50), 1), 100);
-    const canSeeAll = hasRole(actor, ["admin","media_manager","chief_editor","desk_editor"]);
-    const rows = canSeeAll
-      ? await env.DB.prepare("SELECT a.*,u.display_name assignee_name,d.title desk_title,s.title story_title FROM assignments a JOIN users u ON u.id=a.assigned_to LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 LEFT JOIN story_ideas s ON s.id=a.story_idea_id ORDER BY a.created_at DESC LIMIT ?").bind(limit).all()
-      : await env.DB.prepare("SELECT a.*,u.display_name assignee_name,d.title desk_title,s.title story_title FROM assignments a JOIN users u ON u.id=a.assigned_to LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 LEFT JOIN story_ideas s ON s.id=a.story_idea_id WHERE a.assigned_to=? ORDER BY a.created_at DESC LIMIT ?").bind(actor.id,limit).all();
+    const canSeeAll=hasRole(actor,["admin","media_manager","chief_editor","desk_editor"]),ids=actor.departmentDeskIds||[];
+    const base="SELECT a.*,u.display_name assignee_name,d.title desk_title,s.title story_title FROM assignments a JOIN users u ON u.id=a.assigned_to LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 LEFT JOIN story_ideas s ON s.id=a.story_idea_id";
+    const rows=canSeeAll?await env.DB.prepare(base+" ORDER BY a.created_at DESC LIMIT ?").bind(limit).all():ids.length?await env.DB.prepare(base+" WHERE a.desk_id IN ("+ids.map(()=>"?").join(",")+") ORDER BY a.created_at DESC LIMIT ?").bind(...ids,limit).all():await env.DB.prepare(base+" WHERE a.assigned_to=? ORDER BY a.created_at DESC LIMIT ?").bind(actor.id,limit).all();
     return json({ assignments: rows.results || [] });
   }
   if (path === "/api/assignments" && method === "POST") {
@@ -532,8 +562,8 @@ async function api(req, env) {
     const id = decodeURIComponent(am[1]);
     const old = await env.DB.prepare("SELECT id,assigned_to,status FROM assignments WHERE id=?").bind(id).first();
     if (!old) return json({ error: "مأموریت پیدا نشد." },404);
-    const editor = hasRole(actor,["admin","media_manager","chief_editor","desk_editor"]);
-    if (!editor && old.assigned_to !== actor.id) return json({ error: "اجازه تغییر این مأموریت را ندارید." },403);
+    const editor=hasRole(actor,["admin","media_manager","chief_editor","desk_editor"]),deptEditor=(actor.departmentDeskIds||[]).includes(old.desk_id);
+    if(!editor&&!deptEditor&&old.assigned_to!==actor.id)return json({error:"اجازه تغییر این مأموریت را ندارید."},403);
     const b = await bodyOf(req), allowedEditor = ["assigned","accepted","in_progress","submitted","revision_requested","completed","cancelled"], allowedReporter = ["accepted","in_progress","submitted"];
     const status = text(b.status,40);
     if (!status || !(editor ? allowedEditor : allowedReporter).includes(status)) return json({ error: "تغییر وضعیت مجاز نیست." },400);
