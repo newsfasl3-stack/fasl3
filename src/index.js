@@ -1,3 +1,4 @@
+import { classifyEditorialRisk } from "./editorial-policy.js";
 const HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" };
 const json = (data, status = 200, extra = {}) => new Response(JSON.stringify(data), { status, headers: { ...HEADERS, ...extra } });
 const uid = () => crypto.randomUUID();
@@ -554,6 +555,17 @@ async function api(req, env) {
     if (departmentEditor && !["draft","fact_check","editing","approved","published"].includes(status)) return json({error:"این مرحله برای دپارتمان مجاز نیست."},403);
     if (b.status!==undefined && status!==old.status && !editor && !(status==="fact_check" && hasRole(actor,["fact_checker"])) && !(status==="seo_review" && hasRole(actor,["seo_editor"]))) return json({error:"اجازه تغییر مرحله مطلب را ندارید."},403);
     if (status==="published" && !hasRole(actor,["admin","chief_editor"])) return json({error:"انتشار نهایی فقط در اختیار مدیر اصلی یا سردبیر کل است."},403);
+    if (status==="published") {
+      const deskForRisk = deskId ? await env.DB.prepare("SELECT title FROM desks WHERE id=?").bind(deskId).first() : null;
+      const risk = classifyEditorialRisk({ title, lead, body, deskTitle: deskForRisk?.title || "" });
+      if (risk.classification === "blocked") return json({error:"این مطلب با خط قرمز محتوایی فصل سوم تطبیق دارد و انتشار آن مجاز نیست."},409);
+      if (risk.classification === "manager_review") {
+        const review = await env.DB.prepare("SELECT status,decision_by FROM editorial_review_queue WHERE article_id=? AND classification='manager_review'").bind(id).first();
+        if (!review || !review.decision_by || !["approved","awaiting_fact_check"].includes(review.status)) {
+          return json({error:"این موضوع حساس باید ابتدا در پوشه بازبینی مدیر تأیید شود."},409);
+        }
+      }
+    }
     if (status==="published" && old.status!=="approved") return json({error:"فقط مطلبی که از مرحله بررسی دپارتمان عبور کرده و آماده تأیید نهایی است منتشر می‌شود."},409);
     if (status==="published" && (!body.trim() || !lead.trim())) return json({error:"برای انتشار، متن و لید مطلب باید تکمیل باشد."},400);
     if (status==="published") {
