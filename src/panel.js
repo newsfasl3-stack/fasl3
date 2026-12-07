@@ -530,7 +530,7 @@ function analyticsView(box){
 }
 
 function radarView(box){
- var wrap=h("div",{}),tabs=h("div",{class:"bar"}),activeDesk="rights",run=h("button",{class:"btn",type:"button"},["به‌روزرسانی رادار"]),sources=h("details",{class:"card"},[h("summary",{},["مدیریت منابع رصد خبری"]),h("p",{class:"mut"},["منابع خوراک خبری در این بخش مدیریت می‌شوند؛ نمای اصلی فقط پنج سوژه برتر را نشان می‌دهد."])]),sourceList=h("div",{}),items=h("div",{});
+ var wrap=h("div",{}),tabs=h("div",{class:"bar"}),activeDesk="rights",run=h("button",{class:"btn",type:"button"},["به‌روزرسانی رادار"]),sources=h("details",{class:"card"},[h("summary",{},["مدیریت منابع رصد خبری"]),h("p",{class:"mut"},["منابع خوراک خبری در این بخش مدیریت می‌شوند؛ نمای اصلی سوژه‌های تازه و در حال پیگیری را نشان می‌دهد."])]),sourceList=h("div",{}),items=h("div",{});
  var departments=[{id:"rights",ai:"citizenship",title:"حقوق شهروندی"},{id:"society",ai:"society",title:"حقوق و جامعه"},{id:"education-public",ai:"education",title:"آموزش حقوقی"},{id:"economy",ai:"business",title:"حقوق کسب‌وکار و اقتصاد"},{id:"multimedia",ai:"multimedia",title:"چندرسانه‌ای"},{id:"world",ai:"international",title:"بین‌الملل"}];var assignedIds=S.user.departmentDeskIds||[];if(assignedIds.length&&!has(["admin","media_manager","chief_editor","desk_editor"]))departments=departments.filter(function(d){return S.desks.some(function(x){return x.code===d.id&&assignedIds.includes(x.id)})});if(!departments.length)departments=[{id:"rights",ai:"citizenship",title:"دپارتمان تخصیص‌یافته"}];if(assignedIds.length&&!has(["admin","media_manager","chief_editor","desk_editor"]))sources.hidden=true;
  var sourceTitle=inp("text","نام منبع خبری"),sourceUrl=inp("url","نشانی مستقیم خوراک RSS یا Atom با HTTPS"),sourceDesk=deskSel("بدون دپارتمان مشخص");
  var addSource=h("form",{class:"card"},[h("strong",{},["افزودن منبع خبری"]),field("نام منبع",sourceTitle),field("نشانی خوراک",sourceUrl),field("دپارتمان مقصد",sourceDesk),h("button",{class:"btn",type:"submit"},["ثبت منبع"])]);
@@ -544,8 +544,8 @@ function radarView(box){
   var tags=h("div",{class:"row",style:"flex-wrap:wrap;gap:6px;margin-top:8px"});
   tags.appendChild(h("span",{class:"tag"},[item.geography_label||"جغرافیای نامشخص"]));
   tags.appendChild(h("span",{class:"tag"},[item.trend_label||"بدون داده روند"]));
-  tags.appendChild(h("span",{class:"tag"},["اهمیت "+fa(item.ai_score||0)+"/۱۰۰"]));
-  tags.appendChild(h("span",{class:"tag"},[fa(item.trend_sources||1)+" منبع"]));
+  tags.appendChild(h("span",{class:"tag"},[(item.ai_score===null||item.ai_score===undefined?"در انتظار ارزیابی":"اهمیت "+fa(item.ai_score)+"/۱۰۰")]));
+  tags.appendChild(h("span",{class:"tag"},[fa(item.trend_sources||1)+" منبع با تیتر مشابه"]));
   card.appendChild(head);card.appendChild(tags);
   detail.appendChild(h("p",{},[item.ai_summary||item.summary||"برای این سوژه هنوز شرح تکمیلی دریافت نشده است."]));
   if(item.ai_reason)detail.appendChild(h("p",{class:"mut"},["دلیل اولویت: "+item.ai_reason]));
@@ -566,10 +566,10 @@ function radarView(box){
   detail.appendChild(approve);card.appendChild(detail);return card;
  }
  function load(){
-  wrap.textContent="در حال دریافت پنج سوژه برتر…";items.textContent="";sourceList.textContent="";
+  wrap.textContent="در حال دریافت سوژه‌های ۷۲ ساعت اخیر…";items.textContent="";sourceList.textContent="";
   Promise.all([api("/api/radar/sources"),api("/api/radar/items?limit=100")]).then(function(r){
    var cutoff=Date.now()-72*60*60*1000;
-   var recent=(r[1].items||[]).filter(function(x){var t=Date.parse(x.discovered_at||x.published_at||"");return x.status==="new"&&Number.isFinite(t)&&t>=cutoff;});
+   var recent=(r[1].items||[]).filter(function(x){var t=Date.parse(x.discovered_at||x.published_at||"");return (x.status==="new"||x.status==="promoted")&&Number.isFinite(t)&&t>=cutoff;});
    recent.sort(function(a,b){return Number(b.radar_priority||0)-Number(a.radar_priority||0)||String(b.discovered_at||"").localeCompare(String(a.discovered_at||""))});
    wrap.textContent="";tabs.textContent="";items.textContent="";
    var deskFor=function(x){var found=departments.find(function(d){return d.ai===x.ai_desk_code});return found?found.id:(departments.some(function(d){return d.id===x.source_desk_code})?x.source_desk_code:"")};
