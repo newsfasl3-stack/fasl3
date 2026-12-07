@@ -380,7 +380,10 @@ export async function runDrafts(env, options = {}) {
   const dayStart = new Date().toISOString().slice(0, 10) + "T00:00:00.000Z";
   const today = await env.DB.prepare("SELECT COUNT(*) n FROM article_versions WHERE change_note LIKE ? AND created_at>=?").bind(NOTE_PREFIX + "%", dayStart).first();
   const room = dailyLimit - Number(today ? today.n : 0);
-  if (room <= 0) return { enabled: true, created: 0, daily_limit_reached: true, autoPublish: await autoPublishVerifiedArticles(env) };
+  if (room <= 0) {
+    const verification = await retryPendingVerifications(env, model);
+    return { enabled: true, created: 0, daily_limit_reached: true, verification, autoPublish: await autoPublishVerifiedArticles(env) };
+  }
 
   const targetRadarItemId = line(options.radarItemId, 100) || null;
   const rows = await env.DB.prepare(
