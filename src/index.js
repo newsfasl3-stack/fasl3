@@ -720,7 +720,7 @@ async function api(req, env) {
     return json({ok:true,summary,results});
   }
 
-  const articleDetailMatch = path.match(/^\\/api\\/articles\\/([^/]+)$/);
+  const articleDetailMatch = path.match(/^\/api\/articles\/([^/]+)$/);
   if (articleDetailMatch && method === "GET") {
     const id=decodeURIComponent(articleDetailMatch[1]);
     const article=await env.DB.prepare("SELECT a.*,d.title desk_title,u.display_name author_name FROM articles a LEFT JOIN desks d ON d.id=a.desk_id LEFT JOIN users u ON u.id=a.author_id WHERE a.id=?").bind(id).first();
