@@ -827,6 +827,16 @@ async function api(req, env) {
     return json({ok:true,summary,results});
   }
 
+  const articleDetailMatch = path.match(/^\\/api\\/articles\\/([^/]+)$/);
+  if (articleDetailMatch && method === "GET") {
+    const id=decodeURIComponent(articleDetailMatch[1]);
+    const article=await env.DB.prepare("SELECT a.*,d.title desk_title,u.display_name author_name FROM articles a LEFT JOIN desks d ON d.id=a.desk_id LEFT JOIN users u ON u.id=a.author_id WHERE a.id=?").bind(id).first();
+    if (!article) return json({error:"مطلب پیدا نشد."},404);
+    const globalReader=hasRole(actor,["admin","media_manager","chief_editor","desk_editor","seo_editor","fact_checker"]);
+    const inDepartment=(actor.departmentDeskIds||[]).includes(article.desk_id);
+    if (!globalReader && !inDepartment && article.author_id!==actor.id) return json({error:"اجازه مشاهده این مطلب را ندارید."},403);
+    return json({article});
+  }
   const artm = path.match(/^\/api\/articles\/([^/]+)$/);
   if (artm && method === "DELETE") {
     const id=decodeURIComponent(artm[1]);
