@@ -51,25 +51,37 @@ export default {
       return Response.redirect(url.toString(), 301);
     }
     const { pathname } = url;
-    // R2 remains private; public image delivery is mediated by this Worker.
+    // تصاویر در همان پایگاه داده D1 نگهداری می‌شوند؛ به فضای ذخیره‌سازی پولی جداگانه نیاز نیست.
     if (pathname.startsWith("/media/") && (request.method === "GET" || request.method === "HEAD")) {
-      if (!env.IMAGES) return new Response("فضای تصویر در دسترس نیست.", {status:503});
       let key;
       try { key = decodeURIComponent(pathname.slice("/media/".length)); }
       catch { return new Response("نشانی تصویر معتبر نیست.", {status:400}); }
-      if (!key || key.includes("..") || key.startsWith("/")) return new Response("نشانی تصویر معتبر نیست.", {status:400});
-      const object = await env.IMAGES.get(key);
-      if (!object) return new Response("تصویر پیدا نشد.", {status:404});
-      const headers = new Headers();
-      object.writeHttpMetadata(headers);
-      headers.set("cache-control","public, max-age=31536000, immutable");
-      headers.set("x-content-type-options","nosniff");
-      headers.set("content-security-policy","default-src 'none'; sandbox");
-      return new Response(request.method === "HEAD" ? null : object.body, {headers});
+      if (!key || key.includes("..") || key.startsWith("/") || key.length > 500) return new Response("نشانی تصویر معتبر نیست.", {status:400});
+      let stored;
+      try {
+        stored = await env.DB.prepare("SELECT mime_type,image_data FROM article_images WHERE storage_key=?").bind(key).first();
+      } catch (error) {
+        console.error("D1 image read failed", error);
+        return new Response("فضای تصویر موقتاً در دسترس نیست.", {status:503});
+      }
+      if (!stored) return new Response("تصویر پیدا نشد.", {status:404});
+      const headers = new Headers({
+        "content-type": stored.mime_type,
+        "cache-control":"public, max-age=31536000, immutable",
+        "x-content-type-options":"nosniff",
+        "content-security-policy":"default-src 'none'; sandbox"
+      });
+      return new Response(request.method === "HEAD" ? null : stored.image_data, {headers});
     }
     if (pathname === "/health/images" && (request.method === "GET" || request.method === "HEAD")) {
-      const ready = Boolean(env.IMAGES);
-      const response = new Response(JSON.stringify({ok:ready,storage:ready ? "connected" : "unavailable"}), {status:ready ? 200 : 503, headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"}});
+      let ready = false;
+      try {
+        await env.DB.prepare("SELECT COUNT(*) AS count FROM article_images").first();
+        ready = true;
+      } catch (error) {
+        console.error("D1 image storage health check failed", error);
+      }
+      const response = new Response(JSON.stringify({ok:ready,storage:ready ? "d1" : "unavailable"}), {status:ready ? 200 : 503, headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"}});
       return request.method === "HEAD" ? new Response(null, response) : response;
     }
     if (pathname === "/api/telegram/webhook" && request.method === "POST") return telegramWebhook(request, env);
