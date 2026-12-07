@@ -117,7 +117,7 @@ async function triageRadarItems(env) {
   "SELECT i.id,i.title,i.summary,i.item_url,i.ai_desk_code,i.ai_geography,COALESCE(s.desk_id,CASE i.ai_desk_code WHEN 'citizenship' THEN 'desk-rights' WHEN 'society' THEN 'desk-society' WHEN 'education' THEN 'desk-education-public' WHEN 'business' THEN 'desk-economy' WHEN 'multimedia' THEN 'desk-multimedia' WHEN 'international' THEN 'desk-world' END) AS desk_id,d.title AS desk_title " +
   "FROM radar_items i JOIN radar_sources s ON s.id=i.source_id LEFT JOIN desks d ON d.id=COALESCE(s.desk_id,CASE i.ai_desk_code WHEN 'citizenship' THEN 'desk-rights' WHEN 'society' THEN 'desk-society' WHEN 'education' THEN 'desk-education-public' WHEN 'business' THEN 'desk-economy' WHEN 'multimedia' THEN 'desk-multimedia' WHEN 'international' THEN 'desk-world' END) "
   "LEFT JOIN editorial_review_queue q ON q.radar_item_id=i.id " +
-  "WHERE i.status='new' AND q.id IS NULL ORDER BY i.discovered_at ASC LIMIT 40"
+  "WHERE i.status='new' AND q.id IS NULL AND i.ai_scored_at IS NOT NULL ORDER BY i.discovered_at ASC LIMIT 40"
  ).all();
  let standard=0,managerReview=0,blocked=0,errors=0;
  for(const item of rows.results||[]) {
