@@ -116,7 +116,6 @@ function ideasView(box){
 
 function desksView(box){
  var counts=[],list=h("div",{});
- var canonical=["حقوق شهروندی","حقوق و جامعه","آموزش حقوقی","حقوق کسب‌وکار و اقتصاد","چندرسانه‌ای","بین‌الملل"];
  function draw(){
   list.textContent="";
   S.desks.forEach(function(d){
