@@ -481,7 +481,7 @@ async function api(req, env) {
     return json({ quality: { score, grade: score >= 85 ? "خوب" : score >= 65 ? "نیازمند بهبود" : "ضعیف", words, title_length: titleLength, description_length: descriptionLength, lead_length: leadLength, headings, images: images.length, missing_alt: missingAlt, issues, note: "این ارزیابی ماشینی راهنماست و جایگزین داوری دبیر، راستی‌آزمایی یا سنجش کیفیت محتوایی نیست." } });
   }
   const artm = path.match(/^\/api\/articles\/([^/]+)$/);
-  if (artm && method === "PATCH") {
+  if (artm && method === "DELETE") {\n    const id=decodeURIComponent(artm[1]);\n    if (!hasRole(actor,["admin"])) return json({error:"حذف دائمی خبر فقط در اختیار مدیر سامانه است."},403);\n    const article=await env.DB.prepare("SELECT id,title,slug,status FROM articles WHERE id=?").bind(id).first();\n    if (!article) return json({error:"مطلب پیدا نشد."},404);\n    await audit(env.DB,actor.id,"article_deleted","article",id,{title:article.title,slug:article.slug,status:article.status});\n    await env.DB.prepare("DELETE FROM articles WHERE id=?").bind(id).run();\n    return json({ok:true,deleted:true,id});\n  }\n  if (artm && method === "PATCH") {
     const id=decodeURIComponent(artm[1]);
     const old=await env.DB.prepare("SELECT * FROM articles WHERE id=?").bind(id).first();
     if (!old) return json({error:"مطلب پیدا نشد."},404);
