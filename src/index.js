@@ -830,7 +830,7 @@ async function api(req, env) {
   }
   const asrc = path.match(/^\/api\/articles\/([^/]+)\/sources$/);
   if (asrc && (method === "GET" || method === "POST")) {
-    if (!hasRole(actor,["admin","media_manager","chief_editor","desk_editor","reporter","researcher","fact_checker"])) return json({error:"اجازه پیوند منبع ندارید."},403);
+    if (!hasRole(actor,["admin","media_manager","chief_editor","desk_editor","reporter","researcher","fact_checker"]) && !(actor.departmentDeskIds||[]).length) return json({error:"اجازه پیوند منبع ندارید."},403);
     const articleId=decodeURIComponent(asrc[1]), b=await bodyOf(req), sourceId=text(b.source_id,80), note=text(b.note,1000);
     const linkedArticle = await env.DB.prepare("SELECT id,author_id,status,desk_id FROM articles WHERE id=?").bind(articleId).first();
     if (!linkedArticle) return json({error:"مطلب پیدا نشد."},404);
@@ -841,7 +841,7 @@ async function api(req, env) {
       const rows=await env.DB.prepare("SELECT s.id,s.title,s.source_type,s.url,s.reliability_note,asr.note FROM article_sources asr JOIN sources s ON s.id=asr.source_id WHERE asr.article_id=? ORDER BY s.title").bind(articleId).all();
       return json({sources:rows.results||[]});
     }
-    if (!hasRole(actor,["admin","media_manager","chief_editor","desk_editor","reporter","researcher","fact_checker"]) && linkedArticle.author_id!==actor.id) return json({error:"اجازه پیوند منبع به این مطلب را ندارید."},403);
+    if (!hasRole(actor,["admin","media_manager","chief_editor","desk_editor","reporter","researcher","fact_checker"]) && !sourceDepartmentAccess && linkedArticle.author_id!==actor.id) return json({error:"اجازه پیوند منبع به این مطلب را ندارید."},403);
     if (["published","corrected","archived"].includes(linkedArticle.status) && !hasRole(actor,["admin","media_manager","chief_editor","desk_editor"])) return json({error:"برای مطلب نهایی‌شده اجازه تغییر منبع ندارید."},403);
     if (!(await env.DB.prepare("SELECT id FROM sources WHERE id=?").bind(sourceId).first())) return json({error:"منبع پیدا نشد."},404);
     await env.DB.prepare("INSERT OR REPLACE INTO article_sources (article_id,source_id,note) VALUES (?,?,?)").bind(articleId,sourceId,note || null).run();
@@ -852,9 +852,9 @@ async function api(req, env) {
   const claimsForArticle = path.match(/^\/api\/articles\/([^/]+)\/claims$/);
   if (claimsForArticle && (method === "GET" || method === "POST")) {
     const articleId = decodeURIComponent(claimsForArticle[1]);
-    const article = await env.DB.prepare("SELECT id,author_id FROM articles WHERE id=?").bind(articleId).first();
+    const article = await env.DB.prepare("SELECT id,author_id,desk_id FROM articles WHERE id=?").bind(articleId).first();
     if (!article) return json({ error: "مطلب پیدا نشد." }, 404);
-    const editor = hasRole(actor, ["admin","media_manager","chief_editor","desk_editor","fact_checker"]);
+    const editor = hasRole(actor, ["admin","media_manager","chief_editor","desk_editor","fact_checker"]) || (actor.departmentDeskIds||[]).includes(article.desk_id);
     if (!editor && article.author_id !== actor.id) return json({ error: "اجازه دسترسی به راستی‌آزمایی این مطلب را ندارید." }, 403);
     if (method === "GET") {
       const rows = await env.DB.prepare("SELECT c.*,u.display_name creator_name,v.display_name checker_name FROM article_claims c LEFT JOIN users u ON u.id=c.created_by LEFT JOIN users v ON v.id=c.checked_by WHERE c.article_id=? ORDER BY c.created_at DESC LIMIT 100").bind(articleId).all();
@@ -870,15 +870,15 @@ async function api(req, env) {
   const claimMatch = path.match(/^\/api\/claims\/([^/]+)$/);
   if (claimMatch && (method === "GET" || method === "PATCH")) {
     const claimId = decodeURIComponent(claimMatch[1]);
-    const claim = await env.DB.prepare("SELECT c.*,a.author_id FROM article_claims c JOIN articles a ON a.id=c.article_id WHERE c.id=?").bind(claimId).first();
+    const claim = await env.DB.prepare("SELECT c.*,a.author_id,a.desk_id FROM article_claims c JOIN articles a ON a.id=c.article_id WHERE c.id=?").bind(claimId).first();
     if (!claim) return json({ error: "ادعا پیدا نشد." }, 404);
-    const editor = hasRole(actor, ["admin","media_manager","chief_editor","desk_editor","fact_checker"]);
+    const editor = hasRole(actor, ["admin","media_manager","chief_editor","desk_editor","fact_checker"]) || (actor.departmentDeskIds||[]).includes(claim.desk_id);
     if (!editor && claim.author_id !== actor.id) return json({ error: "اجازه دسترسی به این ادعا را ندارید." }, 403);
     if (method === "GET") {
       const evidence = await env.DB.prepare("SELECT e.*,s.title source_title,u.display_name creator_name FROM claim_evidence e LEFT JOIN sources s ON s.id=e.source_id LEFT JOIN users u ON u.id=e.created_by WHERE e.claim_id=? ORDER BY e.created_at DESC LIMIT 50").bind(claimId).all();
       return json({ claim, evidence: evidence.results || [] });
     }
-    if (!hasRole(actor, ["admin","media_manager","chief_editor","desk_editor","fact_checker"])) return json({ error: "ثبت نتیجه راستی‌آزمایی فقط در اختیار راستی‌آزما یا سردبیر است." }, 403);
+    if (!hasRole(actor, ["admin","media_manager","chief_editor","desk_editor","fact_checker"]) && !(actor.departmentDeskIds||[]).includes(claim.desk_id)) return json({ error: "ثبت نتیجه راستی‌آزمایی فقط در اختیار راستی‌آزما یا دبیر دپارتمان است." }, 403);
     const b = await bodyOf(req), status = text(b.status, 20), assessment = text(b.assessment, 3000);
     if (!["unverified","verified","false","misleading","unverifiable"].includes(status)) return json({ error: "نتیجه راستی‌آزمایی معتبر نیست." }, 400);
     const checkedAt = status === "unverified" ? null : stamp();
@@ -889,7 +889,7 @@ async function api(req, env) {
   const evidenceMatch = path.match(/^\/api\/claims\/([^/]+)\/evidence$/);
   if (evidenceMatch && (method === "GET" || method === "POST")) {
     const claimId = decodeURIComponent(evidenceMatch[1]);
-    const claim = await env.DB.prepare("SELECT c.id,a.author_id FROM article_claims c JOIN articles a ON a.id=c.article_id WHERE c.id=?").bind(claimId).first();
+    const claim = await env.DB.prepare("SELECT c.id,a.author_id,a.desk_id FROM article_claims c JOIN articles a ON a.id=c.article_id WHERE c.id=?").bind(claimId).first();
     if (!claim) return json({ error: "ادعا پیدا نشد." }, 404);
     const editor = hasRole(actor, ["admin","media_manager","chief_editor","desk_editor","fact_checker"]);
     if (!editor && claim.author_id !== actor.id) return json({ error: "اجازه دسترسی به مستندات این ادعا را ندارید." }, 403);
