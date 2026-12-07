@@ -410,7 +410,7 @@ function chatView(box){
   for(var m of q){try{await api("/api/messages","POST",{recipient_id:m.recipient_id,body:m.body})}catch(e){left.push(m)}}
   queueWrite(left);if(active)loadMessages();
  }
- window.addEventListener("online",syncQueue);
+ if(S.chatOnlineHandler)window.removeEventListener("online",S.chatOnlineHandler);S.chatOnlineHandler=syncQueue;window.addEventListener("online",S.chatOnlineHandler);
  compose.addEventListener("submit",function(e){e.preventDefault();var body=entry.value.trim();if(!active||!body)return;
   if(!navigator.onLine){var q=queueRead();q.push({recipient_id:active,body:body,created_at:new Date().toISOString()});queueWrite(q);entry.value="";loadMessages();toast("پیام ذخیره شد و پس از اتصال ارسال می‌شود.");return}
   send.disabled=true;api("/api/messages","POST",{recipient_id:active,body:body}).then(function(){entry.value="";loadMessages()}).catch(function(err){var q=queueRead();q.push({recipient_id:active,body:body,created_at:new Date().toISOString()});queueWrite(q);entry.value="";toast("ارتباط برقرار نشد؛ پیام در صف ارسال نگهداری شد.");}).finally(function(){send.disabled=false});
@@ -531,7 +531,7 @@ function analyticsView(box){
 
 function radarView(box){
  var wrap=h("div",{}),tabs=h("div",{class:"bar"}),activeDesk="rights",run=h("button",{class:"btn",type:"button"},["به‌روزرسانی رادار"]),sources=h("details",{class:"card"},[h("summary",{},["مدیریت منابع رصد خبری"]),h("p",{class:"mut"},["منابع خوراک خبری در این بخش مدیریت می‌شوند؛ نمای اصلی فقط پنج سوژه برتر را نشان می‌دهد."])]),sourceList=h("div",{}),items=h("div",{});
- var departments=[{id:"rights",ai:"citizenship",title:"حقوق شهروندی"},{id:"society",ai:"society",title:"حقوق و جامعه"},{id:"education-public",ai:"education",title:"آموزش حقوقی"},{id:"economy",ai:"business",title:"حقوق کسب‌وکار و اقتصاد"},{id:"multimedia",ai:"multimedia",title:"چندرسانه‌ای"},{id:"world",ai:"international",title:"بین‌الملل"}];
+ var departments=[{id:"rights",ai:"citizenship",title:"حقوق شهروندی"},{id:"society",ai:"society",title:"حقوق و جامعه"},{id:"education-public",ai:"education",title:"آموزش حقوقی"},{id:"economy",ai:"business",title:"حقوق کسب‌وکار و اقتصاد"},{id:"multimedia",ai:"multimedia",title:"چندرسانه‌ای"},{id:"world",ai:"international",title:"بین‌الملل"}];var assignedIds=S.user.departmentDeskIds||[];if(assignedIds.length&&!has(["admin","media_manager","chief_editor","desk_editor"]))departments=departments.filter(function(d){return S.desks.some(function(x){return x.code===d.id&&assignedIds.includes(x.id)})});if(!departments.length)departments=[{id:"rights",ai:"citizenship",title:"دپارتمان تخصیص‌یافته"}];if(assignedIds.length&&!has(["admin","media_manager","chief_editor","desk_editor"]))sources.hidden=true;
  var sourceTitle=inp("text","نام منبع خبری"),sourceUrl=inp("url","نشانی مستقیم خوراک RSS یا Atom با HTTPS"),sourceDesk=deskSel("بدون دپارتمان مشخص");
  var addSource=h("form",{class:"card"},[h("strong",{},["افزودن منبع خبری"]),field("نام منبع",sourceTitle),field("نشانی خوراک",sourceUrl),field("دپارتمان مقصد",sourceDesk),h("button",{class:"btn",type:"submit"},["ثبت منبع"])]);
  addSource.addEventListener("submit",function(e){e.preventDefault();api("/api/radar/sources","POST",{title:sourceTitle.value,feed_url:sourceUrl.value,desk_id:sourceDesk.value}).then(function(){sourceTitle.value="";sourceUrl.value="";toast("منبع خبری ثبت شد.");load()}).catch(fail)});
@@ -783,7 +783,7 @@ function editorialReviewView(box){
 
 function appView(){
  var deptUser=(S.user.departmentDeskIds||[]).length>0&&!has(["admin","media_manager","chief_editor","desk_editor"]);
- var tabs=deptUser?[["dashboard","پیشخوان دپارتمان"],["radar","سوژه‌های هوشمند"],["ideas","سوژه‌ها"],["articles","اخبار دپارتمان"],["assignments","ارجاعات سردبیر"],["chat","گفت‌وگو"],["account","حساب کاربری"]]:[["dashboard","نمای کلی"],["ideas","سوژه‌ها"],["radar","رادار خبری"],["articles","مطالب"],["factcheck","راستی‌آزمایی"],["telegram","تلگرام"],["assignments","مأموریت‌ها"],["sources","منابع"],["desks","میزهای خبری"],["account","حساب کاربری"]];
+ var tabs=deptUser?[["dashboard","پیشخوان دپارتمان"],["radar","سوژه‌های هوشمند"],["ideas","سوژه‌ها"],["articles","اخبار دپارتمان"],["factcheck","راستی‌آزمایی"],["assignments","ارجاعات سردبیر"],["chat","گفت‌وگو"],["account","حساب کاربری"]]:[["dashboard","نمای کلی"],["ideas","سوژه‌ها"],["radar","رادار خبری"],["articles","مطالب"],["factcheck","راستی‌آزمایی"],["telegram","تلگرام"],["assignments","مأموریت‌ها"],["sources","منابع"],["desks","میزهای خبری"],["account","حساب کاربری"]];
  if(!deptUser&&has(["admin","chief_editor"]))tabs.splice(5,0,["finalapproval","تأیید نهایی"]);
  if(!deptUser&&has(["admin","media_manager","chief_editor"]))tabs.splice(6,0,["editorialreview","بازبینی مدیر"]);
  if(!deptUser&&has(["admin","media_manager"]))tabs.push(["users","کاربران"]);
@@ -806,7 +806,7 @@ function appView(){
  loadDesks().then(function(){if(S.tab==="analytics")analyticsView(main);else if(S.tab==="dashboard")dashboardView(main);else if(S.tab==="ideas")ideasView(main);else if(S.tab==="radar")radarView(main);else if(S.tab==="articles")articlesView(main);else if(S.tab==="factcheck")factCheckView(main);else if(S.tab==="finalapproval")finalApprovalView(main);else if(S.tab==="editorialreview")editorialReviewView(main);else if(S.tab==="telegram")telegramView(main);else if(S.tab==="assignments")assignmentsView(main);else if(S.tab==="sources")sourcesView(main);else if(S.tab==="desks")desksView(main);else if(S.tab==="account")accountView(main);else if(S.tab==="organization")organizationView(main);else if(S.tab==="chat")chatView(main);else usersView(main)}).catch(fail)
 }
 
-function render(){if(S.user&&S.renderedTab!==S.tab){if(S.renderedTab)S.history.push(S.renderedTab);S.renderedTab=S.tab}if(!S.user){S.history=[];S.renderedTab=null;if(S.chatTimer){clearInterval(S.chatTimer);S.chatTimer=null}}root.textContent="";if(S.user)appView();else authView()}
+function render(){if(S.user&&S.renderedTab!==S.tab){if(S.renderedTab)S.history.push(S.renderedTab);S.renderedTab=S.tab}if(!S.user){S.history=[];S.renderedTab=null;if(S.chatTimer){clearInterval(S.chatTimer);S.chatTimer=null}}else if(S.tab!=="chat"&&S.chatTimer){clearInterval(S.chatTimer);S.chatTimer=null}root.textContent="";if(S.user)appView();else authView()}
 
 var t0=mem("t");
 if(t0){S.token=t0;api("/api/auth/me").then(function(d){S.user=d.user;render()}).catch(function(){logout()})}else render();
