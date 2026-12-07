@@ -43,24 +43,30 @@ jobs:
           run_query published_details "SELECT a.id,a.title,a.slug,a.status,a.desk_id,a.published_at,CASE WHEN COALESCE(a.image_url,'')='' THEN 0 ELSE 1 END AS has_image,CASE WHEN COALESCE(a.image_source_url,'')='' THEN 0 ELSE 1 END AS has_image_source,CASE WHEN COALESCE(a.image_license,'')='' THEN 0 ELSE 1 END AS has_image_license,LENGTH(COALESCE(a.body,'')) AS body_length,CASE WHEN lower(COALESCE(a.title,''))='تست' OR lower(COALESCE(a.slug,''))='test' THEN 1 ELSE 0 END AS likely_test,CASE WHEN COALESCE(a.body,'') LIKE '%یادداشت تحریریه%' OR COALESCE(a.body,'') LIKE '%راستی‌آزمایی%' OR COALESCE(a.body,'') LIKE '%منبع پیشنهادی%' OR COALESCE(a.body,'') LIKE '%https://%' THEN 1 ELSE 0 END AS needs_body_review FROM articles a WHERE a.status IN ('published','corrected') ORDER BY a.published_at DESC"
 
           # Full public article text is exported for substantive editorial rewriting.
-          # The export is read-only and restricted to already-published articles.
           run_query published_content "SELECT a.id,a.title,a.slug,a.lead,a.body,a.status,a.desk_id,a.published_at,a.seo_title,a.meta_description,a.image_url,a.image_alt,a.image_credit,a.image_license,a.image_source_url FROM articles a WHERE a.status IN ('published','corrected') ORDER BY a.published_at DESC"
 
-          # Source associations are exported separately so the editor can verify each
-          # article's source without inventing missing URLs or citations.
           run_query published_sources "SELECT x.article_id,x.source_id,s.title AS source_title,s.source_type,s.url AS source_url,s.reliability_note,x.note AS article_source_note FROM article_sources x JOIN sources s ON s.id=x.source_id JOIN articles a ON a.id=x.article_id WHERE a.status IN ('published','corrected') ORDER BY x.article_id,s.title"
+
+          # Include approved-but-unpublished items so they can be reviewed and completed,
+          # without changing their status or publishing them.
+          run_query approved_details "SELECT a.id,a.title,a.slug,a.status,a.desk_id,a.created_at,a.updated_at,CASE WHEN COALESCE(a.image_url,'')='' THEN 0 ELSE 1 END AS has_image,CASE WHEN COALESCE(a.image_source_url,'')='' THEN 0 ELSE 1 END AS has_image_source,CASE WHEN COALESCE(a.image_license,'')='' THEN 0 ELSE 1 END AS has_image_license,LENGTH(COALESCE(a.body,'')) AS body_length FROM articles a WHERE a.status='approved' ORDER BY a.updated_at DESC"
+
+          run_query approved_content "SELECT a.id,a.title,a.slug,a.lead,a.body,a.status,a.desk_id,a.created_at,a.updated_at,a.seo_title,a.meta_description,a.image_url,a.image_alt,a.image_credit,a.image_license,a.image_source_url FROM articles a WHERE a.status='approved' ORDER BY a.updated_at DESC"
+
+          run_query approved_sources "SELECT x.article_id,x.source_id,s.title AS source_title,s.source_type,s.url AS source_url,s.reliability_note,x.note AS article_source_note FROM article_sources x JOIN sources s ON s.id=x.source_id JOIN articles a ON a.id=x.article_id WHERE a.status='approved' ORDER BY x.article_id,s.title"
 
           run_query duplicate_title_groups "SELECT lower(trim(title)) AS normalized_title,COUNT(*) AS total,GROUP_CONCAT(id,' | ') AS article_ids,GROUP_CONCAT(status,' | ') AS statuses FROM articles GROUP BY lower(trim(title)) HAVING COUNT(*)>1 ORDER BY total DESC,normalized_title"
 
-          run_query source_and_image_gaps "SELECT id,title,slug,status,CASE WHEN COALESCE(image_url,'')='' THEN 'missing' ELSE 'present' END AS image,CASE WHEN COALESCE(image_source_url,'')='' THEN 'missing' ELSE 'present' END AS image_source,CASE WHEN COALESCE(image_license,'')='' THEN 'missing' ELSE 'present' END AS image_license,CASE WHEN COALESCE(lead,'')='' THEN 1 ELSE 0 END AS missing_lead,CASE WHEN COALESCE(body,'')='' THEN 1 ELSE 0 END AS missing_body FROM articles WHERE status IN ('published','corrected') AND (COALESCE(image_url,'')='' OR COALESCE(image_source_url,'')='' OR COALESCE(image_license,'')='' OR COALESCE(lead,'')='' OR COALESCE(body,'')='') ORDER BY published_at DESC"
+          run_query source_and_image_gaps "SELECT id,title,slug,status,CASE WHEN COALESCE(image_url,'')='' THEN 'missing' ELSE 'present' END AS image,CASE WHEN COALESCE(image_source_url,'')='' THEN 'missing' ELSE 'present' END AS image_source,CASE WHEN COALESCE(image_license,'')='' THEN 'missing' ELSE 'present' END AS image_license,CASE WHEN COALESCE(lead,'')='' THEN 1 ELSE 0 END AS missing_lead,CASE WHEN COALESCE(body,'')='' THEN 1 ELSE 0 END AS missing_body FROM articles WHERE status IN ('published','corrected','approved') AND (COALESCE(image_url,'')='' OR COALESCE(image_source_url,'')='' OR COALESCE(image_license,'')='' OR COALESCE(lead,'')='' OR COALESCE(body,'')='') ORDER BY status,published_at DESC"
 
           cat > editorial-audit/README.md <<'EOF'
           # گزارش ممیزی زنده تحریریه فصل سوم
 
-          این گزارش مستقیماً از D1 محیط عملیاتی تهیه شده است.
+          این گزارش مستقیماً از D1 محیط عملیاتی تهیه می‌شود.
           تمام پرس‌وجوها فقط SELECT هستند؛ هیچ INSERT، UPDATE یا DELETE اجرا نمی‌شود.
-          فایل published_content.json شامل متن کامل خبرهای منتشرشده برای بازنویسی تحریریه است.
-          فایل published_sources.json شامل منابع پیوندخورده به هر خبر است.
+          فایل‌های published_* متن کامل خبرهای منتشرشده و منابع آن‌ها را در بر می‌گیرند.
+          فایل‌های approved_* متن کامل مطالب تأییدشده اما منتشرنشده و منابع آن‌ها را در بر می‌گیرند.
+          اجرای این گردش‌کار هیچ مطلبی را تغییر نمی‌دهد یا منتشر نمی‌کند.
           EOF
           printf '\nزمان تولید (UTC): %s\n' "$(date -u +%FT%TZ)" >> editorial-audit/README.md
 
