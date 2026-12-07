@@ -95,7 +95,7 @@ async function scoreRadarItems(env) {
 async function sendTelegramAlerts(env) {
  if(!env.TELEGRAM_BOT_TOKEN) return {enabled:false,sent:0};
  const threshold=Math.max(0,Math.min(100,Number(env.TELEGRAM_MIN_SCORE)||65));
- const pending=await env.DB.prepare("SELECT i.id,i.title,i.ai_score,i.ai_summary,i.ai_reason,i.item_url,s.desk_id,d.title desk_title,ch.chat_id FROM radar_items i JOIN radar_sources s ON s.id=i.source_id JOIN desks d ON d.id=s.desk_id JOIN desk_telegram_channels ch ON ch.desk_id=d.id AND ch.is_active=1 WHERE i.status='new' AND i.ai_score>=? AND i.telegram_sent_at IS NULL ORDER BY i.ai_score DESC,i.discovered_at DESC LIMIT 10").bind(threshold).all();
+ const pending=await env.DB.prepare("SELECT i.id,i.title,i.ai_score,i.ai_summary,i.ai_reason,i.item_url,s.desk_id,d.title desk_title,ch.chat_id FROM radar_items i JOIN radar_sources s ON s.id=i.source_id JOIN desks d ON d.id=s.desk_id JOIN desk_telegram_channels ch ON ch.desk_id=d.id AND ch.is_active=1 WHERE i.status='new' AND i.ai_score>=? AND i.telegram_sent_at IS NULL AND NOT EXISTS (SELECT 1 FROM editorial_review_queue q WHERE q.radar_item_id=i.id AND q.status IN ('manager_review','blocked')) ORDER BY i.ai_score DESC,i.discovered_at DESC LIMIT 10").bind(threshold).all();
  let sent=0,errors=0;
  for(const item of pending.results||[]){
   try{
@@ -175,7 +175,7 @@ export async function runRadar(env){
 export async function sendTelegramDigest(env) {
  if(!env.TELEGRAM_BOT_TOKEN)return {enabled:false,sent:0};
  const since=new Date(Date.now()-6*60*60*1000).toISOString();
- const r=await env.DB.prepare("SELECT i.id,i.title,i.ai_score,i.ai_summary,i.item_url,d.id desk_id,d.title desk_title,ch.chat_id FROM radar_items i JOIN radar_sources s ON s.id=i.source_id JOIN desks d ON d.id=s.desk_id JOIN desk_telegram_channels ch ON ch.desk_id=d.id AND ch.is_active=1 WHERE i.status!='dismissed' AND i.ai_score IS NOT NULL AND i.discovered_at>=? AND i.telegram_digest_sent_at IS NULL ORDER BY d.title,i.ai_score DESC,i.discovered_at DESC LIMIT 120").bind(since).all();
+ const r=await env.DB.prepare("SELECT i.id,i.title,i.ai_score,i.ai_summary,i.item_url,d.id desk_id,d.title desk_title,ch.chat_id FROM radar_items i JOIN radar_sources s ON s.id=i.source_id JOIN desks d ON d.id=s.desk_id JOIN desk_telegram_channels ch ON ch.desk_id=d.id AND ch.is_active=1 WHERE i.status!='dismissed' AND i.ai_score IS NOT NULL AND i.discovered_at>=? AND i.telegram_digest_sent_at IS NULL AND NOT EXISTS (SELECT 1 FROM editorial_review_queue q WHERE q.radar_item_id=i.id AND q.status IN ('manager_review','blocked')) ORDER BY d.title,i.ai_score DESC,i.discovered_at DESC LIMIT 120").bind(since).all();
  const grouped=new Map();
  for(const item of r.results||[]){const key=item.desk_id+":"+item.chat_id;if(!grouped.has(key))grouped.set(key,[]);if(grouped.get(key).length<7)grouped.get(key).push(item)}
  let sent=0,errors=0;
