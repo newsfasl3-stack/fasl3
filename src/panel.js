@@ -439,11 +439,11 @@ function analyticsView(box){
   api("/api/analytics/summary?days="+encodeURIComponent(range.value)).then(function(d){
    wrap.textContent="";
    var t=d.totals||{},c=d.content||{};
-   var metrics=[["بازدید صفحات",t.views],["بازدیدکنندگان یکتا",t.visitors],["نشست‌های بازدید",t.sessions],["کشورهای ثبت‌شده",t.countries],["بازدید صفحات خبر",t.article_views],["خبرهای منتشرشده",c.published]];
+   var metrics=[["بازدید صفحات",t.views],["بازدیدکنندگان یکتا",t.visitors],["نشست‌های تقریبی روزانه",t.sessions],["کشورهای ثبت‌شده",t.countries],["بازدید صفحات خبر",t.article_views],["خبرهای منتشرشده",c.published]];
    var grid=h("div",{style:"display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:10px"});
    metrics.forEach(function(x){grid.appendChild(h("div",{class:"card",style:"margin:0"},[h("span",{class:"mut"},[x[0]]),h("strong",{style:"font-size:25px"},[fa(x[1]||0)])]))});
    wrap.appendChild(grid);
-   wrap.appendChild(h("p",{class:"mut"},["آمار بازدیدکننده از زمان فعال‌شدن سامانه ثبت می‌شود. نشانی IP ذخیره نمی‌شود؛ کشور از داده جغرافیایی Cloudflare و به‌صورت تجمیعی گزارش می‌شود. بازدیدهای رباتی که جاوااسکریپت اجرا نمی‌کنند در آمار بازدیدکننده محاسبه نمی‌شوند."]));
+   wrap.appendChild(h("p",{class:"mut"},["آمار از زمان فعال‌شدن سامانه ثبت می‌شود. IP خام ذخیره نمی‌شود؛ شناسه بازدیدکننده با هش یک‌طرفه از IP و مشخصات کلی مرورگر ساخته می‌شود. کشور فقط به‌صورت تجمیعی ثبت می‌شود و داده رویدادها پس از ۹۰ روز پاک می‌شوند. شمار بازدیدکننده یکتا تقریبی است و ممکن است به‌دلیل اینترنت اشتراکی یا تغییر IP دقیق نباشد."]));
    var daily=h("div",{class:"card"},[h("strong",{},["روند روزانه بازدید"])]),max=Math.max(1,...(d.daily||[]).map(x=>Number(x.views||0)));
    (d.daily||[]).forEach(function(x){var pct=Math.max(2,Math.round(Number(x.views||0)/max*100));daily.appendChild(h("div",{style:"display:grid;grid-template-columns:78px 1fr 54px;gap:8px;align-items:center"},[h("span",{class:"mut"},[x.event_date]),h("div",{style:"height:10px;background:var(--surface2);border-radius:8px;overflow:hidden"},[h("div",{style:"height:100%;width:"+pct+"%;background:var(--accent);border-radius:8px"})]),h("strong",{},[fa(x.views)])]))});
    wrap.appendChild(daily);
