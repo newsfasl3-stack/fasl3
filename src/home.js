@@ -76,6 +76,7 @@ const page = (title, description, body, canonical, jsonLd = null, breaking = {},
 <meta property="og:url" content="${escUrl(canonical)}">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#102f45">
+<link rel="icon" type="image/png" href="/favicon.ico">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
@@ -108,6 +109,7 @@ footer{margin-top:20px;background:#102f45;color:#d5e0e9;padding:30px 0 18px;font
 .masthead .brandname small{font-size:13px;color:#e4d4b2;margin-top:3px}
 .masthead .masthead-note{display:block;max-width:none;text-align:center;color:#c5d3df;font-size:12px}
 .masthead .brandmark{position:absolute;left:50%;bottom:0;transform:translate(-50%,50%);width:58px;height:58px;border:3px solid var(--gold);background:#173f56;color:#f1d59c;border-radius:50%;display:grid;place-items:center;font-size:26px;font-weight:900;box-shadow:0 0 0 5px var(--deep),0 5px 16px rgba(0,0,0,.18);z-index:5}
+.masthead img.brandmark{object-fit:cover;background:transparent}
 .masthead-side{position:absolute;top:50%;transform:translateY(-50%);width:58px;display:flex;flex-direction:column;align-items:center;gap:5px;color:#e4cfaa}
 .masthead-side small{font-size:10px;color:#c5d3df}
 .masthead-flag{right:7%;gap:3px}
@@ -129,7 +131,7 @@ ${ld}
 </head>
 <body>
 <div class="utility"><div class="wrap"><span>رسانه‌ای برای حقوق ملت و جامعه</span><span>فصل سوم قانون اساسی؛ حقوق ملت <a href="/desk/rights">بیشتر بخوانید</a></span></div></div>
-<header class="masthead"><div class="wrap masthead-inner"><div class="masthead-side masthead-flag" aria-hidden="true"><span class="flag-stripe"></span><span class="flag-stripe"></span><span class="flag-stripe"></span><small>ایران</small></div><div class="masthead-center"><div class="masthead-overline">پایگاه خبری وابسته به اتحادیه سراسری کانون‌های وکلای دادگستری ایران</div><a class="brand" href="/" aria-label="فصل سوم، صفحه اصلی"><span class="brandname">فصل سوم<small>فصل سوم قانون اساسی؛ حقوق ملت</small></span></a><div class="masthead-note">خبر، گزارش و تحلیل مستند درباره حقوق ملت و مسائل جامعه</div></div><div class="masthead-side masthead-justice" aria-hidden="true"><span>⚖</span><small>عدالت</small></div><span class="brandmark" aria-hidden="true">۳</span></div></header>
+<header class="masthead"><div class="wrap masthead-inner"><div class="masthead-side masthead-flag" aria-hidden="true"><span class="flag-stripe"></span><span class="flag-stripe"></span><span class="flag-stripe"></span><small>ایران</small></div><div class="masthead-center"><div class="masthead-overline">پایگاه خبری وابسته به اتحادیه سراسری کانون‌های وکلای دادگستری ایران</div><a class="brand" href="/" aria-label="فصل سوم، صفحه اصلی"><span class="brandname">فصل سوم<small>فصل سوم قانون اساسی؛ حقوق ملت</small></span></a><div class="masthead-note">خبر، گزارش و تحلیل مستند درباره حقوق ملت و مسائل جامعه</div></div><div class="masthead-side masthead-justice" aria-hidden="true"><span>⚖</span><small>عدالت</small></div><img class="brandmark" src="/logo.png" alt="لوگوی پایگاه خبری فصل سوم" width="58" height="58"></div></header>
 <nav class="navbar nav" aria-label="دپارتمان‌های خبری"><div class="wrap nav-inner"><a href="/desk/rights">حقوق شهروندی</a><a href="/desk/society">حقوق و جامعه</a><a href="/desk/education-public">آموزش حقوقی</a><a href="/desk/economy">حقوق کسب‌وکار و اقتصاد</a><a href="/desk/multimedia">چندرسانه‌ای</a><a href="/desk/world">بین‌الملل</a><form class="site-search" action="/" method="get" role="search"><input name="q" type="search" placeholder="جست‌وجو در خبرها" aria-label="جست‌وجو در خبرها"><button type="submit">جست‌وجو</button></form></div></nav>
 <div class="breaking"><div class="wrap breaking-inner"><span class="breaking-label">${esc(breaking.label || "آخرین خبرها")}</span><span class="breaking-text">${esc(breaking.text || "حقوق ملت، قانون اساسی، عدالت و مسائل روز جامعه؛ با تکیه بر سند، روایت و راستی‌آزمایی")}</span></div></div>
 ${featuredSlides}
