@@ -5,14 +5,14 @@ export const PANEL_HTML = String.raw`<!doctype html>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>پنل تحریریه فصل سوم</title>
 <style>
-:root{color-scheme:light;--bg:#f3f5f7;--surface:#fff;--surface2:#f8fafb;--ink:#17232d;--mut:#71808b;--line:#e4e9ed;--accent:#176b52;--accent-soft:#e8f3ee;--accent-ink:#fff;--danger:#b42318;--shadow:0 8px 28px rgba(22,39,51,.055);--radius:16px}
+:root{color-scheme:light;--bg:#eef2f8;--surface:#fff;--surface2:#f6f8fc;--ink:#17263d;--mut:#6d7d94;--line:#e0e6ef;--accent:#244c7a;--accent-soft:#eaf0f8;--accent-ink:#fff;--danger:#b42318;--shadow:0 8px 28px rgba(22,39,51,.055);--radius:16px}
 :root[data-theme="navy"]{--bg:#eef2f8;--surface:#fff;--surface2:#f6f8fc;--ink:#17263d;--mut:#6d7d94;--line:#e0e6ef;--accent:#244c7a;--accent-soft:#eaf0f8;--accent-ink:#fff}
 :root[data-theme="graphite"]{--bg:#eff0f1;--surface:#fff;--surface2:#f7f7f8;--ink:#252a30;--mut:#737980;--line:#e2e4e7;--accent:#454d57;--accent-soft:#eceef0;--accent-ink:#fff}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.85 system-ui,"Segoe UI",Tahoma,sans-serif}button,input,select,textarea{font:inherit}
 #app{min-height:100vh;max-width:1600px;margin:0 auto;padding:0 26px 36px}
 header{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:20px 0;margin-bottom:22px;border-bottom:1px solid var(--line)}
 header h1{font-size:20px;line-height:1.4;margin:0;font-weight:800}.mut,.meta{color:var(--mut);font-size:12px}.meta{display:flex;flex-wrap:wrap;gap:8px 14px}
-.brand{display:flex;align-items:center;gap:12px}.brand-mark{width:42px;height:42px;border-radius:14px;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;font-size:19px;font-weight:900}.header-actions{display:flex;align-items:center;gap:10px}.user-chip{display:flex;align-items:center;gap:8px;background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:6px 12px;color:var(--mut)}.user-dot{width:8px;height:8px;border-radius:50%;background:#21a179}
+.brand{display:flex;align-items:center;gap:12px}.brand-mark{width:42px;height:42px;border-radius:14px;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;font-size:19px;font-weight:900}.header-actions{display:flex;align-items:center;gap:10px}.user-chip{display:flex;align-items:center;gap:8px;background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:6px 12px;color:var(--mut)}.user-dot{width:8px;height:8px;border-radius:50%;background:#244c7a}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:17px;margin-bottom:13px;display:flex;flex-direction:column;gap:10px;box-shadow:var(--shadow)}.card p{margin:0}.row{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}.bar{display:flex;gap:9px;flex-wrap:wrap;margin-bottom:16px;align-items:center}
 .btn{background:var(--accent);color:var(--accent-ink);border:1px solid var(--accent);border-radius:10px;padding:9px 16px;font-weight:650;cursor:pointer}.btn:hover{filter:brightness(.96)}.btn:disabled{opacity:.55;cursor:wait}.btn.ghost{background:var(--surface);color:var(--accent);border:1px solid var(--line)}
 input,select,textarea{font:inherit;color:var(--ink);background:var(--surface2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;width:100%;outline:none;min-height:42px}input[type="checkbox"]{appearance:auto;-webkit-appearance:checkbox;width:20px;min-width:20px;height:20px;min-height:20px;padding:0;margin:0;flex:0 0 20px;accent-color:var(--accent);cursor:pointer}label.row{justify-content:flex-start;align-items:center;gap:9px;cursor:pointer}input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}textarea{resize:vertical}.bar select{width:auto;flex:1;min-width:145px}.f{display:flex;flex-direction:column;gap:5px}.f span{font-size:12px;color:var(--mut);font-weight:650}.chk{display:flex;flex-wrap:wrap;gap:8px 16px}.chk label{display:flex;align-items:center;gap:6px}.chk input{width:auto;min-height:0}
@@ -507,7 +507,7 @@ function appView(){
   h("div",{class:"sidebar-label"},["فضای کاری"]),
   h("nav",{},tabs.map(function(t){return h("button",{class:S.tab===t[0]?"on":"",type:"button",onclick:function(){S.tab=t[0];render()}},[t[1]])})),
   h("div",{class:"sidebar-label"},["پوسته پنل"]),
-  h("select",{"aria-label":"انتخاب پوسته",onchange:function(e){document.documentElement.setAttribute("data-theme",e.target.value);mem("theme",e.target.value)}},[h("option",{value:"green"},["سبز"]),h("option",{value:"navy"},["سرمه‌ای"]),h("option",{value:"graphite"},["مدادی"])])
+  h("select",{"aria-label":"انتخاب پوسته",onchange:function(e){document.documentElement.setAttribute("data-theme",e.target.value);mem("theme",e.target.value)}},[h("option",{value:"navy"},["سرمه‌ای"]),h("option",{value:"graphite"},["مدادی"])])
  ]);
  root.appendChild(h("header",{},[
   h("div",{class:"brand"},[h("div",{class:"brand-mark"},["ف"]),h("div",{},[h("h1",{},["فصل سوم"]),h("span",{class:"mut"},["سامانه مدیریت و سردبیری رسانه"])])]),
@@ -516,7 +516,7 @@ function appView(){
  root.appendChild(h("div",{class:"workspace"},[sidebar,h("section",{},[
   h("div",{class:"content-head"},[h("div",{},[h("h2",{},[titleMap[S.tab]||"پنل تحریریه"]),h("p",{},["مدیریت جریان خبر، محتوا و عملکرد تحریریه"])])]),main
  ])]));
- var theme=mem("theme")||"green";document.documentElement.setAttribute("data-theme",theme);
+ var theme=mem("theme");if(theme!=="navy"&&theme!=="graphite")theme="navy";document.documentElement.setAttribute("data-theme",theme);
  var themeSelect=sidebar.querySelector("select");if(themeSelect)themeSelect.value=theme;
  loadDesks().then(function(){if(S.tab==="dashboard")dashboardView(main);else if(S.tab==="ideas")ideasView(main);else if(S.tab==="radar")radarView(main);else if(S.tab==="articles")articlesView(main);else if(S.tab==="factcheck")factCheckView(main);else if(S.tab==="finalapproval")finalApprovalView(main);else if(S.tab==="telegram")telegramView(main);else if(S.tab==="assignments")assignmentsView(main);else if(S.tab==="sources")sourcesView(main);else if(S.tab==="desks")desksView(main);else if(S.tab==="account")accountView(main);else if(S.tab==="organization")organizationView(main);else usersView(main)}).catch(fail)
 }
