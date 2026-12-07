@@ -130,7 +130,7 @@ function cors(req) {
   const origin = req.headers.get("Origin") || "";
   const allowed = new Set(["https://dlf.ir", "https://www.dlf.ir"]);
   const headers = {
-    "access-control-allow-methods": "GET,POST,PATCH,OPTIONS",
+    "access-control-allow-methods": "GET,POST,PUT,PATCH,OPTIONS",
     "access-control-allow-headers": "Authorization,Content-Type,X-Bootstrap-Token",
     "access-control-max-age": "86400",
     "vary": "Origin"
@@ -430,6 +430,26 @@ async function api(req, env) {
     return json({ok:true,status});
   }
 
+  if (path === "/api/featured" && method === "GET") {
+    const rows = await env.DB.prepare("SELECT a.id,a.title,a.slug,a.lead,a.image_url,a.image_alt,a.published_at,d.title desk_title,f.position FROM featured_articles f JOIN articles a ON a.id=f.article_id LEFT JOIN desks d ON d.id=a.desk_id WHERE a.status='published' ORDER BY f.position LIMIT 5").all();
+    return json({articles:rows.results||[]});
+  }
+  if (path === "/api/featured" && method === "PUT") {
+    if (!hasRole(actor,["admin","chief_editor"])) return json({error:"فقط مدیر یا سردبیر ارشد می‌تواند خبرهای ویژه را انتخاب کند."},403);
+    const b = await bodyOf(req), ids = Array.isArray(b.ids) ? [...new Set(b.ids.map(v=>text(v,80)).filter(Boolean))] : [];
+    if (ids.length > 5) return json({error:"حداکثر پنج خبر ویژه قابل انتخاب است."},400);
+    if (ids.length) {
+      const marks=ids.map(()=>"?").join(",");
+      const rows=await env.DB.prepare("SELECT id,image_url FROM articles WHERE status='published' AND id IN ("+marks+")").bind(...ids).all();
+      if ((rows.results||[]).length!==ids.length) return json({error:"همه خبرهای انتخاب‌شده باید منتشرشده باشند."},400);
+      if ((rows.results||[]).some(a=>!a.image_url)) return json({error:"برای نمایش در اسلایدر، هر پنج خبر باید تصویر داشته باشند."},400);
+    }
+    const statements=[env.DB.prepare("DELETE FROM featured_articles")];
+    ids.forEach((articleId,position)=>statements.push(env.DB.prepare("INSERT INTO featured_articles (article_id,position,selected_by,updated_at) VALUES (?,?,?,?)").bind(articleId,position+1,actor.id,stamp())));
+    await env.DB.batch(statements);
+    await audit(env.DB,actor.id,"featured_news_updated","featured_news",null,{count:ids.length});
+    return json({ok:true,count:ids.length});
+  }
   if (path === "/api/articles" && method === "GET") {
     const limit = Math.min(Math.max(Number(url.searchParams.get("limit") || 50),1),100);
     const offset = Math.max(0, Math.min(Number(url.searchParams.get("offset") || 0),100000));
