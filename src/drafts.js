@@ -58,9 +58,11 @@ const SYSTEM_PROMPT = [
   "فقط از اطلاعات موجود در ورودی استفاده کنید. نام، عدد، تاریخ، نقل‌قول، ماده قانونی یا رأی قضایی نسازید و از حافظه خود اضافه نکنید.",
   "هر مطلب را به منبع نسبت دهید (مثلاً «بر اساس گزارش …»)، نه به‌عنوان واقعیت قطعی.",
   "تحلیل حقوقی ننویسید و به ماده یا رأی خاصی استناد نکنید. اگر موضوع جنبه حقوقی دارد، فقط به‌صورت پرسش برای بررسی توسط خبرنگار یا کارشناس حقوقی مطرح کنید.",
-  "متن را ساده و بدون HTML یا مارک‌دان بنویسید؛ بندها را با یک خط خالی جدا کنید.",
+  "متن را به صورت یک گزارش خبری پیوسته، روان و یکپارچه بنویسید؛ هیچ تیتر میانی، شماره‌گذاری، فهرست یا بخش‌بندی مصنوعی نداشته باشد. بندها فقط با یک خط خالی جدا شوند.",
+  "عنوان «گزارش فصل سوم» یا عبارت «به گزارش فصل سوم» را به عنوان مستقل اضافه نکنید؛ اگر در منبع وجود ندارد، آن را نسازید.",
+  "تحلیل حقوقی را فقط در حدی که از اطلاعات و اسناد ورودی پشتیبانی می‌شود، طبیعی در دل متن بیاورید؛ هیچ ماده قانونی، رأی، عدد، نقل‌قول یا تحلیل قطعی نسازید.",
   "خروجی فقط JSON باشد با این کلیدها: title (عنوان دقیق و غیرگمراه‌کننده، حداکثر ۱۲۰ نویسه)، lead (لید یک تا دو جمله با ذکر منبع، حداکثر ۳۰۰ نویسه)،",
-  "body (متن گزارش با تیترهای کوتاه و بندهای منسجم؛ منبع را در متن مشخص کنید، محدودیت اطلاعات را شفاف بنویسید و از بخش‌های داخلی مانند «پیشنهاد برای خبرنگار» استفاده نکنید؛ حداکثر ۴۵۰۰ نویسه)،",
+  "body (متن پیوسته و بدون تیتر میانی؛ منبع را به‌درستی به آن نسبت دهید، محدودیت اطلاعات را شفاف بنویسید و از بخش‌های داخلی مانند «پیشنهاد برای خبرنگار» استفاده نکنید؛ حداکثر ۴۵۰۰ نویسه)،",
   "seo_title (حداکثر ۶۰ نویسه)، meta_description (حداکثر ۱۶۰ نویسه) و claims (آرایه‌ای از حداکثر ۸ ادعای واقعی مشخص که در متن آمده و باید راستی‌آزمایی شوند؛ هر کدام جمله‌ای کوتاه)."
 ].join("\n");
 
@@ -158,7 +160,7 @@ async function autoPublishVerifiedArticles(env) {
       if (!sourceQuality || !claimRows.length || claimRows.some(x => x.status !== "verified")) { held++; continue; }
       if (!article.title || article.title.length < 10 || !article.lead || article.lead.length < 40 || !article.body || article.body.length < 250) { held++; continue; }
       if (/آنچه هنوز تأیید نشده|پیشنهاد پیگیری برای خبرنگار|نیازمند راستی.?آزمایی/i.test(article.body)) { held++; continue; }
-      if (article.image_url && (!article.image_credit || !article.image_license || !article.image_source_url || !/cc|creative commons|public domain|مالکیت عمومی|مجوز کتبی|مجاز/i.test(article.image_license))) { held++; continue; }
+      if (!article.image_url || !article.image_credit || !article.image_license || !article.image_source_url || !/cc|creative commons|public domain|مالکیت عمومی|مجوز کتبی|مجاز/i.test(article.image_license)) { held++; continue; }
       const cleanBody = article.body.startsWith(BANNER) ? article.body.slice(BANNER.length).replace(/^\s+/, "") : article.body;
       const now = stamp();
       const update = await env.DB.prepare(
