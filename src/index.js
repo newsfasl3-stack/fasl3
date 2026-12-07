@@ -596,6 +596,23 @@ async function api(req, env) {
     return json({ ok: true, source: { id,title,source_type:type,url:sourceUrl || null,reliability_note:note || null } }, 201);
   }
 
+  const sourceMatch = path.startsWith("/api/sources/") ? path.slice("/api/sources/".length) : "";
+  if (sourceMatch && !sourceMatch.includes("/") && method === "PATCH") {
+    if (!hasRole(actor, ["admin","media_manager","chief_editor","fact_checker"])) return json({error:"ویرایش ارزیابی اعتبار منبع فقط در اختیار راستی‌آزما یا مدیر تحریریه است."},403);
+    const sourceId = decodeURIComponent(sourceMatch);
+    const oldSource = await env.DB.prepare("SELECT id,title,url,reliability_note FROM sources WHERE id=?").bind(sourceId).first();
+    if (!oldSource) return json({error:"منبع پیدا نشد."},404);
+    const b = await bodyOf(req);
+    const title = b.title === undefined ? oldSource.title : text(b.title,240);
+    const sourceUrl = b.url === undefined ? oldSource.url : text(b.url,1000);
+    const note = b.reliability_note === undefined ? oldSource.reliability_note : text(b.reliability_note,1000);
+    if (!title || !sourceUrl || !sourceUrl.startsWith("https://")) return json({error:"عنوان و نشانی HTTPS منبع الزامی است."},400);
+    await env.DB.prepare("UPDATE sources SET title=?,url=?,reliability_note=? WHERE id=?").bind(title,sourceUrl,note || null,sourceId).run();
+    await env.DB.prepare("UPDATE article_claims SET status='unverified',assessment=NULL,checked_by=NULL,checked_at=NULL,updated_at=? WHERE article_id IN (SELECT article_id FROM article_sources WHERE source_id=?)").bind(stamp(),sourceId).run();
+    await audit(env.DB,actor.id,"source_verification_updated","source",sourceId,{url:sourceUrl});
+    return json({ok:true,id:sourceId,reliability_note:note || null});
+  }
+
   if (path === "/api/assignments" && method === "GET") {
     const limit = Math.min(Math.max(Number(url.searchParams.get("limit") || 50), 1), 100);
     const canSeeAll = hasRole(actor, ["admin","media_manager","chief_editor","desk_editor"]);

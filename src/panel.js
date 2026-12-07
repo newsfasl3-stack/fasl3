@@ -242,7 +242,21 @@ function finalApprovalView(box){
   api("/api/articles/"+encodeURIComponent(a.id)+"/sources").then(function(d){
    var refs=d.sources||[],section=h("div",{class:"card"},[h("strong",{},["منابع ثبت‌شده"])]);
    if(!refs.length)section.appendChild(h("p",{class:"mut"},["برای این مطلب منبعی پیوند نشده است."]));
-   refs.forEach(function(x){section.appendChild(h("div",{},[h("strong",{},[x.title]),x.source_type?h("span",{class:"tag"},[x.source_type]):null,x.url?h("a",{href:x.url,target:"_blank",rel:"noopener"},["مشاهده منبع"]):null,x.reliability_note?h("p",{class:"mut"},["ارزیابی اعتبار: "+x.reliability_note]):null,x.note?h("p",{class:"mut"},["یادداشت پیوند: "+x.note]):null]))});
+   refs.forEach(function(x){
+    var sourceCard=h("div",{class:"card"},[h("strong",{},[x.title]),x.source_type?h("span",{class:"tag"},[x.source_type]):null,x.url?h("a",{href:x.url,target:"_blank",rel:"noopener"},["مشاهده منبع"]):null,x.reliability_note?h("p",{class:"mut"},["ارزیابی اعتبار: "+x.reliability_note]):h("p",{class:"mut"},["ارزیابی اعتبار ثبت نشده است."])]);
+    if(has(["admin","media_manager","chief_editor","fact_checker"])){
+     var edit=h("button",{class:"btn ghost",type:"button"},["ثبت/اصلاح ارزیابی اعتبار"]);
+     edit.addEventListener("click",function(){
+      var note=prompt("ارزیابی مستند اعتبار منبع را بنویسید؛ مالک منبع، سابقه انتشار، اصالت و محدودیت‌های آن را ذکر کنید:",x.reliability_note||"");
+      if(note===null)return;
+      var url=prompt("نشانی HTTPS منبع را بررسی و در صورت نیاز اصلاح کنید:",x.url||"");
+      if(url===null)return;
+      api("/api/sources/"+encodeURIComponent(x.id),"PATCH",{reliability_note:note,url:url}).then(function(){toast("ارزیابی منبع ثبت شد؛ تأییدهای قبلی ادعاها باطل شدند.");load()}).catch(fail);
+     });
+     sourceCard.appendChild(edit);
+    }
+    section.appendChild(sourceCard);
+   });
    card.insertBefore(section,card.lastChild);
   }).catch(function(){});
   api("/api/articles/"+encodeURIComponent(a.id)+"/claims").then(function(d){
