@@ -631,7 +631,7 @@ async function api(req, env) {
         }
       }
     }
-    if (status==="published" && old.status!=="approved") return json({error:"فقط مطلبی که از مرحله بررسی دپارتمان عبور کرده و آماده تأیید نهایی است منتشر می‌شود."},409);
+    if (status==="published" && old.status!=="published" && old.status!=="approved") return json({error:"فقط مطلبی که از مرحله بررسی دپارتمان عبور کرده و آماده تأیید نهایی است منتشر می‌شود."},409);
     if (status==="published" && (!body.trim() || !lead.trim())) return json({error:"برای انتشار، متن و لید مطلب باید تکمیل باشد."},400);
     if (status==="published") {
           const sourceCount=await env.DB.prepare("SELECT COUNT(*) n FROM article_sources WHERE article_id=?").bind(id).first();
