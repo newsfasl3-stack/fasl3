@@ -329,12 +329,14 @@ async function api(req, env) {
   if (path === "/api/dashboard/summary" && method === "GET") {
     const ids=actor.departmentDeskIds||[],global=hasRole(actor,["admin","media_manager","chief_editor","desk_editor"]);
     if(ids.length&&!global){const q=ids.map(()=>"?").join(",");
+      const aiMap={"rights":"citizenship","society":"society","education-public":"education","economy":"business","multimedia":"multimedia","world":"international"},aiCodes=(actor.departmentDeskCodes||[]).map(x=>aiMap[x]).filter(Boolean),aiMarks=aiCodes.map(()=>"?").join(",");
+      const radarSql="SELECT COUNT(*) count FROM radar_items i JOIN radar_sources s ON s.id=i.source_id WHERE i.status IN ('new','promoted') AND (s.desk_id IN ("+q+")"+(aiMarks?" OR i.ai_desk_code IN ("+aiMarks+")":"")+")";
       const [p,d,r,i,ra,a,by]=await Promise.all([
         env.DB.prepare("SELECT COUNT(*) count FROM articles WHERE status IN ('published','corrected') AND desk_id IN ("+q+")").bind(...ids).first(),
         env.DB.prepare("SELECT COUNT(*) count FROM articles WHERE status='draft' AND desk_id IN ("+q+")").bind(...ids).first(),
         env.DB.prepare("SELECT COUNT(*) count FROM articles WHERE status IN ('fact_check','editing','seo_review','approved') AND desk_id IN ("+q+")").bind(...ids).first(),
         env.DB.prepare("SELECT COUNT(*) count FROM story_ideas WHERE status IN ('new','reviewing','approved','assigned') AND desk_id IN ("+q+")").bind(...ids).first(),
-        env.DB.prepare("SELECT COUNT(*) count FROM radar_items i JOIN radar_sources s ON s.id=i.source_id WHERE i.status IN ('new','promoted') AND s.desk_id IN ("+q+")").bind(...ids).first(),
+        env.DB.prepare(radarSql).bind(...ids,...aiCodes).first(),
         env.DB.prepare("SELECT COUNT(*) count FROM assignments WHERE desk_id IN ("+q+") AND status IN ('assigned','accepted','in_progress','submitted','revision_requested')").bind(...ids).first(),
         env.DB.prepare("SELECT d.id,d.title,COUNT(a.id) article_count FROM desks d LEFT JOIN articles a ON a.desk_id=d.id WHERE d.is_active=1 AND d.id IN ("+q+") GROUP BY d.id,d.title").bind(...ids).all()
       ]);
