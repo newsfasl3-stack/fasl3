@@ -50,15 +50,6 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: bd1a9a9505cf4cdf812a8d6b505d329b
         run: npx --yes wrangler@4 d1 migrations apply fasl3-db --remote
 
-      - name: Ensure private image bucket exists
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: bd1a9a9505cf4cdf812a8d6b505d329b
-        run: |
-          npx --yes wrangler@4 r2 bucket create fasl3-images || {
-            npx --yes wrangler@4 r2 bucket list | grep -q "fasl3-images" || exit 1
-          }
-
       - name: Deploy Worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
