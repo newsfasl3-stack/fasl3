@@ -176,7 +176,7 @@ export async function renderArticle(request, env, slug) {
   const lead = normalizeLead(article.lead, article.body);
   const bodySourceText = String(article.body || "");
   const sourceMeta = bodySourceText.match(/منبع اصلی\s*[:：]\s*([^<\n]{2,180})/i);
-  const sourceParagraph = (bodySourceText.match(/<p\b[^>]*>((?:(?!<\/p>)[\s\S])*(?:https:\/\/)[^<]*<\/p>/i) || [,""])[1];
+  const sourceParagraph = (bodySourceText.match(/<p\b[^>]*>((?:(?!<\/p>)[\s\S])*?https:\/\/[^<]+)<\/p>/i) || [,""])[1];
   const sourceUrl = (sourceParagraph.match(/https:\/\/[^\s<"']+/i) || bodySourceText.match(/نشانی منبع\s*[:：]\s*(https:\/\/[^\s<]+)/i) || [,""])[1];
   if (!articleSources.length && sourceUrl) {
     const sourceText = sourceParagraph.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
