@@ -575,6 +575,23 @@ export async function radarFetch(request,env){
   const b=await request.json(),active=b.is_active===true||b.is_active===1?1:(b.is_active===false||b.is_active===0?0:-1);if(active<0)return json({error:"وضعیت معتبر نیست."},400);
   await env.DB.prepare("UPDATE radar_sources SET is_active=?,updated_at=? WHERE id=?").bind(active,stamp(),id).run();return json({ok:true});
  }
+ if(path==="/api/radar/diagnostics"&&method==="GET"){
+  if(!actor.roles.includes("admin"))return json({error:"فقط مدیر کل می‌تواند گزارش فنی رادار را ببیند."},403);
+  try{
+   const valid="'citizenship','society','education','business','multimedia','international'";
+   const [status,desks,stalled,queue,samples,sources]=await Promise.all([
+    env.DB.prepare("SELECT status,COUNT(*) AS count FROM radar_items GROUP BY status ORDER BY count DESC").all(),
+    env.DB.prepare("SELECT COALESCE(NULLIF(i.ai_desk_code,''),'بدون دسته‌بندی') AS ai_desk_code,COALESCE(NULLIF(s.desk_id,''),'بدون میز منبع') AS source_desk_id,COALESCE(NULLIF(d.code,''),'نامشخص') AS source_desk_code,COUNT(*) AS count FROM radar_items i LEFT JOIN radar_sources s ON s.id=i.source_id LEFT JOIN desks d ON d.id=s.desk_id WHERE i.status IN ('new','promoted') GROUP BY 1,2,3 ORDER BY count DESC LIMIT 40").all(),
+    env.DB.prepare("SELECT COUNT(*) AS count FROM radar_items WHERE status IN ('new','promoted') AND ai_scored_at IS NOT NULL AND (ai_desk_code IS NULL OR ai_desk_code NOT IN ("+valid+"))").first(),
+    env.DB.prepare("SELECT status,classification,COUNT(*) AS count FROM editorial_review_queue GROUP BY status,classification ORDER BY count DESC").all(),
+    env.DB.prepare("SELECT i.id,i.title,i.status,i.source_id,i.ai_desk_code,i.ai_score,i.ai_scored_at,i.ai_geography,i.ai_model,s.title AS source_title,s.desk_id AS source_desk_id,d.code AS source_desk_code FROM radar_items i LEFT JOIN radar_sources s ON s.id=i.source_id LEFT JOIN desks d ON d.id=s.desk_id WHERE i.status IN ('new','promoted') AND (i.ai_desk_code IS NULL OR i.ai_desk_code NOT IN ("+valid+")) ORDER BY i.discovered_at DESC LIMIT 20").all(),
+    env.DB.prepare("SELECT s.id,s.title,s.is_active,s.desk_id,d.code AS desk_code,COUNT(i.id) AS item_count FROM radar_sources s LEFT JOIN desks d ON d.id=s.desk_id LEFT JOIN radar_items i ON i.source_id=s.id GROUP BY s.id ORDER BY item_count DESC LIMIT 60").all()
+   ]);
+   const pending=await env.DB.prepare("SELECT COUNT(*) AS count FROM radar_items WHERE status IN ('new','promoted') AND (ai_desk_code IS NULL OR ai_desk_code NOT IN ("+valid+")) AND (source_id IS NULL OR NOT EXISTS (SELECT 1 FROM radar_sources rs WHERE rs.id=radar_items.source_id AND rs.desk_id='desk-world') OR translated_at IS NOT NULL)").first();
+   const totals=await env.DB.prepare("SELECT COUNT(*) AS all_items,SUM(CASE WHEN status IN ('new','promoted') THEN 1 ELSE 0 END) AS active_items,SUM(CASE WHEN status IN ('new','promoted') AND ai_scored_at IS NOT NULL THEN 1 ELSE 0 END) AS scored_active,SUM(CASE WHEN status IN ('new','promoted') AND ai_desk_code IN ("+valid+") THEN 1 ELSE 0 END) AS assigned_active,SUM(CASE WHEN status IN ('new','promoted') AND source_id IS NULL THEN 1 ELSE 0 END) AS missing_source FROM radar_items").first();
+   return json({ok:true,totals,pending:Number(pending?.count||0),stalledWithoutDesk:Number(stalled?.count||0),status:status.results||[],deskBreakdown:desks.results||[],reviewQueue:queue.results||[],unassignedSamples:samples.results||[],sources:sources.results||[]});
+  }catch(e){return json({error:"گزارش فنی رادار تهیه نشد: "+clean(e.message,240)},500)}
+ }
  if(path==="/api/radar/classify"&&method==="POST"){
   if(!canManage(actor))return json({error:"اجازه دسته‌بندی سوژه‌ها را ندارید."},403);
   if(!env.OPENROUTER_API_KEY)return json({error:"کلید سرویس دسته‌بندی هوشمند تنظیم نشده است.",enabled:false},503);
