@@ -155,18 +155,32 @@ async function triageRadarItems(env) {
 }
 
 export async function runRadar(env){
- const sources=await env.DB.prepare("SELECT id,title,feed_url FROM radar_sources WHERE is_active=1 ORDER BY last_checked_at ASC LIMIT 20").all();
+ const sources=await env.DB.prepare("SELECT id,title,feed_url,daily_limit FROM radar_sources WHERE is_active=1 ORDER BY last_checked_at ASC LIMIT 20").all();
  let checked=0,added=0,errors=0;
  for(const source of sources.results||[]){
   checked++;
   try{
    if(!safeFeedUrl(source.feed_url))throw new Error("فقط نشانی HTTPS عمومی پذیرفته می‌شود.");
    const items=await fetchFeed(source);
-   for(const item of items){
+   // سقف روزانه بر مبنای روز تقویمی تهران؛ تازه‌ترین مطالب در اولویت‌اند.
+   const tehranNow=new Date(Date.now()+210*60*1000);
+   const tehranDay=tehranNow.toISOString().slice(0,10);
+   const dayStart=new Date(Date.parse(tehranDay+"T00:00:00.000Z")-210*60*1000).toISOString();
+   const dailyLimit=Number.isInteger(source.daily_limit)&&source.daily_limit>0?source.daily_limit:null;
+   let acceptedToday=0;
+   if(dailyLimit!==null){
+    const count=await env.DB.prepare("SELECT COUNT(*) AS n FROM radar_items WHERE source_id=? AND discovered_at>=?").bind(source.id,dayStart).first();
+    acceptedToday=Number(count?.n||0);
+   }
+   const ordered=[...items].sort((a,b)=>(Date.parse(b.date)||0)-(Date.parse(a.date)||0));
+   for(const item of ordered){
+    if(dailyLimit!==null&&acceptedToday>=dailyLimit)break;
     const id=uid();
     const result=await env.DB.prepare("INSERT OR IGNORE INTO radar_items (id,source_id,title,summary,item_url,published_at) VALUES (?,?,?,?,?,?)")
       .bind(id,source.id,item.title,item.summary||null,item.url,item.date&&Number.isFinite(Date.parse(item.date))?new Date(item.date).toISOString():null).run();
-    added+=Number(result.meta?.changes||0);
+    const inserted=Number(result.meta?.changes||0);
+    added+=inserted;
+    if(inserted&&dailyLimit!==null)acceptedToday++;
    }
    await env.DB.prepare("UPDATE radar_sources SET last_checked_at=?,last_error=NULL,updated_at=? WHERE id=?").bind(stamp(),stamp(),source.id).run();
   }catch(e){errors++;await env.DB.prepare("UPDATE radar_sources SET last_checked_at=?,last_error=?,updated_at=? WHERE id=?").bind(stamp(),clean(e.message,300),stamp(),source.id).run();}
