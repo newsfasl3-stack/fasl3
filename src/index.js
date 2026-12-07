@@ -481,6 +481,8 @@ async function api(req, env) {
     const priority = Number(b.priority ?? 3), sourceUrl = text(b.source_url, 1000);
     if (!title || !Number.isInteger(priority) || priority < 1 || priority > 5) return json({ error: "عنوان و اولویت معتبر الزامی است." }, 400);
     if (deskId && !(await env.DB.prepare("SELECT id FROM desks WHERE id=? AND is_active=1 AND code IN ('rights','society','education-public','economy','multimedia','world')").bind(deskId).first())) return json({ error: "فقط یکی از شش دپارتمان خبری فصل سوم قابل انتخاب است." }, 400);
+    const deptIds=actor.departmentDeskIds||[];
+    if(deptIds.length&&!hasRole(actor,["admin","media_manager","chief_editor","desk_editor"])&&(!deskId||!deptIds.includes(deskId)))return json({error:"دبیر فقط می‌تواند سوژه را به دپارتمان منصوب‌شده خود متصل کند."},403);
     const storyId = uid();
     await env.DB.prepare("INSERT INTO story_ideas (id,title,summary,desk_id,priority,source_url,created_by) VALUES (?,?,?,?,?,?,?)").bind(storyId, title, summary || null, deskId || null, priority, sourceUrl || null, actor.id).run();
     await audit(env.DB, actor.id, "story_idea_created", "story_idea", storyId, { title, desk_id: deskId || null });
