@@ -212,7 +212,9 @@ export async function runImagePlan(env, opts = {}) {
   const perRun = clamp(opts.limit || env.IMAGE_PER_RUN, 3, 1, 6);
   const rows = await env.DB.prepare(
     "SELECT id,title,slug,lead,body,status,seo_title,meta_description,image_url,image_alt,image_credit,image_license,image_source_url FROM articles " +
-    "WHERE status IN ('published','corrected') ORDER BY published_at DESC LIMIT 100"
+    // 'approved' هم پوشش داده می‌شود تا مطالب تأییدشده پیش از انتشار تصویر دارای مجوز بگیرند؛
+    // بدون این پوشش، کرون تصویر هرگز به مطالب تأییدشده نمی‌رسید و انتشارشان به بن‌بست تصویر می‌خورد.
+    "WHERE status IN ('published','corrected','approved') ORDER BY published_at DESC LIMIT 100"
   ).all();
   const todo = selectImageTargets(rows.results || [], plan);
   const usedRows = await env.DB.prepare("SELECT image_source_url FROM articles WHERE image_source_url IS NOT NULL").all();
