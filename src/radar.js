@@ -285,6 +285,33 @@ export async function radarFetch(request,env){
  const actor=await auth(request,env);if(!actor)return json({error:"برای دسترسی باید وارد شوید."},401);
  if(!canRead(actor))return json({error:"اجازه دسترسی ندارید."},403);
  const url=new URL(request.url),path=url.pathname,method=request.method;
+ if(path==="/api/radar/editorial-review"&&method==="GET"){
+  if(!actor.roles.some(x=>["admin","media_manager","chief_editor"].includes(x)))return json({error:"فقط مدیران می‌توانند پوشه بازبینی را ببینند."},403);
+  const status=clean(url.searchParams.get("status"),40);
+  const allowed=["manager_review","blocked","awaiting_fact_check","approved","rejected","published"];
+  const filter=allowed.includes(status)?" AND q.status=?":"";
+  const query="SELECT q.id,q.classification,q.status,q.reason,q.created_at,q.updated_at,q.decision_at,q.decision_note,i.title AS radar_title,i.summary AS radar_summary,i.item_url,i.published_at,a.id AS article_id,a.title AS article_title,a.slug,a.status AS article_status,d.title AS desk_title,s.title AS source_title FROM editorial_review_queue q LEFT JOIN radar_items i ON i.id=q.radar_item_id LEFT JOIN articles a ON a.id=q.article_id LEFT JOIN radar_sources s ON s.id=i.source_id LEFT JOIN desks d ON d.id=s.desk_id WHERE 1=1"+filter+" ORDER BY CASE q.status WHEN 'manager_review' THEN 0 WHEN 'blocked' THEN 1 WHEN 'awaiting_fact_check' THEN 2 ELSE 3 END,q.created_at DESC LIMIT 200";
+  const rows=allowed.includes(status)?await env.DB.prepare(query).bind(status).all():await env.DB.prepare(query).all();
+  const counts=await env.DB.prepare("SELECT status,COUNT(*) AS count FROM editorial_review_queue GROUP BY status").all();
+  return json({items:rows.results||[],counts:counts.results||[]});
+ }
+ const reviewDecision=path.match(/^\/api\/radar\/editorial-review\/([^/]+)\/decision$/);
+ if(reviewDecision&&method==="POST"){
+  if(!actor.roles.some(x=>["admin","media_manager","chief_editor"].includes(x)))return json({error:"فقط مدیران می‌توانند درباره موارد حساس تصمیم بگیرند."},403);
+  let body;try{body=await request.json()}catch{return json({error:"درخواست معتبر نیست."},400)}
+  const decision=clean(body.decision,30),note=clean(body.note,500),id=decodeURIComponent(reviewDecision[1]);
+  if(!["approve","reject"].includes(decision))return json({error:"تصمیم معتبر نیست."},400);
+  const item=await env.DB.prepare("SELECT id,classification,status FROM editorial_review_queue WHERE id=?").bind(id).first();
+  if(!item)return json({error:"مورد بازبینی پیدا نشد."},404);
+  if(item.classification==="blocked")return json({error:"این مورد مشمول خط قرمز قطعی محتوایی است و قابل تأیید برای انتشار نیست."},409);
+  if(item.classification!=="manager_review"||item.status!=="manager_review")return json({error:"این مورد در صف تصمیم مدیر قرار ندارد."},409);
+  const next=decision==="approve"?"approved":"rejected";
+  await env.DB.prepare("UPDATE editorial_review_queue SET status=?,decision_by=?,decision_at=?,decision_note=?,updated_at=? WHERE id=? AND status='manager_review'")
+   .bind(next,actor.id,stamp(),note||null,stamp(),id).run();
+  await env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,?,'editorial_manager_decision','editorial_review',?,?)")
+   .bind(uid(),actor.id,id,JSON.stringify({decision,note})).run();
+  return json({ok:true,status:next});
+ }
  if(path==="/api/radar/organization"&&method==="GET"){
   if(!actor.roles.some(x=>["admin","media_manager","chief_editor","auditor"].includes(x)))return json({error:"اجازه مشاهده ساختار سازمانی را ندارید."},403);
   const rows=await env.DB.prepare("SELECT o.*,p.title parent_title,d.title linked_desk_title,(SELECT COUNT(*) FROM org_unit_members m WHERE m.org_unit_id=o.id) member_count,(SELECT COUNT(*) FROM org_unit_telegram_groups g WHERE g.org_unit_id=o.id AND g.is_active=1) telegram_group_count FROM org_units o LEFT JOIN org_units p ON p.id=o.parent_id LEFT JOIN desks d ON d.id=o.linked_desk_id ORDER BY o.sort_order,o.title").all();
