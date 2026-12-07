@@ -1,0 +1,178 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { evaluate, fetchCommonsFile, buildImageSteps, selectImageTargets, attach } from "../src/images.js";
+import { FALLBACK } from "../src/image-plan.js";
+
+const makePage = (thumburl) => ({
+  title: "File:Courthouse building.jpg",
+  imageinfo: [{
+    url: "https://upload.wikimedia.org/wikipedia/commons/a/ab/Courthouse_building.jpg",
+    thumburl,
+    descriptionurl: "https://commons.wikimedia.org/wiki/File:Courthouse_building.jpg",
+    size: 500000, width: 2000, height: 1200, mime: "image/jpeg",
+    extmetadata: {
+      LicenseShortName: { value: "CC BY 4.0" },
+      Artist: { value: "Photographer" },
+      ImageDescription: { value: "A courthouse building" },
+      Categories: { value: "Courthouses" },
+    },
+  }],
+});
+
+const THUMB_HOST = "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ab/Courthouse_building.jpg/1280px-Courthouse_building.jpg";
+const UPLOAD_HOST = "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Courthouse_building.jpg/1280px-Courthouse_building.jpg";
+
+test("evaluate: بندانگشتی روی thumb.wikimedia.org پذیرفته می‌شود", () => {
+  assert.equal(evaluate(makePage(THUMB_HOST), /(?:)/, new Set()), null);
+});
+
+test("evaluate: بندانگشتی روی upload.wikimedia.org همچنان پذیرفته می‌شود", () => {
+  assert.equal(evaluate(makePage(UPLOAD_HOST), /(?:)/, new Set()), null);
+});
+
+test("evaluate: بندانگشتی روی میزبان دیگر رد می‌شود", () => {
+  assert.equal(evaluate(makePage("https://example.com/thumb.jpg"), /(?:)/, new Set()), "no_thumb");
+  assert.equal(evaluate(makePage(null), /(?:)/, new Set()), "no_thumb");
+});
+
+test("fetchCommonsFile: فایل دقیق را با عنوان صفحه برمی‌گرداند", async (t) => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = originalFetch; });
+  let seenUrl = null;
+  globalThis.fetch = async (url) => {
+    seenUrl = String(url);
+    return { ok: true, json: async () => ({ query: { pages: [makePage(THUMB_HOST)] } }) };
+  };
+  const page = await fetchCommonsFile("https://commons.wikimedia.org/wiki/File:Courthouse_building.jpg");
+  assert.equal(page.title, "File:Courthouse building.jpg");
+  assert.equal(new URL(seenUrl).searchParams.get("titles"), "File:Courthouse_building.jpg");
+});
+
+test("fetchCommonsFile: نشانی غیرکامنی یا فایل ناموجود null می‌دهد", async (t) => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = originalFetch; });
+  assert.equal(await fetchCommonsFile("https://example.com/wiki/File:X.jpg"), null);
+  assert.equal(await fetchCommonsFile("not a url"), null);
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({ query: { pages: [{ missing: true }] } }) });
+  assert.equal(await fetchCommonsFile("https://commons.wikimedia.org/wiki/File:Missing.jpg"), null);
+});
+
+test("fetchCommonsFile: پاسخ ناموفق Commons خطا می‌دهد", async (t) => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = originalFetch; });
+  globalThis.fetch = async () => ({ ok: false, status: 503 });
+  await assert.rejects(fetchCommonsFile("https://commons.wikimedia.org/wiki/File:X.jpg"), /503/);
+});
+
+const SEARCH_ENTRY = [["alt search", ["court"], ["courthouse"]]];
+const PIN = "https://commons.wikimedia.org/wiki/File:Pinned.jpg";
+
+test("buildImageSteps: ورودی پین‌شده فقط یک گام پین می‌سازد و FALLBACK ندارد", () => {
+  const steps = buildImageSteps([{ pin: PIN, alt: "تصویر آرشیوی دادگاه" }], FALLBACK);
+  assert.equal(steps.length, 1);
+  assert.equal(steps[0].pin, PIN);
+  assert.equal(steps[0].alt, "تصویر آرشیوی دادگاه");
+  assert.equal(steps[0].re, undefined);
+});
+
+test("buildImageSteps: ورودی جست‌وجویی گام‌های جست‌وجو به‌علاوه FALLBACK می‌سازد", () => {
+  const steps = buildImageSteps(SEARCH_ENTRY, FALLBACK);
+  assert.ok(steps.length > 1);
+  assert.ok(steps.every((s) => !s.pin));
+  assert.ok(steps.some((s) => s.q === "courthouse"));
+});
+
+test("buildImageSteps: ورودی مخلوط، پین را اول می‌آورد و FALLBACK ندارد", () => {
+  const steps = buildImageSteps([{ pin: PIN, alt: "پین" }, ...SEARCH_ENTRY], FALLBACK);
+  assert.equal(steps.length, 2);
+  assert.equal(steps[0].pin, PIN);
+  assert.equal(steps[1].q, "courthouse");
+});
+
+const planFor = (entries) => entries;
+const row = (id, image_url, image_source_url) => ({
+  id, title: "t", slug: "s", lead: "l", body: "b", status: "published",
+  seo_title: null, meta_description: null, image_url, image_alt: null,
+  image_credit: null, image_license: null, image_source_url,
+});
+
+test("selectImageTargets: بی‌عکس داخل برنامه می‌آید، بی‌برنامه نمی‌آید", () => {
+  const plan = planFor({ "a": SEARCH_ENTRY, "b": SEARCH_ENTRY });
+  const targets = selectImageTargets([row("a", null, null), row("c", null, null)], plan);
+  assert.deepEqual(targets.map((r) => r.id), ["a"]);
+});
+
+test("selectImageTargets: خبر عکس‌دار فقط وقتی پین تازه دارد هدف می‌شود", () => {
+  const plan = planFor({
+    "a": SEARCH_ENTRY,
+    "b": [{ pin: PIN, alt: "x" }],
+    "c": [{ pin: PIN, alt: "x" }],
+  });
+  const targets = selectImageTargets([
+    row("a", "https://dlf.ir/media/x.jpg", "https://commons.wikimedia.org/wiki/File:Old.jpg"),
+    row("b", "https://dlf.ir/media/x.jpg", PIN),
+    row("c", "https://dlf.ir/media/x.jpg", "https://commons.wikimedia.org/wiki/File:Old.jpg"),
+  ], plan);
+  assert.deepEqual(targets.map((r) => r.id), ["c"]);
+});
+
+function fakeDb() {
+  const stmts = [];
+  return {
+    stmts,
+    prepare(sql) {
+      return {
+        bind(...args) {
+          const stmt = { sql, args };
+          stmt.first = async () => ({ n: 3 });
+          stmt.run = async () => ({});
+          return stmt;
+        },
+      };
+    },
+    async batch(list) { stmts.push(...list); return list.map(() => ({})); },
+  };
+}
+
+const candidate = {
+  title: "File:Courthouse building.jpg",
+  imageinfo: [{
+    url: "https://upload.wikimedia.org/wikipedia/commons/a/ab/Courthouse_building.jpg",
+    thumburl: THUMB_HOST,
+    descriptionurl: "https://commons.wikimedia.org/wiki/File:Courthouse_building.jpg",
+    size: 500000, width: 2000, height: 1200, mime: "image/jpeg",
+    extmetadata: {
+      LicenseShortName: { value: "CC BY 4.0" },
+      Artist: { value: "Photographer" },
+    },
+  }],
+};
+const file = { mime: "image/jpeg", bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]) };
+const baseArticle = {
+  id: "rights-01", title: "عنوان", slug: "slug", lead: "لید", body: "متن",
+  status: "published", seo_title: null, meta_description: null,
+  image_url: null, image_alt: null, image_credit: null, image_license: null, image_source_url: null,
+};
+
+test("attach: خبر بی‌عکس بدون DELETE ذخیره می‌شود", async () => {
+  const db = fakeDb();
+  const result = await attach({ DB: db }, { ...baseArticle }, candidate, file, "تصویر آرشیوی دادگاه");
+  assert.match(result.imageUrl, /^https:\/\/dlf\.ir\/media\/articles\/rights-01\//);
+  assert.equal(result.file, "File:Courthouse building.jpg");
+  assert.equal(result.license, "CC BY 4.0");
+  assert.ok(!db.stmts.some((s) => s.sql.startsWith("DELETE")));
+  assert.ok(db.stmts.some((s) => s.sql.startsWith("INSERT INTO article_images")));
+  const audit = db.stmts.find((s) => s.sql.includes("audit_logs"));
+  assert.equal(JSON.parse(audit.args[2]).replaced, undefined);
+});
+
+test("attach: جایگزینی عکس، ردیف قدیمی را حذف می‌کند و replaced را ثبت می‌کند", async () => {
+  const db = fakeDb();
+  const article = { ...baseArticle, image_url: "https://dlf.ir/media/articles/rights-01/old.jpg", image_source_url: "https://commons.wikimedia.org/wiki/File:Old.jpg" };
+  const result = await attach({ DB: db }, article, candidate, file, "تصویر آرشیوی دادگاه");
+  assert.match(result.imageUrl, /^https:\/\/dlf\.ir\/media\/articles\/rights-01\//);
+  assert.equal(db.stmts[0].sql, "DELETE FROM article_images WHERE article_id=?");
+  assert.deepEqual(db.stmts[0].args, ["rights-01"]);
+  const audit = db.stmts.find((s) => s.sql.includes("audit_logs"));
+  assert.equal(JSON.parse(audit.args[2]).replaced, true);
+});
