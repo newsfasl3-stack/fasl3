@@ -32,12 +32,12 @@ async function recordPageView(request, env, pathname) {
     articleId=article.id;
   }
   const ref=request.headers.get("referer")||"";
-  let host=null;try{if(ref){const u=new URL(ref);if(u.hostname!=="dlf.ir"&&u.hostname!=="www.dlf.ir")host=u.hostname.toLowerCase().slice(0,180)}}catch{}
+  let host=null;try{if(ref){const u=new URL(ref);host=u.hostname.toLowerCase().slice(0,180)}}catch{}
   const params=new URL(request.url).searchParams;
   const campaign=String(params.get("utm_source")||"").trim().slice(0,80);
   const searchHosts=["google.","bing.com","search.yahoo.","duckduckgo.com","yandex."];
   const socialHosts=["t.me","telegram.me","instagram.com","facebook.com","x.com","twitter.com","linkedin.com","whatsapp.com"];
-  const traffic=campaign?"campaign":!host?"direct":searchHosts.some(x=>host.includes(x))?"search":socialHosts.some(x=>host===x||host.endsWith("."+x))?"social":"referral";
+  const traffic=campaign?"campaign":!host?"direct":host==="dlf.ir"||host==="www.dlf.ir"?"internal":searchHosts.some(x=>host.includes(x))?"search":socialHosts.some(x=>host===x||host.endsWith("."+x))?"social":"referral";
   const device=/tablet|ipad/i.test(ua)?"tablet":/mobile|android|iphone/i.test(ua)?"mobile":"desktop";
   const country=String(request.cf?.country||"").toUpperCase();
   const validCountry=/^[A-Z]{2}$/.test(country)?country:null;
