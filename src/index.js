@@ -1,4 +1,5 @@
 import { classifyEditorialRisk } from "./editorial-policy.js";
+import { bytesToArrayBuffer } from "./images.js";
 const HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" };
 const json = (data, status = 200, extra = {}) => new Response(JSON.stringify(data), { status, headers: { ...HEADERS, ...extra } });
 const uid = () => crypto.randomUUID();
@@ -513,8 +514,10 @@ async function api(req, env) {
       (mime==="image/avif" && String.fromCharCode(...bytes.slice(4,12)).includes("ftypavif"));
     if (!signatureOK) return json({error:"محتوای فایل با قالب تصویر اعلام‌شده مطابقت ندارد."},415);
     const key = "articles/"+articleId+"/"+uid()+"."+extensions[mime];
+    const data = bytesToArrayBuffer(bytes);
+    if (!data) return json({error:"داده تصویر خالی است."},400);
     await env.DB.prepare("INSERT INTO article_images (storage_key,article_id,mime_type,image_data,byte_size,created_at,created_by) VALUES (?,?,?,?,?,?,?)")
-      .bind(key,articleId,mime,bytes,file.size,stamp(),actor.id).run();
+      .bind(key,articleId,mime,data,file.size,stamp(),actor.id).run();
     const imageUrl = "https://dlf.ir/media/"+key;
     await env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,?,?,?,?)")
       .bind(uid(),articleId,Number((await env.DB.prepare("SELECT COALESCE(MAX(version_number),0)+1 n FROM article_versions WHERE article_id=?").bind(articleId).first()).n),JSON.stringify({title:article.title,slug:article.slug,lead:article.lead,body:article.body,status:article.status,seo_title:article.seo_title,meta_description:article.meta_description,image_url:article.image_url,image_alt:article.image_alt,image_credit:article.image_credit,image_license:article.image_license,image_source_url:article.image_source_url}),actor.id,"ثبت نسخه پیش از بارگذاری تصویر").run();

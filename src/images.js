@@ -21,6 +21,41 @@ const enc = new TextEncoder();
 const unb64 = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (s.length % 4)) % 4)), (c) => c.charCodeAt(0));
 const uid = () => crypto.randomUUID();
 const stamp = () => new Date().toISOString();
+
+// D1 مقدار باینری را فقط به‌صورت ArrayBuffer می‌پذیرد؛ بایند Uint8Array
+// در D1 به‌درستی ذخیره نمی‌شود و image_data خالی می‌ماند (همه عکس‌های
+// dlf.ir با بدنه صفر بایت برمی‌گشتند). همیشه برش دقیق بافر را بایند کن.
+export function bytesToArrayBuffer(bytes) {
+  if (!bytes) return null;
+  if (bytes instanceof ArrayBuffer) return bytes.byteLength ? bytes : null;
+  if (ArrayBuffer.isView(bytes)) {
+    const buf = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+    return buf.byteLength ? buf : null;
+  }
+  return null;
+}
+
+// D1 ستون BLOB را به‌صورت آرایه‌ای از اعداد برمی‌گرداند، نه ArrayBuffer؛
+// پیش از ساختن Response باید به Uint8Array برگردد، وگرنه بدنه به‌صورت
+// رشته‌ای از اعداد («255,216,...») برگردانده می‌شود.
+export function storedImageToBytes(value) {
+  if (!value) return null;
+  if (value instanceof ArrayBuffer) return value.byteLength ? new Uint8Array(value) : null;
+  if (value instanceof Uint8Array) return value.length ? value : null;
+  if (Array.isArray(value)) return value.length ? new Uint8Array(value) : null;
+  return null;
+}
+
+// نشانی صفحه پرونده کامنز را به نشانی فایل (بندانگشتی ۱۲۸۰ پیکسل) تبدیل
+// می‌کند تا بتوان تصویر اصلی را دوباره گرفت؛ برای نشانی غیرکامنی null.
+export function commonsFileUrl(descriptionUrl) {
+  const m = /^https:\/\/commons\.wikimedia\.org\/wiki\/File:(.+)$/i.exec(String(descriptionUrl || "").trim());
+  if (!m) return null;
+  let name;
+  try { name = decodeURIComponent(m[1]); } catch { return null; }
+  if (!name) return null;
+  return "https://commons.wikimedia.org/wiki/Special:FilePath/" + encodeURIComponent(name) + "?width=1280";
+}
 const clamp = (value, fallback, min, max) => {
   const n = Number(value);
   return Number.isFinite(n) && n >= min ? Math.min(Math.floor(n), max) : fallback;
@@ -75,7 +110,7 @@ function evaluate(page, re, used) {
   return null;
 }
 
-async function download(url) {
+export async function downloadImageFile(url) {
   const response = await fetch(url, { headers: { "user-agent": UA }, signal: AbortSignal.timeout(20000) });
   if (!response.ok) throw new Error("دریافت تصویر " + response.status);
   const mime = (response.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
@@ -95,10 +130,12 @@ async function attach(env, article, candidate, file, alt) {
   const credit = ("تصویر آرشیوی؛ عکس: " + artist + " / Wikimedia Commons").slice(0, 300);
   const key = "articles/" + article.id + "/" + uid() + "." + EXT[file.mime];
   const imageUrl = "https://dlf.ir/media/" + key;
+  const data = bytesToArrayBuffer(file.bytes);
+  if (!data) throw new Error("داده تصویر خالی است؛ ذخیره نمی‌شود.");
   const next = await env.DB.prepare("SELECT COALESCE(MAX(version_number),0)+1 n FROM article_versions WHERE article_id=?").bind(article.id).first();
   const snapshot = JSON.stringify({ title: article.title, slug: article.slug, lead: article.lead, body: article.body, status: article.status, seo_title: article.seo_title, meta_description: article.meta_description, image_url: article.image_url, image_alt: article.image_alt, image_credit: article.image_credit, image_license: article.image_license, image_source_url: article.image_source_url });
   await env.DB.batch([
-    env.DB.prepare("INSERT INTO article_images (storage_key,article_id,mime_type,image_data,byte_size,created_at,created_by) VALUES (?,?,?,?,?,?,NULL)").bind(key, article.id, file.mime, file.bytes, file.bytes.length, stamp()),
+    env.DB.prepare("INSERT INTO article_images (storage_key,article_id,mime_type,image_data,byte_size,created_at,created_by) VALUES (?,?,?,?,?,?,NULL)").bind(key, article.id, file.mime, data, file.bytes.length, stamp()),
     env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,?,?,NULL,?)").bind(uid(), article.id, Number(next.n), snapshot, "ثبت نسخه پیش از افزودن خودکار تصویر آرشیوی با مجوز آزاد"),
     env.DB.prepare("UPDATE articles SET image_url=?,image_alt=?,image_credit=?,image_license=?,image_source_url=?,updated_at=? WHERE id=?").bind(imageUrl, alt, credit, license, info.descriptionurl, stamp(), article.id),
     env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,NULL,'article_image_auto_attached','article',?,?)").bind(uid(), article.id, JSON.stringify({ file: candidate.title, license, source: info.descriptionurl }))
@@ -148,7 +185,7 @@ export async function runImagePlan(env, opts = {}) {
         if (downloads >= DOWNLOADS_PER_ARTICLE) break;
         downloads++;
         try {
-          const file = await download(page.imageinfo[0].thumburl);
+          const file = await downloadImageFile(page.imageinfo[0].thumburl);
           done = await attach(env, article, page, file, step.alt);
           used.add(page.imageinfo[0].descriptionurl);
           break;
