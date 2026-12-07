@@ -434,7 +434,7 @@ function dashboardView(box){
     ["مطالب در گردش بررسی",s.in_review,"articles"],
     ["سوژه‌های در انتظار بررسی",s.open_ideas,"ideas"],
     ["سوژه‌های تازه رادار",s.radar_new,"radar"],
-    ["مأموریت‌های باز من",s.my_assignments,"assignments"]
+    [s.department_only?"ارجاعات باز دپارتمان":"مأموریت‌های باز من",s.my_assignments,"assignments"]
    ];
    var grid=h("div",{style:"display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px"},data.map(function(x){
     return h("button",{class:"card",type:"button",style:"text-align:right;cursor:pointer",onclick:function(){S.tab=x[2];render()}},[h("span",{class:"mut"},[x[0]]),h("strong",{style:"font-size:26px"},[fa(x[1]||0)])]);
@@ -803,7 +803,7 @@ function appView(){
  section.appendChild(journey);section.appendChild(main);
  root.appendChild(h("div",{class:"workspace"},[sidebar,section]));
  var theme=mem("theme");if(theme!=="navy"&&theme!=="graphite")theme="navy";document.documentElement.setAttribute("data-theme",theme);var themeSelect=sidebar.querySelector("select");if(themeSelect)themeSelect.value=theme;
- loadDesks().then(function(){if(S.tab==="analytics")analyticsView(main);else if(S.tab==="dashboard")dashboardView(main);else if(S.tab==="ideas")ideasView(main);else if(S.tab==="radar")radarView(main);else if(S.tab==="articles")articlesView(main);else if(S.tab==="factcheck")factCheckView(main);else if(S.tab==="finalapproval")finalApprovalView(main);else if(S.tab==="editorialreview")editorialReviewView(main);else if(S.tab==="telegram")telegramView(main);else if(S.tab==="assignments")assignmentsView(main);else if(S.tab==="sources")sourcesView(main);else if(S.tab==="desks")desksView(main);else if(S.tab==="account")accountView(main);else if(S.tab==="organization")organizationView(main);else if(S.tab==="chat")chatView(main);else usersView(main)}).catch(fail)
+ loadDesks().then(function(){var sub=root.querySelector("header .brand span");if(sub&&(S.user.departmentDeskIds||[]).length){var d=S.desks.find(function(x){return S.user.departmentDeskIds.includes(x.id)});sub.textContent=d?d.title:"فضای اختصاصی دپارتمان"}if(S.tab==="analytics")analyticsView(main);else if(S.tab==="dashboard")dashboardView(main);else if(S.tab==="ideas")ideasView(main);else if(S.tab==="radar")radarView(main);else if(S.tab==="articles")articlesView(main);else if(S.tab==="factcheck")factCheckView(main);else if(S.tab==="finalapproval")finalApprovalView(main);else if(S.tab==="editorialreview")editorialReviewView(main);else if(S.tab==="telegram")telegramView(main);else if(S.tab==="assignments")assignmentsView(main);else if(S.tab==="sources")sourcesView(main);else if(S.tab==="desks")desksView(main);else if(S.tab==="account")accountView(main);else if(S.tab==="organization")organizationView(main);else if(S.tab==="chat")chatView(main);else usersView(main)}).catch(fail)
 }
 
 function render(){if(S.user&&S.renderedTab!==S.tab){if(S.renderedTab)S.history.push(S.renderedTab);S.renderedTab=S.tab}if(!S.user){S.history=[];S.renderedTab=null;if(S.chatTimer){clearInterval(S.chatTimer);S.chatTimer=null}}else if(S.tab!=="chat"&&S.chatTimer){clearInterval(S.chatTimer);S.chatTimer=null}root.textContent="";if(S.user)appView();else authView()}
