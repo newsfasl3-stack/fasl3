@@ -150,7 +150,7 @@ async function api(req, env) {
   if (path === "/api/health/db" && method === "GET") {
     const counts = await env.DB.prepare("SELECT (SELECT COUNT(*) FROM users) users, (SELECT COUNT(*) FROM roles) roles, (SELECT COUNT(*) FROM desks) desks, (SELECT COUNT(*) FROM story_ideas) story_ideas, (SELECT COUNT(*) FROM radar_sources) radar_sources, (SELECT COUNT(*) FROM radar_items) radar_items, (SELECT COUNT(*) FROM article_claims) article_claims, (SELECT COUNT(*) FROM claim_evidence) claim_evidence, (SELECT COUNT(*) FROM radar_items WHERE ai_score IS NOT NULL) radar_ai_scored, (SELECT COUNT(*) FROM desk_telegram_channels) telegram_channels, (SELECT COUNT(*) FROM roles WHERE id='role-admin' AND code='admin') admin_role, (SELECT COUNT(*) FROM articles) articles_total, (SELECT COUNT(*) FROM articles WHERE status='draft') articles_draft, (SELECT COUNT(*) FROM articles WHERE status='fact_check') articles_fact_check, (SELECT COUNT(*) FROM articles WHERE status='editing') articles_editing, (SELECT COUNT(*) FROM articles WHERE status='seo_review') articles_seo_review, (SELECT COUNT(*) FROM articles WHERE status='approved') articles_approved, (SELECT COUNT(*) FROM articles WHERE status='published') articles_published, (SELECT COUNT(*) FROM articles WHERE status='archived') articles_archived, (SELECT COUNT(*) FROM articles a WHERE a.status='approved' AND NOT EXISTS (SELECT 1 FROM article_sources s WHERE s.article_id=a.id)) approved_missing_source, (SELECT COUNT(*) FROM articles WHERE status='approved' AND (COALESCE(TRIM(lead),'')='' OR COALESCE(TRIM(body),'')='')) approved_missing_content, (SELECT COUNT(*) FROM articles a WHERE a.status='approved' AND EXISTS (SELECT 1 FROM article_claims c WHERE c.article_id=a.id AND c.status<>'verified')) approved_pending_claims, (SELECT COUNT(*) FROM editorial_review_queue WHERE classification='manager_review' AND status='manager_review') manager_review_pending").first();
     const adminCount = await env.DB.prepare("SELECT COUNT(*) count FROM user_roles WHERE role_id='role-admin'").first();
-    const approvedRows = await env.DB.prepare("SELECT a.title,a.lead,a.body,d.title desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 WHERE a.status='approved'").all();
+    const approvedRows = await env.DB.prepare("SELECT a.title,a.lead,a.body,d.title desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 AND d.is_active=1 WHERE a.status='approved'").all();
     const riskCounts = { standard: 0, manager_review: 0, blocked: 0 };
     for (const article of approvedRows.results || []) {
       const classification = classifyEditorialRisk({ title: article.title, lead: article.lead, body: article.body, deskTitle: article.desk_title || "" }).classification;
@@ -346,7 +346,7 @@ async function api(req, env) {
   if (path === "/api/story-ideas" && method === "GET") {
     const limit = Math.min(Math.max(Number(url.searchParams.get("limit") || 50), 1), 100);
     const status = text(url.searchParams.get("status"), 30), desk = text(url.searchParams.get("desk_id"), 80);
-    let sql = "SELECT s.id,s.title,s.summary,s.desk_id,d.title desk_title,s.status,s.priority,s.source_url,s.created_by,s.assigned_editor_id,s.created_at,s.updated_at FROM story_ideas s LEFT JOIN desks d ON d.id=s.desk_id";
+    let sql = "SELECT s.id,s.title,s.summary,s.desk_id,d.title desk_title,s.status,s.priority,s.source_url,s.created_by,s.assigned_editor_id,s.created_at,s.updated_at FROM story_ideas s LEFT JOIN desks d ON d.id=s.desk_id AND d.is_active=1";
     const where = [], values = [];
     if (status) { where.push("s.status=?"); values.push(status); }
     if (desk) { where.push("s.desk_id=?"); values.push(desk); }
@@ -402,8 +402,8 @@ async function api(req, env) {
     const limit = Math.min(Math.max(Number(url.searchParams.get("limit") || 50), 1), 100);
     const canSeeAll = hasRole(actor, ["admin","media_manager","chief_editor","desk_editor"]);
     const rows = canSeeAll
-      ? await env.DB.prepare("SELECT a.*,u.display_name assignee_name,d.title desk_title,s.title story_title FROM assignments a JOIN users u ON u.id=a.assigned_to LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 LEFT JOIN story_ideas s ON s.id=a.story_idea_id ORDER BY a.created_at DESC LIMIT ?").bind(limit).all()
-      : await env.DB.prepare("SELECT a.*,u.display_name assignee_name,d.title desk_title,s.title story_title FROM assignments a JOIN users u ON u.id=a.assigned_to LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 LEFT JOIN story_ideas s ON s.id=a.story_idea_id WHERE a.assigned_to=? ORDER BY a.created_at DESC LIMIT ?").bind(actor.id,limit).all();
+      ? await env.DB.prepare("SELECT a.*,u.display_name assignee_name,d.title desk_title,s.title story_title FROM assignments a JOIN users u ON u.id=a.assigned_to LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 AND d.is_active=1 LEFT JOIN story_ideas s ON s.id=a.story_idea_id ORDER BY a.created_at DESC LIMIT ?").bind(limit).all()
+      : await env.DB.prepare("SELECT a.*,u.display_name assignee_name,d.title desk_title,s.title story_title FROM assignments a JOIN users u ON u.id=a.assigned_to LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 AND d.is_active=1 LEFT JOIN story_ideas s ON s.id=a.story_idea_id WHERE a.assigned_to=? ORDER BY a.created_at DESC LIMIT ?").bind(actor.id,limit).all();
     return json({ assignments: rows.results || [] });
   }
   if (path === "/api/assignments" && method === "POST") {
@@ -435,7 +435,7 @@ async function api(req, env) {
   }
 
   if (path === "/api/featured" && method === "GET") {
-    const rows = await env.DB.prepare("SELECT a.id,a.title,a.slug,a.lead,a.image_url,a.image_alt,a.published_at,d.title desk_title,f.position FROM featured_articles f JOIN articles a ON a.id=f.article_id LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 WHERE a.status='published' ORDER BY f.position LIMIT 5").all();
+    const rows = await env.DB.prepare("SELECT a.id,a.title,a.slug,a.lead,a.image_url,a.image_alt,a.published_at,d.title desk_title,f.position FROM featured_articles f JOIN articles a ON a.id=f.article_id LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 AND d.is_active=1 WHERE a.status='published' ORDER BY f.position LIMIT 5").all();
     return json({articles:rows.results||[]});
   }
   if (path === "/api/featured" && method === "PUT") {
@@ -461,7 +461,7 @@ async function api(req, env) {
     const globalArticleEditor = hasRole(actor,["admin","media_manager","chief_editor","desk_editor","seo_editor","fact_checker"]);
     const departmentDeskIds = actor.departmentDeskIds || [];
     const canSeeAll = globalArticleEditor;
-    let sql = "SELECT a.id,a.title,a.slug,a.lead,a.body,a.status,a.seo_title,a.meta_description,a.image_url,a.image_alt,a.image_credit,a.image_license,a.image_source_url,a.desk_id,a.author_id,a.editor_id,a.published_at,a.created_at,a.updated_at,d.title desk_title,u.display_name author_name FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 LEFT JOIN users u ON u.id=a.author_id";
+    let sql = "SELECT a.id,a.title,a.slug,a.lead,a.body,a.status,a.seo_title,a.meta_description,a.image_url,a.image_alt,a.image_credit,a.image_license,a.image_source_url,a.desk_id,a.author_id,a.editor_id,a.published_at,a.created_at,a.updated_at,d.title desk_title,u.display_name author_name FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 AND d.is_active=1 LEFT JOIN users u ON u.id=a.author_id";
     const where=[], values=[];
     if (status === "workflow") { where.push("a.status NOT IN ('published','corrected','archived')"); } else if (status) { where.push("a.status=?"); values.push(status); }
     if (!canSeeAll && departmentDeskIds.length) { where.push("a.desk_id IN (" + departmentDeskIds.map(() => "?").join(",") + ")"); values.push(...departmentDeskIds); }
@@ -602,7 +602,7 @@ async function api(req, env) {
         const publishedAt = old.published_at || stamp();
         await env.DB.prepare("UPDATE articles SET status='published',published_at=?,editor_id=?,updated_at=? WHERE id=? AND status='approved'").bind(publishedAt,actor.id,stamp(),id).run();
         await audit(env.DB,actor.id,"article_updated","article",id,{status:"published",bulk:true});
-        const publishedArticle = await env.DB.prepare("SELECT a.id,a.desk_id,a.title,a.slug,a.lead,d.title desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 WHERE a.id=?").bind(id).first();
+        const publishedArticle = await env.DB.prepare("SELECT a.id,a.desk_id,a.title,a.slug,a.lead,d.title desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 AND d.is_active=1 WHERE a.id=?").bind(id).first();
         const telegram = await sendPublishedArticleToTelegram(env,publishedArticle);
         results.push({id,title:old.title,status:"published",published_at:publishedAt,telegram});
       } catch (error) {
@@ -672,7 +672,7 @@ async function api(req, env) {
     await audit(env.DB,actor.id,"article_updated","article",id,{status});
     let telegram = null;
     if (status === "published") {
-      const publishedArticle = await env.DB.prepare("SELECT a.id,a.desk_id,a.title,a.slug,a.lead,d.title desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 WHERE a.id=?").bind(id).first();
+      const publishedArticle = await env.DB.prepare("SELECT a.id,a.desk_id,a.title,a.slug,a.lead,d.title desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 AND d.is_active=1 WHERE a.id=?").bind(id).first();
       telegram = await sendPublishedArticleToTelegram(env, publishedArticle);
     }
     return json({ok:true,status,published_at:publishedAt,telegram});
