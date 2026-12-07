@@ -494,7 +494,8 @@ function analyticsView(box){
 }
 
 function radarView(box){
- var wrap=h("div",{}),run=h("button",{class:"btn",type:"button"},["به‌روزرسانی رادار"]),sources=h("details",{class:"card"},[h("summary",{},["مدیریت منابع رصد خبری"]),h("p",{class:"mut"},["منابع خوراک خبری در این بخش مدیریت می‌شوند؛ نمای اصلی فقط پنج سوژه برتر را نشان می‌دهد."])]),sourceList=h("div",{}),items=h("div",{});
+ var wrap=h("div",{}),tabs=h("div",{class:"bar"}),activeDesk="rights",run=h("button",{class:"btn",type:"button"},["به‌روزرسانی رادار"]),sources=h("details",{class:"card"},[h("summary",{},["مدیریت منابع رصد خبری"]),h("p",{class:"mut"},["منابع خوراک خبری در این بخش مدیریت می‌شوند؛ نمای اصلی فقط پنج سوژه برتر را نشان می‌دهد."])]),sourceList=h("div",{}),items=h("div",{});
+ var departments=[{id:"rights",ai:"citizenship",title:"حقوق شهروندی"},{id:"society",ai:"society",title:"حقوق و جامعه"},{id:"education-public",ai:"education",title:"آموزش حقوقی"},{id:"economy",ai:"business",title:"حقوق کسب‌وکار و اقتصاد"},{id:"multimedia",ai:"multimedia",title:"چندرسانه‌ای"},{id:"world",ai:"international",title:"بین‌الملل"}];
  var sourceTitle=inp("text","نام منبع خبری"),sourceUrl=inp("url","نشانی مستقیم خوراک RSS یا Atom با HTTPS"),sourceDesk=deskSel("بدون دپارتمان مشخص");
  var addSource=h("form",{class:"card"},[h("strong",{},["افزودن منبع خبری"]),field("نام منبع",sourceTitle),field("نشانی خوراک",sourceUrl),field("دپارتمان مقصد",sourceDesk),h("button",{class:"btn",type:"submit"},["ثبت منبع"])]);
  addSource.addEventListener("submit",function(e){e.preventDefault();api("/api/radar/sources","POST",{title:sourceTitle.value,feed_url:sourceUrl.value,desk_id:sourceDesk.value}).then(function(){sourceTitle.value="";sourceUrl.value="";toast("منبع خبری ثبت شد.");load()}).catch(fail)});
@@ -534,9 +535,16 @@ function radarView(box){
    var cutoff=Date.now()-72*60*60*1000;
    var recent=(r[1].items||[]).filter(function(x){var t=Date.parse(x.discovered_at||x.published_at||"");return x.status==="new"&&Number.isFinite(t)&&t>=cutoff;});
    recent.sort(function(a,b){return Number(b.radar_priority||0)-Number(a.radar_priority||0)||String(b.discovered_at||"").localeCompare(String(a.discovered_at||""))});
-   var top=recent.slice(0,5);wrap.textContent="";
-   if(!top.length)wrap.appendChild(h("p",{class:"mut"},["در ۷۲ ساعت گذشته سوژه تازه‌ای از منابع فعال دریافت نشده است. برای دریافت سوژه‌های جدید، منابع خبری را بررسی کنید."]));
-   top.forEach(function(x,i){items.appendChild(headline(x,i))});
+   wrap.textContent="";tabs.textContent="";items.textContent="";
+   var deskFor=function(x){var found=departments.find(function(d){return d.ai===x.ai_desk_code});return found?found.id:(departments.some(function(d){return d.id===x.source_desk_code})?x.source_desk_code:"")};
+   var draw=function(){tabs.textContent="";items.textContent="";
+    departments.forEach(function(d){var n=recent.filter(function(x){return deskFor(x)===d.id}).length;tabs.appendChild(h("button",{class:"btn "+(activeDesk===d.id?"":"ghost"),type:"button",onclick:function(){activeDesk=d.id;draw()}},[d.title+" ("+fa(n)+")"]))});
+    var dept=departments.find(function(d){return d.id===activeDesk})||departments[0],selected=recent.filter(function(x){return deskFor(x)===dept.id});
+    items.appendChild(h("div",{class:"row"},[h("strong",{},[dept.title]),h("span",{class:"tag"},[fa(selected.length)+" سوژه تازه"])]));
+    if(!selected.length)items.appendChild(h("p",{class:"mut"},["در ۷۲ ساعت گذشته سوژه تازه‌ای برای این دپارتمان ثبت نشده است."]));
+    selected.forEach(function(x,i){items.appendChild(headline(x,i))});
+    var uncategorized=recent.filter(function(x){return !deskFor(x)});if(uncategorized.length){var pending=h("details",{class:"card"},[h("summary",{},["سوژه‌های نیازمند تعیین دپارتمان ("+fa(uncategorized.length)+")"])]);uncategorized.forEach(function(x,i){pending.appendChild(headline(x,i))});items.appendChild(pending)}
+   };if(!recent.some(function(x){return deskFor(x)==="rights"})){var first=departments.find(function(d){return recent.some(function(x){return deskFor(x)===d.id})});if(first)activeDesk=first.id}draw();wrap.appendChild(h("p",{class:"mut"},["تعداد سوژه‌های تازه در ۷۲ ساعت اخیر: "+fa(recent.length)+"؛ سوژه‌ها در شش دپارتمان تفکیک شده‌اند."]));
    (r[0].sources||[]).forEach(function(s){
     var toggle=h("button",{class:"btn ghost",type:"button",onclick:function(){api("/api/radar/sources/"+encodeURIComponent(s.id),"PATCH",{is_active:!s.is_active}).then(load).catch(fail)}},[s.is_active?"توقف رصد":"فعال‌سازی"]);
     sourceList.appendChild(h("div",{class:"row",style:"justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line)"},[h("div",{},[h("strong",{},[s.title]),h("div",{class:"meta"},[s.feed_url]),h("span",{class:"mut"},["موارد کشف‌شده: "+fa(s.item_count||0)])]),toggle]));
@@ -546,9 +554,9 @@ function radarView(box){
   }).catch(function(e){wrap.textContent="دریافت رادار ناموفق بود: "+(e.message||"خطای نامشخص");fail(e)});
  }
  run.addEventListener("click",function(){run.disabled=true;run.textContent="در حال بررسی منابع…";api("/api/radar/run","POST",{}).then(function(d){toast("بررسی منابع پایان یافت؛ "+fa(d.added||0)+" سوژه تازه شناسایی شد.");load()}).catch(fail).finally(function(){run.disabled=false;run.textContent="به‌روزرسانی رادار"})});
- box.appendChild(h("h2",{},["پنج سوژه ترند و مهم ۷۲ ساعت اخیر"]));
- box.appendChild(h("p",{class:"mut"},["فقط پنج تیتر برتر نمایش داده می‌شود. برای دیدن خلاصه و اطلاعات هر سوژه روی تیتر آن بزنید؛ پیوند متن کامل نیز به منبع اصلی می‌رود. رتبه‌بندی بر اساس اهمیت هوش مصنوعی و تکرار موضوع در منابع خبری است، نه آمار جست‌وجوی گوگل."]));
- box.appendChild(h("div",{class:"bar"},[run]));box.appendChild(wrap);box.appendChild(items);box.appendChild(sources);load();
+ box.appendChild(h("h2",{},["رادار سوژه‌ها بر اساس دپارتمان‌های فصل سوم"]));
+ box.appendChild(h("p",{class:"mut"},["سوژه‌های ۷۲ ساعت اخیر بر اساس حوزه خبری در شش دپارتمان تفکیک شده‌اند. برای دیدن تیترها و جزئیات، دپارتمان موردنظر را انتخاب کنید. رتبه‌بندی بر اساس اهمیت هوش مصنوعی و تکرار موضوع در منابع خبری است، نه آمار جست‌وجوی گوگل."]));
+ box.appendChild(h("div",{class:"bar"},[run]));box.appendChild(wrap);box.appendChild(tabs);box.appendChild(items);box.appendChild(sources);load();
 }
 function telegramView(box){
  var desk=deskSel("انتخاب میز خبری"),chat=inp("text","شناسه عددی گروه یا @نام‌کانال"),list=h("div",{}),diagnostics=h("div",{}),diagBtn=h("button",{class:"btn ghost",type:"button"},["بررسی وضعیت واقعی اتصال تلگرام"]),found=h("select",{},[h("option",{value:""} ,["ابتدا گروه‌ها را شناسایی کنید"])]),discover=h("button",{class:"btn ghost",type:"button"},["شناسایی گروه‌های تلگرام"]),setup=h("button",{class:"btn",type:"button"},["راه‌اندازی ربات و منو"]),useFound=h("button",{class:"btn",type:"button"},["اتصال گروه انتخاب‌شده"]);
