@@ -4,10 +4,10 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main, "feat/**"]
+    branches: [main, "feat/**", "feature/**"]
 
 jobs:
-  syntax:
+  syntax-and-policy:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -16,7 +16,8 @@ jobs:
           node-version: 22
       - name: Check Worker JavaScript syntax
         run: |
-          node --input-type=module --check < src/index.js
-          node --input-type=module --check < src/worker.js
-          node --input-type=module --check < src/home.js
-          node --input-type=module --check < src/panel.js
+          for file in src/*.js; do
+            node --input-type=module --check < "$file"
+          done
+      - name: Run editorial safety policy tests
+        run: node --experimental-default-type=module --test tests/*.test.js

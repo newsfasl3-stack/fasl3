@@ -41,6 +41,8 @@ jobs:
           node --input-type=module --check < src/home.js
           node --input-type=module --check < src/panel.js
           node --input-type=module --check < src/radar.js
+          node --input-type=module --check < src/drafts.js
+          node --input-type=module --check < src/editorial-policy.js
 
       - name: Apply D1 migrations
         env:
@@ -76,6 +78,7 @@ jobs:
             ["database", "https://dlf.ir/api/health/db", 200],
             ["protected articles API", "https://dlf.ir/api/articles", 401],
             ["protected radar API", "https://dlf.ir/api/radar/items", 401],
+            ["protected manager review API", "https://dlf.ir/api/radar/editorial-review", 401],
             ["protected dashboard API", "https://dlf.ir/api/dashboard/summary", 401],
             ["protected article quality API", "https://dlf.ir/api/articles/sample/quality", 401],
             ["protected article claims API", "https://dlf.ir/api/articles/sample/claims", 401],

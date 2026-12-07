@@ -501,13 +501,60 @@ function accountView(box){
  box.appendChild(f);
 }
 
+function editorialReviewView(box){
+ var list=h("div",{}),refresh=h("button",{class:"btn ghost",type:"button"},["به‌روزرسانی"]);
+ function load(){
+  list.textContent="در حال دریافت موارد بازبینی…";
+  api("/api/radar/editorial-review").then(function(data){
+   list.textContent="";
+   var counts=h("div",{class:"grid"});
+   (data.counts||[]).forEach(function(x){counts.appendChild(h("div",{class:"card"},[h("strong",{},[x.status==="manager_review"?"در انتظار مدیر":x.status==="blocked"?"مسدود":x.status==="awaiting_fact_check"?"در انتظار راستی‌آزمایی":x.status==="approved"?"تأیید مدیر":x.status==="rejected"?"ردشده":"منتشرشده"]),h("div",{class:"metric"},[fa(x.count)])]))});
+   list.appendChild(counts);
+   (data.items||[]).forEach(function(x){
+    var status=x.status==="manager_review"?"در انتظار تصمیم مدیر":x.status==="blocked"?"مسدود بر اساس خط‌مشی":x.status==="awaiting_fact_check"?"در انتظار راستی‌آزمایی":x.status==="approved"?"تأییدشده برای ادامه کار":x.status==="rejected"?"ردشده":"منتشرشده";
+    var card=h("article",{class:"card"},[
+     h("div",{class:"row"},[h("strong",{},[x.article_title||x.radar_title||"مورد بدون عنوان"]),h("span",{class:"tag"},[status]),x.desk_title?h("span",{class:"tag"},[x.desk_title]):null]),
+     x.source_title?h("p",{class:"meta"},["منبع: "+x.source_title]):null,
+     h("p",{},[x.reason]),
+     x.item_url?h("a",{href:x.item_url,target:"_blank",rel:"noopener"},["مشاهده منبع اصلی"]):null,
+     x.article_id?h("p",{class:"meta"},["وضعیت مطلب: "+(x.article_status||"ثبت نشده")]):null
+    ]);
+    if(x.status==="manager_review"){
+     var approve=h("button",{class:"btn",type:"button",onclick:function(){
+      if(!confirm("این مورد از بازبینی حساس عبور کند و برای تولید پیش‌نویس به تحریریه برود؟ این اقدام به‌معنای انتشار نیست."))return;
+      approve.disabled=true;
+      api("/api/radar/editorial-review/"+encodeURIComponent(x.id)+"/decision","POST",{decision:"approve",note:"مدیر اجازه ادامه فرایند تحریریه را صادر کرد."})
+       .then(function(){return api("/api/radar/drafts/run","POST",{}).catch(function(){return null})})
+       .then(function(){toast("تصمیم ثبت شد؛ مطلب برای راستی‌آزمایی و تکمیل به تحریریه رفت.");load()})
+       .catch(function(e){approve.disabled=false;fail(e)});
+     }},["اجازه ادامه بررسی"]);
+     var reject=h("button",{class:"btn ghost",type:"button",onclick:function(){
+      if(!confirm("این مورد رد و از مسیر تولید مطلب خارج شود؟"))return;
+      reject.disabled=true;
+      api("/api/radar/editorial-review/"+encodeURIComponent(x.id)+"/decision","POST",{decision:"reject",note:"رد توسط مدیر"})
+       .then(function(){toast("رد مورد ثبت شد.");load()}).catch(function(e){reject.disabled=false;fail(e)});
+     }},["رد مورد"]);
+     card.appendChild(h("div",{class:"bar"},[approve,reject]));
+    }
+    if(x.status==="blocked")card.appendChild(h("p",{class:"mut"},["این مورد قابل تأیید برای انتشار نیست و در مسیر مسدود باقی می‌ماند."]));
+    list.appendChild(card);
+   });
+   if(!(data.items||[]).length)list.appendChild(h("p",{class:"mut"},["در حال حاضر موردی در صف بازبینی ثبت نشده است."]));
+  }).catch(function(e){list.textContent="";fail(e)});
+ }
+ refresh.addEventListener("click",load);
+ box.appendChild(h("div",{class:"bar"},[refresh]));
+ box.appendChild(list);load();
+}
+
 function appView(){
  var tabs=[["dashboard","نمای کلی"],["ideas","سوژه‌ها"],["radar","رادار خبری"],["articles","مطالب"],["factcheck","راستی‌آزمایی"],["telegram","تلگرام"],["assignments","مأموریت‌ها"],["sources","منابع"],["desks","میزهای خبری"],["account","حساب کاربری"]];
  if(has(["admin","chief_editor"]))tabs.splice(5,0,["finalapproval","تأیید نهایی"]);
+ if(has(["admin","media_manager","chief_editor"]))tabs.splice(6,0,["editorialreview","بازبینی مدیر"]);
  if(has(["admin","media_manager"]))tabs.push(["users","کاربران"]);
   if(has(["admin","media_manager","chief_editor","auditor"]))tabs.push(["organization","ساختار سازمانی"]);
  if(!tabs.some(function(t){return t[0]===S.tab}))S.tab="dashboard";
- var main=h("main",{}),titleMap={dashboard:"نمای کلی تحریریه",ideas:"مدیریت سوژه‌ها",radar:"رادار خبری",articles:"مدیریت مطالب",factcheck:"راستی‌آزمایی",finalapproval:"میز تأیید نهایی",telegram:"اتصال تلگرام",assignments:"مأموریت‌های تحریریه",sources:"بانک منابع",desks:"میزهای خبری",account:"حساب کاربری",users:"مدیریت کاربران",organization:"ساختار سازمانی"};
+ var main=h("main",{}),titleMap={dashboard:"نمای کلی تحریریه",ideas:"مدیریت سوژه‌ها",radar:"رادار خبری",articles:"مدیریت مطالب",factcheck:"راستی‌آزمایی",finalapproval:"میز تأیید نهایی",editorialreview:"پوشه بازبینی مدیر",telegram:"اتصال تلگرام",assignments:"مأموریت‌های تحریریه",sources:"بانک منابع",desks:"میزهای خبری",account:"حساب کاربری",users:"مدیریت کاربران",organization:"ساختار سازمانی"};
  var sidebar=h("aside",{class:"sidebar"},[
   h("div",{class:"sidebar-label"},["فضای کاری"]),
   h("nav",{},tabs.map(function(t){return h("button",{class:S.tab===t[0]?"on":"",type:"button",onclick:function(){S.tab=t[0];render()}},[t[1]])})),
@@ -523,7 +570,7 @@ function appView(){
  ])]));
  var theme=mem("theme");if(theme!=="navy"&&theme!=="graphite")theme="navy";document.documentElement.setAttribute("data-theme",theme);
  var themeSelect=sidebar.querySelector("select");if(themeSelect)themeSelect.value=theme;
- loadDesks().then(function(){if(S.tab==="dashboard")dashboardView(main);else if(S.tab==="ideas")ideasView(main);else if(S.tab==="radar")radarView(main);else if(S.tab==="articles")articlesView(main);else if(S.tab==="factcheck")factCheckView(main);else if(S.tab==="finalapproval")finalApprovalView(main);else if(S.tab==="telegram")telegramView(main);else if(S.tab==="assignments")assignmentsView(main);else if(S.tab==="sources")sourcesView(main);else if(S.tab==="desks")desksView(main);else if(S.tab==="account")accountView(main);else if(S.tab==="organization")organizationView(main);else usersView(main)}).catch(fail)
+ loadDesks().then(function(){if(S.tab==="dashboard")dashboardView(main);else if(S.tab==="ideas")ideasView(main);else if(S.tab==="radar")radarView(main);else if(S.tab==="articles")articlesView(main);else if(S.tab==="factcheck")factCheckView(main);else if(S.tab==="finalapproval")finalApprovalView(main);else if(S.tab==="editorialreview")editorialReviewView(main);else if(S.tab==="telegram")telegramView(main);else if(S.tab==="assignments")assignmentsView(main);else if(S.tab==="sources")sourcesView(main);else if(S.tab==="desks")desksView(main);else if(S.tab==="account")accountView(main);else if(S.tab==="organization")organizationView(main);else usersView(main)}).catch(fail)
 }
 
 function render(){root.textContent="";if(S.user)appView();else authView()}

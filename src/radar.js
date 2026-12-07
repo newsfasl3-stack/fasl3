@@ -1,3 +1,4 @@
+import { classifyEditorialRisk } from "./editorial-policy.js";
 const HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" };
 const json = (data,status=200)=>new Response(JSON.stringify(data),{status,headers:HEADERS});
 const enc=new TextEncoder();
@@ -94,7 +95,7 @@ async function scoreRadarItems(env) {
 async function sendTelegramAlerts(env) {
  if(!env.TELEGRAM_BOT_TOKEN) return {enabled:false,sent:0};
  const threshold=Math.max(0,Math.min(100,Number(env.TELEGRAM_MIN_SCORE)||65));
- const pending=await env.DB.prepare("SELECT i.id,i.title,i.ai_score,i.ai_summary,i.ai_reason,i.item_url,s.desk_id,d.title desk_title,ch.chat_id FROM radar_items i JOIN radar_sources s ON s.id=i.source_id JOIN desks d ON d.id=s.desk_id JOIN desk_telegram_channels ch ON ch.desk_id=d.id AND ch.is_active=1 WHERE i.status='new' AND i.ai_score>=? AND i.telegram_sent_at IS NULL ORDER BY i.ai_score DESC,i.discovered_at DESC LIMIT 10").bind(threshold).all();
+ const pending=await env.DB.prepare("SELECT i.id,i.title,i.ai_score,i.ai_summary,i.ai_reason,i.item_url,s.desk_id,d.title desk_title,ch.chat_id FROM radar_items i JOIN radar_sources s ON s.id=i.source_id JOIN desks d ON d.id=s.desk_id JOIN desk_telegram_channels ch ON ch.desk_id=d.id AND ch.is_active=1 WHERE i.status='new' AND i.ai_score>=? AND i.telegram_sent_at IS NULL AND NOT EXISTS (SELECT 1 FROM editorial_review_queue q WHERE q.radar_item_id=i.id AND q.status IN ('manager_review','blocked')) ORDER BY i.ai_score DESC,i.discovered_at DESC LIMIT 10").bind(threshold).all();
  let sent=0,errors=0;
  for(const item of pending.results||[]){
   try{
@@ -107,6 +108,43 @@ async function sendTelegramAlerts(env) {
   }catch(e){errors++;await env.DB.prepare("UPDATE radar_items SET telegram_error=? WHERE id=?").bind(clean(e.message,240),item.id).run();}
  }
  return {enabled:true,sent,errors};
+}
+
+async function triageRadarItems(env) {
+ const rows=await env.DB.prepare(
+  "SELECT i.id,i.title,i.summary,i.item_url,s.desk_id,d.title AS desk_title " +
+  "FROM radar_items i JOIN radar_sources s ON s.id=i.source_id LEFT JOIN desks d ON d.id=s.desk_id " +
+  "LEFT JOIN editorial_review_queue q ON q.radar_item_id=i.id " +
+  "WHERE i.status='new' AND q.id IS NULL ORDER BY i.discovered_at ASC LIMIT 40"
+ ).all();
+ let standard=0,managerReview=0,blocked=0,errors=0;
+ for(const item of rows.results||[]) {
+  const risk=classifyEditorialRisk({title:item.title,summary:item.summary,deskTitle:item.desk_title});
+  const queueId=uid();
+  try {
+   if(risk.classification==="standard") {
+    const storyId=uid();
+    await env.DB.batch([
+     env.DB.prepare("INSERT INTO story_ideas (id,title,summary,desk_id,priority,source_url,created_by) VALUES (?,?,?,?,?,?,NULL)")
+      .bind(storyId,item.title,item.summary||null,item.desk_id||null,3,item.item_url),
+     env.DB.prepare("UPDATE radar_items SET status='promoted',story_idea_id=? WHERE id=? AND status='new'")
+      .bind(storyId,item.id),
+     env.DB.prepare("INSERT INTO editorial_review_queue (id,radar_item_id,classification,status,reason) VALUES (?,?,'standard','awaiting_fact_check',?)")
+      .bind(queueId,item.id,risk.reason)
+    ]);
+    standard++;
+   } else {
+    const status=risk.classification==="blocked"?"blocked":"manager_review";
+    await env.DB.prepare("INSERT INTO editorial_review_queue (id,radar_item_id,classification,status,reason) VALUES (?,?,?,?,?)")
+     .bind(queueId,item.id,risk.classification,status,risk.reason).run();
+    if(status==="blocked")blocked++;else managerReview++;
+   }
+  } catch(error) {
+   errors++;
+   console.error("Editorial triage failed",item.id,clean(error.message,220));
+  }
+ }
+ return {checked:(rows.results||[]).length,standard,managerReview,blocked,errors};
 }
 
 export async function runRadar(env){
@@ -128,14 +166,16 @@ export async function runRadar(env){
  }
  let ai={enabled:Boolean(env.OPENROUTER_API_KEY),scored:0};
  if(env.OPENROUTER_API_KEY){try{ai=await scoreRadarItems(env)}catch(e){ai={enabled:true,scored:0,error:clean(e.message,240)}}}
+ let triage={checked:0,standard:0,managerReview:0,blocked:0,errors:0};
+ try{triage=await triageRadarItems(env)}catch(e){triage={checked:0,standard:0,managerReview:0,blocked:0,errors:1,error:clean(e.message,220)}}
  let telegram={enabled:Boolean(env.TELEGRAM_BOT_TOKEN),sent:0,errors:0};
  if(env.TELEGRAM_BOT_TOKEN){try{telegram=await sendTelegramAlerts(env)}catch(e){telegram={enabled:true,sent:0,errors:1,error:clean(e.message,240)}}}
- return {checked,added,errors,ai,telegram};
+ return {checked,added,errors,ai,triage,telegram};
 }
 export async function sendTelegramDigest(env) {
  if(!env.TELEGRAM_BOT_TOKEN)return {enabled:false,sent:0};
  const since=new Date(Date.now()-6*60*60*1000).toISOString();
- const r=await env.DB.prepare("SELECT i.id,i.title,i.ai_score,i.ai_summary,i.item_url,d.id desk_id,d.title desk_title,ch.chat_id FROM radar_items i JOIN radar_sources s ON s.id=i.source_id JOIN desks d ON d.id=s.desk_id JOIN desk_telegram_channels ch ON ch.desk_id=d.id AND ch.is_active=1 WHERE i.status!='dismissed' AND i.ai_score IS NOT NULL AND i.discovered_at>=? AND i.telegram_digest_sent_at IS NULL ORDER BY d.title,i.ai_score DESC,i.discovered_at DESC LIMIT 120").bind(since).all();
+ const r=await env.DB.prepare("SELECT i.id,i.title,i.ai_score,i.ai_summary,i.item_url,d.id desk_id,d.title desk_title,ch.chat_id FROM radar_items i JOIN radar_sources s ON s.id=i.source_id JOIN desks d ON d.id=s.desk_id JOIN desk_telegram_channels ch ON ch.desk_id=d.id AND ch.is_active=1 WHERE i.status!='dismissed' AND i.ai_score IS NOT NULL AND i.discovered_at>=? AND i.telegram_digest_sent_at IS NULL AND NOT EXISTS (SELECT 1 FROM editorial_review_queue q WHERE q.radar_item_id=i.id AND q.status IN ('manager_review','blocked')) ORDER BY d.title,i.ai_score DESC,i.discovered_at DESC LIMIT 120").bind(since).all();
  const grouped=new Map();
  for(const item of r.results||[]){const key=item.desk_id+":"+item.chat_id;if(!grouped.has(key))grouped.set(key,[]);if(grouped.get(key).length<7)grouped.get(key).push(item)}
  let sent=0,errors=0;
@@ -245,6 +285,42 @@ export async function radarFetch(request,env){
  const actor=await auth(request,env);if(!actor)return json({error:"برای دسترسی باید وارد شوید."},401);
  if(!canRead(actor))return json({error:"اجازه دسترسی ندارید."},403);
  const url=new URL(request.url),path=url.pathname,method=request.method;
+ if(path==="/api/radar/editorial-review"&&method==="GET"){
+  if(!actor.roles.some(x=>["admin","media_manager","chief_editor"].includes(x)))return json({error:"فقط مدیران می‌توانند پوشه بازبینی را ببینند."},403);
+  const status=clean(url.searchParams.get("status"),40);
+  const allowed=["manager_review","blocked","awaiting_fact_check","approved","rejected","published"];
+  const filter=allowed.includes(status)?" AND q.status=?":"";
+  const query="SELECT q.id,q.classification,q.status,q.reason,q.created_at,q.updated_at,q.decision_at,q.decision_note,i.title AS radar_title,i.summary AS radar_summary,i.item_url,i.published_at,a.id AS article_id,a.title AS article_title,a.slug,a.status AS article_status,d.title AS desk_title,s.title AS source_title FROM editorial_review_queue q LEFT JOIN radar_items i ON i.id=q.radar_item_id LEFT JOIN articles a ON a.id=q.article_id LEFT JOIN radar_sources s ON s.id=i.source_id LEFT JOIN desks d ON d.id=s.desk_id WHERE 1=1"+filter+" ORDER BY CASE q.status WHEN 'manager_review' THEN 0 WHEN 'blocked' THEN 1 WHEN 'awaiting_fact_check' THEN 2 ELSE 3 END,q.created_at DESC LIMIT 200";
+  const rows=allowed.includes(status)?await env.DB.prepare(query).bind(status).all():await env.DB.prepare(query).all();
+  const counts=await env.DB.prepare("SELECT status,COUNT(*) AS count FROM editorial_review_queue GROUP BY status").all();
+  return json({items:rows.results||[],counts:counts.results||[]});
+ }
+ const reviewDecision=path.match(/^\/api\/radar\/editorial-review\/([^/]+)\/decision$/);
+ if(reviewDecision&&method==="POST"){
+  if(!actor.roles.some(x=>["admin","media_manager","chief_editor"].includes(x)))return json({error:"فقط مدیران می‌توانند درباره موارد حساس تصمیم بگیرند."},403);
+  let body;try{body=await request.json()}catch{return json({error:"درخواست معتبر نیست."},400)}
+  const decision=clean(body.decision,30),note=clean(body.note,500),id=decodeURIComponent(reviewDecision[1]);
+  if(!["approve","reject"].includes(decision))return json({error:"تصمیم معتبر نیست."},400);
+  const item=await env.DB.prepare("SELECT id,radar_item_id,classification,status FROM editorial_review_queue WHERE id=?").bind(id).first();
+  if(!item)return json({error:"مورد بازبینی پیدا نشد."},404);
+  if(item.classification==="blocked")return json({error:"این مورد مشمول خط قرمز قطعی محتوایی است و قابل تأیید برای انتشار نیست."},409);
+  if(item.classification!=="manager_review"||item.status!=="manager_review")return json({error:"این مورد در صف تصمیم مدیر قرار ندارد."},409);
+  const next=decision==="approve"?"approved":"rejected";
+  if(decision==="approve"&&item.radar_item_id){
+   const radar=await env.DB.prepare("SELECT i.id,i.title,i.summary,i.item_url,s.desk_id FROM radar_items i JOIN radar_sources s ON s.id=i.source_id WHERE i.id=?").bind(item.radar_item_id).first();
+   if(radar){
+    const storyId=uid();
+    await env.DB.prepare("INSERT INTO story_ideas (id,title,summary,desk_id,priority,source_url,created_by) VALUES (?,?,?,?,?,?,?)")
+     .bind(storyId,radar.title,radar.summary||null,radar.desk_id||null,3,radar.item_url,actor.id).run();
+    await env.DB.prepare("UPDATE radar_items SET status='promoted',story_idea_id=? WHERE id=? AND status='new'").bind(storyId,radar.id).run();
+   }
+  }
+  await env.DB.prepare("UPDATE editorial_review_queue SET status=?,decision_by=?,decision_at=?,decision_note=?,updated_at=? WHERE id=? AND status='manager_review'")
+   .bind(next,actor.id,stamp(),note||null,stamp(),id).run();
+  await env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,?,'editorial_manager_decision','editorial_review',?,?)")
+   .bind(uid(),actor.id,id,JSON.stringify({decision,note})).run();
+  return json({ok:true,status:next});
+ }
  if(path==="/api/radar/organization"&&method==="GET"){
   if(!actor.roles.some(x=>["admin","media_manager","chief_editor","auditor"].includes(x)))return json({error:"اجازه مشاهده ساختار سازمانی را ندارید."},403);
   const rows=await env.DB.prepare("SELECT o.*,p.title parent_title,d.title linked_desk_title,(SELECT COUNT(*) FROM org_unit_members m WHERE m.org_unit_id=o.id) member_count,(SELECT COUNT(*) FROM org_unit_telegram_groups g WHERE g.org_unit_id=o.id AND g.is_active=1) telegram_group_count FROM org_units o LEFT JOIN org_units p ON p.id=o.parent_id LEFT JOIN desks d ON d.id=o.linked_desk_id ORDER BY o.sort_order,o.title").all();
