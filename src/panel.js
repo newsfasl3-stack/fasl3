@@ -422,7 +422,36 @@ function dashboardView(box){
    wrap.appendChild(h("p",{class:"mut"},["آمار به‌صورت زنده از پایگاه داده تحریریه دریافت می‌شود. موارد رادار تا زمان تأیید دبیر، خودکار به خبر یا مطلب منتشرشده تبدیل نمی‌شوند."]));
   }).catch(fail)
  }
- refresh.addEventListener("click",load);box.appendChild(h("div",{class:"bar"},[refresh]));box.appendChild(wrap);load();
+ var workflow=h("section",{class:"card",style:"margin-bottom:16px"},[
+  h("div",{class:"row"},[h("strong",{style:"font-size:16px"},["مسیر انتشار خبر در فصل سوم"]),h("span",{class:"tag"},["از کشف سوژه تا انتشار"])]),
+  h("p",{class:"mut"},["مراحل را از راست به چپ دنبال کنید. با انتخاب هر مرحله، مستقیم به بخش مربوط در پنل می‌روید."]),
+  (function(){
+   var grid=h("div",{style:"display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:9px"});
+   var steps=[
+    ["۱","کشف سوژه","رادار خبری و دریافت سوژه‌های تازه","radar"],
+    ["۲","انتخاب و ارجاع","بررسی سوژه و واگذاری مأموریت تحریریه","ideas"],
+    ["۳","تدوین خبر","نگارش و تکمیل متن؛ حداقل ۲۵۰ واژه برای خبر","articles"],
+    ["۴","راستی‌آزمایی","بررسی ادعاها، دو منبع مستقل و تصویر دارای مجوز","factcheck"],
+    ["۵","تأیید نهایی","کنترل سردبیر؛ موارد حساس در مسیر بازبینی مدیر","finalapproval"],
+    ["۶","انتشار و توزیع","انتشار در سایت و ارسال به کانال‌های متصل دپارتمان","articles"]
+   ];
+   steps.forEach(function(s){
+    var btn=h("button",{type:"button",class:"card",style:"margin:0;min-height:124px;text-align:right;cursor:pointer;gap:6px;padding:12px;background:var(--surface2)",onclick:function(){
+     if(s[3]==="finalapproval"&&!has(["admin","chief_editor"])){toast("مرحله تأیید نهایی در اختیار سردبیر کل و مدیر سامانه است.",true);return}
+     S.tab=s[3];render();
+    }},[
+     h("span",{class:"tag",style:"align-self:flex-start"},["مرحله "+s[0]]),
+     h("strong",{style:"font-size:14px"},[s[1]]),
+     h("span",{class:"mut",style:"font-size:11px;line-height:1.8"},[s[2]]),
+     h("span",{style:"color:var(--accent);font-size:11px;font-weight:700;margin-top:auto"},["رفتن به این بخش ←"])
+    ]);
+    grid.appendChild(btn);
+   });
+   return grid;
+  })(),
+  h("p",{class:"mut",style:"margin-top:2px"},["انتشار فقط پس از عبور از کنترل‌های مستندات، راستی‌آزمایی، مجوز تصویر و تأیید نهایی انجام می‌شود؛ موارد ممنوع منتشر نمی‌شوند و موارد نیازمند بررسی مدیر تا تعیین تکلیف متوقف می‌مانند."])
+ ]);
+ refresh.addEventListener("click",load);box.appendChild(workflow);box.appendChild(h("div",{class:"bar"},[refresh]));box.appendChild(wrap);load();
 }
 
 function analyticsView(box){
