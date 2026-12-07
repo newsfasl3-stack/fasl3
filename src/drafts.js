@@ -452,6 +452,14 @@ export async function runDrafts(env, options = {}) {
   const totalPublishedToday = Number(todayMix?.total || 0);
   let internationalBudget = Math.max(0, Math.floor((totalPublishedToday + planned) * 0.2) - Number(todayMix?.international || 0));
   const orderedItems = [];
+  if (targetRadarItemId) {
+    const selectedIndex = pending.findIndex(x => x.item_id === targetRadarItemId);
+    if (selectedIndex >= 0) {
+      const selected = pending.splice(selectedIndex, 1)[0];
+      if (selected.ai_geography === "international" && internationalBudget > 0) internationalBudget--;
+      orderedItems.push(selected);
+    }
+  }
   while (pending.length) {
     let index = pending.findIndex(x => internationalBudget > 0 ? x.ai_geography === "international" : x.ai_geography !== "international");
     if (index < 0) index = 0;
