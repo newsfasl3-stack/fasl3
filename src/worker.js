@@ -144,7 +144,7 @@ export default {
       console.log("رادار فصل سوم:", JSON.stringify(result));
       const drafts = await runDrafts(env);
       console.log("پیش‌نویس‌های خودکار فصل سوم:", JSON.stringify(drafts));
-      if (["30 2 * * *", "30 8 * * *", "30 14 * * *"].includes(controller.cron)) {
+      if (controller.cron === "0 * * * *" && new Date(controller.scheduledTime).getUTCHours() === 5) {
         const digest = await sendTelegramDigest(env);
         console.log("خلاصه تلگرامی فصل سوم:", JSON.stringify(digest));
       }
