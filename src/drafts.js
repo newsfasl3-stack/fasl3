@@ -198,9 +198,9 @@ export async function runDrafts(env) {
   if (room <= 0) return { enabled: true, created: 0, daily_limit_reached: true, autoPublish: await autoPublishVerifiedArticles(env) };
 
   const rows = await env.DB.prepare(
-    "SELECT i.id AS item_id,i.title,i.summary,i.item_url,i.published_at,i.story_idea_id,s.title AS source_title,s.desk_id,d.title AS desk_title,q.status AS review_status " +
-    "FROM radar_items i JOIN radar_sources s ON s.id=i.source_id LEFT JOIN desks d ON d.id=s.desk_id LEFT JOIN editorial_review_queue q ON q.radar_item_id=i.id " +
-    "WHERE i.status='promoted' AND i.story_idea_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM articles a WHERE a.story_idea_id=i.story_idea_id) " +
+    "SELECT i.id AS item_id,i.title,i.summary,i.item_url,i.published_at,i.story_idea_id,s.title AS source_title,si.desk_id,d.title AS desk_title,q.status AS review_status " +
+    "FROM radar_items i JOIN radar_sources s ON s.id=i.source_id JOIN story_ideas si ON si.id=i.story_idea_id LEFT JOIN desks d ON d.id=si.desk_id AND d.is_active=1 LEFT JOIN editorial_review_queue q ON q.radar_item_id=i.id " +
+    "WHERE i.status='promoted' AND s.is_active=1 AND d.id IS NOT NULL AND i.story_idea_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM articles a WHERE a.story_idea_id=i.story_idea_id) " +
     "ORDER BY i.ai_score DESC,i.discovered_at DESC LIMIT 12"
   ).all();
 
