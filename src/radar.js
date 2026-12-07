@@ -301,11 +301,20 @@ export async function radarFetch(request,env){
   let body;try{body=await request.json()}catch{return json({error:"درخواست معتبر نیست."},400)}
   const decision=clean(body.decision,30),note=clean(body.note,500),id=decodeURIComponent(reviewDecision[1]);
   if(!["approve","reject"].includes(decision))return json({error:"تصمیم معتبر نیست."},400);
-  const item=await env.DB.prepare("SELECT id,classification,status FROM editorial_review_queue WHERE id=?").bind(id).first();
+  const item=await env.DB.prepare("SELECT id,radar_item_id,classification,status FROM editorial_review_queue WHERE id=?").bind(id).first();
   if(!item)return json({error:"مورد بازبینی پیدا نشد."},404);
   if(item.classification==="blocked")return json({error:"این مورد مشمول خط قرمز قطعی محتوایی است و قابل تأیید برای انتشار نیست."},409);
   if(item.classification!=="manager_review"||item.status!=="manager_review")return json({error:"این مورد در صف تصمیم مدیر قرار ندارد."},409);
   const next=decision==="approve"?"approved":"rejected";
+  if(decision==="approve"&&item.radar_item_id){
+   const radar=await env.DB.prepare("SELECT i.id,i.title,i.summary,i.item_url,s.desk_id FROM radar_items i JOIN radar_sources s ON s.id=i.source_id WHERE i.id=?").bind(item.radar_item_id).first();
+   if(radar){
+    const storyId=uid();
+    await env.DB.prepare("INSERT INTO story_ideas (id,title,summary,desk_id,priority,source_url,created_by) VALUES (?,?,?,?,?,?,?)")
+     .bind(storyId,radar.title,radar.summary||null,radar.desk_id||null,3,radar.item_url,actor.id).run();
+    await env.DB.prepare("UPDATE radar_items SET status='promoted',story_idea_id=? WHERE id=? AND status='new'").bind(storyId,radar.id).run();
+   }
+  }
   await env.DB.prepare("UPDATE editorial_review_queue SET status=?,decision_by=?,decision_at=?,decision_note=?,updated_at=? WHERE id=? AND status='manager_review'")
    .bind(next,actor.id,stamp(),note||null,stamp(),id).run();
   await env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,?,'editorial_manager_decision','editorial_review',?,?)")
