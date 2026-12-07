@@ -1,5 +1,6 @@
 // افزودن خودکار تصویر آرشیوی با مجوز آزاد به خبرهای منتشرشده فاقد تصویر.
 // فقط مطالبی که در IMAGE_PLAN آمده‌اند بررسی می‌شوند؛ منبع تصویر Wikimedia Commons است و فقط مجوزهای آزاد پذیرفته می‌شوند.
+// ورودی پین‌شده ({pin, alt}) فایل دقیق و از پیش بررسی‌شده را می‌گیرد و اگر عکس فعلی همان پین نباشد، آن را جایگزین می‌کند؛ برای آن‌ها جست‌وجوی جایگزین (FALLBACK) انجام نمی‌شود.
 import { IMAGE_PLAN, FALLBACK } from "./image-plan.js";
 
 const UA = "Fasl3ImageBot/1.0 (https://dlf.ir/)";
@@ -87,7 +88,33 @@ async function searchCommons(query) {
   return (data.query && data.query.pages ? data.query.pages : []).slice().sort((a, b) => (a.index || 0) - (b.index || 0));
 }
 
-function evaluate(page, re, used) {
+// دریافت یک فایل دقیق از کامنز با نشانی صفحهٔ آن (برای ورودی‌های پین‌شده).
+// برمی‌گرداند: شیء صفحهٔ API، یا null اگر نشانی معتبر نیست یا فایل در کامنز نیست.
+export async function fetchCommonsFile(pinUrl) {
+  let title;
+  try {
+    const u = new URL(pinUrl);
+    if (u.hostname !== "commons.wikimedia.org") return null;
+    const m = decodeURIComponent(u.pathname).match(/^\/wiki\/(File:.+)$/);
+    if (!m) return null;
+    title = m[1];
+  } catch {
+    return null;
+  }
+  const url = new URL(API);
+  url.search = new URLSearchParams({
+    action: "query", format: "json", formatversion: "2", origin: "*",
+    titles: title, prop: "imageinfo", iiprop: "url|size|mime|extmetadata", iiurlwidth: "1280",
+    iiextmetadatafilter: "LicenseShortName|Artist|ImageDescription|ObjectName|Restrictions|Categories"
+  }).toString();
+  const response = await fetch(url, { headers: { "user-agent": UA, accept: "application/json" }, signal: AbortSignal.timeout(15000) });
+  if (!response.ok) throw new Error("Commons پاسخ " + response.status + " داد.");
+  const data = await response.json();
+  const pages = (data.query && data.query.pages) || [];
+  return pages.find((p) => !p.missing) || null;
+}
+
+export function evaluate(page, re, used) {
   const info = page.imageinfo && page.imageinfo[0];
   if (!info) return "no_info";
   const meta = info.extmetadata || {};
@@ -107,7 +134,7 @@ function evaluate(page, re, used) {
   const haystack = [page.title, val("ObjectName"), val("ImageDescription"), val("Categories")].join(" ").toLowerCase();
   if (/nudity|sexual|erotic/.test(haystack)) return "sensitive";
   if (!re.test(haystack)) return "irrelevant";
-  if (!info.thumburl || !/^https:\/\/upload\.wikimedia\.org\//.test(info.thumburl)) return "no_thumb";
+  if (!info.thumburl || !/^https:\/\/(upload|thumb)\.wikimedia\.org\//.test(info.thumburl)) return "no_thumb";
   if (!info.descriptionurl || used.has(info.descriptionurl)) return "used";
   return null;
 }
@@ -124,7 +151,7 @@ export async function downloadImageFile(url) {
   return { mime, bytes };
 }
 
-async function attach(env, article, candidate, file, alt) {
+export async function attach(env, article, candidate, file, alt) {
   const info = candidate.imageinfo[0], meta = info.extmetadata || {};
   const val = (k) => strip(meta[k] && meta[k].value);
   const license = val("LicenseShortName").slice(0, 300);
@@ -136,13 +163,48 @@ async function attach(env, article, candidate, file, alt) {
   if (!data) throw new Error("داده تصویر خالی است؛ ذخیره نمی‌شود.");
   const next = await env.DB.prepare("SELECT COALESCE(MAX(version_number),0)+1 n FROM article_versions WHERE article_id=?").bind(article.id).first();
   const snapshot = JSON.stringify({ title: article.title, slug: article.slug, lead: article.lead, body: article.body, status: article.status, seo_title: article.seo_title, meta_description: article.meta_description, image_url: article.image_url, image_alt: article.image_alt, image_credit: article.image_credit, image_license: article.image_license, image_source_url: article.image_source_url });
-  await env.DB.batch([
+  const replacing = article.image_url && String(article.image_url).trim() !== "";
+  const stmts = [
     env.DB.prepare("INSERT INTO article_images (storage_key,article_id,mime_type,image_data,byte_size,created_at,created_by) VALUES (?,?,?,?,?,?,NULL)").bind(key, article.id, file.mime, data, file.bytes.length, stamp()),
     env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,?,?,NULL,?)").bind(uid(), article.id, Number(next.n), snapshot, "ثبت نسخه پیش از افزودن خودکار تصویر آرشیوی با مجوز آزاد"),
     env.DB.prepare("UPDATE articles SET image_url=?,image_alt=?,image_credit=?,image_license=?,image_source_url=?,updated_at=? WHERE id=?").bind(imageUrl, alt, credit, license, info.descriptionurl, stamp(), article.id),
-    env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,NULL,'article_image_auto_attached','article',?,?)").bind(uid(), article.id, JSON.stringify({ file: candidate.title, license, source: info.descriptionurl }))
-  ]);
+    env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,NULL,'article_image_auto_attached','article',?,?)").bind(uid(), article.id, JSON.stringify({ file: candidate.title, license, source: info.descriptionurl, ...(replacing ? { replaced: true } : {}) }))
+  ];
+  if (replacing) stmts.unshift(env.DB.prepare("DELETE FROM article_images WHERE article_id=?").bind(article.id));
+  await env.DB.batch(stmts);
   return { imageUrl, file: candidate.title, license };
+}
+
+const isPinAttempt = (a) => a && typeof a === "object" && !Array.isArray(a) && typeof a.pin === "string" && a.pin.length > 0;
+
+// ساخت گام‌های اجرایی یک ورودی برنامه: ورودی پین‌شده ({pin, alt}) به‌جای جست‌وجو،
+// فایل دقیق و از پیش بررسی‌شده را می‌گیرد. ورودی دارای پین، جست‌وجوی جایگزین (FALLBACK) ندارد.
+export function buildImageSteps(entry, fallback) {
+  const hasPin = (entry || []).some(isPinAttempt);
+  const attempts = (fallback && !hasPin) ? entry.concat([fallback]) : entry;
+  const steps = [];
+  for (const attempt of attempts) {
+    if (isPinAttempt(attempt)) {
+      steps.push({ alt: attempt.alt || "", pin: attempt.pin });
+      continue;
+    }
+    const [alt, any, queries] = attempt;
+    const re = termsRe(any);
+    for (const q of queries) steps.push({ alt, re, q });
+  }
+  return steps;
+}
+
+// انتخاب خبرهای هدف هر اجرا: بی‌عکس‌های داخل برنامه، به‌علاوه خبرهای عکس‌داری که
+// برنامه برایشان پین تازه‌ای دارد و عکس فعلی‌شان همان پین نیست (جایگزینی عکس).
+export function selectImageTargets(rows, plan) {
+  const hasImage = (a) => a.image_url && String(a.image_url).trim() !== "";
+  return (rows || []).filter((a) => {
+    if (!plan[a.id]) return false;
+    if (!hasImage(a)) return true;
+    const pins = plan[a.id].filter(isPinAttempt).map((x) => x.pin);
+    return pins.length > 0 && !pins.includes(a.image_source_url);
+  });
 }
 
 export async function runImagePlan(env, opts = {}) {
@@ -150,9 +212,9 @@ export async function runImagePlan(env, opts = {}) {
   const perRun = clamp(opts.limit || env.IMAGE_PER_RUN, 3, 1, 6);
   const rows = await env.DB.prepare(
     "SELECT id,title,slug,lead,body,status,seo_title,meta_description,image_url,image_alt,image_credit,image_license,image_source_url FROM articles " +
-    "WHERE status IN ('published','corrected') AND (image_url IS NULL OR TRIM(image_url)='') ORDER BY published_at DESC LIMIT 100"
+    "WHERE status IN ('published','corrected') ORDER BY published_at DESC LIMIT 100"
   ).all();
-  const todo = (rows.results || []).filter((a) => plan[a.id]);
+  const todo = selectImageTargets(rows.results || [], plan);
   const usedRows = await env.DB.prepare("SELECT image_source_url FROM articles WHERE image_source_url IS NOT NULL").all();
   const used = new Set((usedRows.results || []).map((r) => r.image_source_url));
   const summary = { pending: todo.length, attached: 0, not_found: 0, errors: 0, exhausted: 0, items: [] };
@@ -161,12 +223,7 @@ export async function runImagePlan(env, opts = {}) {
     if (summary.attached + summary.not_found + summary.errors >= perRun) break;
     const failed = await env.DB.prepare("SELECT COUNT(*) n FROM audit_logs WHERE action='article_image_not_found' AND entity_id=?").bind(article.id).first();
     const runs = Number(failed ? failed.n : 0);
-    const attempts = fallback ? plan[article.id].concat([fallback]) : plan[article.id];
-    const steps = [];
-    for (const [alt, any, queries] of attempts) {
-      const re = termsRe(any);
-      for (const q of queries) steps.push({ alt, re, q });
-    }
+    const steps = buildImageSteps(plan[article.id], fallback);
     const start = runs * SEARCHES_PER_ARTICLE;
     if (runs >= MAX_NOT_FOUND_RUNS || start >= steps.length) { summary.exhausted++; continue; }
 
@@ -174,15 +231,26 @@ export async function runImagePlan(env, opts = {}) {
     let done = null, downloads = 0, transient = false;
     for (const step of steps.slice(start, start + SEARCHES_PER_ARTICLE)) {
       let pages;
-      try {
-        pages = await searchCommons(step.q);
-      } catch (e) {
-        transient = true;
-        console.error("جست‌وجوی Commons ناموفق:", article.id, String(e && e.message).slice(0, 160));
-        break;
+      if (step.pin) {
+        try {
+          const page = await fetchCommonsFile(step.pin);
+          pages = page ? [page] : [];
+        } catch (e) {
+          transient = true;
+          console.error("دریافت فایل پین‌شده ناموفق:", article.id, String(e && e.message).slice(0, 160));
+          break;
+        }
+      } else {
+        try {
+          pages = await searchCommons(step.q);
+        } catch (e) {
+          transient = true;
+          console.error("جست‌وجوی Commons ناموفق:", article.id, String(e && e.message).slice(0, 160));
+          break;
+        }
       }
       for (const page of pages) {
-        const reason = evaluate(page, step.re, used);
+        const reason = evaluate(page, step.re || /(?:)/, used);
         if (reason) { tally[reason] = (tally[reason] || 0) + 1; continue; }
         if (downloads >= DOWNLOADS_PER_ARTICLE) break;
         downloads++;
