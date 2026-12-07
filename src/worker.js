@@ -3,6 +3,7 @@ import { PANEL_HTML } from "./panel.js";
 import { renderHome, renderArticle, renderDesk } from "./home.js";
 import { radarFetch, runRadar, sendTelegramDigest, telegramWebhook } from "./radar.js";
 import { runDrafts } from "./drafts.js";
+import { downloadImageFile, bytesToArrayBuffer, storedImageToBytes, commonsFileUrl } from "./images.js";
 
 const PANEL_HEADERS = {
   "content-type": "text/html; charset=utf-8",
@@ -44,6 +45,24 @@ async function feed(env) {
   return xmlResponse(`<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>فصل سوم</title><link>${SITE}</link><description>تازه‌ترین خبرها و گزارش‌های فصل سوم</description><language>fa</language>${items}</channel></rss>`, "application/rss+xml; charset=utf-8");
 }
 
+// ردیفی که داده‌اش خالی ذخیره شده را از منبع اصلی (Wikimedia Commons)
+// دوباره می‌گیرد و همان کلید را ترمیم می‌کند؛ اگر منبع معتبر نباشد یا
+// دریافت ناموفق باشد null برمی‌گردد تا 404 داده شود، نه 200 خالی.
+async function healImageFromSource(env, key, stored) {
+  const fileUrl = commonsFileUrl(stored.image_source_url);
+  if (!fileUrl) return null;
+  try {
+    const file = await downloadImageFile(fileUrl);
+    const data = bytesToArrayBuffer(file.bytes);
+    if (!data) return null;
+    await env.DB.prepare("UPDATE article_images SET mime_type=?, image_data=?, byte_size=? WHERE storage_key=?").bind(file.mime, data, file.bytes.length, key).run();
+    return { bytes: file.bytes, mime: file.mime };
+  } catch (error) {
+    console.error("بازیابی تصویر از منبع ناموفق:", key, String(error && error.message).slice(0, 160));
+    return null;
+  }
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -60,29 +79,39 @@ export default {
       if (!key || key.includes("..") || key.startsWith("/") || key.length > 500) return new Response("نشانی تصویر معتبر نیست.", {status:400});
       let stored;
       try {
-        stored = await env.DB.prepare("SELECT mime_type,image_data FROM article_images WHERE storage_key=?").bind(key).first();
+        stored = await env.DB.prepare("SELECT ai.mime_type, ai.image_data, a.image_source_url FROM article_images ai LEFT JOIN articles a ON a.id = ai.article_id WHERE ai.storage_key = ?").bind(key).first();
       } catch (error) {
         console.error("D1 image read failed", error);
         return new Response("فضای تصویر موقتاً در دسترس نیست.", {status:503});
       }
       if (!stored) return new Response("تصویر پیدا نشد.", {status:404});
+      let bytes = storedImageToBytes(stored.image_data);
+      let mime = stored.mime_type;
+      if (!bytes) {
+        const healed = await healImageFromSource(env, key, stored);
+        if (!healed) return new Response("تصویر پیدا نشد.", {status:404});
+        bytes = healed.bytes;
+        mime = healed.mime;
+      }
       const headers = new Headers({
-        "content-type": stored.mime_type,
+        "content-type": mime,
         "cache-control":"public, max-age=31536000, immutable",
         "x-content-type-options":"nosniff",
         "content-security-policy":"default-src 'none'; sandbox"
       });
-      return new Response(request.method === "HEAD" ? null : stored.image_data, {headers});
+      return new Response(request.method === "HEAD" ? null : bytes, {headers});
     }
     if (pathname === "/health/images" && (request.method === "GET" || request.method === "HEAD")) {
-      let ready = false;
+      let stats = null;
       try {
-        await env.DB.prepare("SELECT COUNT(*) AS count FROM article_images").first();
-        ready = true;
+        const totals = await env.DB.prepare("SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN LENGTH(image_data) = 0 THEN 1 ELSE 0 END), 0) AS empty_count, COALESCE(SUM(byte_size), 0) AS total_byte_size, COALESCE(SUM(LENGTH(image_data)), 0) AS total_data_bytes FROM article_images").first();
+        const sample = await env.DB.prepare("SELECT storage_key, mime_type, byte_size, LENGTH(image_data) AS data_length FROM article_images ORDER BY storage_key LIMIT 20").all();
+        stats = { ...totals, sample: (sample.results || []) };
       } catch (error) {
         console.error("D1 image storage health check failed", error);
       }
-      const response = new Response(JSON.stringify({ok:ready,storage:ready ? "d1" : "unavailable"}), {status:ready ? 200 : 503, headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"}});
+      const ready = stats !== null;
+      const response = new Response(JSON.stringify({ ok: ready, storage: ready ? "d1" : "unavailable", ...(ready ? { images: stats } : {}) }), {status:ready ? 200 : 503, headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"}});
       return request.method === "HEAD" ? new Response(null, response) : response;
     }
     if (pathname === "/api/telegram/webhook" && request.method === "POST") return telegramWebhook(request, env);
