@@ -123,6 +123,52 @@ async function actorOf(req, env) {
   return { ...user, roles: (rs.results || []).map(x => x.code), departmentDeskIds: (departments.results || []).map(x => x.desk_id) };
 }
 const hasRole = (a, roles) => a && a.roles.some(r => roles.includes(r));
+
+async function publicationReadiness(db, articleId, article) {
+  const sourcesResult = await db.prepare(
+    "SELECT s.id,s.title,s.url,s.reliability_note FROM article_sources x JOIN sources s ON s.id=x.source_id WHERE x.article_id=?"
+  ).bind(articleId).all();
+  const sources = sourcesResult.results || [];
+  if (sources.length < 2) return { ok:false, reason:"برای انتشار، دست‌کم دو منبع مستقل لازم است." };
+  const domains = new Set();
+  for (const source of sources) {
+    let parsed;
+    try { parsed = new URL(source.url || ""); } catch { return { ok:false, reason:"یکی از منابع نشانی معتبر ندارد." }; }
+    if (parsed.protocol !== "https:" || !parsed.hostname || !source.reliability_note?.trim()) {
+      return { ok:false, reason:"نشانی امن و ارزیابی اعتبار همه منابع باید ثبت شده باشد." };
+    }
+    domains.add(parsed.hostname.toLowerCase().replace(/^www\\./, ""));
+    if (/not independently verified|unverified|تأیید نشده|بررسی نشده/i.test(source.reliability_note)) {
+      return { ok:false, reason:"اعتبار یکی از منابع هنوز مستقلاً بررسی نشده است." };
+    }
+  }
+  if (domains.size < 2) return { ok:false, reason:"دو منبع از یک دامنه، دو منبع مستقل محسوب نمی‌شوند." };
+  const claimsResult = await db.prepare(
+    "SELECT id,status,assessment,checked_by,checked_at FROM article_claims WHERE article_id=?"
+  ).bind(articleId).all();
+  const claims = claimsResult.results || [];
+  if (!claims.length) return { ok:false, reason:"ادعاهای اصلی خبر هنوز برای راستی‌آزمایی ثبت نشده‌اند." };
+  for (const claim of claims) {
+    if (claim.status !== "verified" || !claim.assessment?.trim() || !claim.checked_by || !claim.checked_at) {
+      return { ok:false, reason:"همه ادعاهای خبر باید توسط راستی‌آزما بررسی و نتیجه آن مستند شود." };
+    }
+    const evidence = await db.prepare(
+      "SELECT id,evidence_url,relation FROM claim_evidence WHERE claim_id=?"
+    ).bind(claim.id).all();
+    const supporting = (evidence.results || []).filter(item =>
+      item.relation === "supports" && (item.evidence_url || item.id)
+    );
+    if (!supporting.length) return { ok:false, reason:"برای یکی از ادعاهای تأییدشده، مستند پشتیبان ثبت نشده است." };
+  }
+  if (!article.image_url || !article.image_source_url || !article.image_license) {
+    return { ok:false, reason:"تصویر خبر، منشأ تصویر و مجوز انتشار آن باید کامل باشد." };
+  }
+  if (!/^https:\\/\\//i.test(article.image_url) || !/^https:\\/\\//i.test(article.image_source_url)) {
+    return { ok:false, reason:"نشانی تصویر و منبع تصویر باید امن و معتبر باشد." };
+  }
+  return { ok:true, sources:sources.length, independent_domains:domains.size, claims:claims.length };
+}
+
 async function issue(a, env) {
   const t = Math.floor(Date.now() / 1000);
   return tokenFor({ sub: a.id, iat: t, exp: t + 28800 }, env.AUTH_SECRET);
@@ -592,10 +638,8 @@ async function api(req, env) {
         if (!old.title?.trim() || !old.slug?.trim() || !old.lead?.trim() || !old.body?.trim()) {
           results.push({id,title:old.title,status:"failed",reason:"عنوان، لید یا متن مطلب کامل نیست."}); continue;
         }
-        const sourceCount = await env.DB.prepare("SELECT COUNT(*) n FROM article_sources WHERE article_id=?").bind(id).first();
-        if (Number(sourceCount?.n||0) < 1) { results.push({id,title:old.title,status:"failed",reason:"برای انتشار، دست‌کم یک منبع پیوندخورده لازم است."}); continue; }
-        const pendingClaims = await env.DB.prepare("SELECT COUNT(*) n FROM article_claims WHERE article_id=? AND status<>?").bind(id,"verified").first();
-        if (Number(pendingClaims?.n||0) > 0) { results.push({id,title:old.title,status:"failed",reason:"ادعاهای ثبت‌شده هنوز راستی‌آزمایی نشده‌اند."}); continue; }
+        const readiness = await publicationReadiness(env.DB,id,old);
+        if (!readiness.ok) { results.push({id,title:old.title,status:"fact_check_required",reason:readiness.reason}); continue; }
         const version = Number((await env.DB.prepare("SELECT COALESCE(MAX(version_number),0)+1 n FROM article_versions WHERE article_id=?").bind(id).first()).n);
         await env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,?,?,?,?)")
           .bind(uid(),id,version,JSON.stringify({title:old.title,slug:old.slug,lead:old.lead,body:old.body,status:old.status,seo_title:old.seo_title,meta_description:old.meta_description,image_url:old.image_url,image_alt:old.image_alt,image_credit:old.image_credit,image_license:old.image_license,image_source_url:old.image_source_url}),actor.id,"ثبت نسخه پیش از انتشار گروهی").run();
@@ -660,14 +704,15 @@ async function api(req, env) {
     if (status==="published" && old.status!=="published" && old.status!=="approved") return json({error:"فقط مطلبی که از مرحله بررسی دپارتمان عبور کرده و آماده تأیید نهایی است منتشر می‌شود."},409);
     if (status==="published" && (!body.trim() || !lead.trim())) return json({error:"برای انتشار، متن و لید مطلب باید تکمیل باشد."},400);
     if (status==="published") {
-          const sourceCount=await env.DB.prepare("SELECT COUNT(*) n FROM article_sources WHERE article_id=?").bind(id).first();
-          if (Number(sourceCount?.n||0)<1) return json({error:"برای انتشار، دست‌کم یک منبع ثبت‌شده و پیوندخورده به مطلب لازم است."},409);
-          const pendingClaims=await env.DB.prepare("SELECT COUNT(*) n FROM article_claims WHERE article_id=? AND status<>?").bind(id,"verified").first();
-          if (Number(pendingClaims?.n||0)>0) return json({error:"همه ادعاهای ثبت‌شده باید پیش از انتشار راستی‌آزمایی و تأیید شوند."},409);
-        }
+      const readiness = await publicationReadiness(env.DB,id,{...old,image_url:imageUrl,image_source_url:imageSource,image_license:imageLicense});
+      if (!readiness.ok) return json({error:readiness.reason,code:"PUBLICATION_FACT_CHECK_REQUIRED"},409);
+    }
     if (deskId && !(await env.DB.prepare("SELECT id FROM desks WHERE id=? AND is_active=1 AND code IN ('rights','society','education-public','economy','multimedia','world')").bind(deskId).first())) return json({error:"مطلب باید به یکی از شش دپارتمان خبری فصل سوم متصل باشد."},400);
     const publishedAt=status==="published"?(old.published_at || stamp()):old.published_at;
     await env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,?,?,?,?)").bind(uid(),id,Number((await env.DB.prepare("SELECT COALESCE(MAX(version_number),0)+1 n FROM article_versions WHERE article_id=?").bind(id).first()).n),JSON.stringify({title:old.title,slug:old.slug,lead:old.lead,body:old.body,status:old.status,seo_title:old.seo_title,meta_description:old.meta_description,image_url:old.image_url,image_alt:old.image_alt,image_credit:old.image_credit,image_license:old.image_license,image_source_url:old.image_source_url}),actor.id,text(b.change_note,300) || "ثبت نسخه پیش از ویرایش").run();
+    if (title!==old.title || lead!==old.lead || body!==old.body) {
+      await env.DB.prepare("UPDATE article_claims SET status='unverified',assessment=NULL,checked_by=NULL,checked_at=NULL,updated_at=? WHERE article_id=?").bind(stamp(),id).run();
+    }
     await env.DB.prepare("UPDATE articles SET title=?,slug=?,lead=?,body=?,desk_id=?,seo_title=?,meta_description=?,image_url=?,image_alt=?,image_credit=?,image_license=?,image_source_url=?,status=?,published_at=?,editor_id=?,updated_at=? WHERE id=?").bind(title,slug,lead || null,body,deskId,seoTitle || null,meta || null,imageUrl,imageAlt||null,imageCredit||null,imageLicense||null,imageSource,status,publishedAt,editor?actor.id:old.editor_id,stamp(),id).run();
     await audit(env.DB,actor.id,"article_updated","article",id,{status});
     let telegram = null;
@@ -694,6 +739,7 @@ async function api(req, env) {
     if (["published","corrected","archived"].includes(linkedArticle.status) && !hasRole(actor,["admin","media_manager","chief_editor","desk_editor"])) return json({error:"برای مطلب نهایی‌شده اجازه تغییر منبع ندارید."},403);
     if (!(await env.DB.prepare("SELECT id FROM sources WHERE id=?").bind(sourceId).first())) return json({error:"منبع پیدا نشد."},404);
     await env.DB.prepare("INSERT OR REPLACE INTO article_sources (article_id,source_id,note) VALUES (?,?,?)").bind(articleId,sourceId,note || null).run();
+    await env.DB.prepare("UPDATE article_claims SET status='unverified',assessment=NULL,checked_by=NULL,checked_at=NULL,updated_at=? WHERE article_id=?").bind(stamp(),articleId).run();
     await audit(env.DB,actor.id,"article_source_linked","article",articleId,{source_id:sourceId});
     return json({ok:true});
   }
@@ -750,6 +796,7 @@ async function api(req, env) {
     if (sourceId && !await env.DB.prepare("SELECT id FROM sources WHERE id=?").bind(sourceId).first()) return json({ error: "منبع ثبت‌شده پیدا نشد." }, 400);
     const evidenceId = uid();
     await env.DB.prepare("INSERT INTO claim_evidence (id,claim_id,source_id,evidence_title,evidence_url,excerpt,relation,created_by) VALUES (?,?,?,?,?,?,?,?)").bind(evidenceId,claimId,sourceId || null,title,urlValue || null,excerpt || null,relation,actor.id).run();
+    await env.DB.prepare("UPDATE article_claims SET status='unverified',assessment=NULL,checked_by=NULL,checked_at=NULL,updated_at=? WHERE id=?").bind(stamp(),claimId).run();
     await audit(env.DB,actor.id,"claim_evidence_added","claim_evidence",evidenceId,{claim_id:claimId,relation});
     return json({ok:true,id:evidenceId},201);
   }
