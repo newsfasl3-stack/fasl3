@@ -22,9 +22,11 @@ const unb64 = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/"
 const uid = () => crypto.randomUUID();
 const stamp = () => new Date().toISOString();
 
-// D1 مقدار باینری را فقط به‌صورت ArrayBuffer می‌پذیرد؛ بایند Uint8Array
-// در D1 به‌درستی ذخیره نمی‌شود و image_data خالی می‌ماند (همه عکس‌های
-// dlf.ir با بدنه صفر بایت برمی‌گشتند). همیشه برش دقیق بافر را بایند کن.
+// D1 برای ستون BLOB نوع ArrayBuffer را مستند کرده است؛ همیشه برش دقیق
+// بافر را بایند کن. (نکته: علت خرابی عکس‌ها در آذر ۱۴۰۵ مسیر نوشتن نبود؛
+// D1 مقدار BLOB را به‌صورت آرایه‌ای از اعداد برمی‌گرداند و عبور مستقیم آن
+// از new Response در ورکر بدنه صفر بایت می‌دهد — برای همین خواندن باید با
+// storedImageToBytes نرمال شود.)
 export function bytesToArrayBuffer(bytes) {
   if (!bytes) return null;
   if (bytes instanceof ArrayBuffer) return bytes.byteLength ? bytes : null;
