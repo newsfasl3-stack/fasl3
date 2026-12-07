@@ -64,7 +64,7 @@ function uploadImage(path,file,meta){
  var headers={};if(S.token)headers.Authorization="Bearer "+S.token;
  return fetch(path,{method:"POST",headers:headers,body:fd}).then(function(r){return r.json().catch(function(){return {}}).then(function(d){if(!r.ok)throw new Error(d.error||("خطا ("+fa(r.status)+")"));return d})})
 }
-function enter(d){S.token=d.token;mem("t",d.token);S.tab="dashboard";S.history=[];S.renderedTab=null;setTab("dashboard",true);api("/api/auth/me").then(function(x){S.user=x.user;render()}).catch(function(){S.user=d.user;render()})}
+function enter(d){S.token=d.token;mem("t",d.token);S.tab="dashboard";S.history=[];S.renderedTab=null;window.history.replaceState({panelTab:"dashboard"},"","/panel/dashboard");api("/api/auth/me").then(function(x){S.user=x.user;render()}).catch(function(){S.user=d.user;render()})}
 function logout(){S.token=null;S.user=null;S.tab="dashboard";S.history=[];S.renderedTab=null;mem("t",null);window.history.replaceState({},"","/panel");render()}
 function loadDesks(){return api("/api/desks").then(function(d){S.desks=d.desks||[]})}
 
