@@ -10,6 +10,7 @@ on:
 
 permissions:
   contents: read
+  actions: write
 
 concurrency:
   group: fasl3-article-reset
@@ -48,22 +49,27 @@ jobs:
           npx --yes wrangler@4 d1 export fasl3-db --remote --skip-confirmation --output=./fasl3-db-full-backup.sql
           test -s ./fasl3-db-full-backup.sql
 
-      - name: Store and verify private D1 backup in R2
-        id: backup
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: bd1a9a9505cf4cdf812a8d6b505d329b
+      - name: Store and verify private D1 backup as GitHub artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: fasl3-d1-full-backup-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ./fasl3-db-full-backup.sql
+          if-no-files-found: error
+          retention-days: 90
+          compression-level: 0
+
+      - name: Download and verify stored backup
+        uses: actions/download-artifact@v4
+        with:
+          name: fasl3-d1-full-backup-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ./backup-verification
+
+      - name: Confirm backup is byte-for-byte identical
         run: |
           set -euo pipefail
-          npx --yes wrangler@4 r2 bucket create fasl3-db-backups || {
-            npx --yes wrangler@4 r2 bucket list | grep -q "fasl3-db-backups" || exit 1
-          }
-          BACKUP_KEY="fasl3-db-backups/article-reset-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.sql"
-          echo "backup_key=$BACKUP_KEY" >> "$GITHUB_OUTPUT"
-          npx --yes wrangler@4 r2 object put "$BACKUP_KEY" --file=./fasl3-db-full-backup.sql --content-type=application/sql --remote --force
-          npx --yes wrangler@4 r2 object get "$BACKUP_KEY" --file=./fasl3-db-backup-verified.sql --remote
-          cmp ./fasl3-db-full-backup.sql ./fasl3-db-backup-verified.sql
-          echo "Full D1 backup uploaded and byte-for-byte verified: $BACKUP_KEY"
+          test -s ./backup-verification/fasl3-db-full-backup.sql
+          cmp ./fasl3-db-full-backup.sql ./backup-verification/fasl3-db-full-backup.sql
+          echo "Private GitHub artifact backup downloaded and byte-for-byte verified."
 
       - name: Delete article records and article-only dependents
         env:
