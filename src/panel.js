@@ -494,35 +494,62 @@ function analyticsView(box){
 }
 
 function radarView(box){
- var title=inp("text","نام منبع خبری"),url=inp("url","نشانی مستقیم خوراک RSS یا Atom با HTTPS"),desk=deskSel("بدون میز مشخص");
- var form=h("form",{class:"card"},[h("strong",{},["افزودن منبع به رادار"]),field("نام منبع",title),field("نشانی خوراک",url),field("میز مقصد",desk),h("span",{class:"mut"},["نشانی باید مستقیماً به خوراک RSS یا Atom برسد و با HTTPS آغاز شود."]),h("button",{class:"btn",type:"submit"},["ثبت منبع"])]);
- var sources=h("div",{}),items=h("div",{}),run=h("button",{class:"btn",type:"button"},["اکنون منابع را بررسی کن"]);
+ var wrap=h("div",{}),run=h("button",{class:"btn",type:"button"},["به‌روزرسانی رادار"]),sources=h("details",{class:"card"},[h("summary",{},["مدیریت منابع رصد خبری"]),h("p",{class:"mut"},["منابع خوراک خبری در این بخش مدیریت می‌شوند؛ نمای اصلی فقط پنج سوژه برتر را نشان می‌دهد."])]),sourceList=h("div",{}),items=h("div",{});
+ var sourceTitle=inp("text","نام منبع خبری"),sourceUrl=inp("url","نشانی مستقیم خوراک RSS یا Atom با HTTPS"),sourceDesk=deskSel("بدون دپارتمان مشخص");
+ var addSource=h("form",{class:"card"},[h("strong",{},["افزودن منبع خبری"]),field("نام منبع",sourceTitle),field("نشانی خوراک",sourceUrl),field("دپارتمان مقصد",sourceDesk),h("button",{class:"btn",type:"submit"},["ثبت منبع"])]);
+ addSource.addEventListener("submit",function(e){e.preventDefault();api("/api/radar/sources","POST",{title:sourceTitle.value,feed_url:sourceUrl.value,desk_id:sourceDesk.value}).then(function(){sourceTitle.value="";sourceUrl.value="";toast("منبع خبری ثبت شد.");load()}).catch(fail)});
+ sources.appendChild(addSource);
+ function headline(item,index){
+  var card=h("article",{class:"card",style:"margin-bottom:10px"});
+  var head=h("button",{type:"button",class:"radar-headline",style:"display:block;width:100%;text-align:right;background:transparent;border:0;color:var(--text);font:inherit;font-weight:800;line-height:1.9;cursor:pointer;padding:0"},[(index+1)+". "+item.title]);
+  var detail=h("div",{style:"display:none;margin-top:12px"});
+  head.addEventListener("click",function(){var open=detail.style.display!=="none";detail.style.display=open?"none":"block";head.setAttribute("aria-expanded",String(!open))});
+  var tags=h("div",{class:"row",style:"flex-wrap:wrap;gap:6px;margin-top:8px"});
+  tags.appendChild(h("span",{class:"tag"},[item.geography_label||"جغرافیای نامشخص"]));
+  tags.appendChild(h("span",{class:"tag"},[item.trend_label||"بدون داده روند"]));
+  tags.appendChild(h("span",{class:"tag"},["اهمیت "+fa(item.ai_score||0)+"/۱۰۰"]));
+  tags.appendChild(h("span",{class:"tag"},[fa(item.trend_sources||1)+" منبع"]));
+  card.appendChild(head);card.appendChild(tags);
+  detail.appendChild(h("p",{},[item.ai_summary||item.summary||"برای این سوژه هنوز شرح تکمیلی دریافت نشده است."]));
+  if(item.ai_reason)detail.appendChild(h("p",{class:"mut"},["دلیل اولویت: "+item.ai_reason]));
+  detail.appendChild(h("p",{class:"meta"},[(item.source_title||"منبع نامشخص")+" | "+(item.desk_title||"دپارتمان تعیین‌نشده")+" | "+fdate(item.published_at||item.discovered_at)]));
+  if(item.item_url&&/^https?:\/\//i.test(String(item.item_url)))detail.appendChild(h("a",{href:item.item_url,target:"_blank",rel:"noopener noreferrer"},["مشاهده متن کامل در منبع اصلی"]));
+  var approve=h("button",{class:"btn",type:"button"},["تأیید سوژه و تدوین خبر در قالب فصل سوم"]);
+  approve.addEventListener("click",function(){
+   if(!confirm("این سوژه برای تدوین خبر فصل سوم تأیید شود؟ متن به‌صورت پیش‌نویس تولید می‌شود و انتشار فقط پس از تکمیل راستی‌آزمایی و مجوز تصویر انجام خواهد شد."))return;
+   approve.disabled=true;approve.textContent="در حال تدوین خبر…";
+   api("/api/radar/items/"+encodeURIComponent(item.id)+"/promote","POST",{})
+    .then(function(){return api("/api/drafts/run","POST",{radar_item_id:item.id})})
+    .then(function(result){
+      var made=Number(result.created||0);
+      toast(made?"پیش‌نویس در قالب فصل سوم ساخته شد؛ تصویر دارای مجوز: "+fa(result.imagesAttached||0)+" مورد، بدون تصویر مناسب: "+fa(result.imagesMissing||0)+" مورد. خبر تا تکمیل راستی‌آزمایی منتشر نمی‌شود.":"سوژه تأیید شد؛ تدوین خودکار در صف پردازش قرار گرفت.");
+      approve.textContent="سوژه تأیید شد";load();
+    }).catch(function(e){fail(e);approve.disabled=false;approve.textContent="تأیید سوژه و تدوین خبر در قالب فصل سوم"});
+  });
+  detail.appendChild(approve);card.appendChild(detail);return card;
+ }
  function load(){
+  wrap.textContent="در حال دریافت پنج سوژه برتر…";items.textContent="";sourceList.textContent="";
   Promise.all([api("/api/radar/sources"),api("/api/radar/items?limit=100")]).then(function(r){
-   sources.textContent="";items.textContent="";
+   var cutoff=Date.now()-72*60*60*1000;
+   var recent=(r[1].items||[]).filter(function(x){var t=Date.parse(x.discovered_at||x.published_at||"");return x.status==="new"&&Number.isFinite(t)&&t>=cutoff;});
+   recent.sort(function(a,b){return Number(b.radar_priority||0)-Number(a.radar_priority||0)||String(b.discovered_at||"").localeCompare(String(a.discovered_at||""))});
+   var top=recent.slice(0,5);wrap.textContent="";
+   if(!top.length)wrap.appendChild(h("p",{class:"mut"},["در ۷۲ ساعت گذشته سوژه تازه‌ای از منابع فعال دریافت نشده است. برای دریافت سوژه‌های جدید، منابع خبری را بررسی کنید."]));
+   top.forEach(function(x,i){items.appendChild(headline(x,i))});
    (r[0].sources||[]).forEach(function(s){
     var toggle=h("button",{class:"btn ghost",type:"button",onclick:function(){api("/api/radar/sources/"+encodeURIComponent(s.id),"PATCH",{is_active:!s.is_active}).then(load).catch(fail)}},[s.is_active?"توقف رصد":"فعال‌سازی"]);
-    sources.appendChild(h("div",{class:"card"},[h("div",{class:"row"},[h("strong",{},[s.title]),h("span",{class:"tag"},[s.is_active?"در حال رصد":"متوقف"])]),h("div",{class:"meta"},[s.feed_url, "موارد کشف‌شده: "+fa(s.item_count||0)]),s.last_checked_at?h("span",{class:"mut"},["آخرین بررسی: "+fdate(s.last_checked_at)]):null,s.last_error?h("span",{class:"mut"},["خطا: "+s.last_error]):null,toggle]));
+    sourceList.appendChild(h("div",{class:"row",style:"justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line)"},[h("div",{},[h("strong",{},[s.title]),h("div",{class:"meta"},[s.feed_url]),h("span",{class:"mut"},["موارد کشف‌شده: "+fa(s.item_count||0)])]),toggle]));
    });
-   if(!(r[0].sources||[]).length)sources.appendChild(h("p",{class:"mut"},["هنوز منبعی برای رصد ثبت نشده است."]));
-   (r[1].items||[]).forEach(function(x){
-    var actions=[];
-    if(x.status==="new"){
-     actions.push(h("button",{class:"btn",type:"button",onclick:function(){api("/api/radar/items/"+encodeURIComponent(x.id)+"/promote","POST",{}).then(function(){toast("سوژه به فهرست تحریریه منتقل شد.");load()}).catch(fail)}},["انتقال به سوژه‌ها"]));
-     actions.push(h("button",{class:"btn ghost",type:"button",onclick:function(){api("/api/radar/items/"+encodeURIComponent(x.id)+"/dismiss","POST",{}).then(load).catch(fail)}},["نامناسب"]));
-    }else actions.push(h("span",{class:"tag"},[x.status==="promoted"?"وارد سوژه‌ها شد":"رد شده"]));
-    var radarCard=h("article",{class:"card"},[h("div",{class:"row"},[h("strong",{},[x.title]),h("span",{class:"tag"},[x.source_title||"منبع"]),h("span",{class:"tag"},[x.geography_label||"جغرافیای نامشخص"]),h("span",{class:"tag"},[(x.trend_label||"بدون داده روند")+" — "+fa(x.trend_sources||1)+" منبع"]),x.ai_score!==null&&x.ai_score!==undefined?h("span",{class:"tag"},[(x.importance_label||"اهمیت")+": "+fa(x.ai_score)+"/۱۰۰"]):null,h("span",{class:"tag"},["اولویت نمایش: "+fa(x.radar_priority||0)+"/۱۰۰"])]),x.ai_summary?h("p",{},[h("strong",{},["خلاصه پیشنهادی: "]),x.ai_summary]):(x.summary?h("p",{},[x.summary.slice(0,420)]):null),x.ai_reason?h("p",{class:"mut"},["دلیل اولویت: "+x.ai_reason]):null,h("div",{class:"meta"},[x.desk_title||"بدون میز",x.published_at?fdate(x.published_at):fdate(x.discovered_at),x.ai_model?"مدل: "+x.ai_model:""]),x.item_url&&/^https?:\/\//i.test(String(x.item_url))?h("a",{href:x.item_url,target:"_self",rel:"noopener noreferrer"},["بازکردن متن کامل در منبع اصلی"]):h("span",{class:"mut"},["پیوند متن اصلی برای این مورد ثبت نشده است."]),h("div",{class:"row"},actions)]);
-   if(x.summary||x.ai_summary){var fullSummary=h("div",{class:"card",style:"display:none"},[h("strong",{},["شرح کامل مورد رصدشده"]),h("p",{style:"white-space:pre-wrap;line-height:2"},[x.ai_summary||x.summary])]);var detailToggle=h("button",{class:"btn ghost",type:"button"},["مشاهده شرح کامل"]);detailToggle.addEventListener("click",function(){var opened=fullSummary.style.display!=="none";fullSummary.style.display=opened?"none":"block";detailToggle.textContent=opened?"مشاهده شرح کامل":"بستن شرح"});radarCard.appendChild(detailToggle);radarCard.appendChild(fullSummary)}
-   items.appendChild(radarCard);
-   });
-   if(!(r[1].items||[]).length)items.appendChild(h("p",{class:"mut"},["هنوز سوژه‌ای از منابع رصدشده دریافت نشده است."]));
-  }).catch(fail)
+   if(!(r[0].sources||[]).length)sourceList.appendChild(h("p",{class:"mut"},["هنوز منبعی ثبت نشده است."]));
+   sources.appendChild(sourceList);
+  }).catch(function(e){wrap.textContent="دریافت رادار ناموفق بود: "+(e.message||"خطای نامشخص");fail(e)});
  }
- form.addEventListener("submit",function(e){e.preventDefault();api("/api/radar/sources","POST",{title:title.value,feed_url:url.value,desk_id:desk.value}).then(function(){title.value="";url.value="";toast("منبع به رادار افزوده شد.");load()}).catch(fail)});
- run.addEventListener("click",function(){run.disabled=true;run.textContent="در حال بررسی منابع…";api("/api/radar/run","POST",{}).then(function(d){toast("بررسی تمام شد؛ "+fa(d.added)+" مورد تازه پیدا شد."+(d.ai&&d.ai.enabled?"؛ "+fa(d.ai.scored)+" مورد با هوش مصنوعی ارزیابی شد.":"؛ امتیازدهی هوش مصنوعی هنوز پیکربندی نشده است."));load()}).catch(fail).finally(function(){run.disabled=false;run.textContent="اکنون منابع را بررسی کن"})});
- box.appendChild(form);box.appendChild(h("div",{class:"bar"},[run]));box.appendChild(h("h2",{},["منابع رصد"]));box.appendChild(sources);box.appendChild(h("h2",{},["سوژه‌های کشف‌شده"]));box.appendChild(h("p",{class:"mut"},["رتبه‌بندی با ترکیب اهمیت تحریریه‌ای هوش مصنوعی و تکرار موضوع در منابع مختلف طی ۷۲ ساعت انجام می‌شود. «ترند چندمنبعی» نشانه افزایش پوشش رسانه‌ای است، نه آمار جست‌وجوی گوگل یا تأیید صحت خبر. جغرافیا و دپارتمان پیشنهادی نیز باید پیش از انتشار بررسی شوند."]));box.appendChild(items);load();
+ run.addEventListener("click",function(){run.disabled=true;run.textContent="در حال بررسی منابع…";api("/api/radar/run","POST",{}).then(function(d){toast("بررسی منابع پایان یافت؛ "+fa(d.added||0)+" سوژه تازه شناسایی شد.");load()}).catch(fail).finally(function(){run.disabled=false;run.textContent="به‌روزرسانی رادار"})});
+ box.appendChild(h("h2",{},["پنج سوژه ترند و مهم ۷۲ ساعت اخیر"]));
+ box.appendChild(h("p",{class:"mut"},["فقط پنج تیتر برتر نمایش داده می‌شود. برای دیدن خلاصه و اطلاعات هر سوژه روی تیتر آن بزنید؛ پیوند متن کامل نیز به منبع اصلی می‌رود. رتبه‌بندی بر اساس اهمیت هوش مصنوعی و تکرار موضوع در منابع خبری است، نه آمار جست‌وجوی گوگل."]));
+ box.appendChild(h("div",{class:"bar"},[run]));box.appendChild(wrap);box.appendChild(items);box.appendChild(sources);load();
 }
-
 function telegramView(box){
  var desk=deskSel("انتخاب میز خبری"),chat=inp("text","شناسه عددی گروه یا @نام‌کانال"),list=h("div",{}),diagnostics=h("div",{}),diagBtn=h("button",{class:"btn ghost",type:"button"},["بررسی وضعیت واقعی اتصال تلگرام"]),found=h("select",{},[h("option",{value:""} ,["ابتدا گروه‌ها را شناسایی کنید"])]),discover=h("button",{class:"btn ghost",type:"button"},["شناسایی گروه‌های تلگرام"]),setup=h("button",{class:"btn",type:"button"},["راه‌اندازی ربات و منو"]),useFound=h("button",{class:"btn",type:"button"},["اتصال گروه انتخاب‌شده"]);
  var form=h("form",{class:"card"},[h("strong",{},["اتصال گروه تلگرام به میز خبری"]),field("میز خبری",desk),field("شناسه گروه یا کانال (ورود دستی)",chat),h("p",{class:"mut"},["ربات باید عضو گروه باشد و اجازه ارسال پیام داشته باشد. توکن ربات فقط در تنظیمات محرمانه Cloudflare نگهداری می‌شود."]),h("button",{class:"btn",type:"submit"},["ذخیره مقصد"])]);

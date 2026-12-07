@@ -151,6 +151,29 @@ export async function downloadImageFile(url) {
   return { mime, bytes };
 }
 
+export async function attachRelevantImage(env, article, queries, alt) {
+  const candidates = (Array.isArray(queries) ? queries : [queries]).map((q) => strip(q).slice(0, 120)).filter(Boolean).slice(0, 3);
+  if (!candidates.length) return null;
+  const usedRows = await env.DB.prepare("SELECT image_source_url FROM articles WHERE image_source_url IS NOT NULL").all();
+  const used = new Set((usedRows.results || []).map((r) => r.image_source_url));
+  for (const query of candidates) {
+    const terms = query.split(/\s+/).filter((x) => x.length > 2).slice(0, 8);
+    if (!terms.length) continue;
+    const re = termsRe(terms);
+    const pages = await searchCommons(query);
+    for (const page of pages) {
+      if (evaluate(page, re, used)) continue;
+      try {
+        const file = await downloadImageFile(page.imageinfo[0].thumburl);
+        return await attach(env, article, page, file, strip(alt).slice(0, 240) || ("تصویر آرشیوی مرتبط با " + article.title).slice(0, 240));
+      } catch (error) {
+        console.error("دریافت تصویر مرتبط ناموفق:", article.id, String(error && error.message).slice(0, 160));
+      }
+    }
+  }
+  return null;
+}
+
 export async function attach(env, article, candidate, file, alt) {
   const info = candidate.imageinfo[0], meta = info.extmetadata || {};
   const val = (k) => strip(meta[k] && meta[k].value);
