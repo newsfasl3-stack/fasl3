@@ -20,6 +20,3 @@ custom_domain = true
 [triggers]
 crons = ["*/30 * * * *", "30 2 * * *", "30 8 * * *", "30 14 * * *"]
 
-[[r2_buckets]]
-binding = "IMAGES"
-bucket_name = "fasl3-images"
