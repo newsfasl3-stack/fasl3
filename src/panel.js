@@ -41,6 +41,29 @@ main{min-width:0;max-width:1160px;margin:0 auto}.workspace{display:grid;grid-tem
 .sidebar .nav-group-items button{font-size:12px;padding:9px 10px}
 @media(max-width:850px){.sidebar nav{display:flex;flex-direction:column;gap:6px}.sidebar nav>button,.sidebar .nav-group-items button{justify-content:flex-start}.sidebar .nav-group-items{display:flex}}
 @media(max-width:560px){.sidebar nav{display:flex;flex-direction:column;gap:6px}.sidebar nav>button,.sidebar .nav-group-items button{font-size:12px;padding:9px 10px}}
+
+/* پیشخوان فشرده و نمودارهای آماری */
+.dashboard-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0 0 14px}
+.dashboard-metric{min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:5px;text-align:right;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);cursor:pointer;box-shadow:none}
+.dashboard-metric .mut{font-size:11px;line-height:1.5;min-height:30px}
+.dashboard-metric-value{font-size:21px;line-height:1.2;font-variant-numeric:tabular-nums}
+.dashboard-metric-track,.dashboard-bar-track{display:block;width:100%;height:5px;border-radius:9px;overflow:hidden;background:var(--surface2)}
+.dashboard-metric-track>span,.dashboard-bar-track>span{display:block;height:100%;border-radius:9px;background:var(--accent)}
+.dashboard-chart{padding:12px 14px;margin:0 0 14px;border:1px solid var(--line);border-radius:13px;background:var(--surface)}
+.dashboard-chart-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px;font-size:13px}
+.dashboard-chart-head .mut{font-size:11px}
+.dashboard-bar-row{display:grid;grid-template-columns:minmax(105px,1.1fr) minmax(50px,2fr) 38px;align-items:center;gap:9px;margin:9px 0}
+.dashboard-bar-label{font-size:11px;line-height:1.5;color:var(--ink)}
+.dashboard-bar-track{height:8px}
+.dashboard-bar-value{text-align:left;font-size:12px;font-variant-numeric:tabular-nums}
+.publication-stepper{padding:12px 14px;margin:0 0 14px;border:1px solid var(--line);border-radius:13px;background:var(--surface)}
+.publication-stepper-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;font-size:13px}
+.publication-steps{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}
+.publication-step{min-width:0;min-height:57px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;padding:7px 4px;border:1px solid var(--line);border-radius:10px;background:var(--surface2);color:var(--ink);cursor:pointer;font:inherit}
+.publication-step-number{width:21px;height:21px;display:grid;place-items:center;border-radius:50%;background:var(--accent);color:white;font-size:11px;font-weight:800}
+.publication-step strong{font-size:10px;line-height:1.5;text-align:center}
+.publication-stepper-note{margin:9px 0 0;color:var(--mut);font-size:10px;line-height:1.7}
+@media(max-width:600px){.dashboard-metrics{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.dashboard-metric{padding:8px}.dashboard-metric .mut{font-size:10px;min-height:30px}.dashboard-metric-value{font-size:18px}.dashboard-bar-row{grid-template-columns:minmax(90px,1.1fr) minmax(35px,2fr) 34px;gap:6px}.dashboard-bar-label{font-size:10px}.publication-steps{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.publication-step{min-height:53px}}
 </style>
 </head>
 <body>
@@ -460,16 +483,25 @@ function dashboardView(box){
     ["سوژه‌های تازه رادار",s.radar_new,"radar"],
     [s.department_only?"ارجاعات باز دپارتمان":"مأموریت‌های باز من",s.my_assignments,"assignments"]
    ];
-   var grid=h("div",{style:"display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px"},data.map(function(x){
-    return h("button",{class:"card",type:"button",style:"text-align:right;cursor:pointer",onclick:function(){S.tab=x[2];render()}},[h("span",{class:"mut"},[x[0]]),h("strong",{style:"font-size:26px"},[fa(x[1]||0)])]);
+   var metricMax=Math.max(1,...data.map(function(x){return Number(x[1]||0)}));
+   var grid=h("div",{class:"dashboard-metrics"},data.map(function(x){
+    var value=Number(x[1]||0),pct=Math.max(value?4:0,Math.round(value/metricMax*100));
+    return h("button",{class:"dashboard-metric",type:"button",onclick:function(){S.tab=x[2];render()}},[
+     h("span",{class:"mut"},[x[0]]),
+     h("strong",{class:"dashboard-metric-value"},[fa(value)]),
+     h("span",{class:"dashboard-metric-track"},[h("span",{style:"width:"+pct+"%"})])
+    ]);
    }));
    wrap.appendChild(grid);
-   var deskCounts=h("div",{style:"display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px"});
-   deskCounts.appendChild(h("div",{class:"content-head",style:"grid-column:1/-1;margin:8px 0 0"},[h("h2",{},["تعداد مطالب ثبت‌شده در هر دپارتمان"])]));
-   (s.by_desk||[]).forEach(function(d){
-    deskCounts.appendChild(h("div",{class:"card",style:"margin:0"},[
-     h("div",{class:"row"},[h("strong",{},[d.title]),h("span",{class:"tag"},["مجموع مطالب"])]),
-     h("strong",{style:"font-size:25px"},[fa(d.article_count||0)])
+   var desks=s.by_desk||[],deskMax=Math.max(1,...desks.map(function(d){return Number(d.article_count||0)}));
+   var deskCounts=h("section",{class:"dashboard-chart"});
+   deskCounts.appendChild(h("div",{class:"dashboard-chart-head"},[h("strong",{},["مطالب ثبت‌شده به تفکیک دپارتمان"]),h("span",{class:"mut"},["مجموع: "+fa(desks.reduce(function(n,d){return n+Number(d.article_count||0)},0))])]));
+   desks.forEach(function(d){
+    var count=Number(d.article_count||0),pct=Math.max(count?2:0,Math.round(count/deskMax*100));
+    deskCounts.appendChild(h("div",{class:"dashboard-bar-row"},[
+     h("span",{class:"dashboard-bar-label"},[d.title]),
+     h("span",{class:"dashboard-bar-track"},[h("span",{style:"width:"+pct+"%"})]),
+     h("strong",{class:"dashboard-bar-value"},[fa(count)])
     ]));
    });
    wrap.appendChild(deskCounts);
@@ -482,34 +514,31 @@ function dashboardView(box){
    wrap.appendChild(h("p",{class:"mut"},["آمار به‌صورت زنده و متناسب با سطح دسترسی حساب نمایش داده می‌شود."]));
   }).catch(fail)
  }
- var workflow=h("section",{class:"card",style:"margin-bottom:16px"},[
-  h("div",{class:"row"},[h("strong",{style:"font-size:16px"},["مسیر انتشار خبر در فصل سوم"]),h("span",{class:"tag"},["از کشف سوژه تا انتشار"])]),
-  h("p",{class:"mut"},["مراحل را از راست به چپ دنبال کنید. با انتخاب هر مرحله، مستقیم به بخش مربوط در پنل می‌روید."]),
+ var workflow=h("section",{class:"publication-stepper"},[
+  h("div",{class:"publication-stepper-head"},[h("strong",{},["مسیر انتشار خبر"]),h("span",{class:"tag"},["۶ مرحله تا انتشار"])]),
   (function(){
-   var grid=h("div",{style:"display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:9px"});
+   var grid=h("div",{class:"publication-steps"});
    var steps=[
-    ["۱","انتخاب سوژه","از میان سوژه‌های ثبت‌شده، موضوع مناسب را انتخاب کنید","ideas"],
-    ["۲","ارزیابی و دسته‌بندی","اعتبار، اهمیت، دپارتمان و ضوابط تحریریه بررسی می‌شود","radar"],
-    ["۳","تدوین خبر","پیش‌نویس کامل و پیوسته مطابق استانداردهای فصل سوم","articles"],
-    ["۴","تکمیل و راستی‌آزمایی","منابع مستقل، ادعاها و تصویر دارای مجوز کنترل می‌شوند","factcheck"],
-    ["۵","بازبینی و تأیید","موارد نیازمند بررسی مدیر در این مرحله متوقف می‌شوند","finalapproval"],
-    ["۶","انتشار","انتشار فقط پس از تکمیل کنترل‌ها و تأییدهای لازم","articles"]
+    ["۱","انتخاب سوژه","ideas"],
+    ["۲","ارزیابی و دسته‌بندی","radar"],
+    ["۳","تدوین خبر","articles"],
+    ["۴","راستی‌آزمایی","factcheck"],
+    ["۵","بازبینی و تأیید","finalapproval"],
+    ["۶","انتشار","articles"]
    ];
    steps.forEach(function(s){
-    var btn=h("button",{type:"button",class:"card",style:"margin:0;min-height:124px;text-align:right;cursor:pointer;gap:6px;padding:12px;background:var(--surface2)",onclick:function(){
-     if(s[3]==="finalapproval"&&!has(["admin","chief_editor"])){toast("مرحله تأیید نهایی در اختیار سردبیر کل و مدیر سامانه است.",true);return}
-     S.tab=s[3];render();
+    var btn=h("button",{type:"button",class:"publication-step",onclick:function(){
+     if(s[2]==="finalapproval"&&!has(["admin","chief_editor"])){toast("مرحله تأیید نهایی در اختیار سردبیر کل و مدیر سامانه است.",true);return}
+     S.tab=s[2];render();
     }},[
-     h("span",{class:"tag",style:"align-self:flex-start"},["مرحله "+s[0]]),
-     h("strong",{style:"font-size:14px"},[s[1]]),
-     h("span",{class:"mut",style:"font-size:11px;line-height:1.8"},[s[2]]),
-     h("span",{style:"color:var(--accent);font-size:11px;font-weight:700;margin-top:auto"},["رفتن به این بخش ←"])
+     h("span",{class:"publication-step-number"},[s[0]]),
+     h("strong",{},[s[1]])
     ]);
     grid.appendChild(btn);
    });
    return grid;
   })(),
-  h("p",{class:"mut",style:"margin-top:2px"},["انتشار فقط پس از عبور از کنترل‌های مستندات، راستی‌آزمایی، مجوز تصویر و تأیید نهایی انجام می‌شود؛ موارد ممنوع منتشر نمی‌شوند و موارد نیازمند بررسی مدیر تا تعیین تکلیف متوقف می‌مانند."])
+  h("p",{class:"publication-stepper-note"},["انتشار پس از راستی‌آزمایی، کنترل مجوز تصویر و تأییدهای لازم انجام می‌شود؛ موارد نیازمند بررسی مدیر متوقف می‌مانند."])
  ]);
  refresh.addEventListener("click",load);if(canUsePublicationWorkflow)box.appendChild(workflow);box.appendChild(h("div",{class:"bar"},[refresh]));box.appendChild(wrap);load();
 }
