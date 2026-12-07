@@ -219,11 +219,57 @@ async function attachEvidenceSources(env, articleId, primaryItem, relatedItems) 
   return mapped;
 }
 
+
+function articlePageText(html) {
+  return String(html || "")
+    .replace(/<(script|style|noscript|svg|iframe|form|nav|footer|header)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, " ")
+    .replace(/<!--[\s\S]*?-->/g, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;|&#160;/gi, " ")
+    .replace(/&amp;/gi, "&").replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'")
+    .replace(/&lt;/gi, "<").replace(/&gt;/gi, ">")
+    .replace(/&#(\d+);/g, (_, n) => { const cp = Number(n); return cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : " "; })
+    .replace(/&#x([\da-f]+);/gi, (_, n) => { const cp = parseInt(n, 16); return cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : " "; })
+    .replace(/\s+/g, " ").trim();
+}
+async function fetchArticleEvidence(url) {
+  const host = evidenceHost(url);
+  if (!host) return null;
+  try {
+    const response = await fetch(url, {
+      method: "GET", redirect: "manual",
+      headers: { accept: "text/html,application/xhtml+xml,text/plain;q=0.9", "user-agent": "Fasl3EditorialVerifier/1.0" },
+      signal: AbortSignal.timeout(12000)
+    });
+    if (!response.ok || (response.status >= 300 && response.status < 400)) { await response.body?.cancel(); return null; }
+    const type = response.headers.get("content-type") || "";
+    if (!/text\/html|application\/xhtml\+xml|text\/plain/i.test(type)) { await response.body?.cancel(); return null; }
+    const reader = response.body?.getReader();
+    if (!reader) return null;
+    const chunks = []; let size = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        size += value.length;
+        if (size > 700000) { await reader.cancel(); return null; }
+        chunks.push(value);
+      }
+    } finally { reader.releaseLock(); }
+    const bytes = new Uint8Array(size); let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
+    const raw = new TextDecoder().decode(bytes);
+    const plain = type.includes("text/plain") ? raw.replace(/\s+/g, " ").trim() : articlePageText(raw);
+    return plain.length >= 500 ? plain.slice(0, 10000) : null;
+  } catch { return null; }
+}
+
 async function verifyArticleClaims(env, article, claims, sources, model) {
   if (!claims.length || sources.length < 2) return { verified: false, reason: "برای تطبیق مستقل ادعاها دست‌کم دو منبع هم‌رویداد از میزبان‌های متفاوت پیدا نشد." };
-  const usable = sources.filter(x => evidenceHost(x.url) && x.summary.length >= 50);
+  const fetched = await Promise.all(sources.map(async source => ({ ...source, full_text: await fetchArticleEvidence(source.url) })));
+  const usable = fetched.filter(x => evidenceHost(x.url) && x.full_text && x.full_text.length >= 500);
   const hosts = new Set(usable.map(x => x.host));
-  if (hosts.size < 2) return { verified: false, reason: "منابع مکمل از دو میزبان مستقل در دسترس نیستند." };
+  if (hosts.size < 2) return { verified: false, reason: "متن کامل دست‌کم دو گزارش مستقل از میزبان‌های متفاوت قابل دریافت نبود؛ خبر تا دسترسی به شواهد کافی منتشر نمی‌شود." };
   const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
     method: "POST",
     headers: { authorization: "Bearer " + env.OPENROUTER_API_KEY, "content-type": "application/json", "http-referer": "https://dlf.ir", "x-title": "Fasl3 Claim Verification" },
@@ -231,7 +277,7 @@ async function verifyArticleClaims(env, article, claims, sources, model) {
       model, temperature: 0, max_tokens: 2600, response_format: { type: "json_object" },
       messages: [
         { role: "system", content: "شما راستی‌آزمای مستقل خبر هستید. هر ادعا را فقط با متن خلاصه‌های منبع ارائه‌شده بسنجید. صرف هم‌موضوعی یا بازنشر، تأیید نیست. برای هر ادعا وضعیت supported یا contradicted یا insufficient بدهید. برای supported باید دست‌کم دو منبع با میزبان متفاوت همان گزاره را صریحاً پشتیبانی کنند. برای هر شاهد، excerpt را عیناً و پیوسته از title یا summary همان منبع نقل کنید؛ اگر عبارت دقیق در متن نیست، آن شاهد را ندهید. اگر منبع‌ها فقط بخشی از ادعا را پوشش می‌دهند یا اختلاف دارند، insufficient/contradicted بدهید. خروجی فقط JSON با کلید claims و آرایه‌ای از {index,status,evidence:[{url,excerpt,relation}]} باشد. relation فقط supports یا contradicts یا context." },
-        { role: "user", content: JSON.stringify({ article: { title: article.title, lead: article.lead }, claims: claims.map((x, index) => ({ index, claim: x.claim_text })), sources: usable.map(x => ({ title: x.title, url: x.url, excerpt_source: x.summary })) }) }
+        { role: "user", content: JSON.stringify({ article: { title: article.title, lead: article.lead }, claims: claims.map((x, index) => ({ index, claim: x.claim_text })), sources: usable.map(x => ({ title: x.title, url: x.url, full_text: x.full_text.slice(0, 7000) })) }) }
       ]
     }),
     signal: AbortSignal.timeout(35000)
@@ -251,7 +297,7 @@ async function verifyArticleClaims(env, article, claims, sources, model) {
       const source = sourceByUrl.get(line(ev.url, 1000));
       const excerpt = line(ev.excerpt, 700);
       const relation = ["supports", "contradicts", "context"].includes(ev.relation) ? ev.relation : "context";
-      if (!source || excerpt.length < 35 || !source.summary.includes(excerpt)) continue;
+      if (!source || excerpt.length < 35 || !source.full_text.includes(excerpt)) continue;
       validEvidence.push({ source, excerpt, relation });
     }
     const supportingHosts = new Set(validEvidence.filter(x => x.relation === "supports").map(x => x.source.host));
