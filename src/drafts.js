@@ -1,3 +1,4 @@
+import { classifyEditorialRisk } from "./editorial-policy.js";
 // موتور پیش‌نویس هوشمند فصل سوم
 // فقط برای سوژه‌هایی اجرا می‌شود که دبیر آن‌ها را به سوژه تحریریه تبدیل کرده است (radar_items.status = 'promoted').
 // خروجی همیشه «پیش‌نویس» است: منتشر نمی‌شود، ادعاها «بررسی‌نشده» ثبت می‌شوند و منبع به مقاله وصل می‌شود.
@@ -146,11 +147,21 @@ export async function runDrafts(env) {
   let created = 0, failed = 0, skipped = 0;
   for (const item of rows.results || []) {
     if (created >= Math.min(perRun, room)) break;
+    const risk = classifyEditorialRisk({ title: item.title, summary: item.summary, deskTitle: item.desk_title });
+    if (risk.classification !== "standard") {
+      const status = risk.classification === "blocked" ? "blocked" : "manager_review";
+      await env.DB.prepare("INSERT INTO editorial_review_queue (id,radar_item_id,classification,status,reason) VALUES (?,?,?,?,?) ON CONFLICT(radar_item_id) DO UPDATE SET classification=excluded.classification,status=excluded.status,reason=excluded.reason,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')")
+        .bind(uid(), item.item_id, risk.classification, status, risk.reason).run();
+      skipped++;
+      continue;
+    }
     const fails = await env.DB.prepare("SELECT COUNT(*) n FROM audit_logs WHERE action='ai_draft_failed' AND entity_id=?").bind(item.story_idea_id).first();
     if (fails && Number(fails.n) >= MAX_FAILURES) { skipped++; continue; }
     try {
       const draft = await generate(env, item, model);
-      await persist(env, item, draft, model);
+      const articleId = await persist(env, item, draft, model);
+      await env.DB.prepare("UPDATE editorial_review_queue SET article_id=?,status='awaiting_fact_check',reason=?,updated_at=? WHERE radar_item_id=?")
+        .bind(articleId, "پیش‌نویس خودکار ساخته شد؛ ادعاها هنوز بررسی‌نشده‌اند و انتشار خودکار تا تکمیل راستی‌آزمایی مجاز نیست.", stamp(), item.item_id).run();
       created++;
     } catch (e) {
       failed++;
