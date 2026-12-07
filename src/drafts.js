@@ -138,8 +138,8 @@ export async function runDrafts(env) {
   if (room <= 0) return { enabled: true, created: 0, daily_limit_reached: true };
 
   const rows = await env.DB.prepare(
-    "SELECT i.id AS item_id,i.title,i.summary,i.item_url,i.published_at,i.story_idea_id,s.title AS source_title,s.desk_id,d.title AS desk_title " +
-    "FROM radar_items i JOIN radar_sources s ON s.id=i.source_id LEFT JOIN desks d ON d.id=s.desk_id " +
+    "SELECT i.id AS item_id,i.title,i.summary,i.item_url,i.published_at,i.story_idea_id,s.title AS source_title,s.desk_id,d.title AS desk_title,q.status AS review_status " +
+    "FROM radar_items i JOIN radar_sources s ON s.id=i.source_id LEFT JOIN desks d ON d.id=s.desk_id LEFT JOIN editorial_review_queue q ON q.radar_item_id=i.id " +
     "WHERE i.status='promoted' AND i.story_idea_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM articles a WHERE a.story_idea_id=i.story_idea_id) " +
     "ORDER BY i.ai_score DESC,i.discovered_at DESC LIMIT 12"
   ).all();
@@ -148,7 +148,7 @@ export async function runDrafts(env) {
   for (const item of rows.results || []) {
     if (created >= Math.min(perRun, room)) break;
     const risk = classifyEditorialRisk({ title: item.title, summary: item.summary, deskTitle: item.desk_title });
-    if (risk.classification !== "standard") {
+    if (risk.classification !== "standard" && !(risk.classification === "manager_review" && item.review_status === "approved")) {
       const status = risk.classification === "blocked" ? "blocked" : "manager_review";
       await env.DB.prepare("INSERT INTO editorial_review_queue (id,radar_item_id,classification,status,reason) VALUES (?,?,?,?,?) ON CONFLICT(radar_item_id) DO UPDATE SET classification=excluded.classification,status=excluded.status,reason=excluded.reason,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')")
         .bind(uid(), item.item_id, risk.classification, status, risk.reason).run();
