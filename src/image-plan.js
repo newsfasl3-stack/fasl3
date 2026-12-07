@@ -3,14 +3,14 @@
 // عکس واقعی با مجوز آزاد (CC0 ،CC BY ،CC BY-SA یا Public domain)، بدون زن بی‌حجاب و بدون چهره کودک؛
 // برای آن‌ها جست‌وجوی جایگزین (FALLBACK) انجام نمی‌شود و اگر خبر عکس داشته باشد، عکس فعلی جایگزین می‌شود.
 // سه خبر rights-05/07 از پیش عکس دارند و ورودی جست‌وجویی آن‌ها دست‌نخورده مانده است؛
-// rights-03 پین شده است (Yawning Infant, August 2018.jpg — CC BY-SA 4.0، نوزاد تازه‌متولدشده؛
+// rights-03 پین شده است (Newborn baby feet (Unsplash).jpg — CC0، پاهای نوزاد تازه‌متولدشده؛
 // عکس فعلی آن در اجرای بعدی جایگزین می‌شود).
 const A = (alt, any, q) => [alt, any, q];
 
 export const FALLBACK = A("تصویر آرشیوی مرتبط با حقوق و قانون", ["gavel", "courthouse", "court house", "justice", "law library", "scales"], ["gavel", "courthouse", "scales of justice", "law library books"]);
 
 export const IMAGE_PLAN = {
-  "restored-rights-03": [{ pin: "https://commons.wikimedia.org/wiki/File:Yawning_Infant,_August_2018.jpg", alt: "تصویر آرشیوی مرتبط با بارداری و مرخصی زایمان" }], // CC BY-SA 4.0 — Yawning Infant, August 2018.jpg (4035×2690، نسبت ۱٫۵)
+  "restored-rights-03": [{ pin: "https://commons.wikimedia.org/wiki/File:Newborn_baby_feet_(Unsplash).jpg", alt: "تصویر آرشیوی مرتبط با بارداری و مرخصی زایمان" }], // CC0 — Newborn baby feet (Unsplash).jpg (4912×3791، نسبت ۱٫۳)
   "restored-rights-05": [A("تصویر آرشیوی از جمع‌آوری و بازیافت پسماند", ["waste", "recycling", "garbage", "landfill", "trash"], ["waste recycling sorting", "landfill waste", "garbage collection"])],
   "restored-rights-07": [A("تصویر آرشیوی از تالاب و جریان آب", ["gavkhouni", "gavkhuni", "wetland", "zayandeh", "zayande"], ["Gavkhouni wetland", "Gavkhuni", "Zayandeh Rud river Isfahan"])],
 
