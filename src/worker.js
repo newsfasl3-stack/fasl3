@@ -19,20 +19,16 @@ async function digestAnalytics(value, secret) {
   const hash = await crypto.subtle.digest("SHA-256", bytes);
   return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2,"0")).join("");
 }
-async function collectAnalytics(request, env) {
-  if (request.method !== "POST") return new Response(null,{status:405,headers:{"allow":"POST"}});
-  const origin=request.headers.get("origin");
-  if (origin && origin !== "https://dlf.ir" && origin !== "https://www.dlf.ir") return new Response(null,{status:403});
-  const length=Number(request.headers.get("content-length")||0);
-  if(length>4096)return new Response(null,{status:413});
-  let body;try{body=await request.json()}catch{return new Response(null,{status:400})}
-  const visitor=String(body.visitor_id||""),session=String(body.session_id||""),path=String(body.path||"");
-  if(!/^[A-Za-z0-9_-]{16,80}$/.test(visitor)||!/^[A-Za-z0-9_-]{16,80}$/.test(session)||path.length>500||!/^\/(?:news\/|desk\/|$)/.test(path)||path.startsWith("/panel"))return new Response(null,{status:400});
+async function recordPageView(request, env, pathname) {
+  const ua=request.headers.get("user-agent")||"";
+  if(/bot|crawler|spider|preview|headless|slurp|facebookexternalhit|whatsapp/i.test(ua))return;
+  const ip=request.headers.get("CF-Connecting-IP")||"";
+  if(!ip)return;
   let articleId=null;
-  if(path.startsWith("/news/")){
-    let slug;try{slug=decodeURIComponent(path.slice(6).split("?")[0])}catch{return new Response(null,{status:400})}
+  if(pathname.startsWith("/news/")){
+    let slug;try{slug=decodeURIComponent(pathname.slice(6))}catch{return}
     const article=await env.DB.prepare("SELECT id FROM articles WHERE slug=? AND status='published' LIMIT 1").bind(slug).first();
-    if(!article)return new Response(null,{status:204});
+    if(!article)return;
     articleId=article.id;
   }
   const ref=request.headers.get("referer")||"";
@@ -42,24 +38,15 @@ async function collectAnalytics(request, env) {
   const searchHosts=["google.","bing.com","search.yahoo.","duckduckgo.com","yandex."];
   const socialHosts=["t.me","telegram.me","instagram.com","facebook.com","x.com","twitter.com","linkedin.com","whatsapp.com"];
   const traffic=campaign?"campaign":!host?"direct":searchHosts.some(x=>host.includes(x))?"search":socialHosts.some(x=>host===x||host.endsWith("."+x))?"social":"referral";
-  const ua=request.headers.get("user-agent")||"";
-  const device=/bot|crawler|spider|preview/i.test(ua)?"bot":/tablet|ipad/i.test(ua)?"tablet":/mobile|android|iphone/i.test(ua)?"mobile":"desktop";
+  const device=/tablet|ipad/i.test(ua)?"tablet":/mobile|android|iphone/i.test(ua)?"mobile":"desktop";
   const country=String(request.cf?.country||"").toUpperCase();
   const validCountry=/^[A-Z]{2}$/.test(country)?country:null;
   const secret=env.ANALYTICS_SALT||env.AUTH_SECRET||"fasl3-analytics";
-  const visitorHash=await digestAnalytics(visitor,secret),sessionHash=await digestAnalytics(session,secret);
+  const visitorHash=await digestAnalytics(ip+"|"+ua+"|"+(request.headers.get("accept-language")||""),secret);
+  const sessionHash=await digestAnalytics(visitorHash+"|"+new Date().toISOString().slice(0,10),secret);
   const now=new Date().toISOString();
   await env.DB.prepare("INSERT INTO site_analytics_events (id,occurred_at,event_date,path,article_id,country,referrer_host,traffic_source,device_type,visitor_hash,session_hash) VALUES (?,?,strftime('%Y-%m-%d','now','+3 hours','+30 minutes'),?,?,?,?,?,?,?,?)")
-    .bind(crypto.randomUUID(),now,path,articleId,validCountry,host,traffic,device,visitorHash,sessionHash).run();
-  return new Response(null,{status:204,headers:{"cache-control":"no-store"}});
-}
-async function withAnalytics(response, request) {
-  if(!response||!response.headers.get("content-type")?.includes("text/html")||response.status>=400)return response;
-  const html=await response.text();
-  const script=`<script>(function(){try{var v=localStorage.getItem("fasl3_vid");if(!v){v=(crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random().toString(36).slice(2));localStorage.setItem("fasl3_vid",v)}var s=sessionStorage.getItem("fasl3_sid");if(!s){s=(crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random().toString(36).slice(2));sessionStorage.setItem("fasl3_sid",s)}fetch("/api/analytics/collect",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({visitor_id:v,session_id:s,path:location.pathname}),keepalive:true,credentials:"same-origin"}).catch(function(){})}catch(e){}})();</script>`;
-  const body=html.includes("</body>")?html.replace("</body>",script+"</body>"):html+script;
-  const headers=new Headers(response.headers);headers.delete("content-length");headers.delete("etag");
-  return new Response(body,{status:response.status,statusText:response.statusText,headers});
+    .bind(crypto.randomUUID(),now,pathname,articleId,validCountry,host,traffic,device,visitorHash,sessionHash).run();
 }
 const xml = (value = "") => String(value).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" }[c]));
 const xmlResponse = (body, type = "application/xml; charset=utf-8") => new Response(body, {
@@ -161,7 +148,6 @@ export default {
       const response = new Response(JSON.stringify({ ok: ready, storage: ready ? "d1" : "unavailable", ...(ready ? { images: stats } : {}) }), {status:ready ? 200 : 503, headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"}});
       return request.method === "HEAD" ? new Response(null, response) : response;
     }
-    if (pathname === "/api/analytics/collect") return collectAnalytics(request, env);
     if (pathname === "/api/telegram/webhook" && request.method === "POST") return telegramWebhook(request, env);
     if (pathname.startsWith("/api/radar/")) return radarFetch(request, env);
     if (pathname === "/robots.txt" && (request.method === "GET" || request.method === "HEAD")) {
@@ -181,7 +167,8 @@ export default {
     }
     if (pathname === "/" && (request.method === "GET" || request.method === "HEAD")) {
       const response = await renderHome(request, env);
-      return request.method === "HEAD" ? new Response(null, response) : withAnalytics(response, request);
+      if(request.method==="GET")ctx.waitUntil(recordPageView(request,env,pathname).catch(error=>console.error("Site analytics write failed",error)));
+      return request.method === "HEAD" ? new Response(null, response) : response;
     }
     if (pathname === "/panel" && (request.method === "GET" || request.method === "HEAD")) {
       return new Response(request.method === "HEAD" ? null : PANEL_HTML, { headers: PANEL_HEADERS });
@@ -191,7 +178,8 @@ export default {
       try { code = decodeURIComponent(pathname.slice("/desk/".length)); }
       catch { return new Response("نشانی معتبر نیست.", { status: 400 }); }
       const response = await renderDesk(request, env, code);
-      return request.method === "HEAD" ? new Response(null, response) : withAnalytics(response, request);
+      if(request.method==="GET")ctx.waitUntil(recordPageView(request,env,pathname).catch(error=>console.error("Site analytics write failed",error)));
+      return request.method === "HEAD" ? new Response(null, response) : response;
     }
     if (pathname.startsWith("/s/") && (request.method === "GET" || request.method === "HEAD")) {
       const token = pathname.slice(3);
@@ -211,7 +199,8 @@ export default {
       try { slug = decodeURIComponent(pathname.slice("/news/".length)); }
       catch { return new Response("نشانی معتبر نیست.", { status: 400 }); }
       const response = await renderArticle(request, env, slug);
-      return request.method === "HEAD" ? new Response(null, response) : withAnalytics(response, request);
+      if(request.method==="GET")ctx.waitUntil(recordPageView(request,env,pathname).catch(error=>console.error("Site analytics write failed",error)));
+      return request.method === "HEAD" ? new Response(null, response) : response;
     }
     return app.fetch(request, env, ctx);
   },
@@ -221,6 +210,10 @@ export default {
       console.log("رادار فصل سوم:", JSON.stringify(result));
       const drafts = await runDrafts(env);
       console.log("پیش‌نویس‌های خودکار فصل سوم:", JSON.stringify(drafts));
+      if (new Date(controller.scheduledTime).getUTCHours() === 0) {
+        const cleaned = await env.DB.prepare("DELETE FROM site_analytics_events WHERE occurred_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-90 days')").run();
+        console.log("پاکسازی داده‌های تحلیل قدیمی:", JSON.stringify(cleaned.meta || {}));
+      }
       if (controller.cron === "0 * * * *" && new Date(controller.scheduledTime).getUTCHours() === 5) {
         const digest = await sendTelegramDigest(env);
         console.log("خلاصه تلگرامی فصل سوم:", JSON.stringify(digest));
