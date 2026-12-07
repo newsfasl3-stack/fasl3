@@ -63,14 +63,15 @@ const SYSTEM_PROMPT = [
   "seo_title (حداکثر ۶۰ نویسه)، meta_description (حداکثر ۱۶۰ نویسه)، image_queries (آرایه‌ای از حداکثر ۳ عبارت جست‌وجوی انگلیسی دقیق برای یافتن عکس آرشیوی مرتبط؛ از صحنه یا رویداد غیرمستند استفاده نکن) و image_alt (توضیح فارسی دقیق و غیرادعایی برای عکس)، و claims (آرایه‌ای از حداکثر ۸ ادعای واقعی مشخص که در متن آمده و باید راستی‌آزمایی شوند؛ هر کدام جمله‌ای کوتاه)."
 ].join("\n");
 
-async function generate(env, item, model) {
+async function generate(env, item, model, corroboratingSources = []) {
   const payload = {
     source_name: item.source_title,
     source_url: item.item_url,
     published_at: item.published_at,
     desk: item.desk_title || null,
     title: item.title,
-    summary: String(item.summary || "").slice(0, 2000)
+    summary: String(item.summary || "").slice(0, 2000),
+    corroborating_sources: corroboratingSources.map(x => ({ source_name: x.source_title, source_url: x.item_url, published_at: x.published_at, title: x.title, summary: String(x.summary || "").slice(0, 1600) }))
   };
   const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
     method: "POST",
@@ -95,6 +96,7 @@ async function generate(env, item, model) {
   const title = line(out.title, 200), lead = line(out.lead, 400), body = text(out.body, 6000);
   if (!title || !lead || countEditorialWords(body) < 250) throw new Error("خروجی خبر کمتر از حداقل ۲۵۰ واژه است و برای بازتولید متوقف شد.");
   const claims = (Array.isArray(out.claims) ? out.claims : []).map((c) => line(c, 300)).filter(Boolean).slice(0, 8);
+  if (!claims.length) throw new Error("برای خبر هیچ ادعای قابل راستی‌آزمایی استخراج نشد.");
   const image_queries = (Array.isArray(out.image_queries) ? out.image_queries : []).map((q) => line(q, 120)).filter(Boolean).slice(0, 3);
   const image_alt = line(out.image_alt, 240);
   return { title, lead, body, seo_title: line(out.seo_title, 120) || null, meta_description: line(out.meta_description, 200) || null, claims, image_queries, image_alt };
@@ -129,6 +131,183 @@ async function persist(env, item, draft, model) {
   return articleId;
 }
 
+
+
+function evidenceHost(value) {
+  try {
+    const u = new URL(value);
+    if (u.protocol !== "https:" || u.username || u.password || (u.port && u.port !== "443")) return null;
+    const h = u.hostname.toLowerCase().replace(/^www\./, "");
+    if (!h || h === "localhost" || h.endsWith(".local") || h.endsWith(".localhost") || /^\d{1,3}(\.\d{1,3}){3}$/.test(h) || h.includes(":")) return null;
+    return h;
+  } catch { return null; }
+}
+function officialEvidenceHost(host) {
+  return /(^|\.)gov(\.ir)?$|(^|\.)gov\.[a-z]{2,}$|(^|\.)int$|(^|\.)un\.org$|(^|\.)who\.int$|(^|\.)worldbank\.org$|(^|\.)europa\.eu$/.test(host || "");
+}
+function needsOfficialEvidence(article) {
+  return /(قانون|آیین.?نامه|بخشنامه|مصوبه|ابلاغ|دادگاه|دیوان|رأی قضایی|مجلس|وزارتخانه|وزارت |دولت ایران|هیأت وزیران|سازمان دولتی)/.test([article.title, article.lead, article.body].join(" "));
+}
+
+async function findCorroboratingSources(env, item, model) {
+  const primaryHost = evidenceHost(item.item_url);
+  if (!primaryHost) return [];
+  const result = await env.DB.prepare(
+    "SELECT i.id,i.title,i.summary,i.item_url,i.published_at,i.ai_score,s.title AS source_title " +
+    "FROM radar_items i JOIN radar_sources s ON s.id=i.source_id " +
+    "WHERE i.id<>? AND i.status IN ('new','promoted') AND s.is_active=1 AND i.discovered_at>=datetime('now','-72 hours') " +
+    "AND i.summary IS NOT NULL AND length(i.summary)>=70 ORDER BY COALESCE(i.ai_score,0) DESC,i.discovered_at DESC LIMIT 100"
+  ).bind(item.item_id).all();
+  const byHost = new Map();
+  for (const row of result.results || []) {
+    const host = evidenceHost(row.item_url);
+    if (!host || host === primaryHost || byHost.has(host)) continue;
+    byHost.set(host, { ...row, host });
+  }
+  const candidates = [...byHost.values()].slice(0, 45);
+  if (!candidates.length) return [];
+  const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+    method: "POST",
+    headers: { authorization: "Bearer " + env.OPENROUTER_API_KEY, "content-type": "application/json", "http-referer": "https://dlf.ir", "x-title": "Fasl3 Source Discovery" },
+    body: JSON.stringify({
+      model, temperature: 0.05, max_tokens: 1000, response_format: { type: "json_object" },
+      messages: [
+        { role: "system", content: "شما موتور تطبیق خبر هستید. فقط سوژه‌هایی را انتخاب کنید که درباره همان رویداد مشخص و همان اشخاص/نهادها و همان بازه زمانی باشند؛ شباهت موضوعی کافی نیست. منبع تکراری یا بازنشر یک رسانه را مستقل تلقی نکنید. هیچ داده‌ای نسازید. خروجی فقط JSON با کلید matches و آرایه‌ای از {id,confidence} باشد. confidence عددی بین 0 و 1 است. فقط تطبیق‌های بسیار روشن با confidence حداقل 0.85 را برگردانید؛ حداکثر چهار مورد." },
+        { role: "user", content: JSON.stringify({ primary: { title: item.title, summary: item.summary, url: item.item_url }, candidates: candidates.map(x => ({ id: x.id, title: x.title, summary: String(x.summary).slice(0, 900), url: x.item_url, source: x.source_title })) }) }
+      ]
+    }),
+    signal: AbortSignal.timeout(30000)
+  });
+  if (!response.ok) throw new Error("بازیابی منابع مکمل با پاسخ " + response.status + " متوقف شد.");
+  const data = await response.json();
+  const content = data.choices?.[0]?.message?.content;
+  if (typeof content !== "string") return [];
+  const out = parseJson(content);
+  const allowed = new Map(candidates.map(x => [x.id, x]));
+  const selected = [];
+  const seen = new Set([primaryHost]);
+  for (const match of Array.isArray(out.matches) ? out.matches : []) {
+    const candidate = allowed.get(line(match.id, 100));
+    const confidence = Number(match.confidence);
+    if (!candidate || !Number.isFinite(confidence) || confidence < 0.85 || seen.has(candidate.host)) continue;
+    seen.add(candidate.host);
+    selected.push(candidate);
+    if (selected.length >= 4) break;
+  }
+  return selected;
+}
+
+async function attachEvidenceSources(env, articleId, primaryItem, relatedItems) {
+  const all = [primaryItem, ...(relatedItems || [])];
+  const mapped = [];
+  for (const item of all) {
+    const host = evidenceHost(item.item_url);
+    if (!host) continue;
+    let source = await env.DB.prepare("SELECT id,source_type FROM sources WHERE url=? LIMIT 1").bind(item.item_url).first();
+    if (!source) {
+      const id = uid();
+      const type = officialEvidenceHost(host) ? "official" : "media";
+      await env.DB.prepare("INSERT OR IGNORE INTO sources (id,title,source_type,url,reliability_note,created_by) VALUES (?,?,?,?,?,NULL)")
+        .bind(id, line(item.source_title, 180) || "منبع خبری", type, item.item_url, "منبع مستقل بازیابی‌شده از خوراک خبری؛ در انتظار تطبیق ادعاهای مطلب.").run();
+      source = await env.DB.prepare("SELECT id,source_type FROM sources WHERE url=? LIMIT 1").bind(item.item_url).first();
+    }
+    if (!source) continue;
+    await env.DB.prepare("INSERT OR IGNORE INTO article_sources (article_id,source_id,note) VALUES (?,?,?)")
+      .bind(articleId, source.id, item.id === primaryItem.item_id ? "منبع اصلی رادار" : "منبع مکمل مستقل؛ تطبیق خودکار همان رویداد").run();
+    mapped.push({ id: item.id, source_id: source.id, title: item.source_title, url: item.item_url, summary: String(item.summary || "").slice(0, 1800), host, source_type: source.source_type });
+  }
+  return mapped;
+}
+
+async function verifyArticleClaims(env, article, claims, sources, model) {
+  if (!claims.length || sources.length < 2) return { verified: false, reason: "برای تطبیق مستقل ادعاها دست‌کم دو منبع هم‌رویداد از میزبان‌های متفاوت پیدا نشد." };
+  const usable = sources.filter(x => evidenceHost(x.url) && x.summary.length >= 50);
+  const hosts = new Set(usable.map(x => x.host));
+  if (hosts.size < 2) return { verified: false, reason: "منابع مکمل از دو میزبان مستقل در دسترس نیستند." };
+  const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+    method: "POST",
+    headers: { authorization: "Bearer " + env.OPENROUTER_API_KEY, "content-type": "application/json", "http-referer": "https://dlf.ir", "x-title": "Fasl3 Claim Verification" },
+    body: JSON.stringify({
+      model, temperature: 0, max_tokens: 2600, response_format: { type: "json_object" },
+      messages: [
+        { role: "system", content: "شما راستی‌آزمای مستقل خبر هستید. هر ادعا را فقط با متن خلاصه‌های منبع ارائه‌شده بسنجید. صرف هم‌موضوعی یا بازنشر، تأیید نیست. برای هر ادعا وضعیت supported یا contradicted یا insufficient بدهید. برای supported باید دست‌کم دو منبع با میزبان متفاوت همان گزاره را صریحاً پشتیبانی کنند. برای هر شاهد، excerpt را عیناً و پیوسته از title یا summary همان منبع نقل کنید؛ اگر عبارت دقیق در متن نیست، آن شاهد را ندهید. اگر منبع‌ها فقط بخشی از ادعا را پوشش می‌دهند یا اختلاف دارند، insufficient/contradicted بدهید. خروجی فقط JSON با کلید claims و آرایه‌ای از {index,status,evidence:[{url,excerpt,relation}]} باشد. relation فقط supports یا contradicts یا context." },
+        { role: "user", content: JSON.stringify({ article: { title: article.title, lead: article.lead }, claims: claims.map((x, index) => ({ index, claim: x.claim_text })), sources: usable.map(x => ({ title: x.title, url: x.url, excerpt_source: x.summary })) }) }
+      ]
+    }),
+    signal: AbortSignal.timeout(35000)
+  });
+  if (!response.ok) throw new Error("راستی‌آزمایی ادعاها با پاسخ " + response.status + " متوقف شد.");
+  const data = await response.json();
+  const content = data.choices?.[0]?.message?.content;
+  if (typeof content !== "string") return { verified: false, reason: "پاسخ ساختاریافته راستی‌آزمایی دریافت نشد." };
+  const out = parseJson(content);
+  const sourceByUrl = new Map(usable.map(x => [x.url, x]));
+  const checkedAt = stamp();
+  let allVerified = true, savedEvidence = 0;
+  for (const claim of claims) {
+    const assessment = (Array.isArray(out.claims) ? out.claims : []).find(x => Number(x.index) === claim.index);
+    const validEvidence = [];
+    for (const ev of Array.isArray(assessment?.evidence) ? assessment.evidence : []) {
+      const source = sourceByUrl.get(line(ev.url, 1000));
+      const excerpt = line(ev.excerpt, 700);
+      const relation = ["supports", "contradicts", "context"].includes(ev.relation) ? ev.relation : "context";
+      if (!source || excerpt.length < 35 || !source.summary.includes(excerpt)) continue;
+      validEvidence.push({ source, excerpt, relation });
+    }
+    const supportingHosts = new Set(validEvidence.filter(x => x.relation === "supports").map(x => x.source.host));
+    const officialNeeded = needsOfficialEvidence(article);
+    const officialPresent = validEvidence.some(x => x.relation === "supports" && x.source.source_type === "official");
+    const contradicted = assessment?.status === "contradicted" || validEvidence.some(x => x.relation === "contradicts");
+    const verified = assessment?.status === "supported" && supportingHosts.size >= 2 && (!officialNeeded || officialPresent) && !contradicted;
+    if (!verified) allVerified = false;
+    for (const ev of validEvidence) {
+      await env.DB.prepare("INSERT INTO claim_evidence (id,claim_id,source_id,evidence_title,evidence_url,excerpt,relation,created_by) VALUES (?,?,?,?,?,?,?,NULL)")
+        .bind(uid(), claim.id, ev.source.source_id, ev.source.title || "منبع خبری", ev.source.url, ev.excerpt, ev.relation).run();
+      savedEvidence++;
+    }
+    await env.DB.prepare("UPDATE article_claims SET status=?,assessment=?,checked_by=NULL,checked_at=?,updated_at=? WHERE id=?")
+      .bind(verified ? "verified" : contradicted ? "false" : "unverifiable",
+        verified ? "تطبیق ماشینی با دو یا چند خوراک مستقل؛ شواهد عیناً از متن منابع ثبت شده است." : "تطبیق خودکار برای احراز مستقل این ادعا کافی نبود؛ انتشار متوقف می‌ماند.",
+        checkedAt, checkedAt, claim.id).run();
+  }
+  if (allVerified) {
+    for (const source of usable) {
+      await env.DB.prepare("UPDATE sources SET reliability_note=? WHERE id=?")
+        .bind("منبع خبری مستقل؛ متن خوراک با ادعاهای مطلب تطبیق داده شده و شواهد عینی در پرونده ادعا ثبت شده است.", source.source_id).run();
+    }
+  }
+  return { verified: allVerified, evidence: savedEvidence, reason: allVerified ? "همه ادعاها با شواهد عینی از میزبان‌های مستقل تطبیق داده شدند." : "یک یا چند ادعا شواهد کافی از دو منبع مستقل نداشت؛ مطلب در صف باقی ماند." };
+}
+
+async function retryPendingVerifications(env, model) {
+  const rows = await env.DB.prepare(
+    "SELECT a.id,a.title,a.lead,a.body,q.id AS queue_id,i.id AS item_id,i.title AS item_title,i.summary AS item_summary,i.item_url,i.published_at,s.title AS source_title " +
+    "FROM articles a JOIN editorial_review_queue q ON q.article_id=a.id JOIN radar_items i ON i.id=q.radar_item_id JOIN radar_sources s ON s.id=i.source_id " +
+    "WHERE a.status='draft' AND q.classification='standard' AND q.status='awaiting_fact_check' " +
+    "ORDER BY q.updated_at ASC LIMIT 5"
+  ).all();
+  let checked = 0, verified = 0, held = 0, errors = 0;
+  for (const row of rows.results || []) {
+    checked++;
+    try {
+      const claimsResult = await env.DB.prepare("SELECT id,claim_text FROM article_claims WHERE article_id=? ORDER BY created_at,id").bind(row.id).all();
+      const claims = (claimsResult.results || []).map((x, index) => ({ ...x, index }));
+      if (!claims.length) { held++; continue; }
+      const item = { item_id: row.item_id, title: row.item_title, summary: row.item_summary, item_url: row.item_url, published_at: row.published_at, source_title: row.source_title };
+      const related = await findCorroboratingSources(env, item, model);
+      const sources = await attachEvidenceSources(env, row.id, item, related);
+      const result = await verifyArticleClaims(env, row, claims, sources, model);
+      await env.DB.prepare("UPDATE editorial_review_queue SET reason=?,updated_at=? WHERE id=?")
+        .bind(result.reason, stamp(), row.queue_id).run();
+      if (result.verified) verified++; else held++;
+    } catch (error) {
+      errors++;
+      console.error("Automatic claim verification failed", row.id, line(error.message, 220));
+    }
+  }
+  return { checked, verified, held, errors };
+}
+
 async function autoPublishVerifiedArticles(env) {
   const candidates = await env.DB.prepare(
     "SELECT a.id,a.desk_id,a.title,a.slug,a.lead,a.body,a.image_url,a.image_credit,a.image_license,a.image_source_url,q.id AS queue_id,d.title AS desk_title " +
@@ -147,16 +326,23 @@ async function autoPublishVerifiedArticles(env) {
       ).bind(article.id).all();
       const sourceRows = sources.results || [];
       const hosts = new Set();
-      let sourceQuality = sourceRows.length >= 2 && sourceRows.some(x => x.source_type === "official");
+      const officialRequired = needsOfficialEvidence(article);
+      let sourceQuality = sourceRows.length >= 2 && (!officialRequired || sourceRows.some(x => x.source_type === "official"));
       for (const source of sourceRows) {
         try { hosts.add(new URL(source.url).hostname.toLowerCase().replace(/^www\./, "")); } catch { sourceQuality = false; }
         const reliability = line(source.reliability_note, 300);
         if (!["official","media"].includes(source.source_type) || !reliability || /بررسی نشده|تأیید نشده|نامشخص|نامعتبر/.test(reliability)) sourceQuality = false;
       }
       if (hosts.size < 2) sourceQuality = false;
-      const claims = await env.DB.prepare("SELECT status FROM article_claims WHERE article_id=?").bind(article.id).all();
+      const claims = await env.DB.prepare("SELECT id,status FROM article_claims WHERE article_id=?").bind(article.id).all();
       const claimRows = claims.results || [];
-      if (!sourceQuality || !claimRows.length || claimRows.some(x => x.status !== "verified")) { held++; continue; }
+      let evidenceQuality = claimRows.length > 0;
+      for (const claim of claimRows) {
+        const evidence = await env.DB.prepare("SELECT evidence_url,relation FROM claim_evidence WHERE claim_id=?").bind(claim.id).all();
+        const evidenceHosts = new Set((evidence.results || []).filter(x => x.relation === "supports").map(x => evidenceHost(x.evidence_url)).filter(Boolean));
+        if (evidenceHosts.size < 2) evidenceQuality = false;
+      }
+      if (!sourceQuality || !evidenceQuality || !claimRows.length || claimRows.some(x => x.status !== "verified")) { held++; continue; }
       if (!article.title || article.title.length < 10 || !article.lead || article.lead.length < 40 || !article.body || countEditorialWords(article.body) < 250) { held++; continue; }
       if (/آنچه هنوز تأیید نشده|پیشنهاد پیگیری برای خبرنگار|نیازمند راستی.?آزمایی/i.test(article.body)) { held++; continue; }
       if (!article.image_url || !article.image_credit || !article.image_license || !article.image_source_url || !/cc|creative commons|public domain|مالکیت عمومی|مجوز کتبی|مجاز/i.test(article.image_license)) { held++; continue; }
@@ -218,7 +404,8 @@ export async function runDrafts(env, options = {}) {
     const fails = await env.DB.prepare("SELECT COUNT(*) n FROM audit_logs WHERE action='ai_draft_failed' AND entity_id=?").bind(item.story_idea_id).first();
     if (fails && Number(fails.n) >= MAX_FAILURES) { skipped++; continue; }
     try {
-      const draft = await generate(env, item, model);
+      const corroboratingSources = await findCorroboratingSources(env, item, model);
+      const draft = await generate(env, item, model, corroboratingSources);
       const articleId = await persist(env, item, draft, model);
       try {
         const article = await env.DB.prepare("SELECT id,title,slug,lead,body,status,seo_title,meta_description,image_url,image_alt,image_credit,image_license,image_source_url FROM articles WHERE id=?").bind(articleId).first();
@@ -241,8 +428,9 @@ export async function runDrafts(env, options = {}) {
       } catch {}
     }
   }
+  const verification = await retryPendingVerifications(env, model);
   const autoPublish = await autoPublishVerifiedArticles(env);
-  return { enabled: true, eligible: (rows.results || []).length, created, failed, skipped, imagesAttached, imagesMissing, autoPublish, model };
+  return { enabled: true, eligible: (rows.results || []).length, created, failed, skipped, imagesAttached, imagesMissing, verification, autoPublish, model };
 }
 
 export async function draftsFetch(request, env) {
