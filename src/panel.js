@@ -126,16 +126,20 @@ function ideaCard(s,reload){
 
 function ideasView(box){
  var st=h("select",{},[h("option",{value:""},["همه وضعیت‌ها"])].concat(Object.keys(ST).map(function(k){return h("option",{value:k},[ST[k]])})));
- var dk=deskSel("همه میزها",true),list=h("div",{}),form=h("div",{});
+ var dk=deskSel("همه میزها",true),list=h("div",{}),form=h("div",{}),selected={},visible=[],checks={},bulkStatus=h("select",{},Object.keys(ST).map(function(k){return h("option",{value:k},[ST[k]])}));
+ var selectAll=h("button",{class:"btn ghost",type:"button"},["انتخاب همه سوژه‌ها"]),bulkApply=h("button",{class:"btn",type:"button"},["اعمال وضعیت به سوژه‌های انتخاب‌شده"]);
+ function sync(){visible.forEach(function(id){if(checks[id])checks[id].checked=!!selected[id]});selectAll.textContent=visible.length&&visible.every(function(id){return !!selected[id]})?"لغو انتخاب همه":"انتخاب همه سوژه‌ها";bulkApply.disabled=!Object.keys(selected).some(function(id){return selected[id]})}
+ selectAll.addEventListener("click",function(){var all=visible.length&&visible.every(function(id){return !!selected[id]});visible.forEach(function(id){if(all)delete selected[id];else selected[id]=true});sync()});
+ bulkApply.addEventListener("click",async function(){var ids=Object.keys(selected).filter(function(id){return selected[id]});if(!ids.length){toast("ابتدا سوژه‌ها را انتخاب کنید.",true);return}if(!confirm("وضعیت "+fa(ids.length)+" سوژه انتخاب‌شده به «"+(ST[bulkStatus.value]||bulkStatus.value)+"» تغییر کند؟"))return;bulkApply.disabled=true;var ok=0,bad=0;for(var id of ids){try{await api("/api/story-ideas/"+encodeURIComponent(id),"PATCH",{status:bulkStatus.value});ok++}catch(e){bad++}}toast("اقدام گروهی سوژه‌ها؛ موفق: "+fa(ok)+"، ناموفق: "+fa(bad),bad>0);selected={};load()});
  function load(){
   var q="?limit=100";if(st.value)q+="&status="+encodeURIComponent(st.value);if(dk.value)q+="&desk_id="+encodeURIComponent(dk.value);
-  list.textContent="در حال بارگذاری…";
+  list.textContent="در حال بارگذاری…";visible=[];checks={};selected={};sync();
   api("/api/story-ideas"+q).then(function(d){list.textContent="";var a=d.story_ideas||[];
    if(!a.length)list.appendChild(h("p",{class:"mut"},["سوژه‌ای ثبت نشده است."]));
-   a.forEach(function(s){list.appendChild(ideaCard(s,load))})}).catch(fail)}
+   a.forEach(function(item){visible.push(String(item.id));var card=ideaCard(item,load),check=h("input",{type:"checkbox"});checks[item.id]=check;check.addEventListener("change",function(){if(check.checked)selected[item.id]=true;else delete selected[item.id];sync()});card.insertBefore(h("label",{class:"row",style:"justify-content:flex-start;gap:8px"},[check,"انتخاب سوژه"]),card.firstChild);list.appendChild(card)});sync()}).catch(fail)}
  st.addEventListener("change",load);dk.addEventListener("change",load);
  var add=h("button",{class:"btn",type:"button",onclick:function(){form.textContent="";form.appendChild(ideaForm(function(ok){form.textContent="";if(ok)load()}))}},["+ سوژه جدید"]);
- box.appendChild(h("div",{class:"bar"},[st,dk,add]));box.appendChild(form);box.appendChild(list);load()}
+ box.appendChild(h("div",{class:"bar"},[st,dk,add]));box.appendChild(h("div",{class:"bar"},[selectAll,bulkStatus,bulkApply]));box.appendChild(form);box.appendChild(list);load()}
 
 function desksView(box){
  var counts=[],list=h("div",{});
@@ -558,17 +562,21 @@ function factCheckView(box){
   }
   loadClaims();
  }
+ var selected={},visible=[],checks={},selectAll=h("button",{class:"btn ghost",type:"button"},["انتخاب همه مطالب"]),bulkApprove=h("button",{class:"btn",type:"button"},["انتقال انتخاب‌شده‌ها به صف تأیید نهایی"]);
+ function syncSelection(){visible.forEach(function(id){if(checks[id])checks[id].checked=!!selected[id]});selectAll.textContent=visible.length&&visible.every(function(id){return !!selected[id]})?"لغو انتخاب همه":"انتخاب همه مطالب";bulkApprove.disabled=!reviewer||!Object.keys(selected).some(function(id){return selected[id]})}
+ selectAll.addEventListener("click",function(){var all=visible.length&&visible.every(function(id){return !!selected[id]});visible.forEach(function(id){if(all)delete selected[id];else selected[id]=true});syncSelection()});
+ bulkApprove.addEventListener("click",async function(){var ids=Object.keys(selected).filter(function(id){return selected[id]});if(!ids.length){toast("ابتدا مطالب را انتخاب کنید.",true);return}if(!confirm("انتقال "+fa(ids.length)+" مطلب انتخاب‌شده به صف تأیید نهایی انجام شود؟ انتشار نهایی همچنان تابع کنترل کامل استنادها و مستندات خواهد بود."))return;bulkApprove.disabled=true;var ok=0,bad=0;for(var id of ids){try{await api("/api/articles/"+encodeURIComponent(id),"PATCH",{status:"approved",change_note:"انتقال گروهی از صف راستی‌آزمایی به صف تأیید نهایی"});ok++}catch(e){bad++}}toast("انتقال گروهی؛ موفق: "+fa(ok)+"، ناموفق: "+fa(bad),bad>0);selected={};loadArticles()});
  function loadArticles(){
-  list.textContent="در حال دریافت مطالب در صف راستی‌آزمایی…";
+  list.textContent="در حال دریافت مطالب در صف راستی‌آزمایی…";visible=[];checks={};selected={};syncSelection();
   api("/api/articles?limit=100&status=fact_check").then(function(d){
    list.textContent="";
    var articles=d.articles||[];
    if(!articles.length)list.appendChild(h("p",{class:"mut"},["مطلبی در صف راستی‌آزمایی این حساب وجود ندارد."]));
-   articles.forEach(function(a){list.appendChild(h("div",{class:"card"},[h("strong",{},[a.title]),h("div",{class:"meta"},[a.desk_title||"بدون میز",a.author_name||""]),h("button",{class:"btn",type:"button",onclick:function(){openArticle(a)}},["بررسی ادعاها و مستندات"])]))});
+   articles.forEach(function(a){visible.push(String(a.id));var check=h("input",{type:"checkbox"});checks[a.id]=check;check.addEventListener("change",function(){if(check.checked)selected[a.id]=true;else delete selected[a.id];syncSelection()});list.appendChild(h("div",{class:"card"},[h("label",{class:"row",style:"justify-content:flex-start;gap:8px"},[check,"انتخاب خبر"]),h("strong",{},[a.title]),h("div",{class:"meta"},[a.desk_title||"بدون میز",a.author_name||""]),h("button",{class:"btn",type:"button",onclick:function(){openArticle(a)}},["بررسی ادعاها و مستندات"])]))});syncSelection();
   }).catch(fail)
  }
  box.appendChild(h("p",{class:"mut"},["هر ادعا باید جداگانه ثبت شود؛ مستندات می‌توانند مؤید، مخالف یا صرفاً توضیح‌دهنده زمینه باشند. نتیجه نهایی فقط با نقش راستی‌آزما یا سردبیر ثبت می‌شود."]));
- box.appendChild(list);box.appendChild(workspace);loadArticles();
+ box.appendChild(h("div",{class:"bar"},[selectAll,bulkApprove]));box.appendChild(list);box.appendChild(workspace);loadArticles();
 }
 
 function accountView(box){
