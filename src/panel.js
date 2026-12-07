@@ -38,7 +38,7 @@ var S={token:null,user:null,tab:"dashboard",auth:"login",desks:[],roles:[],histo
 
 function mem(k,v){try{if(v===undefined)return sessionStorage.getItem(k);if(v===null)sessionStorage.removeItem(k);else sessionStorage.setItem(k,v)}catch(e){return null}}
 var PANEL_TABS=["dashboard","ideas","radar","articles","factcheck","finalapproval","editorialreview","telegram","assignments","sources","desks","account","users","analytics","organization","chat"];
-function tabFromPath(){var m=window.location.pathname.match(/^\\/panel\\/([^/]+)\\/?$/);var t=m?decodeURIComponent(m[1]):"dashboard";return PANEL_TABS.indexOf(t)>=0?t:"dashboard"}
+function tabFromPath(){var m=window.location.pathname.match(/^\/panel\/([^/]+)\/?$/);var t=m?decodeURIComponent(m[1]):"dashboard";return PANEL_TABS.indexOf(t)>=0?t:"dashboard"}
 function setTab(tab,replace){if(PANEL_TABS.indexOf(tab)<0)tab="dashboard";S.tab=tab;var url="/panel/"+encodeURIComponent(tab);if(window.location.pathname!==url){if(replace)window.history.replaceState({panelTab:tab},"",url);else window.history.pushState({panelTab:tab},"",url)}render()}
 window.addEventListener("popstate",function(){S.tab=tabFromPath();S.renderedTab=S.tab;render()});
 function faText(v){return String(v==null?"":v).replace(/[0-9]/g,function(d){return "۰۱۲۳۴۵۶۷۸۹"[Number(d)]})}
