@@ -263,9 +263,21 @@ async function publicationReadiness(db, articleId, article) {
     if (parsed.protocol !== "https:" || !parsed.hostname || !source.reliability_note?.trim()) {
       return { ok:false, reason:"نشانی امن و ارزیابی اعتبار همه منابع باید ثبت شده باشد." };
     }
-    domains.add(parsed.hostname.toLowerCase().replace(/^www\\./, ""));
+    const host = parsed.hostname.toLowerCase();
+    domains.add(host.startsWith("www.") ? host.slice(4) : host);
     if (/not independently verified|unverified|تأیید نشده|بررسی نشده/i.test(source.reliability_note)) {
       return { ok:false, reason:"اعتبار یکی از منابع هنوز مستقلاً بررسی نشده است." };
+    }
+    try {
+      let response = await fetch(parsed.toString(), { method:"HEAD", redirect:"follow", signal:AbortSignal.timeout(7000) });
+      if (!response.ok) {
+        response = await fetch(parsed.toString(), { method:"GET", headers:{Range:"bytes=0-0"}, redirect:"follow", signal:AbortSignal.timeout(7000) });
+      }
+      if (!response.ok || !String(response.url || parsed.toString()).startsWith("https://")) {
+        return { ok:false, reason:"یکی از پیوندهای منبع در دسترس نیست یا به نشانی امن هدایت نمی‌شود." };
+      }
+    } catch {
+      return { ok:false, reason:"دسترسی خودکار به یکی از منابع ممکن نشد؛ بررسی دستی لازم است." };
     }
   }
   if (domains.size < 2) return { ok:false, reason:"دو منبع از یک دامنه، دو منبع مستقل محسوب نمی‌شوند." };
@@ -289,7 +301,7 @@ async function publicationReadiness(db, articleId, article) {
   if (!article.image_url || !article.image_source_url || !article.image_license) {
     return { ok:false, reason:"تصویر خبر، منشأ تصویر و مجوز انتشار آن باید کامل باشد." };
   }
-  if (!/^https:\\/\\//i.test(article.image_url) || !/^https:\\/\\//i.test(article.image_source_url)) {
+  if (!String(article.image_url).startsWith("https://") || !String(article.image_source_url).startsWith("https://")) {
     return { ok:false, reason:"نشانی تصویر و منبع تصویر باید امن و معتبر باشد." };
   }
   return { ok:true, sources:sources.length, independent_domains:domains.size, claims:claims.length };
