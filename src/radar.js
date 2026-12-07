@@ -64,6 +64,7 @@ async function fetchFeed(source){
 }
 
 function hasPersianText(value){return /[\u0600-\u06FF]/.test(String(value||""))}
+// Gemini 3.8 Flash JSON generation for radar classification and translation.
 async function geminiJson(env,system,user,{temperature=0.1,maxOutputTokens=4096}={}) {
  const apiKey=env.GEMINI_API_KEY;
  if(!apiKey)throw new Error("کلید GEMINI_API_KEY در تنظیمات امن Worker ثبت نشده است.");
