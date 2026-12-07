@@ -481,7 +481,7 @@ export async function radarFetch(request,env){
   const values=[];if(status){sql+=" WHERE i.status=?";values.push(status)}sql+=" ORDER BY i.discovered_at DESC LIMIT ?";values.push(limit);
   const r=await env.DB.prepare(sql.replace("i.ai_scored_at","i.ai_scored_at,i.ai_desk_code,i.ai_geography,i.source_id")).bind(...values).all();
   const items=r.results||[];
-  const recent=await env.DB.prepare("SELECT id,title,source_id,discovered_at FROM radar_items WHERE status IN ('new','promoted') AND discovered_at>=datetime('now','-72 hours') ORDER BY discovered_at DESC LIMIT 250").all();
+  const recent=await env.DB.prepare("SELECT id,title,source_id,discovered_at FROM radar_items WHERE status IN ('new','promoted') AND datetime(discovered_at)>=datetime('now','-72 hours') ORDER BY discovered_at DESC LIMIT 250").all();
   const pool=recent.results||[];
   const stop=new Set(["برای","از","در","با","که","این","آن","های","یک","به","و","بر","تا","شد","کرد","شود","درباره","اعلام","گفت","خبر","آخرین","پس","هم","اما","اگر","بود","هست"]);
   const tokens=value=>new Set(String(value||"").toLowerCase().replace(/[يى]/g,"ی").replace(/ك/g,"ک").replace(/[^\p{L}\p{N}\s]/gu," ").split(/\s+/).filter(t=>t.length>2&&!stop.has(t)));
