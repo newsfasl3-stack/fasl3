@@ -130,8 +130,8 @@ async function persist(env, item, draft, model) {
 
 async function autoPublishVerifiedArticles(env) {
   const candidates = await env.DB.prepare(
-    "SELECT a.id,a.desk_id,a.title,a.slug,a.lead,a.body,a.image_url,a.image_credit,a.image_license,a.image_source_url,q.id AS queue_id " +
-    "FROM articles a JOIN editorial_review_queue q ON q.article_id=a.id " +
+    "SELECT a.id,a.desk_id,a.title,a.slug,a.lead,a.body,a.image_url,a.image_credit,a.image_license,a.image_source_url,q.id AS queue_id,d.title AS desk_title " +
+    "FROM articles a JOIN editorial_review_queue q ON q.article_id=a.id LEFT JOIN desks d ON d.id=a.desk_id " +
     "WHERE a.status IN ('draft','fact_check','editing','seo_review','approved') " +
     "AND q.classification='standard' AND q.status='awaiting_fact_check' " +
     "ORDER BY a.updated_at ASC LIMIT 20"
@@ -139,7 +139,7 @@ async function autoPublishVerifiedArticles(env) {
   let published = 0, held = 0, errors = 0;
   for (const article of candidates.results || []) {
     try {
-      const risk = classifyEditorialRisk({ title: article.title, lead: article.lead, body: article.body });
+      const risk = classifyEditorialRisk({ title: article.title, lead: article.lead, body: article.body, deskTitle: article.desk_title });
       if (risk.classification !== "standard") { held++; continue; }
       const sources = await env.DB.prepare(
         "SELECT s.source_type,s.url,s.reliability_note FROM article_sources x JOIN sources s ON s.id=x.source_id WHERE x.article_id=?"
@@ -148,7 +148,7 @@ async function autoPublishVerifiedArticles(env) {
       const hosts = new Set();
       let sourceQuality = sourceRows.length >= 2 && sourceRows.some(x => x.source_type === "official");
       for (const source of sourceRows) {
-        try { hosts.add(new URL(source.url).hostname.toLowerCase().replace(/^www\\./, "")); } catch { sourceQuality = false; }
+        try { hosts.add(new URL(source.url).hostname.toLowerCase().replace(/^www\./, "")); } catch { sourceQuality = false; }
         if (!["official","media"].includes(source.source_type) || !line(source.reliability_note, 300)) sourceQuality = false;
       }
       if (hosts.size < 2) sourceQuality = false;
@@ -158,7 +158,7 @@ async function autoPublishVerifiedArticles(env) {
       if (!article.title || article.title.length < 10 || !article.lead || article.lead.length < 40 || !article.body || article.body.length < 250) { held++; continue; }
       if (/آنچه هنوز تأیید نشده|پیشنهاد پیگیری برای خبرنگار|نیازمند راستی.?آزمایی/i.test(article.body)) { held++; continue; }
       if (article.image_url && (!article.image_credit || !article.image_license || !article.image_source_url)) { held++; continue; }
-      const cleanBody = article.body.startsWith(BANNER) ? article.body.slice(BANNER.length).replace(/^\\s+/, "") : article.body;
+      const cleanBody = article.body.startsWith(BANNER) ? article.body.slice(BANNER.length).replace(/^\s+/, "") : article.body;
       const now = stamp();
       const update = await env.DB.prepare(
         "UPDATE articles SET body=?,status='published',published_at=?,updated_at=? WHERE id=? AND status!='published'"
@@ -192,7 +192,7 @@ export async function runDrafts(env) {
   const dayStart = new Date().toISOString().slice(0, 10) + "T00:00:00.000Z";
   const today = await env.DB.prepare("SELECT COUNT(*) n FROM article_versions WHERE change_note LIKE ? AND created_at>=?").bind(NOTE_PREFIX + "%", dayStart).first();
   const room = dailyLimit - Number(today ? today.n : 0);
-  if (room <= 0) return { enabled: true, created: 0, daily_limit_reached: true };
+  if (room <= 0) return { enabled: true, created: 0, daily_limit_reached: true, autoPublish: await autoPublishVerifiedArticles(env) };
 
   const rows = await env.DB.prepare(
     "SELECT i.id AS item_id,i.title,i.summary,i.item_url,i.published_at,i.story_idea_id,s.title AS source_title,s.desk_id,d.title AS desk_title,q.status AS review_status " +
@@ -217,8 +217,8 @@ export async function runDrafts(env) {
     try {
       const draft = await generate(env, item, model);
       const articleId = await persist(env, item, draft, model);
-      await env.DB.prepare("UPDATE editorial_review_queue SET article_id=?,status='awaiting_fact_check',reason=?,updated_at=? WHERE radar_item_id=?")
-        .bind(articleId, "پیش‌نویس خودکار ساخته شد؛ ادعاها هنوز بررسی‌نشده‌اند و انتشار خودکار تا تکمیل راستی‌آزمایی مجاز نیست.", stamp(), item.item_id).run();
+      await env.DB.prepare("INSERT INTO editorial_review_queue (id,radar_item_id,article_id,classification,status,reason) VALUES (?,?,?,'standard','awaiting_fact_check',?) ON CONFLICT(radar_item_id) DO UPDATE SET article_id=excluded.article_id,status='awaiting_fact_check',reason=excluded.reason,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')")
+        .bind(uid(), item.item_id, articleId, "پیش‌نویس خودکار ساخته شد؛ ادعاها هنوز بررسی‌نشده‌اند و انتشار خودکار تا تکمیل راستی‌آزمایی مجاز نیست.").run();
       created++;
     } catch (e) {
       failed++;
