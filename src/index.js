@@ -435,7 +435,8 @@ async function api(req, env) {
   if (!actor) return json({ error: "برای دسترسی به این بخش باید وارد شوید." }, 401);
   if (path === "/api/analytics/summary" && method === "GET") {
     if (!hasRole(actor, ["admin","media_manager","chief_editor","auditor"])) return json({ error: "گزارش تحلیل سایت فقط در اختیار مدیران مجاز است." }, 403);
-    const days = Math.min(90, Math.max(1, Number(url.searchParams.get("days") || 30)));
+    const requestedDays=Number(url.searchParams.get("days")||30);
+    const days=Math.min(90,Math.max(1,Number.isFinite(requestedDays)?Math.floor(requestedDays):30));
     const since = new Date(Date.now() - days * 86400000).toISOString();
     const [totals,daily,countries,sources,referrers,devices,pages,articles,desks,content] = await Promise.all([
       env.DB.prepare("SELECT COUNT(*) views,COUNT(DISTINCT visitor_hash) visitors,COUNT(DISTINCT session_hash) sessions,COUNT(DISTINCT country) countries,COALESCE(SUM(CASE WHEN article_id IS NOT NULL THEN 1 ELSE 0 END),0) article_views FROM site_analytics_events WHERE occurred_at>=?").bind(since).first(),
