@@ -483,13 +483,11 @@ function dashboardView(box){
     ["سوژه‌های تازه رادار",s.radar_new,"radar"],
     [s.department_only?"ارجاعات باز دپارتمان":"مأموریت‌های باز من",s.my_assignments,"assignments"]
    ];
-   var metricMax=Math.max(1,...data.map(function(x){return Number(x[1]||0)}));
    var grid=h("div",{class:"dashboard-metrics"},data.map(function(x){
-    var value=Number(x[1]||0),pct=Math.max(value?4:0,Math.round(value/metricMax*100));
+    var value=Number(x[1]||0);
     return h("button",{class:"dashboard-metric",type:"button",onclick:function(){S.tab=x[2];render()}},[
      h("span",{class:"mut"},[x[0]]),
-     h("strong",{class:"dashboard-metric-value"},[fa(value)]),
-     h("span",{class:"dashboard-metric-track"},[h("span",{style:"width:"+pct+"%"})])
+     h("strong",{class:"dashboard-metric-value"},[fa(value)])
     ]);
    }));
    wrap.appendChild(grid);
