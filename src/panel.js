@@ -544,7 +544,7 @@ function radarView(box){
  run.addEventListener("click",function(){run.disabled=true;run.textContent="در حال بررسی منابع…";api("/api/radar/run","POST",{}).then(function(d){toast("بررسی منابع پایان یافت؛ "+fa(d.added||0)+" سوژه تازه شناسایی شد.");load()}).catch(fail).finally(function(){run.disabled=false;run.textContent="به‌روزرسانی رادار"})});
  box.appendChild(h("h2",{},["پنج سوژه ترند و مهم ۷۲ ساعت اخیر"]));
  box.appendChild(h("p",{class:"mut"},["فقط پنج تیتر برتر نمایش داده می‌شود. برای دیدن خلاصه و اطلاعات هر سوژه روی تیتر آن بزنید؛ پیوند متن کامل نیز به منبع اصلی می‌رود. رتبه‌بندی بر اساس اهمیت هوش مصنوعی و تکرار موضوع در منابع خبری است، نه آمار جست‌وجوی گوگل."]));
- box.appendChild(newBar([run]));box.appendChild(wrap);box.appendChild(items);box.appendChild(sources);load();
+ box.appendChild(h("div",{class:"bar"},[run]));box.appendChild(wrap);box.appendChild(items);box.appendChild(sources);load();
 }
 function telegramView(box){
  var desk=deskSel("انتخاب میز خبری"),chat=inp("text","شناسه عددی گروه یا @نام‌کانال"),list=h("div",{}),diagnostics=h("div",{}),diagBtn=h("button",{class:"btn ghost",type:"button"},["بررسی وضعیت واقعی اتصال تلگرام"]),found=h("select",{},[h("option",{value:""} ,["ابتدا گروه‌ها را شناسایی کنید"])]),discover=h("button",{class:"btn ghost",type:"button"},["شناسایی گروه‌های تلگرام"]),setup=h("button",{class:"btn",type:"button"},["راه‌اندازی ربات و منو"]),useFound=h("button",{class:"btn",type:"button"},["اتصال گروه انتخاب‌شده"]);
