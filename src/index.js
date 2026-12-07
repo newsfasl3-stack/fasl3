@@ -425,7 +425,7 @@ async function api(req, env) {
     const globalArticleEditor = hasRole(actor,["admin","media_manager","chief_editor","desk_editor","seo_editor","fact_checker"]);
     const departmentDeskIds = actor.departmentDeskIds || [];
     const canSeeAll = globalArticleEditor;
-    let sql = "SELECT a.id,a.title,a.slug,a.lead,a.body,a.status,a.seo_title,a.meta_description,a.desk_id,a.author_id,a.editor_id,a.published_at,a.created_at,a.updated_at,d.title desk_title,u.display_name author_name FROM articles a LEFT JOIN desks d ON d.id=a.desk_id LEFT JOIN users u ON u.id=a.author_id";
+    let sql = "SELECT a.id,a.title,a.slug,a.lead,a.body,a.status,a.seo_title,a.meta_description,a.image_url,a.image_alt,a.image_credit,a.image_license,a.image_source_url,a.desk_id,a.author_id,a.editor_id,a.published_at,a.created_at,a.updated_at,d.title desk_title,u.display_name author_name FROM articles a LEFT JOIN desks d ON d.id=a.desk_id LEFT JOIN users u ON u.id=a.author_id";
     const where=[], values=[];
     if (status) { where.push("a.status=?"); values.push(status); }
     if (!canSeeAll && departmentDeskIds.length) { where.push("a.desk_id IN (" + departmentDeskIds.map(() => "?").join(",") + ")"); values.push(...departmentDeskIds); }
@@ -493,6 +493,8 @@ async function api(req, env) {
     if (!globalEditor && departmentDeskIds.length && !departmentEditor) return json({error:"این مطلب به دپارتمان شما تعلق ندارد."},403);
     const b=await bodyOf(req), title=b.title===undefined?old.title:text(b.title,240), slug=b.slug===undefined?old.slug:text(b.slug,180).toLowerCase().replace(/[^a-z0-9-]/g,"-").replace(/-+/g,"-").replace(/^-|-$/g,""), lead=b.lead===undefined?old.lead:text(b.lead,1200), body=b.body===undefined?old.body:text(b.body,50000), deskId=b.desk_id===undefined?old.desk_id:(text(b.desk_id,80)||null);
     const seoTitle=b.seo_title===undefined?old.seo_title:(seo?text(b.seo_title,240):old.seo_title), meta=b.meta_description===undefined?old.meta_description:(seo?text(b.meta_description,320):old.meta_description);
+    const imageUrl=b.image_url===undefined?old.image_url:(text(b.image_url,2000)||null), imageAlt=b.image_alt===undefined?old.image_alt:text(b.image_alt,300), imageCredit=b.image_credit===undefined?old.image_credit:text(b.image_credit,300), imageLicense=b.image_license===undefined?old.image_license:text(b.image_license,300), imageSource=b.image_source_url===undefined?old.image_source_url:(text(b.image_source_url,2000)||null);
+    if(imageUrl && (!/^https:\/\//i.test(imageUrl)||!imageAlt||!imageLicense||!imageSource||!/^https:\/\//i.test(imageSource))) return json({error:"برای ثبت تصویر، نشانی HTTPS، متن جایگزین، مجوز و صفحه منبع تصویر الزامی است."},400);
     const status=b.status===undefined?old.status:text(b.status,30);
     const statuses=["draft","fact_check","editing","seo_review","approved","published","corrected","archived"];
     if (!title || !slug || !statuses.includes(status)) return json({error:"عنوان، نشانی یا وضعیت مطلب معتبر نیست."},400);
@@ -510,8 +512,8 @@ async function api(req, env) {
         }
     if (deskId && !(await env.DB.prepare("SELECT id FROM desks WHERE id=?").bind(deskId).first())) return json({error:"میز خبری پیدا نشد."},400);
     const publishedAt=status==="published"?(old.published_at || stamp()):old.published_at;
-    await env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,?,?,?,?)").bind(uid(),id,Number((await env.DB.prepare("SELECT COALESCE(MAX(version_number),0)+1 n FROM article_versions WHERE article_id=?").bind(id).first()).n),JSON.stringify({title:old.title,slug:old.slug,lead:old.lead,body:old.body,status:old.status,seo_title:old.seo_title,meta_description:old.meta_description}),actor.id,text(b.change_note,300) || "ثبت نسخه پیش از ویرایش").run();
-    await env.DB.prepare("UPDATE articles SET title=?,slug=?,lead=?,body=?,desk_id=?,seo_title=?,meta_description=?,status=?,published_at=?,editor_id=?,updated_at=? WHERE id=?").bind(title,slug,lead || null,body,deskId,seoTitle || null,meta || null,status,publishedAt,editor?actor.id:old.editor_id,stamp(),id).run();
+    await env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,?,?,?,?)").bind(uid(),id,Number((await env.DB.prepare("SELECT COALESCE(MAX(version_number),0)+1 n FROM article_versions WHERE article_id=?").bind(id).first()).n),JSON.stringify({title:old.title,slug:old.slug,lead:old.lead,body:old.body,status:old.status,seo_title:old.seo_title,meta_description:old.meta_description,image_url:old.image_url,image_alt:old.image_alt,image_credit:old.image_credit,image_license:old.image_license,image_source_url:old.image_source_url}),actor.id,text(b.change_note,300) || "ثبت نسخه پیش از ویرایش").run();
+    await env.DB.prepare("UPDATE articles SET title=?,slug=?,lead=?,body=?,desk_id=?,seo_title=?,meta_description=?,image_url=?,image_alt=?,image_credit=?,image_license=?,image_source_url=?,status=?,published_at=?,editor_id=?,updated_at=? WHERE id=?").bind(title,slug,lead || null,body,deskId,seoTitle || null,meta || null,imageUrl,imageAlt||null,imageCredit||null,imageLicense||null,imageSource,status,publishedAt,editor?actor.id:old.editor_id,stamp(),id).run();
     await audit(env.DB,actor.id,"article_updated","article",id,{status});
     let telegram = null;
     if (status === "published") {
