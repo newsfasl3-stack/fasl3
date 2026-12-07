@@ -24,6 +24,23 @@ main{min-width:0;max-width:1160px;margin:0 auto}.workspace{display:grid;grid-tem
 #toast{position:fixed;top:14px;right:50%;transform:translateX(50%);background:var(--ink);color:#fff;padding:9px 17px;border-radius:11px;display:none;z-index:99;max-width:90%}#toast.bad{background:var(--danger);color:#fff}.auth-shell{max-width:460px;margin:9vh auto 0}.auth-brand{text-align:center;margin-bottom:22px}.auth-brand .brand-mark{margin:0 auto 12px;width:54px;height:54px;font-size:23px}.auth-brand h1{font-size:23px}
 @media(max-width:850px){#app{padding:0 16px 30px}.workspace{grid-template-columns:1fr}.sidebar{position:static}.sidebar nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}.sidebar nav button{justify-content:flex-start;font-size:12px;padding:9px 8px}.sidebar-label{padding-top:4px}}
 @media(max-width:560px){#app{padding:0 12px 22px}header{padding:14px 0;margin-bottom:15px}header h1{font-size:17px}.brand-mark{width:36px;height:36px;border-radius:11px}.header-actions .user-chip{display:none}.workspace{gap:12px}.sidebar{padding:8px;border-radius:14px}.sidebar nav{grid-template-columns:repeat(2,minmax(0,1fr))}.sidebar nav button{font-size:12px;padding:8px 7px}.content-head h2{font-size:17px}.card{padding:13px;border-radius:13px}.btn{padding:8px 12px;font-size:13px}.meta{font-size:11px}}
+
+/* منوی دسته‌بندی‌شده و جمع‌شونده */
+.sidebar nav{display:flex;flex-direction:column;gap:7px}
+.sidebar nav>button,.sidebar .nav-group-items button{width:100%;display:flex;align-items:center;gap:9px;text-align:right;padding:10px 11px;border:0;border-radius:10px;background:transparent;color:var(--mut);font:inherit;cursor:pointer}
+.sidebar nav>button:before,.sidebar .nav-group-items button:before{content:"";width:6px;height:6px;border-radius:50%;background:var(--line);flex:0 0 6px}
+.sidebar nav>button.on,.sidebar .nav-group-items button.on{background:var(--accent-soft);color:var(--accent);font-weight:800}
+.sidebar nav>button.on:before,.sidebar .nav-group-items button.on:before{background:var(--accent)}
+.sidebar .nav-group{border:1px solid var(--line);border-radius:11px;overflow:hidden;background:var(--surface)}
+.sidebar .nav-group summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:11px 12px;color:var(--ink);font-size:12px;font-weight:750}
+.sidebar .nav-group summary::-webkit-details-marker{display:none}
+.sidebar .nav-group summary:after{content:"＋";color:var(--mut);font-size:13px}
+.sidebar .nav-group[open] summary:after{content:"−"}
+.sidebar .nav-group[open] summary{color:var(--accent);background:var(--surface2)}
+.sidebar .nav-group-items{display:flex;flex-direction:column;gap:3px;padding:4px 6px 7px}
+.sidebar .nav-group-items button{font-size:12px;padding:9px 10px}
+@media(max-width:850px){.sidebar nav{display:flex;flex-direction:column;gap:6px}.sidebar nav>button,.sidebar .nav-group-items button{justify-content:flex-start}.sidebar .nav-group-items{display:flex}}
+@media(max-width:560px){.sidebar nav{display:flex;flex-direction:column;gap:6px}.sidebar nav>button,.sidebar .nav-group-items button{font-size:12px;padding:9px 10px}}
 </style>
 </head>
 <body>
@@ -838,7 +855,30 @@ function appView(){
  if((deptUser||has(["admin","media_manager","chief_editor"]))&&!tabs.some(function(t){return t[0]==="chat"}))tabs.push(["chat","گفت‌وگو"]);
  if(!tabs.some(function(t){return t[0]===S.tab}))S.tab="dashboard";if(window.location.pathname!=="/panel/"+S.tab)window.history.replaceState({panelTab:S.tab},"","/panel/"+S.tab);
  var main=h("main",{}),titleMap={analytics:"مدیریت تحلیل سایت و اخبار",dashboard:deptUser?"پیشخوان دپارتمان":"نمای کلی تحریریه",ideas:"مدیریت سوژه‌ها",radar:"رادار خبری هوشمند",articles:deptUser?"اخبار دپارتمان":"مدیریت مطالب",factcheck:"راستی‌آزمایی",finalapproval:"میز تأیید نهایی",editorialreview:"پوشه بازبینی مدیر",telegram:"اتصال تلگرام",assignments:deptUser?"ارجاعات سردبیر":"مأموریت‌های تحریریه",sources:"بانک منابع",desks:"میزهای خبری",account:"حساب کاربری",users:"مدیریت کاربران",organization:"ساختار سازمانی",chat:"گفت‌وگوی داخلی"};
- var sidebar=h("aside",{class:"sidebar"},[h("div",{class:"sidebar-label"},["فضای کاری"]),h("nav",{},tabs.map(function(t){return h("button",{class:S.tab===t[0]?"on":"",type:"button",onclick:function(){setTab(t[0])}},[t[1]])})),h("div",{class:"sidebar-label"},["پوسته پنل"]),h("select",{"aria-label":"انتخاب پوسته",onchange:function(e){document.documentElement.setAttribute("data-theme",e.target.value);mem("theme",e.target.value)}},[h("option",{value:"navy"},["سرمه‌ای"]),h("option",{value:"graphite"},["مدادی"])])]);
+ var navGroups=[
+  {id:"monitoring",label:"فضای کاری و پایش",items:["radar","ideas","sources"]},
+  {id:"editorial",label:"تحریریه و انتشار",items:["desks","articles","factcheck","finalapproval","editorialreview"]},
+  {id:"communications",label:"ارتباطات و کانال‌ها",items:["telegram","assignments","chat"]},
+  {id:"management",label:"مدیریت و تحلیل",items:["analytics","organization"]},
+  {id:"account",label:"حساب و تنظیمات",items:["account","users"]}
+ ];
+ var nav=h("nav",{"aria-label":"منوی اصلی"});
+ var overview=tabs.find(function(t){return t[0]==="dashboard"});
+ if(overview)nav.appendChild(h("button",{class:S.tab==="dashboard"?"on":"",type:"button",onclick:function(){setTab("dashboard")}},[overview[1]]));
+ navGroups.forEach(function(group){
+  var items=group.items.map(function(id){return tabs.find(function(t){return t[0]===id})}).filter(Boolean);
+  if(!items.length)return;
+  var active=items.some(function(t){return t[0]===S.tab});
+  var details=h("details",{class:"nav-group",open:active});
+  var summary=h("summary",{},[group.label]);
+  details.appendChild(summary);
+  var links=h("div",{class:"nav-group-items"});
+  items.forEach(function(t){links.appendChild(h("button",{class:S.tab===t[0]?"on":"",type:"button",onclick:function(){setTab(t[0])}},[t[1]]))});
+  details.appendChild(links);
+  details.addEventListener("toggle",function(){if(details.open)nav.querySelectorAll("details.nav-group").forEach(function(other){if(other!==details)other.open=false})});
+  nav.appendChild(details);
+ });
+ var sidebar=h("aside",{class:"sidebar"},[h("div",{class:"sidebar-label"},["فضای کاری"]),nav,h("div",{class:"sidebar-label"},["پوسته پنل"]),h("select",{"aria-label":"انتخاب پوسته",onchange:function(e){document.documentElement.setAttribute("data-theme",e.target.value);mem("theme",e.target.value)}},[h("option",{value:"navy"},["سرمه‌ای"]),h("option",{value:"graphite"},["مدادی"])])]);
  root.appendChild(h("header",{},[h("div",{class:"brand"},[h("div",{class:"brand-mark"},["ف"]),h("div",{},[h("h1",{},["فصل سوم"]),h("span",{class:"mut"},[deptUser?(S.desks.find(function(d){return (S.user.departmentDeskIds||[]).includes(d.id)} )||{}).title||"فضای اختصاصی دپارتمان":"سامانه مدیریت و سردبیری رسانه"])])]),h("div",{class:"header-actions"},[h("div",{class:"user-chip"},[h("span",{class:"user-dot"}),S.user.display_name]),h("button",{class:"btn ghost",type:"button",onclick:logout},["خروج"])])]));
  var section=h("section",{});
  section.appendChild(h("div",{class:"content-head"},[h("div",{},[h("h2",{},[titleMap[S.tab]||"پنل تحریریه"])])]));section.appendChild(main);
