@@ -133,7 +133,7 @@ async function persist(env, item, draft, model) {
 async function autoPublishVerifiedArticles(env) {
   const candidates = await env.DB.prepare(
     "SELECT a.id,a.desk_id,a.title,a.slug,a.lead,a.body,a.image_url,a.image_credit,a.image_license,a.image_source_url,q.id AS queue_id,d.title AS desk_title " +
-    "FROM articles a JOIN editorial_review_queue q ON q.article_id=a.id LEFT JOIN desks d ON d.id=a.desk_id " +
+    "FROM articles a JOIN editorial_review_queue q ON q.article_id=a.id JOIN desks d ON d.id=a.desk_id AND d.is_active=1 AND d.code IN ('rights','society','education-public','economy','multimedia','world') " +
     "WHERE a.status IN ('draft','fact_check','editing','seo_review','approved') " +
     "AND q.classification='standard' AND q.status='awaiting_fact_check' " +
     "ORDER BY a.updated_at ASC LIMIT 20"
