@@ -5,12 +5,12 @@ const clip = (v, n = 180) => String(v || "").replace(/\s+/g, " ").trim().slice(0
 
 const stripArticleMetadata = (value = "") => {
   let s = String(value || "");
-  s = s.replace(/^\s*(?:<p>\s*)?(?:<strong>)?تاریخ رویداد\s*[:：][\s\S]{0,100}?(?:<\/strong>\s*)?(?:<strong>)?منبع اصلی\s*[:：][\s\S]{0,180}?(?:<\/strong>\s*)?(?:<strong>)?نشانی منبع\s*[:：]\s*/i, "");
-  s = s.replace(/<p>\\s*(?:<strong>)?تاریخ رویداد\s*[:：][\s\S]*?(?:منبع اصلی|نشانی منبع)[\s\S]*?<\/p>/gi, " ");
-  s = s.replace(/(?:تاریخ رویداد\s*[:：]\s*[^<\n]{0,80}\s*)?(?:منبع اصلی\s*[:：]\s*[^<\n]{0,180}\s*)?نشانی منبع\s*[:：]\s*https?:\/\/[^\s<]+/gi, " ");
-  s = s.replace(/(?:^|\s)وضعیت راستی‌آزمایی\s*[:：][\s\S]*?(?=<p>|$)/gi, " ");
-  s = s.replace(/<p>\s*(?:<strong>)?یادداشت تحریریه\s*[:：][\s\S]*?<\/p>/gi, " ");
-  s = s.replace(/<strong>تصویر پیشنهادی\s*[:：]<\/strong>[\s\S]*?(?=<strong>منبع\s*[:：]<\/strong>|<\/p>|$)/gi, " ");
+  // اطلاعات منبع و یادداشت‌های داخلی تحریریه در نسخه عمومی نمایش داده نمی‌شوند.
+  s = s.replace(/<p\\b[^>]*>[^<]*(?:<strong>)?\\s*(?:وضعیت راستی[‌ ]آزمایی|یادداشت راستی[‌ ]آزمایی|یادداشت تحریریه)\\s*[:：][\\s\\S]*?<\\/p>/gi, " ");
+  s = s.replace(/(?:^|[\\s>])(?:وضعیت راستی[‌ ]آزمایی|یادداشت راستی[‌ ]آزمایی|یادداشت تحریریه)\\s*[:：][^<\\n]*(?:<\\/p>)?/gi, " ");
+  s = s.replace(/<p\\b[^>]*>[\\s\\S]*?(?:تاریخ رویداد|منبع اصلی|نشانی منبع)\\s*[:：][\\s\\S]*?<\\/p>/gi, " ");
+  s = s.replace(/(?:تاریخ رویداد\\s*[:：]\\s*[^<\\n]{0,100}\\s*)?(?:منبع اصلی\\s*[:：]\\s*[^<\\n]{0,180}\\s*)?نشانی منبع\\s*[:：]\\s*https?:\\/\\/[^\\s<]+/gi, " ");
+  s = s.replace(/<strong>تصویر پیشنهادی\\s*[:：]<\\/strong>[\\s\\S]*?(?=<strong>منبع\\s*[:：]<\\/strong>|<\\/p>|$)/gi, " ");
   return s;
 };
 const articlePlainText = (value = "") => stripArticleMetadata(value)
@@ -173,7 +173,20 @@ export async function renderArticle(request, env, slug) {
   const sourceMeta = bodySourceText.match(/منبع اصلی\s*[:：]\s*([^<\n]{2,180})/i);
   const sourceUrl = (bodySourceText.match(/نشانی منبع\s*[:：]\s*(https:\/\/[^\s<]+)/i) || [,""])[1];
   if (!articleSources.length && sourceUrl) articleSources.push({title:(sourceMeta?.[1] || "منبع اصلی").trim(),url:sourceUrl});
-  const sourceHtml = articleSources.length ? `<div class="article-sources"><strong>منبع</strong><ul>${articleSources.map(s => { const href = /^https:\/\//i.test(String(s.url || "")) ? String(s.url) : ""; return `<li>${href ? `<a href="${escUrl(href)}" target="_blank" rel="nofollow noopener">${esc(s.title)}</a>` : esc(s.title)}</li>`; }).join("")}</ul></div>` : "";
+  const sourceNameFor = (source) => {
+    const href = /^https:\/\//i.test(String(source.url || "")) ? String(source.url) : "";
+    let host = ""; try { host = new URL(href).hostname.toLowerCase().replace(/^www\\./, ""); } catch {}
+    const known = [
+      [/mehrnews\\.com$/, "خبرگزاری مهر"], [/irna\\.ir$/, "خبرگزاری جمهوری اسلامی"], [/isna\\.ir$/, "خبرگزاری ایسنا"],
+      [/tasnimnews\\.com$/, "خبرگزاری تسنیم"], [/farsnews\\.ir$/, "خبرگزاری فارس"], [/ilna\\.ir$/, "خبرگزاری ایلنا"],
+      [/yjc\\.ir$/, "باشگاه خبرنگاران جوان"], [/iribnews\\.ir$/, "خبرگزاری صداوسیما"], [/mizanonline\\.ir$/, "خبرگزاری میزان"],
+      [/khabaronline\\.ir$/, "خبرآنلاین"], [/hamshahrionline\\.ir$/, "همشهری آنلاین"]
+    ];
+    const match = known.find(([pattern]) => pattern.test(host));
+    if (match) return match[1];
+    return String(source.title || host || "منبع خبر").replace(/\\s*(?:،|,).*$|\\s+به نقل از.*$/u, "").trim();
+  };
+  const sourceHtml = articleSources.length ? `<div class="article-sources"><ul>${articleSources.map(s => { const href = /^https:\/\//i.test(String(s.url || "")) ? String(s.url) : ""; const name = sourceNameFor(s); return href ? `<li><a href="${escUrl(href)}" target="_blank" rel="nofollow noopener">${esc(name)}</a></li>` : ""; }).filter(Boolean).join("")}</ul></div>` : "";
   const cleanBody = cleanArticleHtml(article.body);
   const plainBody = articlePlainText(article.body);
   const description = clip(lead || plainBody, 180);
