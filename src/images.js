@@ -157,7 +157,7 @@ export async function attachRelevantImage(env, article, queries, alt) {
   const usedRows = await env.DB.prepare("SELECT image_source_url FROM articles WHERE image_source_url IS NOT NULL").all();
   const used = new Set((usedRows.results || []).map((r) => r.image_source_url));
   for (const query of candidates) {
-    const terms = query.split(/\\s+/).filter((x) => x.length > 2).slice(0, 8);
+    const terms = query.split(/\s+/).filter((x) => x.length > 2).slice(0, 8);
     if (!terms.length) continue;
     const re = termsRe(terms);
     const pages = await searchCommons(query);
