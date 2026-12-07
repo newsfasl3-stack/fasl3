@@ -71,5 +71,5 @@ test("automatic publication rejects news below 250 words", () => {
     editorialQualityPassed: true
   };
   assert.equal(canAutoPublish(base).allowed, false);
-  assert.match(canAutoPublish(base).reason, /۲۵۰/);
+  assert.match(canAutoPublish(base).reason, /250/);
 });
