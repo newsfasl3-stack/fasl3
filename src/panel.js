@@ -789,7 +789,7 @@ function appView(){
  if(!deptUser&&has(["admin","media_manager"]))tabs.push(["users","کاربران"]);
  if(!deptUser&&has(["admin","media_manager","chief_editor","auditor"]))tabs.push(["analytics","تحلیل سایت و اخبار"]);
  if(!deptUser&&has(["admin","media_manager","chief_editor","auditor"]))tabs.push(["organization","ساختار سازمانی"]);
- tabs.push(["chat","گفت‌وگو"]);
+ if(deptUser||has(["admin","media_manager","chief_editor"]))tabs.push(["chat","گفت‌وگو"]);
  if(!tabs.some(function(t){return t[0]===S.tab}))S.tab="dashboard";
  var main=h("main",{}),titleMap={analytics:"مدیریت تحلیل سایت و اخبار",dashboard:deptUser?"پیشخوان دپارتمان":"نمای کلی تحریریه",ideas:"مدیریت سوژه‌ها",radar:"رادار خبری هوشمند",articles:deptUser?"اخبار دپارتمان":"مدیریت مطالب",factcheck:"راستی‌آزمایی",finalapproval:"میز تأیید نهایی",editorialreview:"پوشه بازبینی مدیر",telegram:"اتصال تلگرام",assignments:deptUser?"ارجاعات سردبیر":"مأموریت‌های تحریریه",sources:"بانک منابع",desks:"میزهای خبری",account:"حساب کاربری",users:"مدیریت کاربران",organization:"ساختار سازمانی",chat:"گفت‌وگوی داخلی"};
  var sidebar=h("aside",{class:"sidebar"},[h("div",{class:"sidebar-label"},["فضای کاری"]),h("nav",{},tabs.map(function(t){return h("button",{class:S.tab===t[0]?"on":"",type:"button",onclick:function(){S.tab=t[0];render()}},[t[1]])})),h("div",{class:"sidebar-label"},["پوسته پنل"]),h("select",{"aria-label":"انتخاب پوسته",onchange:function(e){document.documentElement.setAttribute("data-theme",e.target.value);mem("theme",e.target.value)}},[h("option",{value:"navy"},["سرمه‌ای"]),h("option",{value:"graphite"},["مدادی"])])]);
