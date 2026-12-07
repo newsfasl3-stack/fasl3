@@ -69,6 +69,7 @@ jobs:
           const checks = [
             ["homepage", "https://dlf.ir/", 200],
             ["private image storage", "https://dlf.ir/media/__fasl3_smoke_test__.jpg", 404],
+            ["image storage health", "https://dlf.ir/health/images", 200],
             ["panel", "https://dlf.ir/panel", 200],
             ["desk archive", "https://dlf.ir/desk/rights", 200],
             ["health", "https://dlf.ir/health", 200],
