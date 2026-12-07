@@ -1,4 +1,4 @@
-import { classifyEditorialRisk } from "./editorial-policy.js";
+import { classifyEditorialRisk, countEditorialWords } from "./editorial-policy.js";
 import { bytesToArrayBuffer } from "./images.js";
 const HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" };
 const json = (data, status = 200, extra = {}) => new Response(JSON.stringify(data), { status, headers: { ...HEADERS, ...extra } });
@@ -660,7 +660,7 @@ async function api(req, env) {
     if (titleLength < 30 || titleLength > 70) add("title_length", "warning", "عنوان سئو بهتر است حدود ۳۰ تا ۷۰ نویسه باشد.", 10);
     if (descriptionLength < 120 || descriptionLength > 160) add("meta_description", "warning", "توضیحات متا را به حدود ۱۲۰ تا ۱۶۰ نویسه برسانید.", 15);
     if (leadLength < 80) add("lead_length", "warning", "لید مطلب کوتاه است؛ زمینه و اصل خبر را روشن‌تر بیان کنید.", 10);
-    if (words < 180) add("body_length", "warning", "متن برای ارزیابی کامل، کوتاه به نظر می‌رسد؛ کفایت محتوا را بررسی کنید.", 15);
+    if (words < 250) add("body_length", "warning", "متن کمتر از حداقل ۲۵۰ واژه است و برای انتشار عمومی باید تکمیل شود.", 15);
     if (!headings && words >= 300) add("structure", "warning", "برای متن بلند، میان‌تیترهای معنادار اضافه کنید.", 10);
     if (missingAlt) add("image_alt", "warning", "برای " + missingAlt + " تصویر، متن جایگزین توصیفی ثبت نشده است.", 10);
     if (!article.seo_title) add("seo_title", "info", "عنوان سئو جداگانه تنظیم نشده و عنوان اصلی استفاده می‌شود.", 5);
@@ -699,6 +699,9 @@ async function api(req, env) {
         }
         if (!old.title?.trim() || !old.slug?.trim() || !old.lead?.trim() || !old.body?.trim()) {
           results.push({id,title:old.title,status:"failed",reason:"عنوان، لید یا متن مطلب کامل نیست."}); continue;
+        }
+        if (countEditorialWords(old.body) < 250) {
+          results.push({id,title:old.title,status:"failed",reason:"متن برای انتشار باید دست‌کم ۲۵۰ واژه داشته باشد."}); continue;
         }
         const readiness = await publicationReadiness(env.DB,id,old);
         if (!readiness.ok) { results.push({id,title:old.title,status:"fact_check_required",reason:readiness.reason}); continue; }
@@ -778,6 +781,7 @@ async function api(req, env) {
     }
     if (status==="published" && old.status!=="published" && old.status!=="approved") return json({error:"فقط مطلبی که از مرحله بررسی دپارتمان عبور کرده و آماده تأیید نهایی است منتشر می‌شود."},409);
     if (status==="published" && (!body.trim() || !lead.trim())) return json({error:"برای انتشار، متن و لید مطلب باید تکمیل باشد."},400);
+    if (status==="published" && countEditorialWords(body) < 250) return json({error:"متن برای انتشار باید دست‌کم ۲۵۰ واژه داشته باشد."},409);
     if (status==="published") {
       const readiness = await publicationReadiness(env.DB,id,{...old,image_url:imageUrl,image_source_url:imageSource,image_license:imageLicense});
       if (!readiness.ok) return json({error:readiness.reason,code:"PUBLICATION_FACT_CHECK_REQUIRED"},409);
