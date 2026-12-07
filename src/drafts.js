@@ -260,6 +260,7 @@ async function verifyArticleClaims(env, article, claims, sources, model) {
     const contradicted = assessment?.status === "contradicted" || validEvidence.some(x => x.relation === "contradicts");
     const verified = assessment?.status === "supported" && supportingHosts.size >= 2 && (!officialNeeded || officialPresent) && !contradicted;
     if (!verified) allVerified = false;
+    await env.DB.prepare("DELETE FROM claim_evidence WHERE claim_id=?").bind(claim.id).run();
     for (const ev of validEvidence) {
       await env.DB.prepare("INSERT INTO claim_evidence (id,claim_id,source_id,evidence_title,evidence_url,excerpt,relation,created_by) VALUES (?,?,?,?,?,?,?,NULL)")
         .bind(uid(), claim.id, ev.source.source_id, ev.source.title || "منبع خبری", ev.source.url, ev.excerpt, ev.relation).run();
@@ -290,7 +291,7 @@ async function retryPendingVerifications(env, model) {
   for (const row of rows.results || []) {
     checked++;
     try {
-      const claimsResult = await env.DB.prepare("SELECT id,claim_text FROM article_claims WHERE article_id=? ORDER BY created_at,id").bind(row.id).all();
+      const claimsResult = await env.DB.prepare("SELECT id,claim_text FROM article_claims WHERE article_id=? ORDER BY rowid").bind(row.id).all();
       const claims = (claimsResult.results || []).map((x, index) => ({ ...x, index }));
       if (!claims.length) { held++; continue; }
       const item = { item_id: row.item_id, title: row.item_title, summary: row.item_summary, item_url: row.item_url, published_at: row.published_at, source_title: row.source_title };
