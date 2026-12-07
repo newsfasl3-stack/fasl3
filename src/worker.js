@@ -51,6 +51,7 @@ export default {
       return Response.redirect(url.toString(), 301);
     }
     const { pathname } = url;
+    // R2 remains private; public image delivery is mediated by this Worker.
     if (pathname.startsWith("/media/") && (request.method === "GET" || request.method === "HEAD")) {
       if (!env.IMAGES) return new Response("فضای تصویر در دسترس نیست.", {status:503});
       let key;
