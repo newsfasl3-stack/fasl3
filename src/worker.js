@@ -2,7 +2,7 @@ import app from "./index.js";
 import { PANEL_HTML } from "./panel.js";
 import { renderHome, renderArticle, renderDesk } from "./home.js";
 import { radarFetch, runRadar, sendTelegramDigest, telegramWebhook } from "./radar.js";
-import { runDrafts } from "./drafts.js";
+import { runDrafts, draftsFetch } from "./drafts.js";
 import { downloadImageFile, bytesToArrayBuffer, storedImageToBytes, commonsFileUrl } from "./images.js";
 
 const PANEL_HEADERS = {
@@ -151,6 +151,7 @@ export default {
     }
     if (pathname === "/api/telegram/webhook" && request.method === "POST") return telegramWebhook(request, env);
     if (pathname.startsWith("/api/radar/")) return radarFetch(request, env);
+    if (pathname === "/api/drafts/run") return draftsFetch(request, env);
     if (pathname === "/robots.txt" && (request.method === "GET" || request.method === "HEAD")) {
       const response = new Response("User-agent: *\nAllow: /\nDisallow: /panel\nDisallow: /api/\nSitemap: https://dlf.ir/sitemap.xml\n", {
         headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "public, max-age=3600", "x-content-type-options": "nosniff" }
