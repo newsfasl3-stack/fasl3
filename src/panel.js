@@ -36,6 +36,10 @@ var US={active:"فعال",suspended:"تعلیق‌شده",invited:"دعوت‌ش
 var S={token:null,user:null,tab:"dashboard",auth:"login",desks:[],roles:[],history:[],renderedTab:null,chatTimer:null};
 
 function mem(k,v){try{if(v===undefined)return sessionStorage.getItem(k);if(v===null)sessionStorage.removeItem(k);else sessionStorage.setItem(k,v)}catch(e){return null}}
+var PANEL_TABS=["dashboard","ideas","radar","articles","factcheck","finalapproval","editorialreview","telegram","assignments","sources","desks","account","users","analytics","organization","chat"];
+function tabFromPath(){var m=window.location.pathname.match(/^\\/panel\\/([^/]+)\\/?$/);var t=m?decodeURIComponent(m[1]):"dashboard";return PANEL_TABS.indexOf(t)>=0?t:"dashboard"}
+function setTab(tab,replace){if(PANEL_TABS.indexOf(tab)<0)tab="dashboard";S.tab=tab;var url="/panel/"+encodeURIComponent(tab);if(window.location.pathname!==url){if(replace)window.history.replaceState({panelTab:tab},"",url);else window.history.pushState({panelTab:tab},"",url)}render()}
+window.addEventListener("popstate",function(){S.tab=tabFromPath();S.renderedTab=S.tab;render()});
 function faText(v){return String(v==null?"":v).replace(/[0-9]/g,function(d){return "۰۱۲۳۴۵۶۷۸۹"[Number(d)]})}
  function h(t,a,k){var e=document.createElement(t);a=a||{};for(var n in a){if(n==="class")e.className=a[n];else if(n.slice(0,2)==="on")e.addEventListener(n.slice(2),a[n]);else if(a[n]!==null&&a[n]!==undefined)e.setAttribute(n,a[n])}
  (k||[]).forEach(function(c){if(c===null||c===undefined)return;e.appendChild(typeof c==="string"?document.createTextNode(faText(c)):c)});return e}
@@ -60,8 +64,8 @@ function uploadImage(path,file,meta){
  var headers={};if(S.token)headers.Authorization="Bearer "+S.token;
  return fetch(path,{method:"POST",headers:headers,body:fd}).then(function(r){return r.json().catch(function(){return {}}).then(function(d){if(!r.ok)throw new Error(d.error||("خطا ("+fa(r.status)+")"));return d})})
 }
-function enter(d){S.token=d.token;mem("t",d.token);S.tab="dashboard";S.history=[];S.renderedTab=null;api("/api/auth/me").then(function(x){S.user=x.user;render()}).catch(function(){S.user=d.user;render()})}
-function logout(){S.token=null;S.user=null;S.tab="dashboard";S.history=[];S.renderedTab=null;mem("t",null);render()}
+function enter(d){S.token=d.token;mem("t",d.token);S.tab="dashboard";S.history=[];S.renderedTab=null;window.history.replaceState({panelTab:"dashboard"},"","/panel/dashboard");api("/api/auth/me").then(function(x){S.user=x.user;render()}).catch(function(){S.user=d.user;render()})}
+function logout(){S.token=null;S.user=null;S.tab="dashboard";S.history=[];S.renderedTab=null;mem("t",null);window.history.replaceState({},"","/panel");render()}
 function loadDesks(){return api("/api/desks").then(function(d){S.desks=d.desks||[]})}
 
 function deskSel(allLabel,withInactive){
@@ -791,15 +795,15 @@ function appView(){
  if(!deptUser&&has(["admin","media_manager","chief_editor","auditor"]))tabs.push(["analytics","تحلیل سایت و اخبار"]);
  if(!deptUser&&has(["admin","media_manager","chief_editor","auditor"]))tabs.push(["organization","ساختار سازمانی"]);
  if((deptUser||has(["admin","media_manager","chief_editor"]))&&!tabs.some(function(t){return t[0]==="chat"}))tabs.push(["chat","گفت‌وگو"]);
- if(!tabs.some(function(t){return t[0]===S.tab}))S.tab="dashboard";
+ if(!tabs.some(function(t){return t[0]===S.tab}))S.tab="dashboard";if(window.location.pathname!=="/panel/"+S.tab)window.history.replaceState({panelTab:S.tab},"","/panel/"+S.tab);
  var main=h("main",{}),titleMap={analytics:"مدیریت تحلیل سایت و اخبار",dashboard:deptUser?"پیشخوان دپارتمان":"نمای کلی تحریریه",ideas:"مدیریت سوژه‌ها",radar:"رادار خبری هوشمند",articles:deptUser?"اخبار دپارتمان":"مدیریت مطالب",factcheck:"راستی‌آزمایی",finalapproval:"میز تأیید نهایی",editorialreview:"پوشه بازبینی مدیر",telegram:"اتصال تلگرام",assignments:deptUser?"ارجاعات سردبیر":"مأموریت‌های تحریریه",sources:"بانک منابع",desks:"میزهای خبری",account:"حساب کاربری",users:"مدیریت کاربران",organization:"ساختار سازمانی",chat:"گفت‌وگوی داخلی"};
- var sidebar=h("aside",{class:"sidebar"},[h("div",{class:"sidebar-label"},["فضای کاری"]),h("nav",{},tabs.map(function(t){return h("button",{class:S.tab===t[0]?"on":"",type:"button",onclick:function(){S.tab=t[0];render()}},[t[1]])})),h("div",{class:"sidebar-label"},["پوسته پنل"]),h("select",{"aria-label":"انتخاب پوسته",onchange:function(e){document.documentElement.setAttribute("data-theme",e.target.value);mem("theme",e.target.value)}},[h("option",{value:"navy"},["سرمه‌ای"]),h("option",{value:"graphite"},["مدادی"])])]);
+ var sidebar=h("aside",{class:"sidebar"},[h("div",{class:"sidebar-label"},["فضای کاری"]),h("nav",{},tabs.map(function(t){return h("button",{class:S.tab===t[0]?"on":"",type:"button",onclick:function(){setTab(t[0])}},[t[1]])})),h("div",{class:"sidebar-label"},["پوسته پنل"]),h("select",{"aria-label":"انتخاب پوسته",onchange:function(e){document.documentElement.setAttribute("data-theme",e.target.value);mem("theme",e.target.value)}},[h("option",{value:"navy"},["سرمه‌ای"]),h("option",{value:"graphite"},["مدادی"])])]);
  root.appendChild(h("header",{},[h("div",{class:"brand"},[h("div",{class:"brand-mark"},["ف"]),h("div",{},[h("h1",{},["فصل سوم"]),h("span",{class:"mut"},[deptUser?(S.desks.find(function(d){return (S.user.departmentDeskIds||[]).includes(d.id)} )||{}).title||"فضای اختصاصی دپارتمان":"سامانه مدیریت و سردبیری رسانه"])])]),h("div",{class:"header-actions"},[h("div",{class:"user-chip"},[h("span",{class:"user-dot"}),S.user.display_name]),h("button",{class:"btn ghost",type:"button",onclick:logout},["خروج"])])]));
  var flow=[["radar","کشف سوژه"],["ideas","انتخاب و ارجاع"],["articles","تدوین خبر"],["factcheck","راستی‌آزمایی"],["finalapproval","تأیید نهایی"],["articles","انتشار"]];
  var stepFor={radar:0,ideas:1,assignments:1,articles:2,factcheck:3,finalapproval:4};
  var current=stepFor[S.tab]===undefined?-1:stepFor[S.tab],path=S.history.slice(-3).concat([S.tab]).map(function(t){return titleMap[t]||t});
- var back=h("button",{class:"btn ghost",type:"button",disabled:!S.history.length,onclick:function(){var prev=S.history.pop();if(prev){S.tab=prev;S.renderedTab=prev;render()}}},["بازگشت به صفحه قبل"]);
- var journey=h("section",{class:"journey"},[h("div",{class:"row"},[h("div",{class:"journey-path"},["مسیر شما: "+path.join(" ← ")]),back]),h("div",{class:"journey-steps"},flow.map(function(s,i){var state=i===current?"current":(current>=0&&i<current?"done":"");var allowed=deptUser?i<4||i===5:!(i===4&&!has(["admin","chief_editor"]));return h("button",{class:"journey-step "+state,type:"button",disabled:!allowed,onclick:function(){S.tab=s[0];render()}},[(i+1)+" · "+s[1]])}))]);
+ var back=h("button",{class:"btn ghost",type:"button",disabled:!S.history.length,onclick:function(){if(S.history.length)window.history.back()}},["بازگشت به صفحه قبل"]);
+ var journey=h("section",{class:"journey"},[h("div",{class:"row"},[h("div",{class:"journey-path"},["مسیر شما: "+path.join(" ← ")]),back]),h("div",{class:"journey-steps"},flow.map(function(s,i){var state=i===current?"current":(current>=0&&i<current?"done":"");var allowed=deptUser?i<4||i===5:!(i===4&&!has(["admin","chief_editor"]));return h("button",{class:"journey-step "+state,type:"button",disabled:!allowed,onclick:function(){setTab(s[0])}},[(i+1)+" · "+s[1]])}))]);
  var section=h("section",{});section.appendChild(h("div",{class:"content-head"},[h("div",{},[h("h2",{},[titleMap[S.tab]||"پنل تحریریه"]),h("p",{},["مبدأ: "+(path[0]||"ورود")+" | صفحه فعلی: "+(titleMap[S.tab]||"پنل")])])]));
  section.appendChild(journey);section.appendChild(main);
  root.appendChild(h("div",{class:"workspace"},[sidebar,section]));
@@ -809,7 +813,7 @@ function appView(){
 
 function render(){if(S.user&&S.renderedTab!==S.tab){if(S.renderedTab)S.history.push(S.renderedTab);S.renderedTab=S.tab}if(!S.user){S.history=[];S.renderedTab=null;if(S.chatTimer){clearInterval(S.chatTimer);S.chatTimer=null}}else if(S.tab!=="chat"&&S.chatTimer){clearInterval(S.chatTimer);S.chatTimer=null}root.textContent="";if(S.user)appView();else authView()}
 
-var t0=mem("t");
+var t0=mem("t");S.tab=tabFromPath();
 if(t0){S.token=t0;api("/api/auth/me").then(function(d){S.user=d.user;render()}).catch(function(){logout()})}else render();
 })();
 </script>

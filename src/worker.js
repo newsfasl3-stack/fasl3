@@ -172,7 +172,7 @@ export default {
       if(request.method==="GET")ctx.waitUntil(recordPageView(request,env,pathname).catch(error=>console.error("Site analytics write failed",error)));
       return request.method === "HEAD" ? new Response(null, response) : response;
     }
-    if (pathname === "/panel" && (request.method === "GET" || request.method === "HEAD")) {
+    if ((pathname === "/panel" || pathname.startsWith("/panel/")) && (request.method === "GET" || request.method === "HEAD")) {
       return new Response(request.method === "HEAD" ? null : PANEL_HTML, { headers: PANEL_HEADERS });
     }
     if (pathname.startsWith("/desk/") && (request.method === "GET" || request.method === "HEAD")) {
