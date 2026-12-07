@@ -76,7 +76,7 @@ async function audit(db, actor, action, type, entity, details = {}) {
   await db.prepare("INSERT INTO audit_logs (id, actor_user_id, action, entity_type, entity_id, details_json) VALUES (?, ?, ?, ?, ?, ?)")
     .bind(uid(), actor || null, action, type, entity || null, JSON.stringify(details)).run();
 }
-async function sendPublishedArticleToTelegram(env, article) {
+export async function sendPublishedArticleToTelegram(env, article) {
   if (!env.TELEGRAM_BOT_TOKEN) return { enabled: false, sent: 0, errors: 0, reason: "توکن ربات تنظیم نشده است." };
   if (!article.desk_id) return { enabled: true, sent: 0, errors: 0, reason: "مطلب به میز خبری متصل نیست." };
   const channels = await env.DB.prepare("SELECT id,chat_id FROM desk_telegram_channels WHERE desk_id=? AND is_active=1").bind(article.desk_id).all();
