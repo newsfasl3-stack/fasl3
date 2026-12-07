@@ -23,22 +23,18 @@ const clamp = (value, fallback, min, max) => {
 };
 
 async function auth(req, env) {
-  const h = req.headers.get("Authorization") || "";
-  if (!h.startsWith("Bearer ") || !env.AUTH_SECRET) return null;
-  try {
-    const p = h.slice(7).split(".");
-    if (p.length !== 3) return null;
-    const key = await crypto.subtle.importKey("raw", enc.encode(env.AUTH_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
-    if (!(await crypto.subtle.verify("HMAC", key, unb64(p[2]), enc.encode(p[0] + "." + p[1])))) return null;
-    const payload = JSON.parse(new TextDecoder().decode(unb64(p[1])));
-    if (!payload.sub || payload.exp <= Math.floor(Date.now() / 1000)) return null;
-    const user = await env.DB.prepare("SELECT id,status FROM users WHERE id=?").bind(payload.sub).first();
-    if (!user || user.status !== "active") return null;
-    const roles = await env.DB.prepare("SELECT r.code FROM roles r JOIN user_roles u ON u.role_id=r.id WHERE u.user_id=?").bind(user.id).all();
-    return { id: user.id, roles: (roles.results || []).map((x) => x.code) };
-  } catch {
-    return null;
-  }
+  const h=req.headers.get("Authorization")||"";
+  if(!h.startsWith("Bearer ")||!env.AUTH_SECRET)return null;
+  try{
+    const p=h.slice(7).split(".");if(p.length!==3)return null;
+    const key=await crypto.subtle.importKey("raw",enc.encode(env.AUTH_SECRET),{name:"HMAC",hash:"SHA-256"},false,["verify"]);
+    if(!await crypto.subtle.verify("HMAC",key,unb64(p[2]),enc.encode(p[0]+"."+p[1])))return null;
+    const payload=JSON.parse(new TextDecoder().decode(unb64(p[1])));if(!payload.sub||payload.exp<=Math.floor(Date.now()/1000))return null;
+    const user=await env.DB.prepare("SELECT id,status FROM users WHERE id=?").bind(payload.sub).first();if(!user||user.status!=="active")return null;
+    const roles=await env.DB.prepare("SELECT r.code FROM roles r JOIN user_roles u ON u.role_id=r.id WHERE u.user_id=?").bind(user.id).all();
+    const depts=await env.DB.prepare("SELECT DISTINCT o.linked_desk_id desk_id,d.code desk_code FROM org_unit_members m JOIN roles r ON r.id=m.role_id JOIN org_units o ON o.id=m.org_unit_id JOIN desks d ON d.id=o.linked_desk_id WHERE m.user_id=? AND o.is_active=1 AND o.unit_type='editorial' AND ((r.code='dept_citizenship_editor' AND o.code='department-citizenship') OR (r.code='dept_society_editor' AND o.code='department-law-society') OR (r.code='dept_education_editor' AND o.code='department-public-education') OR (r.code='dept_business_editor' AND o.code='department-business-innovation-economy') OR (r.code='dept_multimedia_editor' AND o.code='department-multimedia-social') OR (r.code='dept_international_editor' AND o.code='department-international'))").bind(user.id).all();
+    return {id:user.id,roles:(roles.results||[]).map(x=>x.code),departmentDeskIds:(depts.results||[]).map(x=>x.desk_id),departmentDeskCodes:(depts.results||[]).map(x=>x.desk_code)};
+  }catch{return null}
 }
 const canManage = (a) => a && a.roles.some((x) => ["admin", "media_manager", "chief_editor", "desk_editor"].includes(x));
 
@@ -253,15 +249,19 @@ export async function draftsFetch(request, env) {
   if (!env.DB) return json({ error: "پایگاه داده در دسترس نیست." }, 503);
   const actor = await auth(request, env);
   if (!actor) return json({ error: "برای دسترسی باید وارد شوید." }, 401);
-  if (!canManage(actor)) return json({ error: "فقط مدیران تحریریه می‌توانند پیش‌نویس خودکار تولید کنند." }, 403);
+  const deptIds=actor.departmentDeskIds||[],manager=canManage(actor);
+  if(!manager&&!deptIds.length)return json({error:"اجازه تدوین خودکار ندارید."},403);
   if (request.method !== "POST") return json({ error: "روش درخواست معتبر نیست." }, 405);
   if (!env.OPENROUTER_API_KEY) return json({ error: "کلید هوش مصنوعی (OPENROUTER_API_KEY) هنوز در تنظیمات محرمانه ثبت نشده است." }, 409);
   let body = {};
   try { body = await request.json(); } catch {}
   const radarItemId = line(body.radar_item_id, 100) || null;
+  if(!manager&&!radarItemId)return json({error:"دبیر دپارتمان باید یک سوژه مشخص را برای تدوین انتخاب کند."},403);
   if (radarItemId) {
-    const item = await env.DB.prepare("SELECT id,status,story_idea_id FROM radar_items WHERE id=?").bind(radarItemId).first();
-    if (!item || item.status !== "promoted" || !item.story_idea_id) return json({ error: "سوژه تأییدشده برای تدوین پیدا نشد." }, 404);
+    const item = await env.DB.prepare("SELECT i.id,i.status,i.story_idea_id,s.desk_id,i.ai_desk_code FROM radar_items i JOIN radar_sources s ON s.id=i.source_id WHERE i.id=?").bind(radarItemId).first();
+    const aiMap={citizenship:"rights",society:"society",education:"education-public",business:"economy",multimedia:"multimedia",international:"world"};
+    const own=(deptIds.includes(item?.desk_id)||(actor.departmentDeskCodes||[]).includes(aiMap[item?.ai_desk_code]));
+    if (!item || item.status !== "promoted" || !item.story_idea_id || (!manager&&!own)) return json({ error: "سوژه تأییدشده برای تدوین پیدا نشد یا خارج از دپارتمان شماست." }, 404);
   }
   return json({ ok: true, ...(await runDrafts(env, { radarItemId })) });
 }
