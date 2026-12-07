@@ -224,7 +224,7 @@ function articlesView(box){
   featuredBox.appendChild(featuredHint);featuredBox.appendChild(featuredList);featuredBox.appendChild(featuredSave);
  } else {featuredBox.appendChild(h("p",{class:"mut"},["مدیریت این بخش در دسترس مدیر و سردبیر ارشد است."]))}
  form.addEventListener("submit",function(e){e.preventDefault();var submit=form.querySelector("button[type=submit]");submit.disabled=true;api("/api/articles","POST",{title:title.value,slug:makeArticleSlug(title.value),lead:lead.value,body:body.value,seo_title:seoTitle.value,meta_description:metaDescription.value,desk_id:desk.value}).then(function(d){var file=newImage.files&&newImage.files[0];if(!file)return d;return uploadImage("/api/articles/"+encodeURIComponent(d.article.id)+"/image",file,{}).then(function(){return d})}).then(function(){toast("پیش‌نویس خبر ذخیره شد"+(newImage.files&&newImage.files[0]?" و تصویر آن بارگذاری شد.":"."));title.value="";lead.value="";body.value="";seoTitle.value="";metaDescription.value="";newImage.value="";load()}).catch(fail).finally(function(){submit.disabled=false})});
- box.appendChild(form);box.appendChild(bulkBar);box.appendChild(list);load()
+ box.appendChild(form);box.appendChild(featuredBox);box.appendChild(bulkBar);box.appendChild(list);load()
 }
 
 function finalApprovalView(box){
