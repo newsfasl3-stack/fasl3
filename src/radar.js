@@ -1,3 +1,4 @@
+import { classifyEditorialRisk } from "./editorial-policy.js";
 const HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" };
 const json = (data,status=200)=>new Response(JSON.stringify(data),{status,headers:HEADERS});
 const enc=new TextEncoder();
@@ -109,6 +110,43 @@ async function sendTelegramAlerts(env) {
  return {enabled:true,sent,errors};
 }
 
+async function triageRadarItems(env) {
+ const rows=await env.DB.prepare(
+  "SELECT i.id,i.title,i.summary,i.item_url,s.desk_id,d.title AS desk_title " +
+  "FROM radar_items i JOIN radar_sources s ON s.id=i.source_id LEFT JOIN desks d ON d.id=s.desk_id " +
+  "LEFT JOIN editorial_review_queue q ON q.radar_item_id=i.id " +
+  "WHERE i.status='new' AND q.id IS NULL ORDER BY i.discovered_at ASC LIMIT 40"
+ ).all();
+ let standard=0,managerReview=0,blocked=0,errors=0;
+ for(const item of rows.results||[]) {
+  const risk=classifyEditorialRisk({title:item.title,summary:item.summary,deskTitle:item.desk_title});
+  const queueId=uid();
+  try {
+   if(risk.classification==="standard") {
+    const storyId=uid();
+    await env.DB.batch([
+     env.DB.prepare("INSERT INTO story_ideas (id,title,summary,desk_id,priority,source_url,created_by) VALUES (?,?,?,?,?,?,NULL)")
+      .bind(storyId,item.title,item.summary||null,item.desk_id||null,3,item.item_url),
+     env.DB.prepare("UPDATE radar_items SET status='promoted',story_idea_id=? WHERE id=? AND status='new'")
+      .bind(storyId,item.id),
+     env.DB.prepare("INSERT INTO editorial_review_queue (id,radar_item_id,classification,status,reason) VALUES (?,?,'standard','awaiting_fact_check',?)")
+      .bind(queueId,item.id,risk.reason)
+    ]);
+    standard++;
+   } else {
+    const status=risk.classification==="blocked"?"blocked":"manager_review";
+    await env.DB.prepare("INSERT INTO editorial_review_queue (id,radar_item_id,classification,status,reason) VALUES (?,?,?,?,?)")
+     .bind(queueId,item.id,risk.classification,status,risk.reason).run();
+    if(status==="blocked")blocked++;else managerReview++;
+   }
+  } catch(error) {
+   errors++;
+   console.error("Editorial triage failed",item.id,clean(error.message,220));
+  }
+ }
+ return {checked:(rows.results||[]).length,standard,managerReview,blocked,errors};
+}
+
 export async function runRadar(env){
  const sources=await env.DB.prepare("SELECT id,title,feed_url FROM radar_sources WHERE is_active=1 ORDER BY last_checked_at ASC LIMIT 20").all();
  let checked=0,added=0,errors=0;
@@ -128,9 +166,11 @@ export async function runRadar(env){
  }
  let ai={enabled:Boolean(env.OPENROUTER_API_KEY),scored:0};
  if(env.OPENROUTER_API_KEY){try{ai=await scoreRadarItems(env)}catch(e){ai={enabled:true,scored:0,error:clean(e.message,240)}}}
+ let triage={checked:0,standard:0,managerReview:0,blocked:0,errors:0};
+ try{triage=await triageRadarItems(env)}catch(e){triage={checked:0,standard:0,managerReview:0,blocked:0,errors:1,error:clean(e.message,220)}}
  let telegram={enabled:Boolean(env.TELEGRAM_BOT_TOKEN),sent:0,errors:0};
  if(env.TELEGRAM_BOT_TOKEN){try{telegram=await sendTelegramAlerts(env)}catch(e){telegram={enabled:true,sent:0,errors:1,error:clean(e.message,240)}}}
- return {checked,added,errors,ai,telegram};
+ return {checked,added,errors,ai,triage,telegram};
 }
 export async function sendTelegramDigest(env) {
  if(!env.TELEGRAM_BOT_TOKEN)return {enabled:false,sent:0};
