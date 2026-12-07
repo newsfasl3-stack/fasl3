@@ -494,7 +494,7 @@ function analyticsView(box){
 }
 
 function radarView(box){
- var wrap=h("div",{}),run=h("button",{class:"btn",type:"button"},["به‌روزرسانی رادار"]),sources=h("details",{class:"card"},[h("summary",{},["مدیریت منابع رصد خبری"]),h("p",{class:"mut"},["منابع خوراک خبری در این بخش مدیریت می‌شوند؛ نمای اصلی فقط پنج سوژه برتر را نشان می‌دهد."])]),sourceList=h("div",{}),items=h("div",{}),stampNow=Date.now();
+ var wrap=h("div",{}),run=h("button",{class:"btn",type:"button"},["به‌روزرسانی رادار"]),sources=h("details",{class:"card"},[h("summary",{},["مدیریت منابع رصد خبری"]),h("p",{class:"mut"},["منابع خوراک خبری در این بخش مدیریت می‌شوند؛ نمای اصلی فقط پنج سوژه برتر را نشان می‌دهد."])]),sourceList=h("div",{}),items=h("div",{});
  function headline(item,index){
   var card=h("article",{class:"card",style:"margin-bottom:10px"});
   var head=h("button",{type:"button",class:"radar-headline",style:"display:block;width:100%;text-align:right;background:transparent;border:0;color:var(--text);font:inherit;font-weight:800;line-height:1.9;cursor:pointer;padding:0"},[(index+1)+". "+item.title]);
