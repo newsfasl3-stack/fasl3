@@ -105,7 +105,7 @@ async function translatePendingInternationalItems(env){
 
 async function scoreRadarItems(env) {
  if(!env.OPENROUTER_API_KEY) return {enabled:false,scored:0};
- const pending=await env.DB.prepare("SELECT id,title,summary,item_url,published_at FROM radar_items WHERE status IN ('new','promoted') AND ai_scored_at IS NULL AND (source_id IS NULL OR NOT EXISTS (SELECT 1 FROM radar_sources rs WHERE rs.id=radar_items.source_id AND rs.desk_id='desk-world') OR translated_at IS NOT NULL) ORDER BY discovered_at DESC LIMIT 30").all();
+ const pending=await env.DB.prepare("SELECT id,title,summary,item_url,published_at,ai_desk_code FROM radar_items WHERE status IN ('new','promoted') AND (ai_desk_code IS NULL OR ai_desk_code NOT IN ('citizenship','society','education','business','multimedia','international')) AND (source_id IS NULL OR NOT EXISTS (SELECT 1 FROM radar_sources rs WHERE rs.id=radar_items.source_id AND rs.desk_id='desk-world') OR translated_at IS NOT NULL) ORDER BY discovered_at DESC LIMIT 30").all();
  const items=pending.results||[];
  if(!items.length) return {enabled:true,scored:0};
  const model=clean(env.OPENROUTER_MODEL,120)||"openai/gpt-4o-mini";
@@ -127,13 +127,14 @@ async function scoreRadarItems(env) {
  for(const result of results){
   const n=Number(result.id),item=items[n-1],score=Number(result.score);
   if(!item||!Number.isInteger(n)||!Number.isFinite(score))continue;
-  const summary=clean(result.summary,240),reason=clean(result.reason,300),desk=clean(result.desk_code,24),geography=clean(result.geography,24);
-  if(!summary||!reason)continue;
-  const validDesk=["citizenship","society","education","business","multimedia","international"].includes(desk)?desk:null;
+  const summary=clean(result.summary,240)||clean(item.title,240),reason=clean(result.reason,300)||"دپارتمان بر اساس موضوع اصلی سوژه تعیین شد.",rawDesk=clean(result.desk_code,40).toLowerCase(),geography=clean(result.geography,24);
+  const deskAliases={citizenship:"citizenship",rights:"citizenship",constitutional:"citizenship",society:"society",law_society:"society",education:"education",public_education:"education",business:"business",economy:"business",multimedia:"multimedia",media:"multimedia",international:"international",world:"international"};
+  const validDesk=deskAliases[rawDesk];
+  if(!validDesk)continue;
   const validGeography=["domestic","international","uncertain"].includes(geography)?geography:"uncertain";
-  await env.DB.prepare("UPDATE radar_items SET ai_score=?,ai_summary=?,ai_reason=?,ai_desk_code=?,ai_geography=?,ai_model=?,ai_scored_at=? WHERE id=? AND ai_scored_at IS NULL")
+  const saved=await env.DB.prepare("UPDATE radar_items SET ai_score=?,ai_summary=?,ai_reason=?,ai_desk_code=?,ai_geography=?,ai_model=?,ai_scored_at=? WHERE id=? AND (ai_desk_code IS NULL OR ai_desk_code NOT IN ('citizenship','society','education','business','multimedia','international'))")
    .bind(Math.max(0,Math.min(100,Math.round(score))),summary,reason,validDesk,validGeography,model,stamp(),item.id).run();
-  scored++;
+  if(Number(saved.meta?.changes||0)>0)scored++;
  }
  return {enabled:true,scored};
 }
@@ -580,7 +581,7 @@ export async function radarFetch(request,env){
   try{
    const ai=await scoreRadarItems(env);
    const triage=await triageRadarItems(env);
-   const pending=await env.DB.prepare("SELECT COUNT(*) AS n FROM radar_items WHERE status IN ('new','promoted') AND ai_scored_at IS NULL AND (source_id IS NULL OR NOT EXISTS (SELECT 1 FROM radar_sources rs WHERE rs.id=radar_items.source_id AND rs.desk_id='desk-world') OR translated_at IS NOT NULL)").first();
+   const pending=await env.DB.prepare("SELECT COUNT(*) AS n FROM radar_items WHERE status IN ('new','promoted') AND (ai_desk_code IS NULL OR ai_desk_code NOT IN ('citizenship','society','education','business','multimedia','international')) AND (source_id IS NULL OR NOT EXISTS (SELECT 1 FROM radar_sources rs WHERE rs.id=radar_items.source_id AND rs.desk_id='desk-world') OR translated_at IS NOT NULL)").first();
    return json({ok:true,ai,triage,remaining:Number(pending?.n||0)});
   }catch(e){return json({error:"دسته‌بندی هوشمند انجام نشد: "+clean(e.message,240)},502)}
  }
