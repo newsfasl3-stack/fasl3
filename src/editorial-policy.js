@@ -27,7 +27,10 @@ const SENSITIVE_MARKERS = [
 
 export function classifyEditorialRisk(input = {}) {
   const text = normalize([input.title, input.summary, input.lead, input.body, input.deskTitle].join(" "));
-  const domestic = containsAny(text, DOMESTIC_MARKERS);
+  const desk = normalize(input.deskTitle);
+  const internationalDesk = containsAny(desk, ["بین الملل", "بین المللی", "جهان", "international", "world"]);
+  // در میزهای داخلی، نبود نام صریح ایران نباید باعث عبور خبر حساس شود.
+  const domestic = containsAny(text, DOMESTIC_MARKERS) || (!!desk && !internationalDesk);
   const prohibited = domestic && containsAny(text, PROHIBITED_MARKERS);
   if (prohibited) {
     return {
