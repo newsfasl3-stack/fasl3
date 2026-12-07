@@ -213,7 +213,7 @@ async function attachEvidenceSources(env, articleId, primaryItem, relatedItems) 
     }
     if (!source) continue;
     await env.DB.prepare("INSERT OR IGNORE INTO article_sources (article_id,source_id,note) VALUES (?,?,?)")
-      .bind(articleId, source.id, item.id === primaryItem.item_id ? "منبع اصلی رادار" : "منبع مکمل مستقل؛ تطبیق خودکار همان رویداد").run();
+      .bind(articleId, source.id, (item.id || item.item_id) === primaryItem.item_id ? "منبع اصلی رادار" : "منبع مکمل مستقل؛ تطبیق خودکار همان رویداد").run();
     mapped.push({ id: item.id, source_id: source.id, title: item.source_title, url: item.item_url, summary: String(item.summary || "").slice(0, 1800), host, source_type: source.source_type });
   }
   return mapped;
