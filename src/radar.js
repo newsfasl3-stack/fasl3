@@ -503,6 +503,8 @@ export async function radarFetch(request,env){
     item.importance_label=Number(item.ai_score||0)>=80?"اهمیت بالا":Number(item.ai_score||0)>=60?"مهم":item.ai_score!==null?"عادی":"ارزیابی‌نشده";
     item.geography_label=item.ai_geography==="domestic"?"ملی":item.ai_geography==="international"?"بین‌المللی":"نامشخص";
   }
+  items.forEach(item=>{item.radar_priority=Math.max(Number(item.trend_score||0),Number(item.ai_score||0))});
+  items.sort((a,b)=>Number(b.radar_priority||0)-Number(a.radar_priority||0)||String(b.discovered_at||"").localeCompare(String(a.discovered_at||"")));
   return json({items});
  }
  if(path==="/api/radar/sources"&&method==="POST"){
