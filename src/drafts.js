@@ -190,7 +190,7 @@ async function autoPublishVerifiedArticles(env) {
   return { published, held, errors };
 }
 
-export async function runDrafts(env) {
+export async function runDrafts(env, options = {}) {
   if (!env.OPENROUTER_API_KEY) return { enabled: false, created: 0, autoPublish: await autoPublishVerifiedArticles(env) };
   const perRun = clamp(env.DRAFT_PER_RUN, 3, 1, 5);
   const dailyLimit = clamp(env.DRAFT_DAILY_LIMIT, 10, 1, 50);
@@ -200,12 +200,13 @@ export async function runDrafts(env) {
   const room = dailyLimit - Number(today ? today.n : 0);
   if (room <= 0) return { enabled: true, created: 0, daily_limit_reached: true, autoPublish: await autoPublishVerifiedArticles(env) };
 
+  const targetRadarItemId = line(options.radarItemId, 100) || null;
   const rows = await env.DB.prepare(
     "SELECT i.id AS item_id,i.title,i.summary,i.item_url,i.published_at,i.story_idea_id,s.title AS source_title,si.desk_id,d.title AS desk_title,q.status AS review_status " +
     "FROM radar_items i JOIN radar_sources s ON s.id=i.source_id JOIN story_ideas si ON si.id=i.story_idea_id LEFT JOIN desks d ON d.id=si.desk_id AND d.is_active=1 LEFT JOIN editorial_review_queue q ON q.radar_item_id=i.id " +
-    "WHERE i.status='promoted' AND s.is_active=1 AND d.id IS NOT NULL AND i.story_idea_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM articles a WHERE a.story_idea_id=i.story_idea_id) " +
-    "ORDER BY i.ai_score DESC,i.discovered_at DESC LIMIT 12"
-  ).all();
+    "WHERE i.status='promoted' AND s.is_active=1 AND d.id IS NOT NULL AND i.story_idea_id IS NOT NULL AND (? IS NULL OR i.id=?) AND NOT EXISTS (SELECT 1 FROM articles a WHERE a.story_idea_id=i.story_idea_id) " +
+    "ORDER BY CASE WHEN i.id=? THEN 0 ELSE 1 END,i.ai_score DESC,i.discovered_at DESC LIMIT 12"
+  ).bind(targetRadarItemId, targetRadarItemId, targetRadarItemId).all();
 
   let created = 0, failed = 0, skipped = 0, imagesAttached = 0, imagesMissing = 0;
   for (const item of rows.results || []) {
@@ -255,5 +256,12 @@ export async function draftsFetch(request, env) {
   if (!canManage(actor)) return json({ error: "فقط مدیران تحریریه می‌توانند پیش‌نویس خودکار تولید کنند." }, 403);
   if (request.method !== "POST") return json({ error: "روش درخواست معتبر نیست." }, 405);
   if (!env.OPENROUTER_API_KEY) return json({ error: "کلید هوش مصنوعی (OPENROUTER_API_KEY) هنوز در تنظیمات محرمانه ثبت نشده است." }, 409);
-  return json({ ok: true, ...(await runDrafts(env)) });
+  let body = {};
+  try { body = await request.json(); } catch {}
+  const radarItemId = line(body.radar_item_id, 100) || null;
+  if (radarItemId) {
+    const item = await env.DB.prepare("SELECT id,status,story_idea_id FROM radar_items WHERE id=?").bind(radarItemId).first();
+    if (!item || item.status !== "promoted" || !item.story_idea_id) return json({ error: "سوژه تأییدشده برای تدوین پیدا نشد." }, 404);
+  }
+  return json({ ok: true, ...(await runDrafts(env, { radarItemId })) });
 }
