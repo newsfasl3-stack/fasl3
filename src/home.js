@@ -12,10 +12,10 @@ const stripArticleMetadata = (value = "") => {
   s = s.replace(/(?:تاریخ رویداد\s*[:：]\s*[^<\n]{0,100}\s*)?(?:منبع اصلی\s*[:：]\s*[^<\n]{0,180}\s*)?نشانی منبع\s*[:：]\s*https?:\/\/[^\s<]+/gi, " ");
   s = s.replace(/<strong>تصویر پیشنهادی\s*[:：]<\/strong>[\s\S]*?(?=<strong>منبع\s*[:：]<\/strong>|<\/p>|$)/gi, " ");
   // یادداشت‌های منبع، بازنشر، تاریخ انتشار منبع و توضیحات تکمیلی فقط در پنل می‌مانند.
-  s = s.replace(/<p\\b[^>]*>((?:(?!<\\/p>)[\\s\\S])*)<\\/p>/gi, (whole, inner) =>
-    /https?:\\/\\/[^\\s<]+/i.test(inner) && /(?:بازنشر\\s+در|نسخه\\s+کامل|منبع\\s+اصلی|نشانی\\s+منبع)/i.test(inner) ? " " : whole
+  s = s.replace(/<p\b[^>]*>((?:(?!<\/p>)[\s\S])*)<\/p>/gi, (whole, inner) =>
+    /https?:\/\/[^\s<]+/i.test(inner) && /(?:بازنشر\s+در|نسخه\s+کامل|منبع\s+اصلی|نشانی\s+منبع)/i.test(inner) ? " " : whole
   );
-  s = s.replace(/(?:بازنشر\\s+در[^<\\n]*https?:\\/\\/[^\\s<]+[^<\\n]*|نسخه\\s+کامل[^<\\n]*(?:باید|لازم است)[^<\\n]*)/gi, " ");
+  s = s.replace(/(?:بازنشر\s+در[^<\n]*https?:\/\/[^\s<]+[^<\n]*|نسخه\s+کامل[^<\n]*(?:باید|لازم است)[^<\n]*)/gi, " ");
   return s;
 };
 const articlePlainText = (value = "") => stripArticleMetadata(value)
@@ -175,12 +175,12 @@ export async function renderArticle(request, env, slug) {
   const rawEventDate = eventDateFrom(article.lead + " " + article.body);
   const lead = normalizeLead(article.lead, article.body);
   const bodySourceText = String(article.body || "");
-  const sourceMeta = bodySourceText.match(/منبع اصلی\\s*[:：]\\s*([^<\\n]{2,180})/i);
-  const sourceParagraph = (bodySourceText.match(/<p\\b[^>]*>((?:(?!<\\/p>)[\\s\\S])*(?:https:\\/\\/)[^<]*<\\/p>/i) || [,""])[1];
-  const sourceUrl = (sourceParagraph.match(/https:\\/\\/[^\\s<"']+/i) || bodySourceText.match(/نشانی منبع\\s*[:：]\\s*(https:\\/\\/[^\\s<]+)/i) || [,""])[1];
+  const sourceMeta = bodySourceText.match(/منبع اصلی\s*[:：]\s*([^<\n]{2,180})/i);
+  const sourceParagraph = (bodySourceText.match(/<p\b[^>]*>((?:(?!<\/p>)[\s\S])*(?:https:\/\/)[^<]*<\/p>/i) || [,""])[1];
+  const sourceUrl = (sourceParagraph.match(/https:\/\/[^\s<"']+/i) || bodySourceText.match(/نشانی منبع\s*[:：]\s*(https:\/\/[^\s<]+)/i) || [,""])[1];
   if (!articleSources.length && sourceUrl) {
-    const sourceText = sourceParagraph.replace(/<[^>]*>/g, " ").replace(/\\s+/g, " ").trim();
-    const sourceTitle = (sourceText.match(/^(.{2,100}?)(?:،|,|\\s+بازنشر\\s+در|\\s+https?:)/i) || [,"منبع خبر"])[1].trim();
+    const sourceText = sourceParagraph.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+    const sourceTitle = (sourceText.match(/^(.{2,100}?)(?:،|,|\s+بازنشر\s+در|\s+https?:)/i) || [,"منبع خبر"])[1].trim();
     articleSources.push({title:sourceMeta?.[1] || sourceTitle,url:sourceUrl});
   }
   const sourceNameFor = (source) => {
