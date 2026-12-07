@@ -1,6 +1,7 @@
 import { classifyEditorialRisk, countEditorialWords } from "./editorial-policy.js";
 import { sendPublishedArticleToTelegram } from "./index.js";
 import { attachRelevantImage } from "./images.js";
+// چرخه خودکار: کشف منبع مکمل، تطبیق ادعا با متن کامل، ثبت شاهد و انتشار فقط پس از عبور از دروازه‌های تحریریه.
 // موتور پیش‌نویس هوشمند فصل سوم
 // فقط برای سوژه‌هایی اجرا می‌شود که دبیر آن‌ها را به سوژه تحریریه تبدیل کرده است (radar_items.status = 'promoted').
 // خروجی همیشه «پیش‌نویس» است: منتشر نمی‌شود، ادعاها «بررسی‌نشده» ثبت می‌شوند و منبع به مقاله وصل می‌شود.
