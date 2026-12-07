@@ -505,7 +505,7 @@ function editorialReviewView(box){
  var list=h("div",{}),refresh=h("button",{class:"btn ghost",type:"button"},["به‌روزرسانی"]);
  function load(){
   list.textContent="در حال دریافت موارد بازبینی…";
-  api("/api/radar/editorial-review").then(function(data){
+  api("/api/radar/editorial-review?status=manager_review").then(function(data){
    list.textContent="";
    var counts=h("div",{class:"grid"});
    (data.counts||[]).forEach(function(x){counts.appendChild(h("div",{class:"card"},[h("strong",{},[x.status==="manager_review"?"در انتظار مدیر":x.status==="blocked"?"مسدود":x.status==="awaiting_fact_check"?"در انتظار راستی‌آزمایی":x.status==="approved"?"تأیید مدیر":x.status==="rejected"?"ردشده":"منتشرشده"]),h("div",{class:"metric"},[fa(x.count)])]))});
