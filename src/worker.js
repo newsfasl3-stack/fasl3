@@ -115,6 +115,19 @@ export default {
       const response = await renderDesk(request, env, code);
       return request.method === "HEAD" ? new Response(null, response) : response;
     }
+    if (pathname.startsWith("/s/") && (request.method === "GET" || request.method === "HEAD")) {
+      const token = pathname.slice(3);
+      if (!/^[A-Za-z0-9_-]{20,24}$/.test(token)) return new Response("پیوند معتبر نیست.", { status: 404 });
+      try {
+        const base64 = token.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - token.length % 4) % 4);
+        const articleId = atob(base64);
+        const article = await env.DB.prepare("SELECT slug FROM articles WHERE id=? AND status IN ('published','corrected') LIMIT 1").bind(articleId).first();
+        if (!article) return new Response("خبر پیدا نشد.", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
+        return Response.redirect(new URL("/news/" + encodeURIComponent(article.slug), url).toString(), 302);
+      } catch {
+        return new Response("پیوند معتبر نیست.", { status: 404 });
+      }
+    }
     if (pathname.startsWith("/news/") && (request.method === "GET" || request.method === "HEAD")) {
       let slug;
       try { slug = decodeURIComponent(pathname.slice("/news/".length)); }
