@@ -107,7 +107,7 @@ ${ld}
 <nav class="navbar nav" aria-label="دپارتمان‌های خبری"><div class="wrap nav-inner"><a href="/desk/rights">حقوق شهروندی</a><a href="/desk/society">حقوق و جامعه</a><a href="/desk/education-public">آموزش حقوقی</a><a href="/desk/economy">حقوق کسب‌وکار و اقتصاد</a><a href="/desk/multimedia">چندرسانه‌ای</a><a href="/desk/world">بین‌الملل</a><form class="site-search" action="/" method="get" role="search"><input name="q" type="search" placeholder="جست‌وجو در خبرها" aria-label="جست‌وجو در خبرها"><button type="submit">جست‌وجو</button></form></div></nav>
 <div class="breaking"><div class="wrap breaking-inner"><span class="breaking-label">${esc(breaking.label || "آخرین خبرها")}</span><span class="breaking-text">${esc(breaking.text || "حقوق ملت، قانون اساسی، عدالت و مسائل روز جامعه؛ با تکیه بر سند، روایت و راستی‌آزمایی")}</span></div></div>
 ${body}
-<footer><div class="wrap"><div class="footer-grid"><div><div class="footer-brand">فصل سوم</div><p>فصل سوم، رسانه‌ای در حوزه حقوق ملت و جامعه و وابسته به اتحادیه سراسری کانون‌های وکلای دادگستری ایران است.</p></div></div><div class="copyright">© فصل سوم</div></div></footer>
+<footer><div class="wrap"><div class="footer-grid"><div><div class="footer-brand">فصل سوم</div><p>«فصل سوم» پایگاه خبری وابسته به اتحادیه سراسری کانون‌های وکلای دادگستری ایران است که با الهام از فصل سوم قانون اساسی، به پوشش اخبار و موضوعات مرتبط با حقوق ملت می‌پردازد.</p></div></div><div class="copyright">© فصل سوم</div></div></footer>
 </body></html>`;
 };
 
