@@ -1,5 +1,6 @@
 import { classifyEditorialRisk, countEditorialWords } from "./editorial-policy.js";
 import { sendPublishedArticleToTelegram } from "./index.js";
+import { attachRelevantImage } from "./images.js";
 // موتور پیش‌نویس هوشمند فصل سوم
 // فقط برای سوژه‌هایی اجرا می‌شود که دبیر آن‌ها را به سوژه تحریریه تبدیل کرده است (radar_items.status = 'promoted').
 // خروجی همیشه «پیش‌نویس» است: منتشر نمی‌شود، ادعاها «بررسی‌نشده» ثبت می‌شوند و منبع به مقاله وصل می‌شود.
@@ -63,7 +64,7 @@ const SYSTEM_PROMPT = [
   "تحلیل حقوقی را فقط در حدی که از اطلاعات و اسناد ورودی پشتیبانی می‌شود، طبیعی در دل متن بیاورید؛ هیچ ماده قانونی، رأی، عدد، نقل‌قول یا تحلیل قطعی نسازید.",
   "خروجی فقط JSON باشد با این کلیدها: title (عنوان دقیق و غیرگمراه‌کننده، حداکثر ۱۲۰ نویسه)، lead (لید یک تا دو جمله با ذکر منبع، حداکثر ۳۰۰ نویسه)،",
   "body (متن پیوسته و بدون تیتر میانی؛ دست‌کم ۲۵۰ واژه فارسی؛ منبع را به‌درستی به آن نسبت دهید، محدودیت اطلاعات را شفاف بنویسید و از بخش‌های داخلی مانند «پیشنهاد برای خبرنگار» استفاده نکنید؛ حداکثر ۶۰۰۰ نویسه)،",
-  "seo_title (حداکثر ۶۰ نویسه)، meta_description (حداکثر ۱۶۰ نویسه) و claims (آرایه‌ای از حداکثر ۸ ادعای واقعی مشخص که در متن آمده و باید راستی‌آزمایی شوند؛ هر کدام جمله‌ای کوتاه)."
+  "seo_title (حداکثر ۶۰ نویسه)، meta_description (حداکثر ۱۶۰ نویسه)، image_queries (آرایه‌ای از حداکثر ۳ عبارت جست‌وجوی انگلیسی دقیق برای یافتن عکس آرشیوی مرتبط؛ از صحنه یا رویداد غیرمستند استفاده نکن) و image_alt (توضیح فارسی دقیق و غیرادعایی برای عکس)، و claims (آرایه‌ای از حداکثر ۸ ادعای واقعی مشخص که در متن آمده و باید راستی‌آزمایی شوند؛ هر کدام جمله‌ای کوتاه)."
 ].join("\n");
 
 async function generate(env, item, model) {
@@ -98,7 +99,9 @@ async function generate(env, item, model) {
   const title = line(out.title, 200), lead = line(out.lead, 400), body = text(out.body, 6000);
   if (!title || !lead || countEditorialWords(body) < 250) throw new Error("خروجی خبر کمتر از حداقل ۲۵۰ واژه است و برای بازتولید متوقف شد.");
   const claims = (Array.isArray(out.claims) ? out.claims : []).map((c) => line(c, 300)).filter(Boolean).slice(0, 8);
-  return { title, lead, body, seo_title: line(out.seo_title, 120) || null, meta_description: line(out.meta_description, 200) || null, claims };
+  const image_queries = (Array.isArray(out.image_queries) ? out.image_queries : []).map((q) => line(q, 120)).filter(Boolean).slice(0, 3);
+  const image_alt = line(out.image_alt, 240);
+  return { title, lead, body, seo_title: line(out.seo_title, 120) || null, meta_description: line(out.meta_description, 200) || null, claims, image_queries, image_alt };
 }
 
 async function persist(env, item, draft, model) {
@@ -204,7 +207,7 @@ export async function runDrafts(env) {
     "ORDER BY i.ai_score DESC,i.discovered_at DESC LIMIT 12"
   ).all();
 
-  let created = 0, failed = 0, skipped = 0;
+  let created = 0, failed = 0, skipped = 0, imagesAttached = 0, imagesMissing = 0;
   for (const item of rows.results || []) {
     if (created >= Math.min(perRun, room)) break;
     const risk = classifyEditorialRisk({ title: item.title, summary: item.summary, deskTitle: item.desk_title });
@@ -220,6 +223,14 @@ export async function runDrafts(env) {
     try {
       const draft = await generate(env, item, model);
       const articleId = await persist(env, item, draft, model);
+      try {
+        const article = await env.DB.prepare("SELECT id,title,slug,lead,body,status,seo_title,meta_description,image_url,image_alt,image_credit,image_license,image_source_url FROM articles WHERE id=?").bind(articleId).first();
+        const image = await attachRelevantImage(env, article, draft.image_queries, draft.image_alt);
+        if (image) imagesAttached++; else imagesMissing++;
+      } catch (imageError) {
+        imagesMissing++;
+        console.error("تصویر خودکار پیش‌نویس پیدا یا ذخیره نشد:", articleId, line(imageError.message, 180));
+      }
       await env.DB.prepare("INSERT INTO editorial_review_queue (id,radar_item_id,article_id,classification,status,reason) VALUES (?,?,?,'standard','awaiting_fact_check',?) ON CONFLICT(radar_item_id) DO UPDATE SET article_id=excluded.article_id,status='awaiting_fact_check',reason=excluded.reason,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')")
         .bind(uid(), item.item_id, articleId, "پیش‌نویس خودکار ساخته شد؛ ادعاها هنوز بررسی‌نشده‌اند و انتشار خودکار تا تکمیل راستی‌آزمایی مجاز نیست.").run();
       created++;
@@ -234,7 +245,7 @@ export async function runDrafts(env) {
     }
   }
   const autoPublish = await autoPublishVerifiedArticles(env);
-  return { enabled: true, eligible: (rows.results || []).length, created, failed, skipped, autoPublish, model };
+  return { enabled: true, eligible: (rows.results || []).length, created, failed, skipped, imagesAttached, imagesMissing, autoPublish, model };
 }
 
 export async function draftsFetch(request, env) {
