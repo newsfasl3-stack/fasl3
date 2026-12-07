@@ -17,7 +17,7 @@ UPDATE org_units
 SET is_active=0, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
 WHERE unit_type='editorial'
   AND linked_desk_id IS NOT NULL
-  AND linked_desk_id NOT IN (SELECT id FROM desks WHERE code IN ('rights','society','education-public','economy','multimedia','world')));
+  AND linked_desk_id NOT IN (SELECT id FROM desks WHERE code IN ('rights','society','education-public','economy','multimedia','world'));
 
 -- منابع و کانال‌های متصل به دپارتمان‌های خارج از ساختار متوقف می‌شوند تا خبر در میز نامعتبر تولید یا توزیع نشود.
 UPDATE radar_sources SET is_active=0
