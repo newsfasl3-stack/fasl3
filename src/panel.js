@@ -450,7 +450,7 @@ function analyticsView(box){
    var countryNames={IR:"ایران",DE:"آلمان",US:"آمریکا",GB:"بریتانیا",TR:"ترکیه",CA:"کانادا",AE:"امارات",FR:"فرانسه",NL:"هلند",IQ:"عراق",AF:"افغانستان"};
    var two=h("div",{style:"display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px"});
    two.appendChild(table("مخاطبان بر اساس کشور",d.countries||[],function(x){return (countryNames[x.country]||x.country)+" — "+fa(x.visitors||0)+" مخاطب"}));
-   two.appendChild(table("منابع ورود",d.sources||[],function(x){return ({direct:"ورود مستقیم",search:"موتور جست‌وجو",social:"شبکه اجتماعی",referral:"ارجاع از سایت دیگر",campaign:"پیوند تبلیغاتی/کمپین"}[x.traffic_source]||x.traffic_source)+" — "+fa(x.visitors||0)+" مخاطب"}));
+   two.appendChild(table("منابع ورود",d.sources||[],function(x){return ({direct:"ورود مستقیم",search:"موتور جست‌وجو",social:"شبکه اجتماعی",referral:"ارجاع از سایت دیگر",campaign:"پیوند تبلیغاتی/کمپین",internal:"بازدید از صفحات داخلی سایت"}[x.traffic_source]||x.traffic_source)+" — "+fa(x.visitors||0)+" مخاطب"}));
    two.appendChild(table("سایت‌های ارجاع‌دهنده",d.referrers||[],function(x){return x.host}));
    two.appendChild(table("نوع دستگاه",d.devices||[],function(x){return ({mobile:"موبایل",desktop:"رایانه",tablet:"تبلت",bot:"ربات"}[x.device_type]||x.device_type)}));
    two.appendChild(table("صفحات پربازدید",d.pages||[],function(x){return x.path+" — "+fa(x.visitors||0)+" مخاطب"}));
