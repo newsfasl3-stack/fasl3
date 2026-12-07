@@ -88,4 +88,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: bd1a9a9505cf4cdf812a8d6b505d329b
         run: |
           set -euo pipefail
-          npx --yes wrangler@4 d1 execute fasl3-db --remote --command "SELECT (SELECT COUNT(*) FROM articles) AS articles, (SELECT COUNT(*) FROM article_sources) AS article_sources, (SELECT COUNT(*) FROM article_versions) AS article_versions, (SELECT COUNT(*) FROM article_claims) AS article_claims, (SELECT COUNT(*) FROM claim_evidence) AS claim_evidence, (SELECT COUNT(*) FROM article_views) AS article_views, (SELECT COUNT(*) FROM article_telegram_deliveries) AS article_telegram_deliveries, (SELECT COUNT(*) FROM sources) AS preserved_sources, (SELECT COUNT(*) FROM users) AS preserved_users, (SELECT COUNT(*) FROM desks) AS preserved_desks;"
+          RESULT=$(npx --yes wrangler@4 d1 execute fasl3-db --remote --command "SELECT CASE WHEN (SELECT COUNT(*) FROM articles)=0 AND (SELECT COUNT(*) FROM article_sources)=0 AND (SELECT COUNT(*) FROM article_versions)=0 AND (SELECT COUNT(*) FROM article_claims)=0 AND (SELECT COUNT(*) FROM claim_evidence)=0 AND (SELECT COUNT(*) FROM article_views)=0 AND (SELECT COUNT(*) FROM article_telegram_deliveries)=0 THEN 'PASS' ELSE 'FAIL' END AS reset_status;")
+          echo "$RESULT"
+          echo "$RESULT" | grep -q "PASS" || { echo "Article cleanup verification failed."; exit 1; }
+          npx --yes wrangler@4 d1 execute fasl3-db --remote --command "SELECT (SELECT COUNT(*) FROM sources) AS preserved_sources, (SELECT COUNT(*) FROM users) AS preserved_users, (SELECT COUNT(*) FROM desks) AS preserved_desks;"
