@@ -394,7 +394,7 @@ export async function runDrafts(env, options = {}) {
   if (!env.GEMINI_API_KEY) return { enabled: false, created: 0, autoPublish: await autoPublishVerifiedArticles(env) };
   const perRun = clamp(env.DRAFT_PER_RUN, 3, 1, 5);
   const dailyLimit = clamp(env.DRAFT_DAILY_LIMIT, 10, 1, 50);
-  const model = line(env.DRAFT_MODEL, 80) || line(env.GEMINI_MODEL, 80) || "gemini-3.8-flash";
+  const model = line(env.GEMINI_MODEL, 80) || "gemini-3.8-flash";
   const dayStart = new Date().toISOString().slice(0, 10) + "T00:00:00.000Z";
   const today = await env.DB.prepare("SELECT COUNT(*) n FROM article_versions WHERE change_note LIKE ? AND created_at>=?").bind(NOTE_PREFIX + "%", dayStart).first();
   const room = dailyLimit - Number(today ? today.n : 0);
