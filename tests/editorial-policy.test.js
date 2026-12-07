@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { classifyEditorialRisk, canAutoPublish } from "../src/editorial-policy.js";
+import { classifyEditorialRisk, canAutoPublish, countEditorialWords, validateEditorialLength } from "../src/editorial-policy.js";
 
 test("blocks prohibited domestic detention and internal-security coverage", () => {
   for (const title of [
@@ -47,4 +47,29 @@ test("uses domestic desk context when a local story omits the country name", () 
     classifyEditorialRisk({ title: "بازداشت یک فعال", deskTitle: "بین‌الملل" }).classification,
     "standard"
   );
+});
+
+test("news must contain at least 250 words while other formats are not forced to", () => {
+  const shortNews = { contentType: "news", body: Array(249).fill("واژه").join(" ") };
+  const fullNews = { contentType: "news", body: Array(250).fill("واژه").join(" ") };
+  assert.equal(countEditorialWords(shortNews.body), 249);
+  assert.equal(validateEditorialLength(shortNews).passed, false);
+  assert.equal(validateEditorialLength(fullNews).passed, true);
+  assert.equal(validateEditorialLength({ contentType: "analysis", body: "متن کوتاه" }).passed, true);
+});
+
+test("automatic publication rejects news below 250 words", () => {
+  const base = {
+    contentType: "news",
+    title: "خبر",
+    body: Array(220).fill("واژه").join(" "),
+    sources: [
+      { independent: true, trusted: true },
+      { independent: true, trusted: true }
+    ],
+    claims: [{ status: "verified" }],
+    editorialQualityPassed: true
+  };
+  assert.equal(canAutoPublish(base).allowed, false);
+  assert.match(canAutoPublish(base).reason, /250/);
 });
