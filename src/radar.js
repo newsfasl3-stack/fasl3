@@ -585,6 +585,16 @@ export async function radarFetch(request,env){
     return json({ok:true,configured:true,model:generated.model,candidateCount:1,providerStatus:200,hasItems:Array.isArray(generated.value.items),itemCount:Array.isArray(generated.value.items)?generated.value.items.length:0,firstResultId:result?.id??null,validDeskCode:valid,deskCode:clean(result?.desk_code,40)||null,score:Number.isFinite(Number(result?.score))?Number(result.score):null,finishReason:generated.finishReason,error:!result?"خروجی items خالی یا نامعتبر است.":!valid?"پاسخ دریافت شد اما desk_code خارج از شش کد مجاز است.":null});
    }catch(e){return json({ok:true,configured:true,model,candidateCount:candidate?1:0,providerStatus:null,error:clean(e.message,500)})}
   }
+ if(path==="/api/radar/classify"&&method==="POST"){
+  if(!canManage(actor))return json({error:"اجازه دسته‌بندی سوژه‌ها را ندارید."},403);
+  if(!env.GEMINI_API_KEY)return json({error:"کلید GEMINI_API_KEY در تنظیمات امن Worker ثبت نشده است.",enabled:false},503);
+  try{
+   const ai=await scoreRadarItems(env);
+   const triage=await triageRadarItems(env);
+   const pending=await env.DB.prepare("SELECT COUNT(*) AS n FROM radar_items WHERE status IN ('new','promoted') AND (ai_desk_code IS NULL OR ai_desk_code NOT IN ('citizenship','society','education','business','multimedia','international')) AND (source_id IS NULL OR NOT EXISTS (SELECT 1 FROM radar_sources rs WHERE rs.id=radar_items.source_id AND rs.desk_id='desk-world') OR translated_at IS NOT NULL)").first();
+   return json({ok:true,ai,triage,remaining:Number(pending?.n||0)});
+  }catch(e){return json({error:"دسته‌بندی هوشمند انجام نشد: "+clean(e.message,240)},502)}
+ }
  if(path==="/api/radar/run"&&method==="POST"){
   if(!canManage(actor))return json({error:"اجازه اجرای رادار را ندارید."},403);
   return json({ok:true,...await runRadar(env)});
