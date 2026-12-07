@@ -536,7 +536,7 @@ function analyticsView(box){
 }
 
 function radarView(box){
- var wrap=h("div",{}),tabs=h("div",{class:"bar"}),activeDesk="rights",run=h("button",{class:"btn",type:"button"},["به‌روزرسانی رادار"]),diag=h("button",{class:"btn ghost",type:"button"},["گزارش فنی رادار"]),diagBox=h("div",{}),sources=h("details",{class:"card"},[h("summary",{},["مدیریت منابع رصد خبری"]),h("p",{class:"mut"},["منابع خوراک خبری در این بخش مدیریت می‌شوند؛ نمای اصلی سوژه‌های تازه و در حال پیگیری را نشان می‌دهد."])]),sourceList=h("div",{}),items=h("div",{});
+ var wrap=h("div",{}),tabs=h("div",{class:"bar"}),activeDesk="rights",run=h("button",{class:"btn",type:"button"},["به‌روزرسانی رادار"]),diag=h("button",{class:"btn ghost",type:"button"},["گزارش فنی رادار"]),aiTest=h("button",{class:"btn ghost",type:"button"},["آزمون اتصال هوش مصنوعی"]),diagBox=h("div",{}),sources=h("details",{class:"card"},[h("summary",{},["مدیریت منابع رصد خبری"]),h("p",{class:"mut"},["منابع خوراک خبری در این بخش مدیریت می‌شوند؛ نمای اصلی سوژه‌های تازه و در حال پیگیری را نشان می‌دهد."])]),sourceList=h("div",{}),items=h("div",{});
  var departments=[{id:"rights",ai:"citizenship",title:"حقوق شهروندی"},{id:"society",ai:"society",title:"حقوق و جامعه"},{id:"education-public",ai:"education",title:"آموزش حقوقی"},{id:"economy",ai:"business",title:"حقوق کسب‌وکار و اقتصاد"},{id:"multimedia",ai:"multimedia",title:"چندرسانه‌ای"},{id:"world",ai:"international",title:"بین‌الملل"}];var assignedIds=S.user.departmentDeskIds||[];if(assignedIds.length&&!has(["admin","media_manager","chief_editor","desk_editor"]))departments=departments.filter(function(d){return S.desks.some(function(x){return x.code===d.id&&assignedIds.includes(x.id)})});if(!departments.length)departments=[{id:"rights",ai:"citizenship",title:"دپارتمان تخصیص‌یافته"}];if(assignedIds.length&&!has(["admin","media_manager","chief_editor","desk_editor"]))sources.hidden=true;
  var sourceTitle=inp("text","نام منبع خبری"),sourceUrl=inp("url","نشانی مستقیم خوراک RSS یا Atom با HTTPS"),sourceDesk=deskSel("بدون دپارتمان مشخص");
  var addSource=h("form",{class:"card"},[h("strong",{},["افزودن منبع خبری"]),field("نام منبع",sourceTitle),field("نشانی خوراک",sourceUrl),field("دپارتمان مقصد",sourceDesk),h("button",{class:"btn",type:"submit"},["ثبت منبع"])]);
@@ -597,6 +597,14 @@ function radarView(box){
   }).catch(function(e){wrap.textContent="دریافت رادار ناموفق بود: "+(e.message||"خطای نامشخص");fail(e)});
  }
  function classifyRemaining(total,round){if(round>=6||!total.ai||!total.ai.enabled||Number(total.ai.scored||0)<=0)return Promise.resolve(total);return api("/api/radar/classify","POST",{}).then(function(next){var batch=Number(next.ai&&next.ai.scored||0);total.ai.scored=Number(total.ai.scored||0)+batch;total.remaining=Number(next.remaining||0);total.triage=next.triage||total.triage;if(batch>0&&total.remaining>0)return classifyRemaining(total,round+1);return total})}
+ aiTest.addEventListener("click",function(){
+  aiTest.disabled=true;aiTest.textContent="در حال آزمون سرویس…";
+  api("/api/radar/ai-diagnostic","POST",{}).then(function(d){
+   var lines=["وضعیت کلید سرویس: "+(d.configured?"تنظیم شده":"تنظیم نشده"),"مدل: "+(d.model||"نامشخص"),"وضعیت پاسخ سرویس: "+(d.providerStatus||"بدون پاسخ"),"تعداد نتیجه دریافتی: "+fa(d.itemCount||0),"کد دپارتمان: "+(d.deskCode||"ندارد"),"امتیاز نمونه: "+(d.score==null?"ندارد":fa(d.score)),"علت یا خطا: "+(d.error||"آزمون موفق بود؛ هیچ داده‌ای در پایگاه داده تغییر نکرد.")];
+   diagBox.textContent="";
+   diagBox.appendChild(h("div",{class:"card"},[h("strong",{},["نتیجه آزمون اتصال هوش مصنوعی؛ بدون تغییر داده‌ها"]),h("pre",{style:"white-space:pre-wrap;overflow-wrap:anywhere;font:12px/2 system-ui;margin:0"},[lines.join("\\n")])]));
+  }).catch(function(e){diagBox.textContent="آزمون ناموفق بود: "+(e.message||"خطای نامشخص");fail(e)}).finally(function(){aiTest.disabled=false;aiTest.textContent="آزمون اتصال هوش مصنوعی"});
+ });
  diag.addEventListener("click",function(){
   diag.disabled=true;diag.textContent="در حال تهیه گزارش…";diagBox.textContent="در حال خواندن وضعیت واقعی داده‌ها…";
   api("/api/radar/diagnostics").then(function(d){
@@ -629,7 +637,7 @@ function radarView(box){
  run.addEventListener("click",function(){run.disabled=true;run.textContent="در حال بررسی و دسته‌بندی سوژه‌ها…";api("/api/radar/run","POST",{}).then(function(d){if(d.ai&&d.ai.error)throw new Error("دسته‌بندی هوشمند ناموفق بود: "+d.ai.error);return classifyRemaining(d,0)}).then(function(d){var msg="بررسی منابع پایان یافت؛ "+fa(d.added||0)+" سوژه تازه شناسایی شد؛ "+fa(d.ai&&d.ai.scored||0)+" سوژه دسته‌بندی شد.";if(d.ai&&!d.ai.enabled)msg+=" سرویس دسته‌بندی هوشمند فعال نیست.";if(d.remaining)msg+=" "+fa(d.remaining)+" سوژه هنوز در صف دسته‌بندی است.";toast(msg);load()}).catch(fail).finally(function(){run.disabled=false;run.textContent="به‌روزرسانی رادار"})});
  box.appendChild(h("h2",{},["رادار سوژه‌ها بر اساس دپارتمان‌های فصل سوم"]));
  box.appendChild(h("p",{class:"mut"},["سوژه‌های ۷۲ ساعت اخیر بر اساس حوزه خبری در شش دپارتمان تفکیک شده‌اند. برای دیدن تیترها و جزئیات، دپارتمان موردنظر را انتخاب کنید. رتبه‌بندی بر اساس اهمیت هوش مصنوعی و تکرار موضوع در منابع خبری است، نه آمار جست‌وجوی گوگل."]));
- box.appendChild(h("div",{class:"bar"},[run,diag]));box.appendChild(diagBox);box.appendChild(wrap);box.appendChild(tabs);box.appendChild(items);box.appendChild(sources);load();
+ box.appendChild(h("div",{class:"bar"},[run,diag,aiTest]));box.appendChild(diagBox);box.appendChild(wrap);box.appendChild(tabs);box.appendChild(items);box.appendChild(sources);load();
 }
 function telegramView(box){
  var desk=deskSel("انتخاب میز خبری"),chat=inp("text","شناسه عددی گروه یا @نام‌کانال"),list=h("div",{}),diagnostics=h("div",{}),diagBtn=h("button",{class:"btn ghost",type:"button"},["بررسی وضعیت واقعی اتصال تلگرام"]),found=h("select",{},[h("option",{value:""} ,["ابتدا گروه‌ها را شناسایی کنید"])]),discover=h("button",{class:"btn ghost",type:"button"},["شناسایی گروه‌های تلگرام"]),setup=h("button",{class:"btn",type:"button"},["راه‌اندازی ربات و منو"]),useFound=h("button",{class:"btn",type:"button"},["اتصال گروه انتخاب‌شده"]);
