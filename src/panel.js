@@ -518,7 +518,7 @@ function radarView(box){
     .then(function(){return api("/api/drafts/run","POST",{})})
     .then(function(result){
       var made=Number(result.created||0);
-      toast(made?"پیش‌نویس خبر در قالب فصل سوم ساخته شد و برای تکمیل مستندات به تحریریه رفت.":"سوژه تأیید شد؛ تدوین خودکار در صف پردازش قرار گرفت.");
+      toast(made?"پیش‌نویس در قالب فصل سوم ساخته شد؛ تصویر دارای مجوز: "+fa(result.imagesAttached||0)+" مورد، بدون تصویر مناسب: "+fa(result.imagesMissing||0)+" مورد. خبر تا تکمیل راستی‌آزمایی منتشر نمی‌شود.":"سوژه تأیید شد؛ تدوین خودکار در صف پردازش قرار گرفت.");
       approve.textContent="سوژه تأیید شد";load();
     }).catch(function(e){fail(e);approve.disabled=false;approve.textContent="تأیید سوژه و تدوین خبر در قالب فصل سوم"});
   });
