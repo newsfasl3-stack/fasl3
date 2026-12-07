@@ -451,6 +451,48 @@ async function api(req, env) {
     await audit(env.DB,actor.id,"article_created","article",id,{slug});
     return json({ok:true,article:{id,title,slug,lead,body,seo_title:seoTitle || null,meta_description:metaDescription || null,status:"draft"}},201);
   }
+  const imageUploadMatch = path.match(/^\/api\/articles\/([^/]+)\/image$/);
+  if (imageUploadMatch && method === "POST") {
+    if (!env.IMAGES) return json({error:"فضای ذخیره‌سازی تصویر هنوز در تنظیمات سامانه فعال نشده است."},503);
+    const articleId = decodeURIComponent(imageUploadMatch[1]);
+    const article = await env.DB.prepare("SELECT id,author_id,desk_id,status,image_url,title,slug,lead,body,seo_title,meta_description,image_alt,image_credit,image_license,image_source_url FROM articles WHERE id=?").bind(articleId).first();
+    if (!article) return json({error:"مطلب پیدا نشد."},404);
+    const globalEditor = hasRole(actor,["admin","media_manager","chief_editor","desk_editor"]);
+    const departmentEditor = (actor.departmentDeskIds||[]).includes(article.desk_id);
+    if (!globalEditor && !departmentEditor && article.author_id !== actor.id) return json({error:"اجازه بارگذاری تصویر برای این مطلب را ندارید."},403);
+    if (["published","corrected","archived"].includes(article.status) && !hasRole(actor,["admin","media_manager","chief_editor","desk_editor"])) return json({error:"برای مطلب نهایی‌شده اجازه تغییر تصویر ندارید."},403);
+    const form = await req.formData();
+    const file = form.get("image");
+    const alt = text(form.get("image_alt"),300);
+    const credit = text(form.get("image_credit"),300);
+    const license = text(form.get("image_license"),300);
+    const sourceUrl = text(form.get("image_source_url"),2000);
+    if (!file || typeof file.arrayBuffer !== "function") return json({error:"فایل تصویر انتخاب نشده است."},400);
+    if (!alt || !license || !/^https:\/\//i.test(sourceUrl)) return json({error:"متن جایگزین، مجوز استفاده و صفحه HTTPS منبع تصویر الزامی است."},400);
+    if (file.size < 1 || file.size > 5 * 1024 * 1024) return json({error:"حجم تصویر باید حداکثر ۵ مگابایت باشد."},413);
+    const mime = String(file.type||"").toLowerCase();
+    const extensions = {"image/jpeg":"jpg","image/png":"png","image/webp":"webp","image/gif":"gif","image/avif":"avif"};
+    if (!extensions[mime]) return json({error:"فقط تصویرهای JPEG، PNG، WebP، GIF و AVIF پذیرفته می‌شوند."},415);
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const signatureOK =
+      (mime==="image/jpeg" && bytes[0]===0xff && bytes[1]===0xd8 && bytes[2]===0xff) ||
+      (mime==="image/png" && bytes[0]===0x89 && bytes[1]===0x50 && bytes[2]===0x4e && bytes[3]===0x47) ||
+      (mime==="image/gif" && String.fromCharCode(...bytes.slice(0,6)).match(/^GIF8[79]a$/)) ||
+      (mime==="image/webp" && String.fromCharCode(...bytes.slice(0,4))==="RIFF" && String.fromCharCode(...bytes.slice(8,12))==="WEBP") ||
+      (mime==="image/avif" && String.fromCharCode(...bytes.slice(4,12)).includes("ftypavif"));
+    if (!signatureOK) return json({error:"محتوای فایل با قالب تصویر اعلام‌شده مطابقت ندارد."},415);
+    const key = "articles/"+articleId+"/"+uid()+"."+extensions[mime];
+    await env.IMAGES.put(key, bytes, {httpMetadata:{contentType:mime,cacheControl:"public, max-age=31536000, immutable"}, customMetadata:{articleId}});
+    const imageUrl = "https://dlf.ir/media/"+key;
+    await env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,?,?,?,?)")
+      .bind(uid(),articleId,Number((await env.DB.prepare("SELECT COALESCE(MAX(version_number),0)+1 n FROM article_versions WHERE article_id=?").bind(articleId).first()).n),JSON.stringify({title:article.title,slug:article.slug,lead:article.lead,body:article.body,status:article.status,seo_title:article.seo_title,meta_description:article.meta_description,image_url:article.image_url,image_alt:article.image_alt,image_credit:article.image_credit,image_license:article.image_license,image_source_url:article.image_source_url}),actor.id,"ثبت نسخه پیش از بارگذاری تصویر").run();
+    await env.DB.prepare("UPDATE articles SET image_url=?,image_alt=?,image_credit=?,image_license=?,image_source_url=?,editor_id=?,updated_at=? WHERE id=?")
+      .bind(imageUrl,alt,credit||null,license,sourceUrl,globalEditor||departmentEditor?actor.id:null,stamp(),articleId).run();
+    const previousKey = article.image_url && article.image_url.startsWith("https://dlf.ir/media/") ? article.image_url.slice("https://dlf.ir/media/".length) : null;
+    if (previousKey && previousKey !== key) await env.IMAGES.delete(previousKey);
+    await audit(env.DB,actor.id,"article_image_uploaded","article",articleId,{mime,size:file.size});
+    return json({ok:true,image_url:imageUrl,image_alt:alt});
+  }
   const qualityMatch = path.match(/^\/api\/articles\/([^/]+)\/quality$/);
   if (qualityMatch && method === "GET") {
     const id = decodeURIComponent(qualityMatch[1]);
