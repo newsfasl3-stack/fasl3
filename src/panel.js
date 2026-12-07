@@ -451,7 +451,7 @@ function dashboardView(box){
    wrap.appendChild(deskCounts);
    api("/api/assignments?limit=30").then(function(v){
     var referrals=h("section",{class:"card"});referrals.appendChild(h("div",{class:"row"},[h("strong",{},["ارجاعات سردبیر به دپارتمان"]),h("span",{class:"tag"},[fa((v.assignments||[]).length)+" ارجاع"])]));
-    (v.assignments||[]).forEach(function(a){referrals.appendChild(h("div",{class:"card",style:"box-shadow:none;margin:0"},[h("strong",{},[a.story_title||"مأموریت تحریریه"]),h("p",{},[a.brief||""]),h("div",{class:"meta"},[a.assignee_name||"",a.desk_title||"",a.due_at?fdate(a.due_at):"بدون مهلت",({assigned:"ارجاع‌شده",accepted:"پذیرفته‌شده",in_progress:"در حال انجام",submitted:"تحویل‌شده",revision_requested:"نیازمند اصلاح",completed:"تکمیل‌شده"}[a.status]||a.status)]))]));
+    (v.assignments||[]).forEach(function(a){referrals.appendChild(h("div",{class:"card",style:"box-shadow:none;margin:0"},[h("strong",{},[a.story_title||"مأموریت تحریریه"]),h("p",{},[a.brief||""]),h("div",{class:"meta"},[a.assignee_name||"",a.desk_title||"",a.due_at?fdate(a.due_at):"بدون مهلت",({assigned:"ارجاع‌شده",accepted:"پذیرفته‌شده",in_progress:"در حال انجام",submitted:"تحویل‌شده",revision_requested:"نیازمند اصلاح",completed:"تکمیل‌شده"}[a.status]||a.status)])]))});
     if(!(v.assignments||[]).length)referrals.appendChild(h("p",{class:"mut"},["ارجاع فعالی برای این دپارتمان ثبت نشده است."]));
     var open=h("button",{class:"btn ghost",type:"button",onclick:function(){S.tab="assignments";render()}},["مشاهده همه ارجاعات"]);referrals.appendChild(open);wrap.appendChild(referrals);
    }).catch(fail);
