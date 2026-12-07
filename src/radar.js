@@ -312,9 +312,9 @@ export async function radarFetch(request,env){
   const allowed=["manager_review","blocked","awaiting_fact_check","approved","rejected","published"];
   const effectiveStatus=allowed.includes(status)?status:"manager_review";
   const filter=" AND q.status=?";
-  const query="SELECT q.id,q.classification,q.status,q.reason,q.created_at,q.updated_at,q.decision_at,q.decision_note,i.title AS radar_title,i.summary AS radar_summary,i.item_url,i.published_at,a.id AS article_id,a.title AS article_title,a.slug,a.status AS article_status,d.title AS desk_title,s.title AS source_title FROM editorial_review_queue q LEFT JOIN radar_items i ON i.id=q.radar_item_id LEFT JOIN articles a ON a.id=q.article_id LEFT JOIN radar_sources s ON s.id=i.source_id LEFT JOIN desks d ON d.id=s.desk_id WHERE 1=1"+filter+" ORDER BY CASE q.status WHEN 'manager_review' THEN 0 WHEN 'blocked' THEN 1 WHEN 'awaiting_fact_check' THEN 2 ELSE 3 END,q.created_at DESC LIMIT 200";
+  const query="SELECT q.id,q.classification,q.status,q.reason,q.created_at,q.updated_at,q.decision_at,q.decision_note,i.title AS radar_title,i.summary AS radar_summary,i.item_url,i.published_at,a.id AS article_id,a.title AS article_title,a.slug,a.status AS article_status,d.title AS desk_title,s.title AS source_title FROM editorial_review_queue q LEFT JOIN radar_items i ON i.id=q.radar_item_id LEFT JOIN articles a ON a.id=q.article_id LEFT JOIN radar_sources s ON s.id=i.source_id LEFT JOIN desks d ON d.id=s.desk_id WHERE 1=1"+filter+" AND (a.id IS NULL OR a.status NOT IN ('published','corrected','archived')) ORDER BY CASE q.status WHEN 'manager_review' THEN 0 WHEN 'blocked' THEN 1 WHEN 'awaiting_fact_check' THEN 2 ELSE 3 END,q.created_at DESC LIMIT 200";
   const rows=await env.DB.prepare(query).bind(effectiveStatus).all();
-  const counts=await env.DB.prepare("SELECT status,COUNT(*) AS count FROM editorial_review_queue GROUP BY status").all();
+  const counts=await env.DB.prepare("SELECT q.status,COUNT(*) AS count FROM editorial_review_queue q LEFT JOIN articles a ON a.id=q.article_id WHERE a.id IS NULL OR a.status NOT IN ('published','corrected','archived') GROUP BY q.status").all();
   return json({items:rows.results||[],counts:counts.results||[]});
  }
  const reviewDecision=path.match(/^\/api\/radar\/editorial-review\/([^/]+)\/decision$/);
