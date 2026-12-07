@@ -506,13 +506,13 @@ async function api(req, env) {
   }
 
   if (path === "/api/sources" && method === "GET") {
-    if (!hasRole(actor, ["admin","media_manager","chief_editor","desk_editor","reporter","researcher","fact_checker"])) return json({ error: "اجازه دسترسی ندارید." }, 403);
+    if (!hasRole(actor, ["admin","media_manager","chief_editor","desk_editor","reporter","researcher","fact_checker"]) && !(actor.departmentDeskIds||[]).length) return json({ error: "اجازه دسترسی ندارید." }, 403);
     const limit = Math.min(Math.max(Number(url.searchParams.get("limit") || 50), 1), 100);
     const rows = await env.DB.prepare("SELECT id,title,source_type,url,reliability_note,created_by,created_at FROM sources ORDER BY created_at DESC LIMIT ?").bind(limit).all();
     return json({ sources: rows.results || [] });
   }
   if (path === "/api/sources" && method === "POST") {
-    if (!hasRole(actor, ["admin","media_manager","chief_editor","desk_editor","reporter","researcher","fact_checker"])) return json({ error: "اجازه ثبت منبع ندارید." }, 403);
+    if (!hasRole(actor, ["admin","media_manager","chief_editor","desk_editor","reporter","researcher","fact_checker"]) && !(actor.departmentDeskIds||[]).length) return json({ error: "اجازه ثبت منبع ندارید." }, 403);
     const b = await bodyOf(req), title = text(b.title, 240), type = text(b.source_type || "other", 20), sourceUrl = text(b.url, 1000), note = text(b.reliability_note, 1000);
     if (!title || !["official","media","social","document","other"].includes(type)) return json({ error: "عنوان یا نوع منبع معتبر نیست." }, 400);
     if (sourceUrl && !/^https?:\/\//i.test(sourceUrl)) return json({ error: "نشانی منبع باید با http یا https آغاز شود." }, 400);
@@ -893,7 +893,7 @@ async function api(req, env) {
     const claimId = decodeURIComponent(evidenceMatch[1]);
     const claim = await env.DB.prepare("SELECT c.id,a.author_id,a.desk_id FROM article_claims c JOIN articles a ON a.id=c.article_id WHERE c.id=?").bind(claimId).first();
     if (!claim) return json({ error: "ادعا پیدا نشد." }, 404);
-    const editor = hasRole(actor, ["admin","media_manager","chief_editor","desk_editor","fact_checker"]);
+    const editor = hasRole(actor, ["admin","media_manager","chief_editor","desk_editor","fact_checker"]) || (actor.departmentDeskIds||[]).includes(claim.desk_id);
     if (!editor && claim.author_id !== actor.id) return json({ error: "اجازه دسترسی به مستندات این ادعا را ندارید." }, 403);
     if (method === "GET") {
       const rows = await env.DB.prepare("SELECT e.*,s.title source_title,u.display_name creator_name FROM claim_evidence e LEFT JOIN sources s ON s.id=e.source_id LEFT JOIN users u ON u.id=e.created_by WHERE e.claim_id=? ORDER BY e.created_at DESC LIMIT 50").bind(claimId).all();
