@@ -97,13 +97,39 @@ footer{margin-top:20px;background:#102f45;color:#d5e0e9;padding:30px 0 18px;font
 .archive-head{padding:28px 0 20px}.archive-head h1{font-size:30px;margin:4px 0}.archive-head p{color:var(--muted);margin:0}
 @media(max-width:850px){.hero-grid{grid-template-columns:1fr}.lead-panel{min-height:280px}.desks{grid-template-columns:repeat(3,minmax(0,1fr))}.masthead-note{display:none}.footer-grid{grid-template-columns:1fr 1fr}.footer-grid>div:first-child{grid-column:span 2}}
 @media(max-width:600px){.wrap{width:calc(100% - 28px)}.site-search input{width:112px}.site-search{padding:4px 0}.article-actions button{flex:1}.popular-list{grid-template-columns:1fr 1fr}.utility .wrap{font-size:10px}.masthead-inner{padding:15px 0}.brandmark{width:45px;height:45px;font-size:21px}.brandname{font-size:25px}.nav a{padding:9px 11px;font-size:11px}.breaking-inner{gap:8px;min-height:39px}.breaking-label{font-size:10px;padding:1px 8px}.breaking-text{font-size:10px}.hero{padding:18px 0 10px}.lead-panel{padding:22px;min-height:275px}.lead-panel h1{font-size:25px}.lead-panel p{font-size:12px}.lead-panel:after{font-size:170px}.side-headlines{padding:15px}.news-grid{grid-template-columns:1fr}.story.feature{grid-column:auto}.story.feature h3{font-size:18px}.desks{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.desk-card{padding:11px 9px;min-height:74px}.desk-card strong{font-size:11px}.mission{padding:14px;gap:8px}.mission-mark{font-size:25px}.mission strong{font-size:14px}.footer-grid{grid-template-columns:1fr}.footer-grid>div:first-child{grid-column:auto}.article{margin:15px auto 30px;padding:22px}.article h1{font-size:25px}.article .lead{font-size:16px}.archive-head h1{font-size:25px}}
+
+/* هویت بصری الهام‌گرفته از ساختار رسانه‌ای اسکودا؛ با رنگ‌های اختصاصی فصل سوم */
+.masthead{border-bottom:3px solid var(--gold);position:relative;z-index:3}
+.masthead-inner{position:relative;justify-content:center;text-align:center;min-height:174px;padding:22px 0 42px}
+.masthead-center{display:flex;flex-direction:column;align-items:center;gap:4px;max-width:760px;padding:0 66px}
+.masthead-overline{font-size:11px;color:#d9c18f;line-height:1.9}
+.masthead .brand{justify-content:center;min-width:0}
+.masthead .brandname{font-size:36px;letter-spacing:0}
+.masthead .brandname small{font-size:13px;color:#e4d4b2;margin-top:3px}
+.masthead .masthead-note{max-width:none;text-align:center;color:#c5d3df;font-size:12px}
+.masthead .brandmark{position:absolute;left:50%;bottom:0;transform:translate(-50%,50%);width:58px;height:58px;border:3px solid var(--gold);background:#173f56;color:#f1d59c;border-radius:50%;display:grid;place-items:center;font-size:26px;font-weight:900;box-shadow:0 0 0 5px var(--deep),0 5px 16px rgba(0,0,0,.18);z-index:5}
+.masthead-side{position:absolute;top:50%;transform:translateY(-50%);width:58px;display:flex;flex-direction:column;align-items:center;gap:5px;color:#e4cfaa}
+.masthead-side small{font-size:10px;color:#c5d3df}
+.masthead-flag{right:7%;gap:3px}
+.flag-stripe{display:block;width:34px;height:7px;background:#fff}
+.flag-stripe:first-child{background:#269b62;border-radius:3px 3px 0 0}
+.flag-stripe:last-of-type{background:#d64b4b;border-radius:0 0 3px 3px}
+.masthead-justice{left:7%}
+.masthead-justice>span{font-size:36px;line-height:1.1;color:#e5c78e}
+.navbar{position:relative;z-index:2;background:#173f56}
+.nav-inner{min-height:58px;padding-top:12px;justify-content:center}
+.nav a{font-size:13px;padding:10px 17px}
+.site-search{margin-right:auto}
+@media(max-width:850px){.masthead-inner{min-height:155px;padding:18px 0 39px}.masthead-center{padding:0 55px}.masthead .brandname{font-size:31px}.masthead-flag{right:2%}.masthead-justice{left:2%}}
+@media(max-width:600px){.masthead-inner{min-height:144px;padding:17px 0 37px}.masthead-center{padding:0 42px}.masthead-overline{font-size:9px;line-height:1.7}.masthead .brandname{font-size:27px}.masthead .brandname small{font-size:11px}.masthead .masthead-note{font-size:10px;line-height:1.7}.masthead-side{width:34px}.masthead-flag{right:0}.masthead-justice{left:0}.masthead-justice>span{font-size:27px}.flag-stripe{width:25px;height:5px}.masthead .brandmark{width:48px;height:48px;font-size:22px}.nav-inner{justify-content:flex-start;min-height:52px;padding-top:9px}.nav a{font-size:11px;padding:9px 10px}.site-search input{width:105px}}
+
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
 </style>
 ${ld}
 </head>
 <body>
 <div class="utility"><div class="wrap"><span>رسانه‌ای برای حقوق ملت و جامعه</span><span>فصل سوم قانون اساسی؛ حقوق ملت <a href="/desk/rights">بیشتر بخوانید</a></span></div></div>
-<header class="masthead"><div class="wrap masthead-inner"><a class="brand" href="/"><span class="brandmark">۳</span><span class="brandname">فصل سوم<small>روایت حقوق ملت؛ پیگیری مسائل جامعه</small></span></a><div class="masthead-note">خبرنگاری مسئولانه، تحلیل مستند و پیگیری حقوق عمومی<br>با تمرکز بر فصل سوم قانون اساسی جمهوری اسلامی ایران</div></div></header>
+<header class="masthead"><div class="wrap masthead-inner"><div class="masthead-side masthead-flag" aria-hidden="true"><span class="flag-stripe"></span><span class="flag-stripe"></span><span class="flag-stripe"></span><small>ایران</small></div><div class="masthead-center"><div class="masthead-overline">پایگاه خبری وابسته به اتحادیه سراسری کانون‌های وکلای دادگستری ایران</div><a class="brand" href="/" aria-label="فصل سوم، صفحه اصلی"><span class="brandname">فصل سوم<small>فصل سوم قانون اساسی؛ حقوق ملت</small></span></a><div class="masthead-note">خبر، گزارش و تحلیل مستند درباره حقوق ملت و مسائل جامعه</div></div><div class="masthead-side masthead-justice" aria-hidden="true"><span>⚖</span><small>عدالت</small></div><span class="brandmark" aria-hidden="true">۳</span></div></header>
 <nav class="navbar nav" aria-label="دپارتمان‌های خبری"><div class="wrap nav-inner"><a href="/desk/rights">حقوق شهروندی</a><a href="/desk/society">حقوق و جامعه</a><a href="/desk/education-public">آموزش حقوقی</a><a href="/desk/economy">حقوق کسب‌وکار و اقتصاد</a><a href="/desk/multimedia">چندرسانه‌ای</a><a href="/desk/world">بین‌الملل</a><form class="site-search" action="/" method="get" role="search"><input name="q" type="search" placeholder="جست‌وجو در خبرها" aria-label="جست‌وجو در خبرها"><button type="submit">جست‌وجو</button></form></div></nav>
 <div class="breaking"><div class="wrap breaking-inner"><span class="breaking-label">${esc(breaking.label || "آخرین خبرها")}</span><span class="breaking-text">${esc(breaking.text || "حقوق ملت، قانون اساسی، عدالت و مسائل روز جامعه؛ با تکیه بر سند، روایت و راستی‌آزمایی")}</span></div></div>
 ${body}
