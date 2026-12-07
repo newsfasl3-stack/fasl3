@@ -215,7 +215,7 @@ function finalApprovalView(box){
  function syncSelection(){visibleIds.forEach(function(id){if(pickButtons[id])pickButtons[id].textContent=selected[id]?"لغو انتخاب":"انتخاب خبر"});var all=visibleIds.length>0&&visibleIds.every(function(id){return !!selected[id]});selectAll.textContent=all?"لغو انتخاب همه":"انتخاب همه خبرهای آماده تأیید"}
  selectAll=h("button",{class:"btn ghost",type:"button",onclick:function(){var all=visibleIds.length>0&&visibleIds.every(function(id){return !!selected[id]});visibleIds.forEach(function(id){if(all)delete selected[id];else selected[id]=true});syncSelection()}},["انتخاب همه خبرهای آماده تأیید"]);
  bulkBar.appendChild(selectAll);
- var bulkPublish=h("button",{class:"btn",type:"button",onclick:async function(){var ids=Object.keys(selected).filter(function(id){return selected[id]});if(!ids.length){toast("ابتدا دست‌کم یک مطلب را انتخاب کنید.",true);return}if(!confirm("تأیید نهایی و انتشار "+fa(ids.length)+" خبر انتخاب‌شده انجام شود؟ هر خبر جداگانه کنترل می‌شود و موارد مردود منتشر نخواهند شد."))return;bulkPublish.disabled=true;var ok=0,bad=0;for(var id of ids){try{await api("/api/articles/"+encodeURIComponent(id),"PATCH",{status:"published",change_note:"تأیید نهایی و انتشار گروهی توسط سردبیر کل"});ok++}catch(e){bad++}}toast("نتیجه انتشار گروهی؛ منتشرشده: "+fa(ok)+"، متوقف‌شده: "+fa(bad),bad>0);Object.keys(selected).forEach(function(id){delete selected[id]});bulkPublish.disabled=false;load()}},["تأیید نهایی و انتشار گروهی"]);
+ var resultsBox=h("div",{});var bulkPublish=h("button",{class:"btn",type:"button",onclick:async function(){var ids=Object.keys(selected).filter(function(id){return selected[id]});if(!ids.length){toast("ابتدا دست‌کم یک مطلب را انتخاب کنید.",true);return}if(!confirm("تأیید نهایی و انتشار "+fa(ids.length)+" خبر انتخاب‌شده انجام شود؟ هر خبر جداگانه کنترل می‌شود و موارد مردود منتشر نخواهند شد."))return;bulkPublish.disabled=true;resultsBox.textContent="";var ok=0,failures=[];for(var id of ids){try{await api("/api/articles/"+encodeURIComponent(id),"PATCH",{status:"published",change_note:"تأیید نهایی و انتشار گروهی توسط سردبیر کل"});ok++}catch(e){failures.push({id:id,reason:e&&e.message?e.message:"خطای نامشخص"})}}toast("نتیجه انتشار گروهی؛ منتشرشده: "+fa(ok)+"، متوقف‌شده: "+fa(failures.length),failures.length>0);if(failures.length){resultsBox.appendChild(h("div",{class:"card"},[h("strong",{},["علت منتشر نشدن مطالب؛ این موارد همچنان در صف تأیید باقی مانده‌اند"])]));failures.forEach(function(x){resultsBox.appendChild(h("div",{class:"card"},[h("div",{class:"meta"},["شناسه: "+x.id]),h("p",{},[x.reason])]))})}bulkPublish.disabled=false;load()}},["تأیید نهایی و انتشار گروهی"]);
  bulkBar.appendChild(bulkPublish);
  function addDetails(card,a){
   api("/api/articles/"+encodeURIComponent(a.id)+"/sources").then(function(d){
@@ -286,7 +286,7 @@ function finalApprovalView(box){
    });
   }).catch(fail)
  }
- box.appendChild(notice);box.appendChild(bulkBar);box.appendChild(list);load();
+ box.appendChild(notice);box.appendChild(bulkBar);box.appendChild(resultsBox);box.appendChild(list);load();
 }
 
 function sourcesView(box){
