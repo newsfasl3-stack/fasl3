@@ -130,7 +130,7 @@ function cors(req) {
   const origin = req.headers.get("Origin") || "";
   const allowed = new Set(["https://dlf.ir", "https://www.dlf.ir"]);
   const headers = {
-    "access-control-allow-methods": "GET,POST,PATCH,OPTIONS",
+    "access-control-allow-methods": "GET,POST,PUT,PATCH,OPTIONS",
     "access-control-allow-headers": "Authorization,Content-Type,X-Bootstrap-Token",
     "access-control-max-age": "86400",
     "vary": "Origin"
