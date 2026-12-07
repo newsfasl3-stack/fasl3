@@ -479,7 +479,7 @@ async function api(req, env) {
     const license = text(form.get("image_license"),300);
     const sourceUrl = text(form.get("image_source_url"),2000);
     if (!file || typeof file.arrayBuffer !== "function") return json({error:"فایل تصویر انتخاب نشده است."},400);
-    if (!alt || !license || !/^https:\/\//i.test(sourceUrl)) return json({error:"متن جایگزین، مجوز استفاده و صفحه HTTPS منبع تصویر الزامی است."},400);
+    
     if (file.size < 1 || file.size > 1024 * 1024) return json({error:"حجم تصویر باید حداکثر ۱ مگابایت باشد."},413);
     const mime = String(file.type||"").toLowerCase();
     const extensions = {"image/jpeg":"jpg","image/png":"png","image/webp":"webp","image/gif":"gif","image/avif":"avif"};
@@ -499,7 +499,7 @@ async function api(req, env) {
     await env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,?,?,?,?)")
       .bind(uid(),articleId,Number((await env.DB.prepare("SELECT COALESCE(MAX(version_number),0)+1 n FROM article_versions WHERE article_id=?").bind(articleId).first()).n),JSON.stringify({title:article.title,slug:article.slug,lead:article.lead,body:article.body,status:article.status,seo_title:article.seo_title,meta_description:article.meta_description,image_url:article.image_url,image_alt:article.image_alt,image_credit:article.image_credit,image_license:article.image_license,image_source_url:article.image_source_url}),actor.id,"ثبت نسخه پیش از بارگذاری تصویر").run();
     await env.DB.prepare("UPDATE articles SET image_url=?,image_alt=?,image_credit=?,image_license=?,image_source_url=?,editor_id=?,updated_at=? WHERE id=?")
-      .bind(imageUrl,alt,credit||null,license,sourceUrl,globalEditor||departmentEditor?actor.id:null,stamp(),articleId).run();
+      .bind(imageUrl,alt||null,credit||null,license||null,/^https:\/\//i.test(sourceUrl)?sourceUrl:null,globalEditor||departmentEditor?actor.id:null,stamp(),articleId).run();
     const previousKey = article.image_url && article.image_url.startsWith("https://dlf.ir/media/") ? article.image_url.slice("https://dlf.ir/media/".length) : null;
     if (previousKey && previousKey !== key) await env.DB.prepare("DELETE FROM article_images WHERE storage_key=?").bind(previousKey).run();
     await audit(env.DB,actor.id,"article_image_uploaded","article",articleId,{mime,size:file.size});
@@ -611,8 +611,8 @@ async function api(req, env) {
     if (!globalEditor && departmentDeskIds.length && !departmentEditor) return json({error:"این مطلب به دپارتمان شما تعلق ندارد."},403);
     const b=await bodyOf(req), title=b.title===undefined?old.title:text(b.title,240), slug=b.slug===undefined?old.slug:text(b.slug,180).toLowerCase().replace(/[^a-z0-9-]/g,"-").replace(/-+/g,"-").replace(/^-|-$/g,""), lead=b.lead===undefined?old.lead:text(b.lead,1200), body=b.body===undefined?old.body:text(b.body,50000), deskId=b.desk_id===undefined?old.desk_id:(text(b.desk_id,80)||null);
     const seoTitle=b.seo_title===undefined?old.seo_title:(seo?text(b.seo_title,240):old.seo_title), meta=b.meta_description===undefined?old.meta_description:(seo?text(b.meta_description,320):old.meta_description);
-    const imageUrl=b.image_url===undefined?old.image_url:(text(b.image_url,2000)||null), imageAlt=b.image_alt===undefined?old.image_alt:text(b.image_alt,300), imageCredit=b.image_credit===undefined?old.image_credit:text(b.image_credit,300), imageLicense=b.image_license===undefined?old.image_license:text(b.image_license,300), imageSource=b.image_source_url===undefined?old.image_source_url:(text(b.image_source_url,2000)||null);
-    if(imageUrl && (!/^https:\/\//i.test(imageUrl)||!imageAlt||!imageLicense||!imageSource||!/^https:\/\//i.test(imageSource))) return json({error:"برای ثبت تصویر، نشانی HTTPS، متن جایگزین، مجوز و صفحه منبع تصویر الزامی است."},400);
+    const imageUrl=b.image_url===undefined?old.image_url:(text(b.image_url,2000)||null), imageAlt=b.image_alt===undefined?old.image_alt:(text(b.image_alt,300)||null), imageCredit=b.image_credit===undefined?old.image_credit:text(b.image_credit,300), imageLicense=b.image_license===undefined?old.image_license:(text(b.image_license,300)||null), imageSource=b.image_source_url===undefined?old.image_source_url:(text(b.image_source_url,2000)||null);
+    if(imageUrl && !/^https:\/\//i.test(imageUrl)) return json({error:"نشانی تصویر باید HTTPS باشد."},400);
     const status=b.status===undefined?old.status:text(b.status,30);
     const statuses=["draft","fact_check","editing","seo_review","approved","published","corrected","archived"];
     if (!title || !slug || !statuses.includes(status)) return json({error:"عنوان، نشانی یا وضعیت مطلب معتبر نیست."},400);
