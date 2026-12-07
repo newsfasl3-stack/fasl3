@@ -19,11 +19,12 @@ async function auth(req,env){
   const user=await env.DB.prepare("SELECT id,status FROM users WHERE id=?").bind(payload.sub).first();
   if(!user||user.status!=="active")return null;
   const roles=await env.DB.prepare("SELECT r.code FROM roles r JOIN user_roles u ON u.role_id=r.id WHERE u.user_id=?").bind(user.id).all();
-  return {id:user.id,roles:(roles.results||[]).map(x=>x.code)};
+  const depts=await env.DB.prepare("SELECT DISTINCT o.linked_desk_id desk_id,d.code desk_code FROM org_unit_members m JOIN roles r ON r.id=m.role_id JOIN org_units o ON o.id=m.org_unit_id JOIN desks d ON d.id=o.linked_desk_id WHERE m.user_id=? AND o.is_active=1 AND o.unit_type='editorial' AND ((r.code='dept_citizenship_editor' AND o.code='department-citizenship') OR (r.code='dept_society_editor' AND o.code='department-law-society') OR (r.code='dept_education_editor' AND o.code='department-public-education') OR (r.code='dept_business_editor' AND o.code='department-business-innovation-economy') OR (r.code='dept_multimedia_editor' AND o.code='department-multimedia-social') OR (r.code='dept_international_editor' AND o.code='department-international'))").bind(user.id).all();
+  return {id:user.id,roles:(roles.results||[]).map(x=>x.code),departmentDeskIds:(depts.results||[]).map(x=>x.desk_id),departmentDeskCodes:(depts.results||[]).map(x=>x.desk_code)};
  }catch{return null}
 }
 const canManage=a=>a&&a.roles.some(x=>["admin","media_manager","chief_editor","desk_editor"].includes(x));
-const canRead=a=>a&&a.roles.some(x=>["admin","media_manager","chief_editor","desk_editor","reporter","researcher","fact_checker","auditor","managing_director","development_manager","finance_support_manager","research_evaluation_manager","provincial_coordinator","dept_citizenship_editor","dept_society_editor","dept_education_editor","dept_business_editor","dept_multimedia_editor","provincial_reporter","volunteer_writer","scientific_collaborator","finance_officer","technical_support","multimedia_producer"].includes(x));
+const canRead=a=>a&&a.roles.some(x=>["admin","media_manager","chief_editor","desk_editor","reporter","researcher","fact_checker","auditor","managing_director","development_manager","finance_support_manager","research_evaluation_manager","provincial_coordinator","dept_citizenship_editor","dept_society_editor","dept_education_editor","dept_business_editor","dept_multimedia_editor","dept_international_editor","provincial_reporter","volunteer_writer","scientific_collaborator","finance_officer","technical_support","multimedia_producer"].includes(x));
 const xmlText=s=>String(s||"").replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g,"$1").replace(/<[^>]*>/g," ").replace(/&amp;/g,"&").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&quot;/g,'"').replace(/&#39;|&apos;/g,"'").replace(/&#(\d+);/g,(_,n)=>String.fromCodePoint(Number(n))).replace(/&#x([\da-f]+);/gi,(_,n)=>String.fromCodePoint(parseInt(n,16))).replace(/\s+/g," ").trim();
 function tags(block,names){
  for(const n of names){const re=new RegExp("<"+n+"(?:\\s[^>]*)?>([\\s\\S]*?)<\\/"+n+"\\s*>","i");const m=block.match(re);if(m)return xmlText(m[1]);}
@@ -478,7 +479,10 @@ export async function radarFetch(request,env){
  if(path==="/api/radar/items"&&method==="GET"){
   const limit=Math.min(Math.max(Number(url.searchParams.get("limit")||50),1),100),status=clean(url.searchParams.get("status"),20);
   let sql="SELECT i.id,i.title,i.summary,i.item_url,i.published_at,i.status,i.discovered_at,i.ai_score,i.ai_summary,i.ai_reason,i.ai_model,i.ai_scored_at,s.title source_title,s.desk_id AS source_desk_id,d.code AS source_desk_code,COALESCE(CASE i.ai_desk_code WHEN 'citizenship' THEN 'حقوق شهروندی' WHEN 'society' THEN 'حقوق و جامعه' WHEN 'education' THEN 'آموزش حقوقی' WHEN 'business' THEN 'حقوق کسب‌وکار و اقتصاد' WHEN 'multimedia' THEN 'چندرسانه‌ای' WHEN 'international' THEN 'بین‌الملل' END,d.title) AS desk_title FROM radar_items i JOIN radar_sources s ON s.id=i.source_id LEFT JOIN desks d ON d.id=s.desk_id";
-  const values=[];if(status){sql+=" WHERE i.status=?";values.push(status)}sql+=" ORDER BY i.discovered_at DESC LIMIT ?";values.push(limit);
+  const values=[],where=[];if(status){where.push("i.status=?");values.push(status)}
+  const deptIds=actor.departmentDeskIds||[],deptCodes=actor.departmentDeskCodes||[],globalView=actor.roles.some(x=>["admin","media_manager","chief_editor","desk_editor"].includes(x));
+  if(deptIds.length&&!globalView){const aiMap={"rights":"citizenship","society":"society","education-public":"education","economy":"business","multimedia":"multimedia","world":"international"},ai=deptCodes.map(x=>aiMap[x]).filter(Boolean);const parts=[];if(deptIds.length){parts.push("s.desk_id IN ("+deptIds.map(()=>"?").join(",")+")");values.push(...deptIds)}if(ai.length){parts.push("i.ai_desk_code IN ("+ai.map(()=>"?").join(",")+")");values.push(...ai)}where.push("("+parts.join(" OR ")+")")}
+  if(where.length)sql+=" WHERE "+where.join(" AND ");sql+=" ORDER BY i.discovered_at DESC LIMIT ?";values.push(limit);
   const r=await env.DB.prepare(sql.replace("i.ai_scored_at","i.ai_scored_at,i.ai_desk_code,i.ai_geography,i.source_id")).bind(...values).all();
   const items=r.results||[];
   const recent=await env.DB.prepare("SELECT id,title,source_id,discovered_at FROM radar_items WHERE status IN ('new','promoted') AND datetime(discovered_at)>=datetime('now','-72 hours') ORDER BY discovered_at DESC LIMIT 250").all();
@@ -528,9 +532,12 @@ export async function radarFetch(request,env){
  }
  const promote=path.match(/^\/api\/radar\/items\/([^/]+)\/promote$/);
  if(promote&&method==="POST"){
-  if(!canManage(actor))return json({error:"فقط دبیران می‌توانند سوژه را وارد تحریریه کنند."},403);
   const id=decodeURIComponent(promote[1]),item=await env.DB.prepare("SELECT i.*,s.desk_id FROM radar_items i JOIN radar_sources s ON s.id=i.source_id WHERE i.id=?").bind(id).first();
-  if(!item)return json({error:"مورد رادار پیدا نشد."},404);if(item.status==="promoted"&&item.story_idea_id)return json({ok:true,story_idea_id:item.story_idea_id});
+  if(!item)return json({error:"مورد رادار پیدا نشد."},404);
+  const deptIds=actor.departmentDeskIds||[],deptCodes=actor.departmentDeskCodes||[],aiMap={"citizenship":"rights","society":"society","education":"education-public","business":"economy","multimedia":"multimedia","international":"world"};
+  const ownDept=deptIds.includes(item.desk_id)||deptCodes.includes(aiMap[item.ai_desk_code]);
+  if(!canManage(actor)&&!ownDept)return json({error:"این سوژه خارج از دپارتمان منصوب‌شده شماست."},403);
+  if(item.status==="promoted"&&item.story_idea_id)return json({ok:true,story_idea_id:item.story_idea_id});
   const storyId=uid();await env.DB.prepare("INSERT INTO story_ideas (id,title,summary,desk_id,priority,source_url,created_by) VALUES (?,?,?,?,?,?,?)").bind(storyId,item.title,item.summary,item.desk_id,3,item.item_url,actor.id).run();
   await env.DB.prepare("UPDATE radar_items SET status='promoted',story_idea_id=? WHERE id=?").bind(storyId,id).run();
   return json({ok:true,story_idea_id:storyId},201);
