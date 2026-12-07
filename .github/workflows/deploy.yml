@@ -43,6 +43,7 @@ jobs:
           node --input-type=module --check < src/radar.js
           node --input-type=module --check < src/drafts.js
           node --input-type=module --check < src/editorial-policy.js
+          node --input-type=module --check < src/email.js
 
       - name: Apply D1 migrations
         env:
