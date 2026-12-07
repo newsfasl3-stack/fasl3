@@ -41,7 +41,8 @@ async function recordPageView(request, env, pathname) {
   const device=/tablet|ipad/i.test(ua)?"tablet":/mobile|android|iphone/i.test(ua)?"mobile":"desktop";
   const country=String(request.cf?.country||"").toUpperCase();
   const validCountry=/^[A-Z]{2}$/.test(country)?country:null;
-  const secret=env.ANALYTICS_SALT||env.AUTH_SECRET||"fasl3-analytics";
+  const secret=env.ANALYTICS_SALT||env.AUTH_SECRET;
+  if(!secret||String(secret).length<32)return;
   const visitorHash=await digestAnalytics(ip+"|"+ua+"|"+(request.headers.get("accept-language")||""),secret);
   const sessionHash=await digestAnalytics(visitorHash+"|"+new Date().toISOString().slice(0,10),secret);
   const now=new Date().toISOString();
