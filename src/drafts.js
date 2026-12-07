@@ -433,15 +433,35 @@ export async function runDrafts(env, options = {}) {
   }
 
   const targetRadarItemId = line(options.radarItemId, 100) || null;
+  const tehranNow = new Date(Date.now() + 210 * 60 * 1000);
+  const tehranDay = tehranNow.toISOString().slice(0, 10);
+  const tehranDayStart = new Date(Date.parse(tehranDay + "T00:00:00.000Z") - 210 * 60 * 1000).toISOString();
+  const todayMix = await env.DB.prepare(
+    "SELECT COUNT(*) AS total,SUM(CASE WHEN i.ai_geography='international' THEN 1 ELSE 0 END) AS international " +
+    "FROM articles a JOIN radar_items i ON i.story_idea_id=a.story_idea_id WHERE a.status='published' AND a.published_at>=?"
+  ).bind(tehranDayStart).first();
   const rows = await env.DB.prepare(
-    "SELECT i.id AS item_id,i.title,i.summary,i.item_url,i.published_at,i.story_idea_id,s.title AS source_title,si.desk_id,d.title AS desk_title,q.status AS review_status " +
+    "SELECT i.id AS item_id,i.title,i.summary,i.item_url,i.published_at,i.story_idea_id,i.ai_geography,s.title AS source_title,si.desk_id,d.title AS desk_title,q.status AS review_status " +
     "FROM radar_items i JOIN radar_sources s ON s.id=i.source_id JOIN story_ideas si ON si.id=i.story_idea_id LEFT JOIN desks d ON d.id=si.desk_id AND d.is_active=1 LEFT JOIN editorial_review_queue q ON q.radar_item_id=i.id " +
     "WHERE i.status='promoted' AND s.is_active=1 AND d.id IS NOT NULL AND i.story_idea_id IS NOT NULL AND (? IS NULL OR i.id=?) AND NOT EXISTS (SELECT 1 FROM articles a WHERE a.story_idea_id=i.story_idea_id) " +
     "ORDER BY CASE WHEN i.id=? THEN 0 ELSE 1 END,i.ai_score DESC,i.discovered_at DESC LIMIT 12"
   ).bind(targetRadarItemId, targetRadarItemId, targetRadarItemId).all();
 
+  const pending = [...(rows.results || [])];
+  const planned = Math.min(perRun, room, pending.length);
+  const totalPublishedToday = Number(todayMix?.total || 0);
+  let internationalBudget = Math.max(0, Math.floor((totalPublishedToday + planned) * 0.2) - Number(todayMix?.international || 0));
+  const orderedItems = [];
+  while (pending.length) {
+    let index = pending.findIndex(x => internationalBudget > 0 ? x.ai_geography === "international" : x.ai_geography !== "international");
+    if (index < 0) index = 0;
+    const item = pending.splice(index, 1)[0];
+    if (item.ai_geography === "international" && internationalBudget > 0) internationalBudget--;
+    orderedItems.push(item);
+  }
+
   let created = 0, failed = 0, skipped = 0, imagesAttached = 0, imagesMissing = 0;
-  for (const item of rows.results || []) {
+  for (const item of orderedItems) {
     if (created >= Math.min(perRun, room)) break;
     const risk = classifyEditorialRisk({ title: item.title, summary: item.summary, deskTitle: item.desk_title });
     if (risk.classification !== "standard" && !(risk.classification === "manager_review" && item.review_status === "approved")) {
