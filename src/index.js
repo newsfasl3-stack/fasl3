@@ -294,9 +294,23 @@ async function publicationReadiness(db, articleId, article) {
       "SELECT id,source_id,evidence_url,relation FROM claim_evidence WHERE claim_id=?"
     ).bind(claim.id).all();
     const supporting = (evidence.results || []).filter(item =>
-      item.relation === "supports" && (item.evidence_url || item.source_id)
+      item.relation === "supports" && item.evidence_url
     );
-    if (!supporting.length) return { ok:false, reason:"برای یکی از ادعاهای تأییدشده، مستند پشتیبان ثبت نشده است." };
+    if (!supporting.length) return { ok:false, reason:"برای یکی از ادعاهای تأییدشده، پیوند مستند پشتیبان ثبت نشده است." };
+    for (const item of supporting) {
+      let evidenceUrl;
+      try { evidenceUrl = new URL(item.evidence_url); } catch { return { ok:false, reason:"نشانی یکی از مستندات پشتیبان معتبر نیست." }; }
+      if (evidenceUrl.protocol !== "https:") return { ok:false, reason:"پیوند مستندات پشتیبان باید HTTPS باشد." };
+      try {
+        let response = await fetch(evidenceUrl.toString(), { method:"HEAD", redirect:"follow", signal:AbortSignal.timeout(7000) });
+        if (!response.ok) response = await fetch(evidenceUrl.toString(), { method:"GET", headers:{Range:"bytes=0-0"}, redirect:"follow", signal:AbortSignal.timeout(7000) });
+        if (!response.ok || !String(response.url || evidenceUrl.toString()).startsWith("https://")) {
+          return { ok:false, reason:"یکی از مستندات پشتیبان در دسترس نیست یا به نشانی امن هدایت نمی‌شود." };
+        }
+      } catch {
+        return { ok:false, reason:"دسترسی خودکار به یکی از مستندات پشتیبان ممکن نشد؛ بررسی دستی لازم است." };
+      }
+    }
   }
   if (!article.image_url || !article.image_source_url || !article.image_license) {
     return { ok:false, reason:"تصویر خبر، منشأ تصویر و مجوز انتشار آن باید کامل باشد." };
