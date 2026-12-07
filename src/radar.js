@@ -477,7 +477,7 @@ export async function radarFetch(request,env){
  }
  if(path==="/api/radar/items"&&method==="GET"){
   const limit=Math.min(Math.max(Number(url.searchParams.get("limit")||50),1),100),status=clean(url.searchParams.get("status"),20);
-  let sql="SELECT i.id,i.title,i.summary,i.item_url,i.published_at,i.status,i.discovered_at,i.ai_score,i.ai_summary,i.ai_reason,i.ai_model,i.ai_scored_at,s.title source_title,d.title desk_title FROM radar_items i JOIN radar_sources s ON s.id=i.source_id LEFT JOIN radar_sources rs ON rs.id=s.id LEFT JOIN desks d ON d.id=rs.desk_id";
+  let sql="SELECT i.id,i.title,i.summary,i.item_url,i.published_at,i.status,i.discovered_at,i.ai_score,i.ai_summary,i.ai_reason,i.ai_model,i.ai_scored_at,s.title source_title,s.desk_id AS source_desk_id,d.code AS source_desk_code,COALESCE(CASE i.ai_desk_code WHEN 'citizenship' THEN 'حقوق شهروندی' WHEN 'society' THEN 'حقوق و جامعه' WHEN 'education' THEN 'آموزش حقوقی' WHEN 'business' THEN 'حقوق کسب‌وکار و اقتصاد' WHEN 'multimedia' THEN 'چندرسانه‌ای' WHEN 'international' THEN 'بین‌الملل' END,d.title) AS desk_title FROM radar_items i JOIN radar_sources s ON s.id=i.source_id LEFT JOIN desks d ON d.id=s.desk_id";
   const values=[];if(status){sql+=" WHERE i.status=?";values.push(status)}sql+=" ORDER BY i.discovered_at DESC LIMIT ?";values.push(limit);
   const r=await env.DB.prepare(sql.replace("i.ai_scored_at","i.ai_scored_at,i.ai_desk_code,i.ai_geography,i.source_id")).bind(...values).all();
   const items=r.results||[];
