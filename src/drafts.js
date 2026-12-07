@@ -454,7 +454,9 @@ export async function runDrafts(env, options = {}) {
     const fails = await env.DB.prepare("SELECT COUNT(*) n FROM audit_logs WHERE action='ai_draft_failed' AND entity_id=?").bind(item.story_idea_id).first();
     if (fails && Number(fails.n) >= MAX_FAILURES) { skipped++; continue; }
     try {
-      const corroboratingSources = await findCorroboratingSources(env, item, model);
+      let corroboratingSources = [];
+      try { corroboratingSources = await findCorroboratingSources(env, item, model); }
+      catch (sourceError) { console.error("مصادر مکمل فعلاً بازیابی نشدند؛ پیش‌نویس با منبع اصلی ساخته می‌شود:", item.item_id, line(sourceError.message, 180)); }
       const draft = await generate(env, item, model, corroboratingSources);
       const articleId = await persist(env, item, draft, model);
       try {
