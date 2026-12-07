@@ -149,7 +149,8 @@ async function autoPublishVerifiedArticles(env) {
       let sourceQuality = sourceRows.length >= 2 && sourceRows.some(x => x.source_type === "official");
       for (const source of sourceRows) {
         try { hosts.add(new URL(source.url).hostname.toLowerCase().replace(/^www\./, "")); } catch { sourceQuality = false; }
-        if (!["official","media"].includes(source.source_type) || !line(source.reliability_note, 300)) sourceQuality = false;
+        const reliability = line(source.reliability_note, 300);
+        if (!["official","media"].includes(source.source_type) || !reliability || /بررسی نشده|تأیید نشده|نامشخص|نامعتبر/.test(reliability)) sourceQuality = false;
       }
       if (hosts.size < 2) sourceQuality = false;
       const claims = await env.DB.prepare("SELECT status FROM article_claims WHERE article_id=?").bind(article.id).all();
@@ -157,7 +158,7 @@ async function autoPublishVerifiedArticles(env) {
       if (!sourceQuality || !claimRows.length || claimRows.some(x => x.status !== "verified")) { held++; continue; }
       if (!article.title || article.title.length < 10 || !article.lead || article.lead.length < 40 || !article.body || article.body.length < 250) { held++; continue; }
       if (/آنچه هنوز تأیید نشده|پیشنهاد پیگیری برای خبرنگار|نیازمند راستی.?آزمایی/i.test(article.body)) { held++; continue; }
-      if (article.image_url && (!article.image_credit || !article.image_license || !article.image_source_url)) { held++; continue; }
+      if (article.image_url && (!article.image_credit || !article.image_license || !article.image_source_url || !/cc|creative commons|public domain|مالکیت عمومی|مجوز کتبی|مجاز/i.test(article.image_license))) { held++; continue; }
       const cleanBody = article.body.startsWith(BANNER) ? article.body.slice(BANNER.length).replace(/^\s+/, "") : article.body;
       const now = stamp();
       const update = await env.DB.prepare(
