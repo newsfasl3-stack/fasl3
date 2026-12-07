@@ -105,7 +105,7 @@ async function translatePendingInternationalItems(env){
 
 async function scoreRadarItems(env) {
  if(!env.OPENROUTER_API_KEY) return {enabled:false,scored:0};
- const pending=await env.DB.prepare("SELECT id,title,summary,item_url,published_at FROM radar_items WHERE status='new' AND ai_scored_at IS NULL AND (source_id NOT IN (SELECT id FROM radar_sources WHERE desk_id='desk-world') OR translated_at IS NOT NULL) ORDER BY discovered_at DESC LIMIT 30").all();
+ const pending=await env.DB.prepare("SELECT id,title,summary,item_url,published_at FROM radar_items WHERE status IN ('new','promoted') AND ai_scored_at IS NULL AND (source_id IS NULL OR NOT EXISTS (SELECT 1 FROM radar_sources rs WHERE rs.id=radar_items.source_id AND rs.desk_id='desk-world') OR translated_at IS NOT NULL) ORDER BY discovered_at DESC LIMIT 30").all();
  const items=pending.results||[];
  if(!items.length) return {enabled:true,scored:0};
  const model=clean(env.OPENROUTER_MODEL,120)||"openai/gpt-4o-mini";
@@ -158,8 +158,8 @@ async function sendTelegramAlerts(env) {
 
 async function triageRadarItems(env) {
  const rows=await env.DB.prepare(
-  "SELECT i.id,i.title,i.summary,i.item_url,i.ai_desk_code,i.ai_geography,COALESCE(CASE WHEN s.desk_id IN (SELECT id FROM desks WHERE is_active=1 AND code IN ('rights','society','education-public','economy','multimedia','world')) THEN s.desk_id END,CASE i.ai_desk_code WHEN 'citizenship' THEN 'desk-rights' WHEN 'society' THEN 'desk-society' WHEN 'education' THEN 'desk-education-public' WHEN 'business' THEN 'desk-economy' WHEN 'multimedia' THEN 'desk-multimedia' WHEN 'international' THEN 'desk-world' END) AS desk_id,d.title AS desk_title " +
-  "FROM radar_items i JOIN radar_sources s ON s.id=i.source_id LEFT JOIN desks d ON d.id=COALESCE(CASE WHEN s.desk_id IN (SELECT id FROM desks WHERE is_active=1 AND code IN ('rights','society','education-public','economy','multimedia','world')) THEN s.desk_id END,CASE i.ai_desk_code WHEN 'citizenship' THEN 'desk-rights' WHEN 'society' THEN 'desk-society' WHEN 'education' THEN 'desk-education-public' WHEN 'business' THEN 'desk-economy' WHEN 'multimedia' THEN 'desk-multimedia' WHEN 'international' THEN 'desk-world' END) AND d.is_active=1 " +
+  "SELECT i.id,i.title,i.summary,i.item_url,i.ai_desk_code,i.ai_geography,COALESCE(CASE i.ai_desk_code WHEN 'citizenship' THEN 'desk-rights' WHEN 'society' THEN 'desk-society' WHEN 'education' THEN 'desk-education-public' WHEN 'business' THEN 'desk-economy' WHEN 'multimedia' THEN 'desk-multimedia' WHEN 'international' THEN 'desk-world' END,CASE WHEN s.desk_id IN (SELECT id FROM desks WHERE is_active=1 AND code IN ('rights','society','education-public','economy','multimedia','world')) THEN s.desk_id END) AS desk_id,d.title AS desk_title " +
+  "FROM radar_items i JOIN radar_sources s ON s.id=i.source_id LEFT JOIN desks d ON d.id=COALESCE(CASE i.ai_desk_code WHEN 'citizenship' THEN 'desk-rights' WHEN 'society' THEN 'desk-society' WHEN 'education' THEN 'desk-education-public' WHEN 'business' THEN 'desk-economy' WHEN 'multimedia' THEN 'desk-multimedia' WHEN 'international' THEN 'desk-world' END,CASE WHEN s.desk_id IN (SELECT id FROM desks WHERE is_active=1 AND code IN ('rights','society','education-public','economy','multimedia','world')) THEN s.desk_id END) AND d.is_active=1 " +
   "LEFT JOIN editorial_review_queue q ON q.radar_item_id=i.id " +
   "WHERE i.status='new' AND s.is_active=1 AND d.id IS NOT NULL AND q.id IS NULL AND i.ai_scored_at IS NOT NULL AND (s.desk_id!='desk-world' OR i.translated_at IS NOT NULL) ORDER BY i.discovered_at ASC LIMIT 40"
  ).all();
@@ -580,7 +580,7 @@ export async function radarFetch(request,env){
   try{
    const ai=await scoreRadarItems(env);
    const triage=await triageRadarItems(env);
-   const pending=await env.DB.prepare("SELECT COUNT(*) AS n FROM radar_items WHERE status='new' AND ai_scored_at IS NULL AND (source_id NOT IN (SELECT id FROM radar_sources WHERE desk_id='desk-world') OR translated_at IS NOT NULL)").first();
+   const pending=await env.DB.prepare("SELECT COUNT(*) AS n FROM radar_items WHERE status IN ('new','promoted') AND ai_scored_at IS NULL AND (source_id IS NULL OR NOT EXISTS (SELECT 1 FROM radar_sources rs WHERE rs.id=radar_items.source_id AND rs.desk_id='desk-world') OR translated_at IS NOT NULL)").first();
    return json({ok:true,ai,triage,remaining:Number(pending?.n||0)});
   }catch(e){return json({error:"دسته‌بندی هوشمند انجام نشد: "+clean(e.message,240)},502)}
  }
