@@ -138,7 +138,7 @@ function evidenceHost(value) {
     const u = new URL(value);
     if (u.protocol !== "https:" || u.username || u.password || (u.port && u.port !== "443")) return null;
     const h = u.hostname.toLowerCase().replace(/^www\./, "");
-    if (!h || h === "localhost" || h.endsWith(".local") || h.endsWith(".localhost") || /^\d{1,3}(\.\d{1,3}){3}$/.test(h) || h.includes(":")) return null;
+    if (!h || !h.includes(".") || h === "localhost" || h.endsWith(".local") || h.endsWith(".localhost") || h.endsWith(".internal") || h.endsWith(".test") || h.endsWith(".invalid") || h.endsWith(".arpa") || /^\d{1,3}(\.\d{1,3}){3}$/.test(h) || h.includes(":")) return null;
     return h;
   } catch { return null; }
 }
@@ -276,7 +276,7 @@ async function verifyArticleClaims(env, article, claims, sources, model) {
     body: JSON.stringify({
       model, temperature: 0, max_tokens: 2600, response_format: { type: "json_object" },
       messages: [
-        { role: "system", content: "شما راستی‌آزمای مستقل خبر هستید. هر ادعا را فقط با متن خلاصه‌های منبع ارائه‌شده بسنجید. صرف هم‌موضوعی یا بازنشر، تأیید نیست. برای هر ادعا وضعیت supported یا contradicted یا insufficient بدهید. برای supported باید دست‌کم دو منبع با میزبان متفاوت همان گزاره را صریحاً پشتیبانی کنند. برای هر شاهد، excerpt را عیناً و پیوسته از title یا summary همان منبع نقل کنید؛ اگر عبارت دقیق در متن نیست، آن شاهد را ندهید. اگر منبع‌ها فقط بخشی از ادعا را پوشش می‌دهند یا اختلاف دارند، insufficient/contradicted بدهید. خروجی فقط JSON با کلید claims و آرایه‌ای از {index,status,evidence:[{url,excerpt,relation}]} باشد. relation فقط supports یا contradicts یا context." },
+        { role: "system", content: "شما راستی‌آزمای مستقل خبر هستید. هر ادعا را فقط با متن کامل صفحات منبع ارائه‌شده بسنجید. صرف هم‌موضوعی یا بازنشر، تأیید نیست. برای هر ادعا وضعیت supported یا contradicted یا insufficient بدهید. برای supported باید دست‌کم دو متن کامل از منابع با میزبان متفاوت همان گزاره را صریحاً پشتیبانی کنند. برای هر شاهد، excerpt را عیناً و پیوسته از full_text همان منبع نقل کنید؛ اگر عبارت دقیق در متن نیست، آن شاهد را ندهید. اگر منبع‌ها فقط بخشی از ادعا را پوشش می‌دهند یا اختلاف دارند، insufficient/contradicted بدهید. خروجی فقط JSON با کلید claims و آرایه‌ای از {index,status,evidence:[{url,excerpt,relation}]} باشد. relation فقط supports یا contradicts یا context." },
         { role: "user", content: JSON.stringify({ article: { title: article.title, lead: article.lead }, claims: claims.map((x, index) => ({ index, claim: x.claim_text })), sources: usable.map(x => ({ title: x.title, url: x.url, full_text: x.full_text.slice(0, 7000) })) }) }
       ]
     }),
