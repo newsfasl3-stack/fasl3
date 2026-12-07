@@ -1,4 +1,5 @@
 import { classifyEditorialRisk } from "./editorial-policy.js";
+// Radar UI and scoring coverage improvements merged in December 2026.
 const HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" };
 const json = (data,status=200)=>new Response(JSON.stringify(data),{status,headers:HEADERS});
 const enc=new TextEncoder();
