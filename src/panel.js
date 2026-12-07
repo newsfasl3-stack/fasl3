@@ -1,3 +1,4 @@
+// Panel runtime refresh: radar department coverage and pending-score labels.
 export const PANEL_HTML = String.raw`<!doctype html>
 <html lang="fa" dir="rtl">
 <head>
