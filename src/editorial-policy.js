@@ -25,11 +25,33 @@ const SENSITIVE_MARKERS = [
   "درگیری مرزی", "عملیات نظامی", "جاسوسی", "تروریسم"
 ];
 
+export function countEditorialWords(value = "") {
+  const text = normalize(String(value).replace(/<[^>]*>/g, " ").replace(/&nbsp;/gi, " "));
+  return text ? text.split(" ").filter(Boolean).length : 0;
+}
+
+export function validateEditorialLength(input = {}) {
+  const type = normalize(input.contentType || input.articleType || input.kind || "");
+  const isNews = ["news", "خبر", "خبر روز"].includes(type);
+  if (!isNews) {
+    return { passed: true, wordCount: countEditorialWords(input.body || input.content || ""), minimum: null };
+  }
+  const wordCount = countEditorialWords([input.title, input.lead || input.summary, input.body || input.content].join(" "));
+  const minimum = 250;
+  return {
+    passed: wordCount >= minimum,
+    wordCount,
+    minimum,
+    reason: wordCount >= minimum
+      ? "حداقل حجم خبر رعایت شده است."
+      : `متن خبر ${wordCount} واژه دارد و برای انتشار باید دست‌کم ${minimum} واژه باشد.`
+  };
+}
+
 export function classifyEditorialRisk(input = {}) {
   const text = normalize([input.title, input.summary, input.lead, input.body, input.deskTitle].join(" "));
   const desk = normalize(input.deskTitle);
   const internationalDesk = containsAny(desk, ["بین الملل", "بین المللی", "جهان", "international", "world"]);
-  // در میزهای داخلی، نبود نام صریح ایران نباید باعث عبور خبر حساس شود.
   const domestic = containsAny(text, DOMESTIC_MARKERS) || (!!desk && !internationalDesk);
   const prohibited = domestic && containsAny(text, PROHIBITED_MARKERS);
   if (prohibited) {
@@ -56,11 +78,11 @@ export function classifyEditorialRisk(input = {}) {
   };
 }
 
-// انتشار خودکار فقط پس از تکمیل همه شروط مستقل مجاز است.
-// وجود یک منبع، امتیاز هوش مصنوعی یا نبود واژه حساس به‌تنهایی کافی نیست.
 export function canAutoPublish(input = {}) {
   const risk = classifyEditorialRisk(input);
   if (risk.classification !== "standard") return { allowed: false, reason: risk.reason };
+  const length = validateEditorialLength(input);
+  if (!length.passed) return { allowed: false, reason: length.reason, wordCount: length.wordCount, minimum: length.minimum };
   const sources = Array.isArray(input.sources) ? input.sources : [];
   const claims = Array.isArray(input.claims) ? input.claims : [];
   if (sources.length < 2) return { allowed: false, reason: "حداقل دو منبع مستقل برای انتشار خودکار لازم است." };
