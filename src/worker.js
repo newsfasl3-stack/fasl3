@@ -51,6 +51,21 @@ export default {
       return Response.redirect(url.toString(), 301);
     }
     const { pathname } = url;
+    if (pathname.startsWith("/media/") && (request.method === "GET" || request.method === "HEAD")) {
+      if (!env.IMAGES) return new Response("فضای تصویر در دسترس نیست.", {status:503});
+      let key;
+      try { key = decodeURIComponent(pathname.slice("/media/".length)); }
+      catch { return new Response("نشانی تصویر معتبر نیست.", {status:400}); }
+      if (!key || key.includes("..") || key.startsWith("/")) return new Response("نشانی تصویر معتبر نیست.", {status:400});
+      const object = await env.IMAGES.get(key);
+      if (!object) return new Response("تصویر پیدا نشد.", {status:404});
+      const headers = new Headers();
+      object.writeHttpMetadata(headers);
+      headers.set("cache-control","public, max-age=31536000, immutable");
+      headers.set("x-content-type-options","nosniff");
+      headers.set("content-security-policy","default-src 'none'; sandbox");
+      return new Response(request.method === "HEAD" ? null : object.body, {headers});
+    }
     if (pathname === "/api/telegram/webhook" && request.method === "POST") return telegramWebhook(request, env);
     if (pathname.startsWith("/api/radar/")) return radarFetch(request, env);
     if (pathname === "/robots.txt" && (request.method === "GET" || request.method === "HEAD")) {
