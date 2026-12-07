@@ -479,7 +479,33 @@ export async function radarFetch(request,env){
   const limit=Math.min(Math.max(Number(url.searchParams.get("limit")||50),1),100),status=clean(url.searchParams.get("status"),20);
   let sql="SELECT i.id,i.title,i.summary,i.item_url,i.published_at,i.status,i.discovered_at,i.ai_score,i.ai_summary,i.ai_reason,i.ai_model,i.ai_scored_at,s.title source_title,d.title desk_title FROM radar_items i JOIN radar_sources s ON s.id=i.source_id LEFT JOIN radar_sources rs ON rs.id=s.id LEFT JOIN desks d ON d.id=rs.desk_id";
   const values=[];if(status){sql+=" WHERE i.status=?";values.push(status)}sql+=" ORDER BY i.discovered_at DESC LIMIT ?";values.push(limit);
-  const r=await env.DB.prepare(sql).bind(...values).all();return json({items:r.results||[]});
+  const r=await env.DB.prepare(sql.replace("i.ai_scored_at","i.ai_scored_at,i.ai_desk_code,i.ai_geography,i.source_id")).bind(...values).all();
+  const items=r.results||[];
+  const recent=await env.DB.prepare("SELECT id,title,source_id,discovered_at FROM radar_items WHERE status IN ('new','promoted') AND datetime(discovered_at)>=datetime('now','-72 hours') ORDER BY discovered_at DESC LIMIT 250").all();
+  const pool=recent.results||[];
+  const stop=new Set(["برای","از","در","با","که","این","آن","های","یک","به","و","بر","تا","شد","کرد","شود","درباره","اعلام","گفت","خبر","آخرین","پس","هم","اما","اگر","بود","هست"]);
+  const tokens=value=>new Set(String(value||"").toLowerCase().replace(/[يى]/g,"ی").replace(/ك/g,"ک").replace(/[^\p{L}\p{N}\s]/gu," ").split(/\s+/).filter(t=>t.length>2&&!stop.has(t)));
+  for(const item of items){
+    const base=tokens(item.title),sources=new Set([item.source_id]);
+    if(base.size){
+      for(const candidate of pool){
+        if(candidate.id===item.id)continue;
+        const other=tokens(candidate.title);let common=0;
+        for(const token of base)if(other.has(token))common++;
+        const union=base.size+other.size-common,similarity=union?common/union:0;
+        if(common>=2&&similarity>=0.34)sources.add(candidate.source_id);
+      }
+    }
+    const sourceCount=sources.size;
+    item.trend_sources=sourceCount;
+    item.trend_score=Math.min(100,sourceCount===1?25:35+(sourceCount-2)*25);
+    item.trend_label=sourceCount>=3?"ترند چندمنبعی":sourceCount===2?"در چند منبع":Number(item.ai_score||0)>=75?"مهم":Number(item.ai_score||0)>=55?"قابل پیگیری":"عادی";
+    item.importance_label=Number(item.ai_score||0)>=80?"اهمیت بالا":Number(item.ai_score||0)>=60?"مهم":item.ai_score!==null?"عادی":"ارزیابی‌نشده";
+    item.geography_label=item.ai_geography==="domestic"?"ملی":item.ai_geography==="international"?"بین‌المللی":"نامشخص";
+  }
+  items.forEach(item=>{item.radar_priority=Math.max(Number(item.trend_score||0),Number(item.ai_score||0))});
+  items.sort((a,b)=>Number(b.radar_priority||0)-Number(a.radar_priority||0)||String(b.discovered_at||"").localeCompare(String(a.discovered_at||"")));
+  return json({items});
  }
  if(path==="/api/radar/sources"&&method==="POST"){
   if(!canManage(actor))return json({error:"فقط مدیران تحریریه می‌توانند منبع رادار ثبت کنند."},403);

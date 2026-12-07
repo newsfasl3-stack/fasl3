@@ -14,6 +14,41 @@ const PANEL_HEADERS = {
   "content-security-policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 };
 const SITE = "https://dlf.ir";
+async function digestAnalytics(value, secret) {
+  const bytes = new TextEncoder().encode(String(secret || "fasl3-analytics") + "|" + value);
+  const hash = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2,"0")).join("");
+}
+async function recordPageView(request, env, pathname) {
+  const ua=request.headers.get("user-agent")||"";
+  if(/bot|crawler|spider|preview|headless|slurp|facebookexternalhit|whatsapp/i.test(ua))return;
+  const ip=request.headers.get("CF-Connecting-IP")||"";
+  if(!ip)return;
+  let articleId=null;
+  if(pathname.startsWith("/news/")){
+    let slug;try{slug=decodeURIComponent(pathname.slice(6))}catch{return}
+    const article=await env.DB.prepare("SELECT id FROM articles WHERE slug=? AND status='published' LIMIT 1").bind(slug).first();
+    if(!article)return;
+    articleId=article.id;
+  }
+  const ref=request.headers.get("referer")||"";
+  let host=null;try{if(ref){const u=new URL(ref);host=u.hostname.toLowerCase().slice(0,180)}}catch{}
+  const params=new URL(request.url).searchParams;
+  const campaign=String(params.get("utm_source")||"").trim().slice(0,80);
+  const searchHosts=["google.","bing.com","search.yahoo.","duckduckgo.com","yandex."];
+  const socialHosts=["t.me","telegram.me","instagram.com","facebook.com","x.com","twitter.com","linkedin.com","whatsapp.com"];
+  const traffic=campaign?"campaign":!host?"direct":host==="dlf.ir"||host==="www.dlf.ir"?"internal":searchHosts.some(x=>host.includes(x))?"search":socialHosts.some(x=>host===x||host.endsWith("."+x))?"social":"referral";
+  const device=/tablet|ipad/i.test(ua)?"tablet":/mobile|android|iphone/i.test(ua)?"mobile":"desktop";
+  const country=String(request.cf?.country||"").toUpperCase();
+  const validCountry=/^[A-Z]{2}$/.test(country)?country:null;
+  const secret=env.ANALYTICS_SALT||env.AUTH_SECRET;
+  if(!secret||String(secret).length<32)return;
+  const visitorHash=await digestAnalytics(ip+"|"+ua+"|"+(request.headers.get("accept-language")||""),secret);
+  const sessionHash=await digestAnalytics(visitorHash+"|"+new Date().toISOString().slice(0,10),secret);
+  const now=new Date().toISOString();
+  await env.DB.prepare("INSERT INTO site_analytics_events (id,occurred_at,event_date,path,article_id,country,referrer_host,traffic_source,device_type,visitor_hash,session_hash) VALUES (?,?,strftime('%Y-%m-%d','now','+3 hours','+30 minutes'),?,?,?,?,?,?,?,?)")
+    .bind(crypto.randomUUID(),now,pathname,articleId,validCountry,host,traffic,device,visitorHash,sessionHash).run();
+}
 const xml = (value = "") => String(value).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" }[c]));
 const xmlResponse = (body, type = "application/xml; charset=utf-8") => new Response(body, {
   headers: { "content-type": type, "cache-control": "public, max-age=300, s-maxage=900", "x-content-type-options": "nosniff" }
@@ -133,6 +168,7 @@ export default {
     }
     if (pathname === "/" && (request.method === "GET" || request.method === "HEAD")) {
       const response = await renderHome(request, env);
+      if(request.method==="GET")ctx.waitUntil(recordPageView(request,env,pathname).catch(error=>console.error("Site analytics write failed",error)));
       return request.method === "HEAD" ? new Response(null, response) : response;
     }
     if (pathname === "/panel" && (request.method === "GET" || request.method === "HEAD")) {
@@ -143,6 +179,7 @@ export default {
       try { code = decodeURIComponent(pathname.slice("/desk/".length)); }
       catch { return new Response("نشانی معتبر نیست.", { status: 400 }); }
       const response = await renderDesk(request, env, code);
+      if(request.method==="GET")ctx.waitUntil(recordPageView(request,env,pathname).catch(error=>console.error("Site analytics write failed",error)));
       return request.method === "HEAD" ? new Response(null, response) : response;
     }
     if (pathname.startsWith("/s/") && (request.method === "GET" || request.method === "HEAD")) {
@@ -163,6 +200,7 @@ export default {
       try { slug = decodeURIComponent(pathname.slice("/news/".length)); }
       catch { return new Response("نشانی معتبر نیست.", { status: 400 }); }
       const response = await renderArticle(request, env, slug);
+      if(request.method==="GET")ctx.waitUntil(recordPageView(request,env,pathname).catch(error=>console.error("Site analytics write failed",error)));
       return request.method === "HEAD" ? new Response(null, response) : response;
     }
     return app.fetch(request, env, ctx);
@@ -173,6 +211,10 @@ export default {
       console.log("رادار فصل سوم:", JSON.stringify(result));
       const drafts = await runDrafts(env);
       console.log("پیش‌نویس‌های خودکار فصل سوم:", JSON.stringify(drafts));
+      if (new Date(controller.scheduledTime).getUTCHours() === 0) {
+        const cleaned = await env.DB.prepare("DELETE FROM site_analytics_events WHERE occurred_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-90 days')").run();
+        console.log("پاکسازی داده‌های تحلیل قدیمی:", JSON.stringify(cleaned.meta || {}));
+      }
       if (controller.cron === "0 * * * *" && new Date(controller.scheduledTime).getUTCHours() === 5) {
         const digest = await sendTelegramDigest(env);
         console.log("خلاصه تلگرامی فصل سوم:", JSON.stringify(digest));
