@@ -45,9 +45,9 @@ test("manager approval invokes the existing guarded auto-publication pipeline", 
 });
 
 test("manager approval re-runs HTTPS, source credibility, evidence, image-license, and policy gates", () => {
-  assert.match(drafts, /const host = evidenceHost\\(source\\.url\\)/);
-  assert.match(drafts, /evidenceHost\\(article\\.image_url\\)/);
-  assert.match(drafts, /evidenceHost\\(article\\.image_source_url\\)/);
+  assert.ok(drafts.includes("const host = evidenceHost(source.url)"));
+  assert.ok(drafts.includes("evidenceHost(article.image_url)"));
+  assert.ok(drafts.includes("evidenceHost(article.image_source_url)"));
   assert.match(drafts, /imageLicenseAllowed/);
   assert.match(drafts, /پس از تأیید مدیر، کنترل انتشار کامل نشد/);
   assert.match(drafts, /پس از ارزیابی دوباره خط‌مشی، انتشار مجاز نیست/);
