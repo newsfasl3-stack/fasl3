@@ -134,5 +134,9 @@ export async function refreshPublicSite(response, request, env) {
       console.error("Department latest section unavailable", error);
     }
   }
-  const headers = new Headers(response.headers);\n  headers.delete("content-length");\n  headers.delete("content-encoding");\n  headers.delete("etag");\n  return new Response(html, { status: response.status, statusText: response.statusText, headers });
+  const headers = new Headers(response.headers);
+  headers.delete("content-length");
+  headers.delete("content-encoding");
+  headers.delete("etag");
+  return new Response(html, { status: response.status, statusText: response.statusText, headers });
 }
