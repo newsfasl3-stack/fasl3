@@ -1,5 +1,6 @@
 // International radar translation deployment trigger.
 import { classifyEditorialRisk, RADAR_MIN_SCORE } from "./editorial-policy.js";
+import { runAutoPublication } from "./drafts.js";
 // Radar UI and scoring coverage improvements merged in December 2026.
 const HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" };
 const json = (data,status=200)=>new Response(JSON.stringify(data),{status,headers:HEADERS});
@@ -394,11 +395,12 @@ export async function radarFetch(request,env){
   let body;try{body=await request.json()}catch{return json({error:"درخواست معتبر نیست."},400)}
   const decision=clean(body.decision,30),note=clean(body.note,500),id=decodeURIComponent(reviewDecision[1]);
   if(!["approve","reject"].includes(decision))return json({error:"تصمیم معتبر نیست."},400);
-  const item=await env.DB.prepare("SELECT id,radar_item_id,classification,status FROM editorial_review_queue WHERE id=?").bind(id).first();
+  const item=await env.DB.prepare("SELECT id,radar_item_id,article_id,classification,status FROM editorial_review_queue WHERE id=?").bind(id).first();
   if(!item)return json({error:"مورد بازبینی پیدا نشد."},404);
   if(item.classification==="blocked")return json({error:"این مورد مشمول خط قرمز قطعی محتوایی است و قابل تأیید برای انتشار نیست."},409);
   if(item.classification!=="manager_review"||item.status!=="manager_review")return json({error:"این مورد در صف تصمیم مدیر قرار ندارد."},409);
   const next=decision==="approve"?"approved":"rejected";
+  const persistedNext=decision==="approve"&&item.article_id?"awaiting_fact_check":next;
   if(decision==="approve"&&item.radar_item_id){
    const radar=await env.DB.prepare("SELECT i.id,i.title,i.summary,i.item_url,s.desk_id FROM radar_items i JOIN radar_sources s ON s.id=i.source_id WHERE i.id=?").bind(item.radar_item_id).first();
    if(radar){
@@ -408,11 +410,13 @@ export async function radarFetch(request,env){
     await env.DB.prepare("UPDATE radar_items SET status='promoted',story_idea_id=? WHERE id=? AND status='new'").bind(storyId,radar.id).run();
    }
   }
-  await env.DB.prepare("UPDATE editorial_review_queue SET status=?,decision_by=?,decision_at=?,decision_note=?,updated_at=? WHERE id=? AND status='manager_review'")
-   .bind(next,actor.id,stamp(),note||null,stamp(),id).run();
+  await env.DB.prepare("UPDATE editorial_review_queue SET classification=CASE WHEN ?='awaiting_fact_check' THEN 'standard' ELSE classification END,status=?,decision_by=?,decision_at=?,decision_note=?,updated_at=? WHERE id=? AND status='manager_review'")
+   .bind(persistedNext,persistedNext,actor.id,stamp(),note||null,stamp(),id).run();
   await env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,?,'editorial_manager_decision','editorial_review',?,?)")
    .bind(uid(),actor.id,id,JSON.stringify({decision,note})).run();
-  return json({ok:true,status:next});
+  let publication=null;
+  if(decision==="approve"&&item.article_id){try{publication=await runAutoPublication(env)}catch(error){console.error("Manager-approved publication retry failed",clean(error.message,200))}}
+  return json({ok:true,status:persistedNext,publication});
  }
  if(path==="/api/radar/organization"&&method==="GET"){
   if(!actor.roles.some(x=>["admin","media_manager","chief_editor","auditor"].includes(x)))return json({error:"اجازه مشاهده ساختار سازمانی را ندارید."},403);
