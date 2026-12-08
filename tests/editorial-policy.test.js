@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { classifyEditorialRisk, canAutoPublish, countEditorialWords, validateEditorialLength } from "../src/editorial-policy.js";
+import { classifyEditorialRisk, canAutoPublish, countEditorialWords, validateEditorialLength, RADAR_MIN_SCORE } from "../src/editorial-policy.js";
 
 test("blocks prohibited domestic detention and internal-security coverage", () => {
   for (const title of [
@@ -72,4 +72,10 @@ test("automatic publication rejects news below 250 words", () => {
   };
   assert.equal(canAutoPublish(base).allowed, false);
   assert.match(canAutoPublish(base).reason, /250/);
+});
+
+
+test("radar requires a high public-impact score", () => {
+  assert.equal(RADAR_MIN_SCORE, 65);
+  assert.ok(RADAR_MIN_SCORE > 0 && RADAR_MIN_SCORE <= 100);
 });
