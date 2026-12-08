@@ -1,4 +1,4 @@
-import { classifyEditorialRisk, countEditorialWords } from "./editorial-policy.js";
+import { classifyEditorialRisk, countEditorialWords, trustedSourceAssessment } from "./editorial-policy.js";
 import { sendPublishedArticleToTelegram } from "./index.js";
 import { attachRelevantImage } from "./images.js";
 // چرخه خودکار: کشف منبع مکمل، تطبیق ادعا با متن کامل، ثبت شاهد و انتشار فقط پس از عبور از دروازه‌های تحریریه.
@@ -119,7 +119,7 @@ async function persist(env, item, draft, model) {
   if (!existing) {
     statements.push(
       env.DB.prepare("INSERT INTO sources (id,title,source_type,url,reliability_note,created_by) VALUES (?,?,'media',?,?,NULL)")
-        .bind(sourceId, line(item.source_title, 180) || "منبع رادار", sourceUrl, "منبع ثبت‌شده توسط رادار؛ اعتبار و مجوز استفاده هنوز توسط تحریریه بررسی نشده است.")
+        .bind(sourceId, line(item.source_title, 180) || "منبع رادار", sourceUrl, trustedSourceAssessment(sourceUrl) || "منبع ثبت‌شده توسط رادار؛ اعتبار و مجوز استفاده هنوز توسط تحریریه بررسی نشده است.")
     );
   } else if (existing.url !== sourceUrl) {
     statements.push(env.DB.prepare("UPDATE sources SET url=? WHERE id=?").bind(sourceUrl, existing.id));

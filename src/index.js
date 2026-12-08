@@ -1,4 +1,4 @@
-import { classifyEditorialRisk, countEditorialWords } from "./editorial-policy.js";
+import { classifyEditorialRisk, countEditorialWords, trustedSourceAssessment } from "./editorial-policy.js";
 import { bytesToArrayBuffer } from "./images.js";
 const HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" };
 const json = (data, status = 200, extra = {}) => new Response(JSON.stringify(data), { status, headers: { ...HEADERS, ...extra } });
@@ -523,7 +523,8 @@ async function api(req, env) {
   }
   if (path === "/api/sources" && method === "POST") {
     if (!hasRole(actor, ["admin","media_manager","chief_editor","desk_editor","reporter","researcher","fact_checker"]) && !(actor.departmentDeskIds||[]).length) return json({ error: "اجازه ثبت منبع ندارید." }, 403);
-    const b = await bodyOf(req), title = text(b.title, 240), type = text(b.source_type || "other", 20), sourceUrl = text(b.url, 1000), note = text(b.reliability_note, 1000);
+    const b = await bodyOf(req), title = text(b.title, 240), type = text(b.source_type || "other", 20), sourceUrl = text(b.url, 1000);
+    const note = text(b.reliability_note, 1000) || trustedSourceAssessment(sourceUrl) || "";
     if (!title || !["official","media","social","document","other"].includes(type)) return json({ error: "عنوان یا نوع منبع معتبر نیست." }, 400);
     if (sourceUrl && !/^https?:\/\//i.test(sourceUrl)) return json({ error: "نشانی منبع باید با http یا https آغاز شود." }, 400);
     const id = uid();
