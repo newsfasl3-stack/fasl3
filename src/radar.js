@@ -377,30 +377,6 @@ export async function radarFetch(request,env){
   await env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,?,'editorial_comment_added','editorial_review',?,?)").bind(uid(),actor.id,queue.id,JSON.stringify({article_id:queue.article_id||null,comment_id:id})).run();
   return json({ok:true,comment:{id,body:comment,created_at:now}},201);
  }
- const queueCommentsMatch=path.match(/^\/api\/editorial-review\/([^/]+)\/comments$/);
- const articleCommentsMatch=path.match(/^\/api\/articles\/([^/]+)\/editorial-comments$/);
- if((queueCommentsMatch||articleCommentsMatch)&&(method==="GET"||method==="POST")){
-  const key=decodeURIComponent((queueCommentsMatch||articleCommentsMatch)[1]);
-  const queue=queueCommentsMatch
-   ?await env.DB.prepare("SELECT q.id,q.article_id FROM editorial_review_queue q WHERE q.id=?").bind(key).first()
-   :await env.DB.prepare("SELECT q.id,q.article_id FROM editorial_review_queue q WHERE q.article_id=? ORDER BY q.updated_at DESC LIMIT 1").bind(key).first();
-  if(!queue)return json({error:"پرونده گفت‌وگو برای این خبر پیدا نشد."},404);
-  const article=queue.article_id?await env.DB.prepare("SELECT id,author_id,desk_id FROM articles WHERE id=?").bind(queue.article_id).first():null;
-  const manager=actor.roles.some(x=>["admin","media_manager","chief_editor"].includes(x));
-  const canParticipate=manager||(article&&(article.author_id===actor.id||(actor.departmentDeskIds||[]).includes(article.desk_id)));
-  if(!canParticipate)return json({error:"اجازه مشاهده یا ثبت پیام در این گفت‌وگو را ندارید."},403);
-  if(method==="GET"){
-   const rows=await env.DB.prepare("SELECT c.id,c.body,c.created_at,u.display_name author_name FROM editorial_review_comments c LEFT JOIN users u ON u.id=c.author_user_id WHERE c.queue_id=? ORDER BY c.created_at ASC LIMIT 200").bind(queue.id).all();
-   return json({comments:rows.results||[]});
-  }
-  let body;try{body=await request.json()}catch{return json({error:"درخواست معتبر نیست."},400)}
-  const comment=clean(body.comment,2000).replace(/<[^>]*>/g,"").trim();
-  if(!comment)return json({error:"متن پیام خالی است."},400);
-  const id=uid(),now=stamp();
-  await env.DB.prepare("INSERT INTO editorial_review_comments (id,queue_id,article_id,author_user_id,body,created_at) VALUES (?,?,?,?,?,?)").bind(id,queue.id,queue.article_id||null,actor.id,comment,now).run();
-  await env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,?,'editorial_comment_added','editorial_review',?,?)").bind(uid(),actor.id,queue.id,JSON.stringify({article_id:queue.article_id||null,comment_id:id})).run();
-  return json({ok:true,comment:{id,body:comment,created_at:now}},201);
- }
  if(path==="/api/radar/editorial-review"&&method==="GET"){
   if(!actor.roles.some(x=>["admin","media_manager","chief_editor"].includes(x)))return json({error:"فقط مدیران می‌توانند پوشه بازبینی را ببینند."},403);
   const status=clean(url.searchParams.get("status"),40);
