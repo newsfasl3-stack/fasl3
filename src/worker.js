@@ -208,6 +208,12 @@ export default {
   },
   async scheduled(controller, env, ctx) {
     ctx.waitUntil((async () => {
+      // خلاصه تلگرام مستقل از چرخه سنگین رادار اجرا می‌شود.
+      if (controller.cron === "0 5 * * *") {
+        const digest = await sendTelegramDigest(env);
+        console.log("خلاصه تلگرامی فصل سوم:", JSON.stringify(digest));
+        return;
+      }
       const result = await runRadar(env);
       console.log("رادار فصل سوم:", JSON.stringify(result));
       const drafts = await runDrafts(env);
@@ -218,10 +224,6 @@ export default {
       if (new Date(controller.scheduledTime).getUTCHours() === 0) {
         const cleaned = await env.DB.prepare("DELETE FROM site_analytics_events WHERE occurred_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-90 days')").run();
         console.log("پاکسازی داده‌های تحلیل قدیمی:", JSON.stringify(cleaned.meta || {}));
-      }
-      if (controller.cron === "0 * * * *" && new Date(controller.scheduledTime).getUTCHours() === 5) {
-        const digest = await sendTelegramDigest(env);
-        console.log("خلاصه تلگرامی فصل سوم:", JSON.stringify(digest));
       }
     })().catch(error => console.error("Scheduled editorial job failed", error)));
   }
