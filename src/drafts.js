@@ -338,7 +338,7 @@ export async function runAutoPublication(env) { return autoPublishVerifiedArticl
 
 async function autoPublishVerifiedArticles(env) {
   const candidates = await env.DB.prepare(
-    "SELECT a.id,a.status AS article_status,a.desk_id,a.title,a.slug,a.lead,a.body,a.image_url,a.image_credit,a.image_license,a.image_source_url,q.id AS queue_id,q.decision_by AS manager_approved_by,d.title AS desk_title " +
+    "SELECT a.id,a.status AS article_status,a.desk_id,a.title,a.slug,a.lead,a.body,a.image_url,a.image_credit,a.image_license,a.image_source_url,q.id AS queue_id,q.decision_by AS manager_approved_by,q.user_confirmed_by AS user_confirmed_by,d.title AS desk_title " +
     "FROM articles a JOIN editorial_review_queue q ON q.article_id=a.id JOIN desks d ON d.id=a.desk_id AND d.is_active=1 AND d.code IN ('rights','society','education-public','economy','multimedia','world') " +
     "WHERE a.status IN ('draft','fact_check','editing','seo_review','approved') " +
     "AND q.classification='standard' AND q.status='awaiting_fact_check' " +
@@ -354,10 +354,10 @@ async function autoPublishVerifiedArticles(env) {
           .bind("پس از ارزیابی دوباره خط‌مشی، انتشار مجاز نیست: " + (risk.reason || "موضوع در گروه ممنوع یا نیازمند بررسی مدیر قرار دارد."), stamp(), article.queue_id).run();
         continue;
       }
-      if (article.article_status !== "approved" && !article.manager_approved_by) {
+      if (!article.manager_approved_by && !article.user_confirmed_by) {
         held++;
         await env.DB.prepare("UPDATE editorial_review_queue SET reason=?,updated_at=? WHERE id=?")
-          .bind("تأیید مدیر ثبت شده، اما تأیید تحریریه برای ادامه انتشار کامل نیست.", stamp(), article.queue_id).run();
+          .bind("انتشار تا ثبت تأیید نهایی کاربر یا تصمیم مدیر مجاز نیست.", stamp(), article.queue_id).run();
         continue;
       }
       const hold = async (reason) => {
