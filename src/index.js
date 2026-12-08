@@ -720,6 +720,9 @@ async function api(req, env) {
     return json({ quality: { score, grade: score >= 85 ? "خوب" : score >= 65 ? "نیازمند بهبود" : "ضعیف", words, title_length: titleLength, description_length: descriptionLength, lead_length: leadLength, headings, images: images.length, missing_alt: missingAlt, issues, note: "این ارزیابی ماشینی راهنماست و جایگزین داوری دبیر، راستی‌آزمایی یا سنجش کیفیت محتوایی نیست." } });
   }
   if (path === "/api/articles/bulk-publish" && method === "POST") {
+    return json({error:"انتشار مستقیم گروهی غیرفعال است؛ خبرها باید از مسیر تأیید نهایی مستقل و کنترل‌شده پردازش شوند."},409);
+  }
+  if (path === "/api/articles/bulk-publish" && method === "POST") {
     if (!hasRole(actor, ["admin", "chief_editor"])) return json({ error: "انتشار گروهی فقط در اختیار مدیر اصلی یا سردبیر کل است." },403);
     const b = await bodyOf(req);
     const ids = Array.isArray(b.ids) ? [...new Set(b.ids.map(x => text(x,80)).filter(Boolean))].slice(0,100) : [];
@@ -854,11 +857,7 @@ async function api(req, env) {
     if (departmentEditor && (!deskId || !departmentDeskIds.includes(deskId))) return json({error:"مطلب باید در میز اختصاصی دپارتمان باقی بماند."},403);
     if (departmentEditor && !["draft","fact_check","editing","approved","published"].includes(status)) return json({error:"این مرحله برای دپارتمان مجاز نیست."},403);
     if (b.status!==undefined && status!==old.status && !editor && !(status==="fact_check" && hasRole(actor,["fact_checker"])) && !(status==="seo_review" && hasRole(actor,["seo_editor"]))) return json({error:"اجازه تغییر مرحله مطلب را ندارید."},403);
-    if (status==="published" && !hasRole(actor,["admin","chief_editor"])) return json({error:"انتشار نهایی فقط در اختیار مدیر اصلی یا سردبیر کل است."},403);
-    if (status==="published") {
-      const confirmation = await env.DB.prepare("SELECT user_confirmed_by,decision_by FROM editorial_review_queue WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(id).first();
-      if (!confirmation || (!confirmation.user_confirmed_by && !confirmation.decision_by)) return json({error:"انتشار بدون تأیید نهایی کاربر یا تصمیم مدیر مجاز نیست."},409);
-    }
+    if (status==="published") return json({error:"انتشار مستقیم از مسیر ویرایش غیرفعال است؛ تأیید نهایی باید از میز واحد انجام شود تا همه کنترل‌های انتشار دوباره اجرا شوند."},409);
     if (title!==old.title || lead!==old.lead || body!==old.body) {
       await env.DB.prepare("UPDATE article_claims SET status='unverified',assessment=NULL,checked_by=NULL,checked_at=NULL,updated_at=? WHERE article_id=?").bind(stamp(),id).run();
     }
