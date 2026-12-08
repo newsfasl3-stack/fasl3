@@ -841,8 +841,8 @@ function editorialReviewView(box){
      x.item_url?h("a",{href:x.item_url,target:"_blank",rel:"noopener"},["مشاهده منبع اصلی"]):null,
      x.article_id?h("p",{class:"meta"},["وضعیت مطلب: "+(x.article_status||"ثبت نشده")]):null
     ]);
+    card.appendChild(editorialCommentsView(x.article_id||null,x.id));
     if(x.article_id){
-     card.appendChild(editorialCommentsView(x.article_id,x.id));
      var fullArticle=h("div",{});
      var openFull=h("button",{class:"btn ghost",type:"button"},["مشاهده متن کامل خبر"]);
      openFull.addEventListener("click",function(){
