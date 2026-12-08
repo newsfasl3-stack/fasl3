@@ -634,7 +634,12 @@ async function api(req, env) {
     await env.DB.prepare("INSERT INTO articles (id,desk_id,author_id,title,slug,lead,body,seo_title,meta_description,status) VALUES (?,?,?,?,?,?,?,?,?,'draft')").bind(id,deskId || null,actor.id,title,slug,lead || null,body,seoTitle || null,metaDescription || null).run();
     await env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,1,?,?,?)").bind(uid(),id,JSON.stringify({title,slug,lead,body,seo_title:seoTitle || null,meta_description:metaDescription || null,status:"draft"}),actor.id,"نسخه نخست").run();
     await audit(env.DB,actor.id,"article_created","article",id,{slug});
-    return json({ok:true,article:{id,title,slug,lead,body,seo_title:seoTitle || null,meta_description:metaDescription || null,status:"draft"}},201);
+    const riskDesk=deskId?await env.DB.prepare("SELECT title FROM desks WHERE id=?").bind(deskId).first():null;
+    const risk=classifyEditorialRisk({title,lead,body,deskTitle:riskDesk?.title||""});
+    const queueStatus=risk.classification==="blocked"?"blocked":risk.classification==="manager_review"?"manager_review":"awaiting_fact_check";
+    await env.DB.prepare("INSERT INTO editorial_review_queue (id,article_id,classification,status,reason) VALUES (?,?,?,?,?)")
+      .bind(uid(),id,risk.classification,queueStatus,risk.reason||"خبر دستی ثبت شد و در انتظار راستی‌آزمایی است.").run();
+    return json({ok:true,article:{id,title,slug,lead,body,seo_title:seoTitle || null,meta_description:metaDescription || null,status:"draft",editorial_status:queueStatus}},201);
   }
   const imageUploadMatch = path.match(/^\/api\/articles\/([^/]+)\/image$/);
   if (imageUploadMatch && method === "POST") {
