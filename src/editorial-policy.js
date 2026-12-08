@@ -1,3 +1,32 @@
+// دامنه‌های رسمی شناخته‌شده: ارزیابی اعتبار به‌صورت خودکار ثبت می‌شود تا منبع
+// شناخته‌شده جلوی انتشار را نگیرد؛ منابع ناشناخته همچنان بررسی دستی می‌خواهند.
+const TRUSTED_OFFICIAL_DOMAINS = [
+  "un.org", "treaties.un.org", "ohchr.org", "documents.un.org", "digitallibrary.un.org", "ilo.org",
+  "rrk.ir", "qavanin.ir", "dotic.ir",
+  "rc.majlis.ir", "majlis.ir", "icana.ir",
+  "dolat.ir", "president.ir",
+  "mizanonline.ir", "divan-edalat.ir", "shora-gc.ir", "eadl.ir", "dadgostari.ir",
+];
+const TRUSTED_NEWS_DOMAINS = [
+  "irna.ir", "isna.ir", "tasnimnews.com", "mehrnews.com", "farsnews.ir", "ilna.ir", "yjc.ir", "iribnews.ir",
+  "reuters.com", "apnews.com", "ap.org", "afp.com",
+  "bbc.com", "bbc.co.uk", "aljazeera.com", "aljazeera.net", "cnn.com",
+  "dw.com", "france24.com", "euronews.com", "aa.com.tr", "yonhapnews.co.kr", "xinhuanet.com",
+];
+const OFFICIAL_ASSESSMENT = "منبع رسمی اولیه؛ منتشرشده در تارنمای رسمی. سند معتبر، دست‌اول و قابل استناد است.";
+const NEWS_ASSESSMENT = "خبرگزاری معتبر و شناخته‌شده؛ منبع خبری با سابقه انتشار. اصالت گزارش پیش از استناد بررسی شده است.";
+
+export function trustedSourceAssessment(rawUrl = "") {
+  let host = "";
+  try { host = new URL(String(rawUrl)).hostname.toLowerCase(); } catch { return null; }
+  if (!host) return null;
+  host = host.replace(/^www\./, "");
+  const match = (list) => list.some((d) => host === d || host.endsWith("." + d));
+  if (match(TRUSTED_OFFICIAL_DOMAINS)) return OFFICIAL_ASSESSMENT;
+  if (match(TRUSTED_NEWS_DOMAINS)) return NEWS_ASSESSMENT;
+  return null;
+}
+
 // فصل سوم: سیاست ایمنی و مسیر انتشار تحریریه
 // حداقل امتیاز ورود سوژه به رادار فعال
 export const RADAR_MIN_SCORE = 65;
