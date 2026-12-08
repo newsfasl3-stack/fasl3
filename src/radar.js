@@ -354,7 +354,7 @@ export async function radarFetch(request,env){
  if(!canRead(actor))return json({error:"اجازه دسترسی ندارید."},403);
  const url=new URL(request.url),path=url.pathname,method=request.method;
  const queueCommentsMatch=path.match(/^\/api\/editorial-review\/([^/]+)\/comments$/);
- const articleCommentsMatch=path.match(/^\/api\/articles\/([^/]+)\/editorial-comments$/);
+ const articleCommentsMatch=path.match(/^\/api\/radar\/editorial-review\/article\/([^/]+)\/comments$/);
  if((queueCommentsMatch||articleCommentsMatch)&&(method==="GET"||method==="POST")){
   const key=decodeURIComponent((queueCommentsMatch||articleCommentsMatch)[1]);
   const queue=queueCommentsMatch
