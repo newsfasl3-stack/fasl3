@@ -77,3 +77,19 @@ test("already confirmed news is removed from the waiting-for-user-confirmation l
   assert.match(index, /q\.user_confirmed_by IS NULL/);
   assert.match(panel, /خبرهای آماده را اینجا می‌بینید و تأیید می‌کنید/);
 });
+
+test("direct publish endpoints cannot bypass the confirmation workflow", () => {
+  assert.match(index, /انتشار مستقیم از مسیر ویرایش غیرفعال است/);
+  assert.match(index, /انتشار مستقیم گروهی غیرفعال است/);
+  assert.match(index, /انتشار بدون تأیید نهایی کاربر یا تصمیم مدیر مجاز نیست/);
+  assert.match(panel, /تأیید خبر و ادامه انتشار/);
+  assert.match(panel, /کنترل‌های انتشار را اجرا می‌کند/);
+});
+
+test("manager review cards show a preview and the required publication checklist", () => {
+  assert.match(panel, /function managerGateChecklist/);
+  assert.match(panel, /منابع مستقل HTTPS و ارزیابی اعتبار/);
+  assert.match(panel, /ادعاهای تأییدشده و مستند/);
+  assert.match(panel, /تصویر، منشأ و مجوز انتشار/);
+  assert.match(panel, /نیازمند تصمیم مدیر/);
+});
