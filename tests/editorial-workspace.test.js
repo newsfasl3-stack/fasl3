@@ -41,6 +41,7 @@ test("manager approval invokes the existing guarded auto-publication pipeline", 
   assert.match(radar, /runAutoPublication\(env\)/);
   assert.match(drafts, /manager_approved_by/);
   assert.match(drafts, /risk\.classification === "blocked"/);
+  assert.match(drafts, /classification=.*blocked.*status=.*blocked/);
   assert.match(drafts, /!article\.manager_approved_by && !article\.user_confirmed_by/);
   assert.match(drafts, /autoPublishVerifiedArticles\(env\)/);
 });
