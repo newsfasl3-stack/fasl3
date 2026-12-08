@@ -351,7 +351,7 @@ function finalApprovalView(box){
   toast("نتیجه تأیید گروهی؛ ثبت‌شده: "+fa(ok)+"، ناموفق: "+fa(bad),bad>0);
   outcomes.forEach(function(x){if(!x.ok||x.data.workflow_stage!=="published")resultsBox.appendChild(h("div",{class:"card"},[h("strong",{},["خبر "+x.id]),h("p",{},[x.ok?(x.data.reason||"خبر به کنترل‌های نهایی رفت."):x.reason])]))});
   Object.keys(selected).forEach(function(id){delete selected[id]});bulkPublish.disabled=false;load();
-}},["تأیید خبرهای انتخاب‌شده"]);}
+}},["تأیید خبرهای انتخاب‌شده"]);
  bulkBar.appendChild(bulkPublish);
  function addDetails(card,a){
   api("/api/articles/"+encodeURIComponent(a.id)+"/sources").then(function(d){
@@ -871,7 +871,7 @@ function managerGateChecklist(container,articleId){
   var hosts=new Set(),sourceOK=sources.length>=2;
   sources.forEach(function(s){try{var u=new URL(s.url);if(u.protocol!=="https:")sourceOK=false;else hosts.add(u.hostname.toLowerCase().replace(/^www\./,""))}catch{sourceOK=false}if(!s.reliability_note||/بررسی نشده|تأیید نشده|نامشخص|نامعتبر/i.test(s.reliability_note))sourceOK=false});
   if(hosts.size<2)sourceOK=false;
-  var claimChecks=await Promise.all(claims.map(async function(claim){try{var d=await api("/api/claims/"+encodeURIComponent(claim.id));var ev=(d.evidence||[]).filter(function(x){return x.relation==="supports"}),evHosts=new Set();ev.forEach(function(x){try{var u=new URL(x.evidence_url);if(u.protocol==="https:")evHosts.add(u.hostname.toLowerCase().replace(/^www\./,""))}catch{}});return claim.status==="verified"&&!!claim.assessment&&!!claim.checked_by&&!!claim.checked_at&&evHosts.size>=1}catch{return false}}));
+  var claimChecks=await Promise.all(claims.map(async function(claim){try{var d=await api("/api/claims/"+encodeURIComponent(claim.id));var ev=(d.evidence||[]).filter(function(x){return x.relation==="supports"}),evHosts=new Set();ev.forEach(function(x){try{var u=new URL(x.evidence_url);if(u.protocol==="https:")evHosts.add(u.hostname.toLowerCase().replace(/^www\./,""))}catch{}});return claim.status==="verified"&&!!claim.assessment&&!!claim.checked_by&&!!claim.checked_at&&evHosts.size>=2}catch{return false}}));
   var claimsOK=claims.length>0&&claimChecks.every(Boolean);
   var licenseOK=/cc\s?(?:by|0|\d)|creative commons|public domain|مالکیت عمومی|مجوز کتبی|مجاز به انتشار/i.test(a.image_license||"");
   var imageOK=!!a.image_url&&!!a.image_source_url&&!!a.image_credit&&licenseOK&&/^https:\/\//i.test(a.image_url)&&/^https:\/\//i.test(a.image_source_url);
