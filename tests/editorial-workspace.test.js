@@ -43,3 +43,20 @@ test("manager approval invokes the existing guarded auto-publication pipeline", 
   assert.match(drafts, /article\.article_status !== "approved" && !article\.manager_approved_by/);
   assert.match(drafts, /autoPublishVerifiedArticles\(env\)/);
 });
+
+test("manager approval re-runs HTTPS, source credibility, evidence, image-license, and policy gates", () => {
+  assert.match(drafts, /const host = evidenceHost\\(source\\.url\\)/);
+  assert.match(drafts, /evidenceHost\\(article\\.image_url\\)/);
+  assert.match(drafts, /evidenceHost\\(article\\.image_source_url\\)/);
+  assert.match(drafts, /imageLicenseAllowed/);
+  assert.match(drafts, /پس از تأیید مدیر، کنترل انتشار کامل نشد/);
+  assert.match(drafts, /پس از ارزیابی دوباره خط‌مشی، انتشار مجاز نیست/);
+});
+
+test("the article list exposes one server-computed workflow stage", () => {
+  assert.match(index, /workflow_stage/);
+  assert.match(index, /q\\.decision_by IS NOT NULL AND q\\.status='awaiting_fact_check'/);
+  assert.match(panel, /function appendWorkflowStepper/);
+  assert.match(panel, /نیازمند اقدام شما/);
+  assert.match(panel, /خبرهای تازه در گردش/);
+});
