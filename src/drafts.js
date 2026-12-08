@@ -413,6 +413,12 @@ async function autoPublishVerifiedArticles(env) {
       published++;
     } catch (error) {
       errors++;
+      try {
+        await env.DB.prepare("UPDATE editorial_review_queue SET reason=?,updated_at=? WHERE id=?")
+          .bind("بررسی خودکار انتشار با خطای فنی متوقف شد؛ هیچ انتشاری انجام نشد. علت: " + line(error.message, 180), stamp(), article.queue_id).run();
+      } catch (logError) {
+        console.error("Auto-publish hold reason could not be saved", article.id, line(logError.message, 160));
+      }
       console.error("Auto-publish gate failed", article.id, line(error.message, 220));
     }
   }
