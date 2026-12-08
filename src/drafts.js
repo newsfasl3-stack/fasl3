@@ -111,9 +111,10 @@ async function persist(env, item, draft, model) {
     existing = await env.DB.prepare("SELECT id,url FROM sources WHERE url=? LIMIT 1").bind(item.item_url).first();
   }
   const sourceId = existing ? existing.id : uid();
+  const importanceScore = Number.isFinite(Number(item.ai_score)) ? Math.max(0, Math.min(100, Math.round(Number(item.ai_score)))) : null;
   const statements = [
-    env.DB.prepare("INSERT INTO articles (id,desk_id,story_idea_id,author_id,editor_id,title,slug,lead,body,status,seo_title,meta_description) VALUES (?,?,?,NULL,NULL,?,?,?,?,'draft',?,?)")
-      .bind(articleId, item.desk_id || null, item.story_idea_id, draft.title, slug, draft.lead, BANNER + "\n\n" + draft.body, draft.seo_title, draft.meta_description)
+    env.DB.prepare("INSERT INTO articles (id,desk_id,story_idea_id,author_id,editor_id,title,slug,lead,body,status,seo_title,meta_description,importance_score) VALUES (?,?,?,NULL,NULL,?,?,?,?,'draft',?,?,?)")
+      .bind(articleId, item.desk_id || null, item.story_idea_id, draft.title, slug, draft.lead, BANNER + "\n\n" + draft.body, draft.seo_title, draft.meta_description, importanceScore)
   ];
   if (!existing) {
     statements.push(
@@ -434,7 +435,7 @@ export async function runDrafts(env, options = {}) {
     "FROM articles a JOIN radar_items i ON i.story_idea_id=a.story_idea_id WHERE a.status='published' AND a.published_at>=?"
   ).bind(tehranDayStart).first();
   const rows = await env.DB.prepare(
-    "SELECT i.id AS item_id,i.title,i.summary,i.item_url,i.published_at,i.story_idea_id,i.ai_geography,s.title AS source_title,si.desk_id,d.title AS desk_title,q.status AS review_status " +
+    "SELECT i.id AS item_id,i.title,i.summary,i.item_url,i.published_at,i.story_idea_id,i.ai_geography,i.ai_score,s.title AS source_title,si.desk_id,d.title AS desk_title,q.status AS review_status " +
     "FROM radar_items i JOIN radar_sources s ON s.id=i.source_id JOIN story_ideas si ON si.id=i.story_idea_id LEFT JOIN desks d ON d.id=si.desk_id AND d.is_active=1 LEFT JOIN editorial_review_queue q ON q.radar_item_id=i.id " +
     "WHERE i.status='promoted' AND s.is_active=1 AND d.id IS NOT NULL AND i.story_idea_id IS NOT NULL AND (? IS NULL OR i.id=?) AND NOT EXISTS (SELECT 1 FROM articles a WHERE a.story_idea_id=i.story_idea_id) " +
     "ORDER BY CASE WHEN i.id=? THEN 0 ELSE 1 END,i.ai_score DESC,i.discovered_at DESC LIMIT 12"
