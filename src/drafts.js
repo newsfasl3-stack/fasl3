@@ -348,8 +348,23 @@ async function autoPublishVerifiedArticles(env) {
   for (const article of candidates.results || []) {
     try {
       const risk = classifyEditorialRisk({ title: article.title, lead: article.lead, body: article.body, deskTitle: article.desk_title });
-      if (risk.classification === "blocked" || (risk.classification === "manager_review" && !article.manager_approved_by) || (risk.classification !== "standard" && risk.classification !== "manager_review")) { held++; continue; }
-      if (article.article_status !== "approved" && !article.manager_approved_by) { held++; continue; }
+      if (risk.classification === "blocked" || (risk.classification === "manager_review" && !article.manager_approved_by) || (risk.classification !== "standard" && risk.classification !== "manager_review")) {
+        held++;
+        await env.DB.prepare("UPDATE editorial_review_queue SET reason=?,updated_at=? WHERE id=?")
+          .bind("پس از ارزیابی دوباره خط‌مشی، انتشار مجاز نیست: " + (risk.reason || "موضوع در گروه ممنوع یا نیازمند بررسی مدیر قرار دارد."), stamp(), article.queue_id).run();
+        continue;
+      }
+      if (article.article_status !== "approved" && !article.manager_approved_by) {
+        held++;
+        await env.DB.prepare("UPDATE editorial_review_queue SET reason=?,updated_at=? WHERE id=?")
+          .bind("تأیید مدیر ثبت شده، اما تأیید تحریریه برای ادامه انتشار کامل نیست.", stamp(), article.queue_id).run();
+        continue;
+      }
+      const hold = async (reason) => {
+        held++;
+        await env.DB.prepare("UPDATE editorial_review_queue SET reason=?,updated_at=? WHERE id=?")
+          .bind("پس از تأیید مدیر، کنترل انتشار کامل نشد: " + reason, stamp(), article.queue_id).run();
+      };
       const sources = await env.DB.prepare(
         "SELECT s.source_type,s.url,s.reliability_note FROM article_sources x JOIN sources s ON s.id=x.source_id WHERE x.article_id=?"
       ).bind(article.id).all();
@@ -358,11 +373,13 @@ async function autoPublishVerifiedArticles(env) {
       const officialRequired = needsOfficialEvidence(article);
       let sourceQuality = sourceRows.length >= 2 && (!officialRequired || sourceRows.some(x => x.source_type === "official"));
       for (const source of sourceRows) {
-        try { hosts.add(new URL(source.url).hostname.toLowerCase().replace(/^www\./, "")); } catch { sourceQuality = false; }
+        const host = evidenceHost(source.url);
+        if (host) hosts.add(host); else sourceQuality = false;
         const reliability = line(source.reliability_note, 300);
         if (!["official","media"].includes(source.source_type) || !reliability || /بررسی نشده|تأیید نشده|نامشخص|نامعتبر/.test(reliability)) sourceQuality = false;
       }
       if (hosts.size < 2) sourceQuality = false;
+      if (!sourceQuality) { await hold("دو منبع مستقل با نشانی HTTPS و ارزیابی اعتبار معتبر، و در موضوعات لازم منبع رسمی، احراز نشد."); continue; }
       const claims = await env.DB.prepare("SELECT id,status FROM article_claims WHERE article_id=?").bind(article.id).all();
       const claimRows = claims.results || [];
       let evidenceQuality = claimRows.length > 0;
@@ -371,10 +388,11 @@ async function autoPublishVerifiedArticles(env) {
         const evidenceHosts = new Set((evidence.results || []).filter(x => x.relation === "supports").map(x => evidenceHost(x.evidence_url)).filter(Boolean));
         if (evidenceHosts.size < 2) evidenceQuality = false;
       }
-      if (!sourceQuality || !evidenceQuality || !claimRows.length || claimRows.some(x => x.status !== "verified")) { held++; continue; }
-      if (!article.title || article.title.length < 10 || !article.lead || article.lead.length < 40 || !article.body || countEditorialWords(article.body) < 250) { held++; continue; }
-      if (/آنچه هنوز تأیید نشده|پیشنهاد پیگیری برای خبرنگار|نیازمند راستی.?آزمایی/i.test(article.body)) { held++; continue; }
-      if (!article.image_url || !article.image_credit || !article.image_license || !article.image_source_url || !/cc|creative commons|public domain|مالکیت عمومی|مجوز کتبی|مجاز/i.test(article.image_license)) { held++; continue; }
+      if (!evidenceQuality || !claimRows.length || claimRows.some(x => x.status !== "verified")) { await hold("همه ادعاها باید راستی‌آزمایی شده و برای هر ادعا دست‌کم دو مستند پشتیبان HTTPS از میزبان‌های مستقل ثبت شده باشد."); continue; }
+      if (!article.title || article.title.length < 10 || !article.lead || article.lead.length < 40 || !article.body || countEditorialWords(article.body) < 250) { await hold("عنوان، لید یا متن کامل خبر شرایط حداقلی انتشار را ندارد."); continue; }
+      if (/آنچه هنوز تأیید نشده|پیشنهاد پیگیری برای خبرنگار|نیازمند راستی.?آزمایی/i.test(article.body)) { await hold("متن هنوز شامل عبارت‌های نشان‌دهنده ادعای تأییدنشده یا یادداشت داخلی تحریریه است."); continue; }
+      const imageLicenseAllowed = /cc\s?(?:by|0|\d)|creative commons|public domain|مالکیت عمومی|مجوز کتبی|مجاز به انتشار/i.test(article.image_license || "");
+      if (!article.image_url || !evidenceHost(article.image_url) || !article.image_credit || !article.image_license || !imageLicenseAllowed || !evidenceHost(article.image_source_url)) { await hold("تصویر باید نشانی HTTPS معتبر، منشأ HTTPS، اعتباردهی و مجوز انتشار قابل احراز داشته باشد."); continue; }
       const cleanBody = article.body.startsWith(BANNER) ? article.body.slice(BANNER.length).replace(/^\s+/, "") : article.body;
       const now = stamp();
       const update = await env.DB.prepare(
