@@ -848,6 +848,29 @@ function accountView(box){
  box.appendChild(f);
 }
 
+function managerGateChecklist(container,articleId){
+ var panel=h("div",{class:"card"}),title=h("strong",{},["پیش‌نمایش خبر و کنترل‌های انتشار"]),preview=h("div",{}),checks=h("div",{class:"card"}),loading=h("p",{class:"mut"},["در حال بررسی منابع، ادعاها و مجوز تصویر…"]);
+ panel.appendChild(title);panel.appendChild(preview);panel.appendChild(loading);panel.appendChild(checks);container.appendChild(panel);
+ Promise.all([api("/api/articles/"+encodeURIComponent(articleId)),api("/api/articles/"+encodeURIComponent(articleId)+"/sources"),api("/api/articles/"+encodeURIComponent(articleId)+"/claims")]).then(async function(result){
+  var a=result[0].article||{},sources=result[1].sources||[],claims=result[2].claims||[];
+  preview.textContent="";
+  preview.appendChild(h("strong",{},[a.title||"عنوان خبر"]));
+  preview.appendChild(h("p",{},[a.lead||"لید خبر ثبت نشده است."]));
+  if(a.image_url)preview.appendChild(h("img",{src:a.image_url,alt:a.image_alt||a.title||"",loading:"lazy",style:"display:block;max-width:100%;max-height:220px;object-fit:contain;border-radius:10px;margin:8px 0"}));
+  preview.appendChild(h("p",{class:"meta"},["دپارتمان: "+(a.desk_title||"نامشخص")+" · اعتبار تصویر: "+(a.image_credit||"ثبت نشده")+" · مجوز: "+(a.image_license||"ثبت نشده")]));
+  var hosts=new Set(),sourceOK=sources.length>=2;
+  sources.forEach(function(s){try{var u=new URL(s.url);if(u.protocol!=="https:")sourceOK=false;else hosts.add(u.hostname.toLowerCase().replace(/^www\\./,""))}catch{sourceOK=false}if(!s.reliability_note||/بررسی نشده|تأیید نشده|نامشخص|نامعتبر/i.test(s.reliability_note))sourceOK=false});
+  if(hosts.size<2)sourceOK=false;
+  var claimChecks=await Promise.all(claims.map(async function(claim){try{var d=await api("/api/claims/"+encodeURIComponent(claim.id));var ev=(d.evidence||[]).filter(function(x){return x.relation==="supports"}),evHosts=new Set();ev.forEach(function(x){try{var u=new URL(x.evidence_url);if(u.protocol==="https:")evHosts.add(u.hostname.toLowerCase().replace(/^www\\./,""))}catch{}});return claim.status==="verified"&&!!claim.assessment&&!!claim.checked_by&&!!claim.checked_at&&evHosts.size>=1}catch{return false}}));
+  var claimsOK=claims.length>0&&claimChecks.every(Boolean);
+  var licenseOK=/cc\\s?(?:by|0|\\d)|creative commons|public domain|مالکیت عمومی|مجوز کتبی|مجاز به انتشار/i.test(a.image_license||"");
+  var imageOK=!!a.image_url&&!!a.image_source_url&&!!a.image_credit&&licenseOK&&/^https:\\/\\//i.test(a.image_url)&&/^https:\\/\\//i.test(a.image_source_url);
+  var rows=[["منابع مستقل HTTPS و ارزیابی اعتبار",sourceOK],["ادعاهای تأییدشده و مستند",claimsOK],["تصویر، منشأ و مجوز انتشار",imageOK],["خط‌مشی محتوایی","manager"]];
+  loading.remove();checks.textContent="";
+  rows.forEach(function(item){var passed=item[1]===true,label=item[1]==="manager"?"نیازمند تصمیم مدیر":passed?"کنترل اولیه تکمیل است":"تکمیل نشده";checks.appendChild(h("div",{class:"row",style:"justify-content:space-between;border-bottom:1px solid var(--line);padding:7px 0"},[h("span",{},[item[0]]),h("span",{class:"tag"},[label])]))});
+  checks.appendChild(h("p",{class:"mut"},["تأیید مدیر جایگزین کنترل نهایی سمت سرور نیست؛ تمام شروط هنگام اقدام انتشار دوباره بررسی می‌شوند."]));
+ }).catch(function(e){loading.textContent="دریافت فهرست کنترل‌ها ناموفق بود: "+(e.message||"خطا")});
+}
 function editorialReviewView(box){
  var list=h("div",{}),refresh=h("button",{class:"btn ghost",type:"button"},["به‌روزرسانی"]);
  function load(){
@@ -866,7 +889,7 @@ function editorialReviewView(box){
      x.item_url?h("a",{href:x.item_url,target:"_blank",rel:"noopener"},["مشاهده منبع اصلی"]):null,
      x.article_id?h("p",{class:"meta"},["وضعیت مطلب: "+(x.article_status||"ثبت نشده")]):null
     ]);
-    if(x.article_id)appendWorkflowStepper(card,{workflow_stage:"manager_review",editorial_reason:x.reason});
+    if(x.article_id){appendWorkflowStepper(card,{workflow_stage:"manager_review",editorial_reason:x.reason});managerGateChecklist(card,x.article_id);}
     card.appendChild(editorialCommentsView(x.article_id||null,x.id));
     if(x.article_id){
      var fullArticle=h("div",{});
