@@ -32,6 +32,8 @@ test("manager and article participants can exchange persistent editorial comment
 test("manual news enters the same editorial queue", () => {
   assert.match(index, /INSERT INTO editorial_review_queue \(id,article_id,classification,status,reason\)/);
   assert.match(index, /q\.status editorial_status/);
+  assert.match(index, /editorial_comment_count/);
+  assert.match(panel, /Number\(a\.editorial_comment_count\)>0/);
 });
 
 test("manager approval invokes the existing guarded auto-publication pipeline", () => {
