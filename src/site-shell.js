@@ -118,9 +118,9 @@ export async function refreshPublicSite(response, request, env) {
   if (!contentType.includes("text/html")) return response;
   const url = new URL(request.url);
   let html = await response.text();
-  html = html.replace(/<header class="masthead">[\\s\\S]*?<\\/header>/i, headerMarkup);
-  html = html.replace(/<div class="breaking">[\\s\\S]*?<\\/div>\\s*/i, "");
-  html = html.replace("</style>", style + "\\n</style>");
+  html = html.replace(/<header class="masthead">[\s\S]*?<\/header>/i, headerMarkup);
+  html = html.replace(/<div class="breaking">[\s\S]*?<\\/div>\\s*/i, "");
+  html = html.replace("</style>", style + "\n</style>");
   if (url.pathname === "/" && !url.searchParams.has("q")) {
     try {
       const section = departmentSection(await latestByDepartment(env));
