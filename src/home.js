@@ -111,24 +111,24 @@ footer{margin-top:20px;background:#102f45;color:#d5e0e9;padding:30px 0 18px;font
 .masthead .masthead-note{display:block;max-width:none;text-align:center;color:#c5d3df;font-size:12px}
 .masthead .brandmark{position:absolute;left:50%;bottom:0;transform:translate(-50%,50%);width:58px;height:58px;border:3px solid var(--gold);background:#173f56;color:#f1d59c;border-radius:50%;display:grid;place-items:center;font-size:26px;font-weight:900;box-shadow:0 0 0 5px var(--deep),0 5px 16px rgba(0,0,0,.18);z-index:5}
 .masthead img.brandmark{object-fit:contain;background:transparent;padding:5px;box-sizing:border-box}
-.masthead-side{position:absolute;top:50%;transform:translateY(-50%);width:58px;display:flex;flex-direction:column;align-items:center;gap:5px;color:#e4cfaa}
-.masthead-side small{font-size:10px;color:#c5d3df}
-.masthead-flag{right:7%;gap:3px}
-.flag-stripe{display:block;width:34px;height:7px;background:#fff}
-.flag-stripe:first-child{background:#269b62;border-radius:3px 3px 0 0}
-.flag-stripe:last-of-type{background:#d64b4b;border-radius:0 0 3px 3px}
-.masthead-justice{left:7%}
-.masthead-justice>span{font-size:36px;line-height:1.1;color:#e5c78e}
-.masthead-justice img{width:30px;height:auto;display:block}
+
+
+
+
+
+
+
+
+
 .navbar{position:relative;z-index:2;background:#173f56}
 .nav-inner{min-height:78px;padding-top:30px;justify-content:center}
 .nav a{font-size:13px;padding:10px 17px}
 .site-search{margin-right:auto}
-@media(max-width:850px){.masthead-inner{min-height:155px;padding:18px 0 39px}.masthead-center{padding:0 55px}.masthead .brandname{font-size:31px}.masthead-flag{right:2%}.masthead-justice{left:2%}}
-@media(max-width:600px){.masthead-inner{min-height:144px;padding:17px 0 37px}.masthead-center{padding:0 42px}.masthead-overline{font-size:9px;line-height:1.7}.masthead .brandname{font-size:27px}.masthead .brandwordmark{width:190px}.masthead .brandname small{font-size:11px}.masthead .masthead-note{font-size:10px;line-height:1.7}.masthead-side{width:34px}.masthead-flag{right:0}.masthead-justice{left:0}.masthead-justice>span{font-size:27px}.masthead-justice img{width:24px}.flag-stripe{width:25px;height:5px}.masthead .brandmark{width:48px;height:48px;font-size:22px}.nav-inner{justify-content:flex-start;min-height:68px;padding-top:26px}.nav a{font-size:11px;padding:9px 10px}.site-search input{width:105px}}
+@media(max-width:850px){.masthead-inner{min-height:155px;padding:18px 0 39px}.masthead-center{padding:0 55px}.masthead .brandname{font-size:31px}}
+@media(max-width:600px){.masthead-inner{min-height:144px;padding:17px 0 37px}.masthead-center{padding:0 42px}.masthead-overline{font-size:9px;line-height:1.7}.masthead .brandname{font-size:27px}.masthead .brandwordmark{width:190px}.masthead .brandname small{font-size:11px}.masthead .masthead-note{font-size:10px;line-height:1.7}.masthead .brandmark{width:48px;height:48px;font-size:22px}.nav-inner{justify-content:flex-start;min-height:68px;padding-top:26px}.nav a{font-size:11px;padding:9px 10px}.site-search input{width:105px}}
 
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
-</style>
+.masthead-side,.masthead-flag,.masthead-justice,.flag-stripe,.iran-flag,.union-flag{display:none!important}\n</style>
 ${ld}
 </head>
 <body>
