@@ -7,6 +7,7 @@ const radar = readFileSync(new URL("../src/radar.js", import.meta.url), "utf8");
 const index = readFileSync(new URL("../src/index.js", import.meta.url), "utf8");
 const migration = readFileSync(new URL("../migrations/0036_editorial_review_comments.sql", import.meta.url), "utf8");
 const drafts = readFileSync(new URL("../src/drafts.js", import.meta.url), "utf8");
+const confirmationMigration = readFileSync(new URL("../migrations/0037_editorial_user_confirmation.sql", import.meta.url), "utf8");
 
 test("all editorial production stages are composed in one workspace", () => {
   assert.match(panel, /function publicationWorkspaceView\(box\)/);
@@ -59,4 +60,20 @@ test("the article list exposes one server-computed workflow stage", () => {
   assert.match(panel, /function appendWorkflowStepper/);
   assert.match(panel, /نیازمند اقدام شما/);
   assert.match(panel, /خبرهای تازه در گردش/);
+});
+
+test("standard news requires the submitter's final confirmation before auto-publication", () => {
+  assert.match(index, /articleConfirmId/);
+  assert.match(index, /article_user_confirmed/);
+  assert.match(index, /user_confirmed_by/);
+  assert.match(drafts, /!article\.manager_approved_by && !article\.user_confirmed_by/);
+  assert.match(confirmationMigration, /ADD COLUMN user_confirmed_by TEXT/);
+  assert.match(confirmationMigration, /ADD COLUMN user_confirmed_at TEXT/);
+  assert.match(panel, /تأیید خبر و ادامه انتشار/);
+  assert.match(panel, /Promise\.all\(ids\.map/);
+});
+
+test("already confirmed news is removed from the waiting-for-user-confirmation list", () => {
+  assert.match(index, /q\.user_confirmed_by IS NULL/);
+  assert.match(panel, /خبرهای آماده را اینجا می‌بینید و تأیید می‌کنید/);
 });
