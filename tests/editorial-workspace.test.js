@@ -23,7 +23,7 @@ test("legacy production tabs redirect to the unified workspace", () => {
 
 test("manager and article participants can exchange persistent editorial comments", () => {
   assert.match(radar, /editorial_review_comments/);
-  assert.match(radar, /editorial-review\/article/);
+  assert.match(radar, /articleCommentsMatch=path\\.match/);
   assert.match(radar, /editorial-review\/\(\[\^\/\]\+\)\/comments/);
   assert.match(migration, /CREATE TABLE IF NOT EXISTS editorial_review_comments/);
   assert.match(migration, /idx_editorial_review_comments_queue_created/);
