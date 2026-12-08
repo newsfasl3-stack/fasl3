@@ -55,7 +55,7 @@ test("manager approval re-runs HTTPS, source credibility, evidence, image-licens
 
 test("the article list exposes one server-computed workflow stage", () => {
   assert.match(index, /workflow_stage/);
-  assert.match(index, /q\\.decision_by IS NOT NULL AND q\\.status='awaiting_fact_check'/);
+  assert.ok(index.includes("q.decision_by IS NOT NULL AND q.status='awaiting_fact_check'"));
   assert.match(panel, /function appendWorkflowStepper/);
   assert.match(panel, /نیازمند اقدام شما/);
   assert.match(panel, /خبرهای تازه در گردش/);
