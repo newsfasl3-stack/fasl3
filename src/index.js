@@ -611,7 +611,7 @@ async function api(req, env) {
     const globalArticleEditor = hasRole(actor,["admin","media_manager","chief_editor","desk_editor","seo_editor","fact_checker"]);
     const departmentDeskIds = actor.departmentDeskIds || [];
     const canSeeAll = globalArticleEditor;
-    let sql = "SELECT a.id,a.title,a.slug,a.lead,a.body,a.status,a.seo_title,a.meta_description,a.image_url,a.image_alt,a.image_credit,a.image_license,a.image_source_url,a.desk_id,a.author_id,a.editor_id,a.published_at,a.created_at,a.updated_at,d.title desk_title,u.display_name author_name FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 LEFT JOIN users u ON u.id=a.author_id";
+    let sql = "SELECT a.id,a.title,a.slug,a.lead,a.body,a.status,a.seo_title,a.meta_description,a.image_url,a.image_alt,a.image_credit,a.image_license,a.image_source_url,a.desk_id,a.author_id,a.editor_id,a.published_at,a.created_at,a.updated_at,d.title desk_title,u.display_name author_name,q.status editorial_status,q.reason editorial_reason,q.decision_note manager_decision_note FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 LEFT JOIN users u ON u.id=a.author_id LEFT JOIN editorial_review_queue q ON q.id=(SELECT q2.id FROM editorial_review_queue q2 WHERE q2.article_id=a.id ORDER BY q2.updated_at DESC LIMIT 1)";
     const where=[], values=[];
     if (status === "workflow") { where.push("a.status NOT IN ('published','corrected','archived')"); } else if (status) { where.push("a.status=?"); values.push(status); }
     if (!canSeeAll && departmentDeskIds.length) { where.push("a.desk_id IN (" + departmentDeskIds.map(() => "?").join(",") + ")"); values.push(...departmentDeskIds); }
@@ -631,10 +631,15 @@ async function api(req, env) {
     if (departmentEditor && (!deskId || !departmentDeskIds.includes(deskId))) return json({error:"هر دپارتمان فقط می‌تواند مطلب را در میز خبری اختصاصی خود ثبت کند."},403);
     if (deskId && !(await env.DB.prepare("SELECT id FROM desks WHERE id=? AND is_active=1 AND code IN ('rights','society','education-public','economy','multimedia','world')").bind(deskId).first())) return json({error:"فقط یکی از شش دپارتمان خبری فصل سوم قابل انتخاب است."},400);
     const id=uid();
-    await env.DB.prepare("INSERT INTO articles (id,desk_id,author_id,title,slug,lead,body,seo_title,meta_description,status) VALUES (?,?,?,?,?,?,?,?,?,'draft')").bind(id,deskId || null,actor.id,title,slug,lead || null,body,seoTitle || null,metaDescription || null).run();
-    await env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,1,?,?,?)").bind(uid(),id,JSON.stringify({title,slug,lead,body,seo_title:seoTitle || null,meta_description:metaDescription || null,status:"draft"}),actor.id,"نسخه نخست").run();
+    await env.DB.prepare("INSERT INTO articles (id,desk_id,author_id,title,slug,lead,body,seo_title,meta_description,status) VALUES (?,?,?,?,?,?,?,?,?,'fact_check')").bind(id,deskId || null,actor.id,title,slug,lead || null,body,seoTitle || null,metaDescription || null).run();
+    await env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,1,?,?,?)").bind(uid(),id,JSON.stringify({title,slug,lead,body,seo_title:seoTitle || null,meta_description:metaDescription || null,status:"fact_check"}),actor.id,"نسخه نخست").run();
     await audit(env.DB,actor.id,"article_created","article",id,{slug});
-    return json({ok:true,article:{id,title,slug,lead,body,seo_title:seoTitle || null,meta_description:metaDescription || null,status:"draft"}},201);
+    const riskDesk=deskId?await env.DB.prepare("SELECT title FROM desks WHERE id=?").bind(deskId).first():null;
+    const risk=classifyEditorialRisk({title,lead,body,deskTitle:riskDesk?.title||""});
+    const queueStatus=risk.classification==="blocked"?"blocked":risk.classification==="manager_review"?"manager_review":"awaiting_fact_check";
+    await env.DB.prepare("INSERT INTO editorial_review_queue (id,article_id,classification,status,reason) VALUES (?,?,?,?,?)")
+      .bind(uid(),id,risk.classification,queueStatus,risk.reason||"خبر دستی ثبت شد و در انتظار راستی‌آزمایی است.").run();
+    return json({ok:true,article:{id,title,slug,lead,body,seo_title:seoTitle || null,meta_description:metaDescription || null,status:"fact_check",editorial_status:queueStatus}},201);
   }
   const imageUploadMatch = path.match(/^\/api\/articles\/([^/]+)\/image$/);
   if (imageUploadMatch && method === "POST") {
