@@ -117,9 +117,14 @@ export async function refreshPublicSite(response, request, env) {
   const contentType = response.headers.get("content-type") || "";
   if (!contentType.includes("text/html")) return response;
   const url = new URL(request.url);
+  if (url.pathname !== "/" && !url.pathname.startsWith("/news/") && !url.pathname.startsWith("/desk/")) return response;
   let html = await response.text();
   html = html.replace(/<header class="masthead">[\s\S]*?<\/header>/i, headerMarkup);
-  html = html.replace(/<div class="breaking">[\s\S]*?<\/div>\s*/i, "");
+  const tickerStart = html.indexOf('<div class="breaking">');
+  if (tickerStart >= 0) {
+    const tickerEnd = html.indexOf("</div></div>", tickerStart);
+    if (tickerEnd >= 0) html = html.slice(0, tickerStart) + html.slice(tickerEnd + 12);
+  }
   html = html.replace("</style>", style + "\n</style>");
   if (url.pathname === "/" && !url.searchParams.has("q")) {
     try {
