@@ -1090,7 +1090,7 @@ function appView(){
   var departmentGroup=h("details",{class:"nav-group department-nav-group",open:!!S.activeDeskId});
   departmentGroup.appendChild(h("summary",{},["دپارتمان‌های خبری"]));
   var departmentLinks=h("div",{class:"nav-group-items"});
-  S.desks.filter(function(d){return d.is_active}).forEach(function(d){
+  S.desks.filter(function(d){return d.is_active&&(has(["admin","media_manager","chief_editor","desk_editor"])||(S.user.departmentDeskIds||[]).includes(d.id))}).forEach(function(d){
    departmentLinks.appendChild(h("button",{type:"button",class:S.activeDeskId===d.id?"on":"",onclick:function(){S.activeDeskId=d.id;S.pendingSectionScroll="ws-articles";setTab("publication")}},[d.title]));
   });
   departmentGroup.appendChild(departmentLinks);
