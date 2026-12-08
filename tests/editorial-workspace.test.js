@@ -52,7 +52,7 @@ test("manager approval re-runs HTTPS, source credibility, evidence, image-licens
   assert.ok(drafts.includes("evidenceHost(article.image_source_url)"));
   assert.match(drafts, /imageLicenseAllowed/);
   assert.match(drafts, /پس از تأیید مدیر، کنترل انتشار کامل نشد/);
-  assert.match(drafts, /پس از ارزیابی دوباره خط‌مشی، انتشار مجاز نیست/);
+  assert.match(drafts, /پس از ارزیابی دوباره خط‌مشی، انتشار هنوز مجاز نیست/);
 });
 
 test("the article list exposes one server-computed workflow stage", () => {
