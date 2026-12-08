@@ -417,6 +417,7 @@ function finalApprovalView(box){
      h("div",{class:"row"},[h("strong",{},[a.title]),h("span",{class:"tag"},["آماده تأیید نهایی"])]),
      h("div",{class:"meta"},[a.desk_title||"بدون دپارتمان",a.author_name||"نامشخص","ثبت: "+fdate(a.updated_at||a.created_at)]),
      h("strong",{},["لید خبر"]),h("p",{},[a.lead||"لید ثبت نشده است."]),
+     a.image_url?h("img",{src:a.image_url,alt:a.image_alt||a.title||"",loading:"lazy",style:"display:block;max-width:100%;max-height:240px;object-fit:contain;border-radius:10px;margin:8px 0"}):h("p",{class:"mut"},["تصویر خبر هنوز ثبت نشده است."]),
      h("strong",{},["متن کامل"]),
      h("div",{style:"white-space:pre-wrap;max-height:360px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:12px;background:var(--surface2)"},[a.body||"متن مطلب خالی است."]),
      h("div",{class:"row"},[
