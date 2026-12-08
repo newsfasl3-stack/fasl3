@@ -569,8 +569,13 @@ function dashboardView(box){
    steps.forEach(function(s){
     var btn=h("button",{type:"button",class:"publication-step",onclick:function(){
      if(s[2]==="ws-finalapproval"&&!has(["admin","chief_editor"])){toast("مرحله تأیید نهایی در اختیار سردبیر کل و مدیر سامانه است.",true);return}
-     var target=document.getElementById(s[2]);
-     if(target)target.scrollIntoView({behavior:"smooth",block:"start"});
+     if(S.tab==="publication"){
+      var target=document.getElementById(s[2]);
+      if(target)target.scrollIntoView({behavior:"smooth",block:"start"});
+     }else{
+      S.pendingSectionScroll=s[2];
+      setTab("publication");
+     }
     }},[
      h("span",{class:"publication-step-number"},[s[0]]),
      h("strong",{},[s[1]])
@@ -935,6 +940,11 @@ function publicationWorkspaceView(box){
  section("ws-factcheck","۳. راستی‌آزمایی","وضعیت ادعاها و مستندات هر خبر را پیگیری کنید.",factCheckView,true);
  if(has(["admin","chief_editor"]))section("ws-finalapproval","۴. خبرهای آماده تصمیم نهایی","خبرهای تکمیل‌شده برای تأیید نهایی در همین میز نمایش داده می‌شوند.",finalApprovalView,true);
  if(has(["admin","media_manager","chief_editor"]))section("ws-editorialreview","۵. کارتابل مدیر و گفت‌وگوی پیگیری","موضوعات ارجاع‌شده، علت ارجاع، متن خبر و پیام‌های تحریریه در این بخش قرار دارند.",editorialReviewView,true);
+ if(S.pendingSectionScroll){
+  var pendingSection=S.pendingSectionScroll;S.pendingSectionScroll=null;
+  var pendingTarget=document.getElementById(pendingSection);
+  if(pendingTarget)pendingTarget.scrollIntoView({behavior:"smooth",block:"start"});
+ }
 }
 function appView(){
  var deptUser=(S.user.departmentDeskIds||[]).length>0&&!has(["admin","media_manager","chief_editor","desk_editor"]);
