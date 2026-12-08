@@ -338,7 +338,7 @@ export async function runAutoPublication(env) { return autoPublishVerifiedArticl
 
 async function autoPublishVerifiedArticles(env) {
   const candidates = await env.DB.prepare(
-    "SELECT a.id,a.desk_id,a.title,a.slug,a.lead,a.body,a.image_url,a.image_credit,a.image_license,a.image_source_url,q.id AS queue_id,d.title AS desk_title " +
+    "SELECT a.id,a.desk_id,a.title,a.slug,a.lead,a.body,a.image_url,a.image_credit,a.image_license,a.image_source_url,q.id AS queue_id,q.decision_by AS manager_approved_by,d.title AS desk_title " +
     "FROM articles a JOIN editorial_review_queue q ON q.article_id=a.id JOIN desks d ON d.id=a.desk_id AND d.is_active=1 AND d.code IN ('rights','society','education-public','economy','multimedia','world') " +
     "WHERE a.status IN ('draft','fact_check','editing','seo_review','approved') " +
     "AND q.classification='standard' AND q.status='awaiting_fact_check' " +
@@ -348,7 +348,7 @@ async function autoPublishVerifiedArticles(env) {
   for (const article of candidates.results || []) {
     try {
       const risk = classifyEditorialRisk({ title: article.title, lead: article.lead, body: article.body, deskTitle: article.desk_title });
-      if (risk.classification !== "standard") { held++; continue; }
+      if (risk.classification === "blocked" || (risk.classification === "manager_review" && !article.manager_approved_by) || (risk.classification !== "standard" && risk.classification !== "manager_review")) { held++; continue; }
       const sources = await env.DB.prepare(
         "SELECT s.source_type,s.url,s.reliability_note FROM article_sources x JOIN sources s ON s.id=x.source_id WHERE x.article_id=?"
       ).bind(article.id).all();
