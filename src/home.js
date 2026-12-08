@@ -106,7 +106,7 @@ footer{margin-top:20px;background:#102f45;color:#d5e0e9;padding:30px 0 18px;font
 .masthead-overline{font-size:11px;color:#d9c18f;line-height:1.9}
 .masthead .brand{justify-content:center;min-width:0}
 .masthead .brandname{font-size:36px;letter-spacing:0}
-.masthead .brandwordmark{width:220px;max-width:100%;height:auto;display:block}
+.masthead .brand-text{justify-content:center}.masthead .brandname{font-size:38px;color:#fff;font-weight:900;letter-spacing:0}
 .masthead .brandname small{font-size:13px;color:#e4d4b2;margin-top:3px}
 .masthead .masthead-note{display:block;max-width:none;text-align:center;color:#c5d3df;font-size:12px}
 .masthead .brandmark{position:absolute;left:50%;bottom:0;transform:translate(-50%,50%);width:58px;height:58px;border:3px solid var(--gold);background:#173f56;color:#f1d59c;border-radius:50%;display:grid;place-items:center;font-size:26px;font-weight:900;box-shadow:0 0 0 5px var(--deep),0 5px 16px rgba(0,0,0,.18);z-index:5}
@@ -125,7 +125,7 @@ footer{margin-top:20px;background:#102f45;color:#d5e0e9;padding:30px 0 18px;font
 .nav a{font-size:13px;padding:10px 17px}
 .site-search{margin-right:auto}
 @media(max-width:850px){.masthead-inner{min-height:155px;padding:18px 0 39px}.masthead-center{padding:0 55px}.masthead .brandname{font-size:31px}}
-@media(max-width:600px){.masthead-inner{min-height:144px;padding:17px 0 37px}.masthead-center{padding:0 42px}.masthead-overline{font-size:9px;line-height:1.7}.masthead .brandname{font-size:27px}.masthead .brandwordmark{width:190px}.masthead .brandname small{font-size:11px}.masthead .masthead-note{font-size:10px;line-height:1.7}.masthead .brandmark{width:48px;height:48px;font-size:22px}.nav-inner{justify-content:flex-start;min-height:68px;padding-top:26px}.nav a{font-size:11px;padding:9px 10px}.site-search input{width:105px}}
+@media(max-width:600px){.masthead-inner{min-height:144px;padding:17px 0 37px}.masthead-center{padding:0 42px}.masthead-overline{font-size:9px;line-height:1.7}.masthead .brandname{font-size:27px}.masthead .brandname{font-size:30px}.masthead .brandname small{font-size:11px}.masthead .masthead-note{font-size:10px;line-height:1.7}.masthead .brandmark{width:48px;height:48px;font-size:22px}.nav-inner{justify-content:flex-start;min-height:68px;padding-top:26px}.nav a{font-size:11px;padding:9px 10px}.site-search input{width:105px}}
 
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
 .masthead-side,.masthead-flag,.masthead-justice,.flag-stripe,.iran-flag,.union-flag{display:none!important}\n</style>
@@ -133,7 +133,7 @@ ${ld}
 </head>
 <body>
 <div class="utility"><div class="wrap"><span>رسانه‌ای برای حقوق ملت و جامعه</span><span>فصل سوم قانون اساسی؛ حقوق ملت <a href="/desk/rights">بیشتر بخوانید</a></span></div></div>
-<header class="masthead"><div class="wrap masthead-inner"><div class="masthead-center"><a class="brand" href="/" aria-label="فصل سوم، صفحه اصلی"><img class="brandwordmark" src="/wordmark-tile-white.png" alt="فصل سوم — پایگاه خبری؛ حقوق ملت" width="220" height="98"></a><div class="masthead-note">روایت حقوق ملت، پیگیری مسائل جامعه</div></div><img class="brandmark" src="/medallion-bronze.png" alt="نشان برنزی فصل سوم — پایگاه خبری" width="58" height="58"></div></header>
+<header class="masthead"><div class="wrap masthead-inner"><div class="masthead-center"><a class="brand brand-text" href="/" aria-label="فصل سوم، صفحه اصلی"><span class="brandname">فصل سوم</span></a><div class="masthead-note">روایت حقوق ملت، پیگیری مسائل جامعه</div></div><img class="brandmark" src="/medallion-bronze.png" alt="نشان برنزی فصل سوم — پایگاه خبری" width="58" height="58"></div></header>
 <nav class="navbar nav" aria-label="دپارتمان‌های خبری"><div class="wrap nav-inner"><a href="/desk/rights">حقوق شهروندی</a><a href="/desk/society">حقوق و جامعه</a><a href="/desk/education-public">آموزش حقوقی</a><a href="/desk/economy">حقوق کسب‌وکار و اقتصاد</a><a href="/desk/multimedia">چندرسانه‌ای</a><a href="/desk/world">بین‌الملل</a><form class="site-search" action="/" method="get" role="search"><input name="q" type="search" placeholder="جست‌وجو در خبرها" aria-label="جست‌وجو در خبرها"><button type="submit">جست‌وجو</button></form></div></nav>
 <div class="breaking"><div class="wrap breaking-inner"><span class="breaking-label">${esc(breaking.label || "آخرین خبرها")}</span><span class="breaking-text">${esc(breaking.text || "حقوق ملت، قانون اساسی، عدالت و مسائل روز جامعه؛ با تکیه بر سند، روایت و راستی‌آزمایی")}</span></div></div>
 ${featuredSlides}
