@@ -41,7 +41,7 @@ test("manager approval invokes the existing guarded auto-publication pipeline", 
   assert.match(radar, /runAutoPublication\(env\)/);
   assert.match(drafts, /manager_approved_by/);
   assert.match(drafts, /risk\.classification === "blocked"/);
-  assert.match(drafts, /article\.article_status !== "approved" && !article\.manager_approved_by/);
+  assert.match(drafts, /!article\.manager_approved_by && !article\.user_confirmed_by/);
   assert.match(drafts, /autoPublishVerifiedArticles\(env\)/);
 });
 
@@ -81,7 +81,6 @@ test("already confirmed news is removed from the waiting-for-user-confirmation l
 test("direct publish endpoints cannot bypass the confirmation workflow", () => {
   assert.match(index, /انتشار مستقیم از مسیر ویرایش غیرفعال است/);
   assert.match(index, /انتشار مستقیم گروهی غیرفعال است/);
-  assert.match(index, /انتشار مستقیم از مسیر ویرایش غیرفعال است/);
   assert.match(panel, /تأیید خبر و ادامه انتشار/);
   assert.match(panel, /کنترل‌های انتشار را اجرا می‌کند/);
 });
