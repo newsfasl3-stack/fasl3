@@ -598,12 +598,25 @@ function radarView(box){
   tags.appendChild(h("span",{class:"tag"},[(item.ai_score===null||item.ai_score===undefined?"در انتظار ارزیابی":"اهمیت "+fa(item.ai_score)+"/۱۰۰")]));
   tags.appendChild(h("span",{class:"tag"},[fa(item.trend_sources||1)+" منبع با تیتر مشابه"]));
   card.appendChild(head);card.appendChild(tags);
+  // وضعیت گردش کار سوژه: پس از تأیید، سوژه نباید ناپدید شود؛ وضعیت، دلیل توقف و محل دقیق آن همیشه همین‌جا دیده می‌شود.
+  var wfLabel=null,wfPlace="";
+  if(item.article_status==="published"){wfLabel="منتشر شد";wfPlace="در سایت منتشر شد";}
+  else if(item.queue_status==="manager_review"){wfLabel="در انتظار بازبینی مدیر";wfPlace="در پوشه بازبینی مدیر";}
+  else if(item.queue_status==="blocked"){wfLabel="مسدود بر اساس سیاست";wfPlace="در پوشه بازبینی مدیر";}
+  else if(item.queue_status==="awaiting_fact_check"){wfLabel="پیش‌نویس — در راستی‌آزمایی";wfPlace="در مدیریت مطالب ← پیش‌نویس / راستی‌آزمایی";}
+  else if(item.status==="promoted"){wfLabel="تأیید شده — در صف تدوین";wfPlace="در صف تدوین";}
+  if(wfLabel){
+    tags.appendChild(h("span",{class:"tag"},[wfLabel]));
+    card.appendChild(h("p",{class:"mut",style:"margin-top:6px"},[wfPlace+(item.queue_reason?" — "+item.queue_reason:"")]));
+  }
   detail.appendChild(h("p",{},[item.ai_summary||item.summary||"برای این سوژه هنوز شرح تکمیلی دریافت نشده است."]));
   if(item.original_title&&item.original_title!==item.title)detail.appendChild(h("p",{class:"mut"},["عنوان اصلی: "+item.original_title]));
   if(item.ai_reason)detail.appendChild(h("p",{class:"mut"},["دلیل اولویت: "+item.ai_reason]));
   detail.appendChild(h("p",{class:"meta"},[(item.source_title||"منبع نامشخص")+" | "+(item.desk_title||"دپارتمان تعیین‌نشده")+" | "+fdate(item.published_at||item.discovered_at)]));
   if(item.item_url&&/^https?:\/\//i.test(String(item.item_url)))detail.appendChild(h("a",{href:item.item_url,target:"_blank",rel:"noopener noreferrer"},["مشاهده متن کامل در منبع اصلی"]));
-  var approve=h("button",{class:"btn",type:"button"},["تأیید سوژه و تدوین خبر در قالب فصل سوم"]);
+  var alreadyApproved=item.status==="promoted"&&(item.article_status||item.queue_status);
+  var approve=h("button",{class:"btn",type:"button"},[alreadyApproved?"سوژه تأیید شد":"تأیید سوژه و تدوین خبر در قالب فصل سوم"]);
+  if(alreadyApproved)approve.disabled=true;
   approve.addEventListener("click",function(){
    if(!confirm("این سوژه برای تدوین خبر فصل سوم تأیید شود؟ متن به‌صورت پیش‌نویس تولید می‌شود و انتشار فقط پس از تکمیل راستی‌آزمایی و مجوز تصویر انجام خواهد شد."))return;
    approve.disabled=true;approve.textContent="در حال تدوین خبر…";
@@ -621,7 +634,7 @@ function radarView(box){
   wrap.textContent="در حال دریافت سوژه‌های ۷۲ ساعت اخیر…";items.textContent="";sourceList.textContent="";
   Promise.all([api("/api/radar/sources"),api("/api/radar/items?limit=100")]).then(function(r){
    var cutoff=Date.now()-72*60*60*1000;
-   var recent=(r[1].items||[]).filter(function(x){var t=Date.parse(x.discovered_at||x.published_at||"");return (x.status==="new"||x.status==="promoted")&&Number.isFinite(t)&&t>=cutoff&&Number(x.ai_score)>=65&&x.ai_desk_code!=="other";});
+   var recent=(r[1].items||[]).filter(function(x){var t=Date.parse(x.discovered_at||x.published_at||"");var fresh=(x.status==="new"||x.status==="promoted")&&Number.isFinite(t)&&t>=cutoff&&Number(x.ai_score)>=65&&x.ai_desk_code!=="other";var inProgress=x.status==="promoted"&&x.queue_status&&x.queue_status!=="published";return fresh||inProgress;});
    recent.sort(function(a,b){return Number(b.radar_priority||0)-Number(a.radar_priority||0)||String(b.discovered_at||"").localeCompare(String(a.discovered_at||""))});
    wrap.textContent="";tabs.textContent="";items.textContent="";
    var deskFor=function(x){if(x.ai_desk_code==="other")return "other";var sourceIdMap={"desk-rights":"rights","desk-society":"society","desk-education-public":"education-public","desk-economy":"economy","desk-multimedia":"multimedia","desk-world":"world"},sourceCodeMap={"rights":"rights","citizenship":"rights","department-citizenship":"rights","society":"society","law-society":"society","education-public":"education-public","education":"education-public","public-education":"education-public","economy":"economy","business":"economy","business-economy":"economy","multimedia":"multimedia","multimedia-social":"multimedia","world":"world","international":"world"};var found=departments.find(function(d){return d.ai===x.ai_desk_code});if(found)return found.id;var byId=sourceIdMap[x.source_desk_id];if(byId&&departments.some(function(d){return d.id===byId}))return byId;var byCode=sourceCodeMap[x.source_desk_code];if(byCode&&departments.some(function(d){return d.id===byCode}))return byCode;return ""};
