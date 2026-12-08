@@ -871,6 +871,8 @@ function managerGateChecklist(container,articleId){
   var hosts=new Set(),sourceOK=sources.length>=2;
   sources.forEach(function(s){try{var u=new URL(s.url);if(u.protocol!=="https:")sourceOK=false;else hosts.add(u.hostname.toLowerCase().replace(/^www\./,""))}catch{sourceOK=false}if(!["official","media"].includes(s.source_type)||!s.reliability_note||/بررسی نشده|تأیید نشده|نامشخص|نامعتبر/i.test(s.reliability_note))sourceOK=false});
   if(hosts.size<2)sourceOK=false;
+  var officialNeeded=/(قانون|آیین.?نامه|بخشنامه|مصوبه|ابلاغ|دادگاه|دیوان|رأی قضایی|مجلس|وزارتخانه|وزارت |دولت ایران|هیأت وزیران|سازمان دولتی)/.test([a.title,a.lead,a.body].join(" "));
+  if(officialNeeded&&!sources.some(function(s){return s.source_type==="official"}))sourceOK=false;
   var claimChecks=await Promise.all(claims.map(async function(claim){try{var d=await api("/api/claims/"+encodeURIComponent(claim.id));var ev=(d.evidence||[]).filter(function(x){return x.relation==="supports"}),evHosts=new Set();ev.forEach(function(x){try{var u=new URL(x.evidence_url);if(u.protocol==="https:")evHosts.add(u.hostname.toLowerCase().replace(/^www\./,""))}catch{}});return claim.status==="verified"&&!!claim.assessment&&!!claim.checked_by&&!!claim.checked_at&&evHosts.size>=2}catch{return false}}));
   var claimsOK=claims.length>0&&claimChecks.every(Boolean);
   var licenseOK=/cc\s?(?:by|0|\d)|creative commons|public domain|مالکیت عمومی|مجوز کتبی|مجاز به انتشار/i.test(a.image_license||"");
