@@ -348,10 +348,16 @@ async function autoPublishVerifiedArticles(env) {
   for (const article of candidates.results || []) {
     try {
       const risk = classifyEditorialRisk({ title: article.title, lead: article.lead, body: article.body, deskTitle: article.desk_title });
-      if (risk.classification === "blocked" || (risk.classification === "manager_review" && !article.manager_approved_by) || (risk.classification !== "standard" && risk.classification !== "manager_review")) {
+      if (risk.classification === "blocked") {
+        held++;
+        await env.DB.prepare("UPDATE editorial_review_queue SET classification='blocked',status='blocked',reason=?,updated_at=? WHERE id=?")
+          .bind("پس از ارزیابی دوباره خط‌مشی، این خبر مسدود شد: " + (risk.reason || "موضوع مشمول ممنوعیت تحریریه است."), stamp(), article.queue_id).run();
+        continue;
+      }
+      if ((risk.classification === "manager_review" && !article.manager_approved_by) || (risk.classification !== "standard" && risk.classification !== "manager_review")) {
         held++;
         await env.DB.prepare("UPDATE editorial_review_queue SET reason=?,updated_at=? WHERE id=?")
-          .bind("پس از ارزیابی دوباره خط‌مشی، انتشار مجاز نیست: " + (risk.reason || "موضوع در گروه ممنوع یا نیازمند بررسی مدیر قرار دارد."), stamp(), article.queue_id).run();
+          .bind("پس از ارزیابی دوباره خط‌مشی، انتشار هنوز مجاز نیست: " + (risk.reason || "موضوع نیازمند بررسی بیشتر است."), stamp(), article.queue_id).run();
         continue;
       }
       if (!article.manager_approved_by && !article.user_confirmed_by) {
