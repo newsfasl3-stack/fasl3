@@ -559,17 +559,18 @@ function dashboardView(box){
   (function(){
    var grid=h("div",{class:"publication-steps"});
    var steps=[
-    ["۱","انتخاب سوژه","ideas"],
-    ["۲","ارزیابی و دسته‌بندی","radar"],
-    ["۳","تدوین خبر","articles"],
-    ["۴","راستی‌آزمایی","factcheck"],
-    ["۵","بازبینی و تأیید","finalapproval"],
-    ["۶","انتشار","articles"]
+    ["۱","انتخاب سوژه","ws-radar"],
+    ["۲","ارزیابی و دسته‌بندی","ws-radar"],
+    ["۳","تدوین خبر","ws-articles"],
+    ["۴","راستی‌آزمایی","ws-factcheck"],
+    ["۵","بازبینی و تأیید","ws-finalapproval"],
+    ["۶","انتشار","ws-articles"]
    ];
    steps.forEach(function(s){
     var btn=h("button",{type:"button",class:"publication-step",onclick:function(){
-     if(s[2]==="finalapproval"&&!has(["admin","chief_editor"])){toast("مرحله تأیید نهایی در اختیار سردبیر کل و مدیر سامانه است.",true);return}
-     S.tab=s[2];render();
+     if(s[2]==="ws-finalapproval"&&!has(["admin","chief_editor"])){toast("مرحله تأیید نهایی در اختیار سردبیر کل و مدیر سامانه است.",true);return}
+     var target=document.getElementById(s[2]);
+     if(target)target.scrollIntoView({behavior:"smooth",block:"start"});
     }},[
      h("span",{class:"publication-step-number"},[s[0]]),
      h("strong",{},[s[1]])
@@ -928,12 +929,12 @@ function publicationWorkspaceView(box){
   if(!actions.length)actionList.appendChild(h("p",{class:"mut"},["در حال حاضر خبری که نیازمند اقدام فوری شما باشد وجود ندارد."]));
   actions.slice(0,12).forEach(function(a){var item=h("div",{class:"workflow-action-item"},[h("strong",{},[a.title]),h("button",{class:"btn ghost",type:"button",onclick:function(){var target=document.getElementById("workflow-article-"+a.id);if(target)target.scrollIntoView({behavior:"smooth",block:"center"});else{S.articleWorkflowFocus=true;setTab("publication")}}},["رفتن به خبر"])]);actionList.appendChild(item)});
  }).catch(function(e){summaryGrid.appendChild(h("p",{class:"mut"},["بارگذاری خلاصه وضعیت ممکن نشد: "+(e.message||"خطا")]))});
- function section(title,description,renderFn,visible){if(!visible)return;var panel=h("section",{});panel.appendChild(h("div",{class:"content-head"},[h("div",{},[h("h2",{},[title]),h("p",{},[description])])]));var target=h("div",{});panel.appendChild(target);box.appendChild(panel);renderFn(target)}
- section("۱. انتخاب سوژه از رادار","سوژه‌های واجد شرایط را انتخاب کنید؛ تولید خبر بدون خروج از این میز آغاز می‌شود.",radarView,true);
- section("۲. ثبت دستی یا مشاهده خبرهای در گردش","خبر دستی یا پیش‌نویس خودکار را همین‌جا ثبت، مشاهده و اصلاح کنید.",articlesView,true);
- section("۳. راستی‌آزمایی","وضعیت ادعاها و مستندات هر خبر را پیگیری کنید.",factCheckView,true);
- if(has(["admin","chief_editor"]))section("۴. خبرهای آماده تصمیم نهایی","خبرهای تکمیل‌شده برای تأیید نهایی در همین میز نمایش داده می‌شوند.",finalApprovalView,true);
- if(has(["admin","media_manager","chief_editor"]))section("۵. کارتابل مدیر و گفت‌وگوی پیگیری","موضوعات ارجاع‌شده، علت ارجاع، متن خبر و پیام‌های تحریریه در این بخش قرار دارند.",editorialReviewView,true);
+ function section(id,title,description,renderFn,visible){if(!visible)return;var panel=h("section",{id:id});panel.appendChild(h("div",{class:"content-head"},[h("div",{},[h("h2",{},[title]),h("p",{},[description])])]));var target=h("div",{});panel.appendChild(target);box.appendChild(panel);renderFn(target)}
+ section("ws-radar","۱. انتخاب سوژه از رادار","سوژه‌های واجد شرایط را انتخاب کنید؛ تولید خبر بدون خروج از این میز آغاز می‌شود.",radarView,true);
+ section("ws-articles","۲. ثبت دستی یا مشاهده خبرهای در گردش","خبر دستی یا پیش‌نویس خودکار را همین‌جا ثبت، مشاهده و اصلاح کنید.",articlesView,true);
+ section("ws-factcheck","۳. راستی‌آزمایی","وضعیت ادعاها و مستندات هر خبر را پیگیری کنید.",factCheckView,true);
+ if(has(["admin","chief_editor"]))section("ws-finalapproval","۴. خبرهای آماده تصمیم نهایی","خبرهای تکمیل‌شده برای تأیید نهایی در همین میز نمایش داده می‌شوند.",finalApprovalView,true);
+ if(has(["admin","media_manager","chief_editor"]))section("ws-editorialreview","۵. کارتابل مدیر و گفت‌وگوی پیگیری","موضوعات ارجاع‌شده، علت ارجاع، متن خبر و پیام‌های تحریریه در این بخش قرار دارند.",editorialReviewView,true);
 }
 function appView(){
  var deptUser=(S.user.departmentDeskIds||[]).length>0&&!has(["admin","media_manager","chief_editor","desk_editor"]);
