@@ -1058,7 +1058,7 @@ function appView(){
   if(!has(roles))return;
   nav.appendChild(h("button",{type:"button",class:"",onclick:function(){
    S.pendingSectionScroll=sectionId;
-   if(S.tab==="publication"){var target=document.getElementById(sectionId);if(target)target.scrollIntoView({behavior:"smooth",block:"start"});else setTab("publication")}
+   if(S.tab==="publication"){var target=document.getElementById(sectionId);if(target){target.scrollIntoView({behavior:"smooth",block:"start"});S.pendingSectionScroll=null}else setTab("publication")}
    else setTab("publication");
   }},[label]));
  }
