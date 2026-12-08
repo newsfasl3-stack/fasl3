@@ -124,6 +124,19 @@ async function actorOf(req, env) {
 }
 const hasRole = (a, roles) => a && a.roles.some(r => roles.includes(r));
 
+// بررسی دسترس‌پذیری پیوند: پاسخ سرور کافی است. ۴۰۳/۴۰۱ یعنی سایت دسترسی
+// خودکار را می‌بندد، نه اینکه پیوند خراب باشد (مثل ohchr.org که به
+// درخواست خودکار ۴۰۳ می‌دهد ولی در مرورگر باز می‌شود).
+export async function fetchReachable(rawUrl) {
+  const headers = { "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36" };
+  const isReachable = (r) => r.ok || r.status === 403 || r.status === 401;
+  let response = await fetch(rawUrl, { method: "HEAD", headers, redirect: "follow", signal: AbortSignal.timeout(7000) });
+  if (!isReachable(response)) {
+    response = await fetch(rawUrl, { method: "GET", headers: { ...headers, Range: "bytes=0-0" }, redirect: "follow", signal: AbortSignal.timeout(7000) });
+  }
+  return isReachable(response) && String(response.url || rawUrl).startsWith("https://");
+}
+
 async function publicationReadiness(db, articleId, article) {
   const sourcesResult = await db.prepare(
     "SELECT s.id,s.title,s.url,s.reliability_note FROM article_sources x JOIN sources s ON s.id=x.source_id WHERE x.article_id=?"
@@ -150,11 +163,7 @@ async function publicationReadiness(db, articleId, article) {
       return { ok:false, reason:"اعتبار منبع «"+sourceName+"» هنوز مستقلاً بررسی نشده است؛ ارزیابی اعتبار آن را به‌روزرسانی کنید." };
     }
     try {
-      let response = await fetch(parsed.toString(), { method:"HEAD", redirect:"follow", signal:AbortSignal.timeout(7000) });
-      if (!response.ok) {
-        response = await fetch(parsed.toString(), { method:"GET", headers:{Range:"bytes=0-0"}, redirect:"follow", signal:AbortSignal.timeout(7000) });
-      }
-      if (!response.ok || !String(response.url || parsed.toString()).startsWith("https://")) {
+      if (!(await fetchReachable(parsed.toString()))) {
         return { ok:false, reason:"پیوند منبع «"+sourceName+"» در دسترس نیست یا به نشانی امن هدایت نمی‌شود." };
       }
     } catch {
@@ -184,9 +193,7 @@ async function publicationReadiness(db, articleId, article) {
       try { evidenceUrl = new URL(item.evidence_url); } catch { return { ok:false, reason:"نشانی یکی از مستندات پشتیبان ادعای «"+claimName+"» معتبر نیست." }; }
       if (evidenceUrl.protocol !== "https:") return { ok:false, reason:"پیوند مستند پشتیبان ادعای «"+claimName+"» باید HTTPS باشد." };
       try {
-        let response = await fetch(evidenceUrl.toString(), { method:"HEAD", redirect:"follow", signal:AbortSignal.timeout(7000) });
-        if (!response.ok) response = await fetch(evidenceUrl.toString(), { method:"GET", headers:{Range:"bytes=0-0"}, redirect:"follow", signal:AbortSignal.timeout(7000) });
-        if (!response.ok || !String(response.url || evidenceUrl.toString()).startsWith("https://")) {
+        if (!(await fetchReachable(evidenceUrl.toString()))) {
           return { ok:false, reason:"مستند پشتیبان ادعای «"+claimName+"» در دسترس نیست یا به نشانی امن هدایت نمی‌شود." };
         }
       } catch {
