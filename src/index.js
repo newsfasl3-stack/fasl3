@@ -194,8 +194,9 @@ async function publicationReadiness(db, articleId, article) {
       }
     }
   }
-  if (!article.image_url || !article.image_source_url || !article.image_license) {
-    return { ok:false, reason:"تصویر خبر، منشأ تصویر و مجوز انتشار آن باید کامل باشد." };
+  const licenseAllowed = /cc\\s?(?:by|0|\\d)|creative commons|public domain|مالکیت عمومی|مجوز کتبی|مجاز به انتشار/i.test(article.image_license || "");
+  if (!article.image_url || !article.image_source_url || !article.image_license || !article.image_credit || !licenseAllowed) {
+    return { ok:false, reason:"تصویر باید منشأ، اعتباردهی و مجوز انتشار قابل احراز داشته باشد." };
   }
   if (!String(article.image_url).startsWith("https://") || !String(article.image_source_url).startsWith("https://")) {
     return { ok:false, reason:"نشانی تصویر و منبع تصویر باید امن و معتبر باشد." };
@@ -611,7 +612,7 @@ async function api(req, env) {
     const globalArticleEditor = hasRole(actor,["admin","media_manager","chief_editor","desk_editor","seo_editor","fact_checker"]);
     const departmentDeskIds = actor.departmentDeskIds || [];
     const canSeeAll = globalArticleEditor;
-    let sql = "SELECT a.id,a.title,a.slug,a.lead,a.body,a.status,a.seo_title,a.meta_description,a.image_url,a.image_alt,a.image_credit,a.image_license,a.image_source_url,a.desk_id,a.author_id,a.editor_id,a.published_at,a.created_at,a.updated_at,d.title desk_title,u.display_name author_name,q.status editorial_status,q.reason editorial_reason,q.decision_note manager_decision_note,(SELECT COUNT(*) FROM editorial_review_comments ec WHERE ec.queue_id=q.id) editorial_comment_count FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 LEFT JOIN users u ON u.id=a.author_id LEFT JOIN editorial_review_queue q ON q.id=(SELECT q2.id FROM editorial_review_queue q2 WHERE q2.article_id=a.id ORDER BY q2.updated_at DESC LIMIT 1)";
+    let sql = "SELECT a.id,a.title,a.slug,a.lead,a.body,a.status,a.seo_title,a.meta_description,a.image_url,a.image_alt,a.image_credit,a.image_license,a.image_source_url,a.desk_id,a.author_id,a.editor_id,a.published_at,a.created_at,a.updated_at,d.title desk_title,u.display_name author_name,q.status editorial_status,q.reason editorial_reason,q.decision_note manager_decision_note,q.decision_by,(SELECT COUNT(*) FROM editorial_review_comments ec WHERE ec.queue_id=q.id) editorial_comment_count,CASE WHEN a.status='published' THEN 'published' WHEN q.status='blocked' THEN 'blocked' WHEN q.status='manager_review' THEN 'manager_review' WHEN q.decision_by IS NOT NULL AND q.status='awaiting_fact_check' THEN 'manager_approved' WHEN a.status='approved' THEN 'ready' WHEN a.status='fact_check' THEN 'verification' WHEN a.status IN ('draft','editing','seo_review') THEN 'drafting' ELSE 'received' END workflow_stage FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 LEFT JOIN users u ON u.id=a.author_id LEFT JOIN editorial_review_queue q ON q.id=(SELECT q2.id FROM editorial_review_queue q2 WHERE q2.article_id=a.id ORDER BY q2.updated_at DESC LIMIT 1)";
     const where=[], values=[];
     if (status === "workflow") { where.push("a.status NOT IN ('published','corrected','archived')"); } else if (status) { where.push("a.status=?"); values.push(status); }
     if (!canSeeAll && departmentDeskIds.length) { where.push("a.desk_id IN (" + departmentDeskIds.map(() => "?").join(",") + ")"); values.push(...departmentDeskIds); }
