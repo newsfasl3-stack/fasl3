@@ -194,7 +194,7 @@ async function publicationReadiness(db, articleId, article) {
       }
     }
   }
-  const licenseAllowed = /cc\\s?(?:by|0|\\d)|creative commons|public domain|مالکیت عمومی|مجوز کتبی|مجاز به انتشار/i.test(article.image_license || "");
+  const licenseAllowed = /cc\s?(?:by|0|\d)|creative commons|public domain|مالکیت عمومی|مجوز کتبی|مجاز به انتشار/i.test(article.image_license || "");
   if (!article.image_url || !article.image_source_url || !article.image_license || !article.image_credit || !licenseAllowed) {
     return { ok:false, reason:"تصویر باید منشأ، اعتباردهی و مجوز انتشار قابل احراز داشته باشد." };
   }
