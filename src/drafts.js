@@ -391,7 +391,13 @@ async function autoPublishVerifiedArticles(env) {
 }
 
 export async function runDrafts(env, options = {}) {
-  if (!env.GEMINI_API_KEY) return { enabled: false, created: 0, autoPublish: await autoPublishVerifiedArticles(env) };
+  // فراخوانی دستی از پنل (تأیید سوژه) فقط پیش‌نویس همان سوژه را می‌سازد و
+  // بازبینی دوباره پیش‌نویس‌های قبلی و انتشار خودکار را به کرون ساعتی می‌سپارد،
+  // تا پاسخ دستی سریع برگردد و در صف انتظار شبکه/هوش مصنوعی گیر نکند.
+  const skipBackground = options.skipBackground === true;
+  const noBackground = skipBackground ? { checked: 0, verified: 0, held: 0, errors: 0, skipped: true } : null;
+  const noAutoPublish = skipBackground ? { published: 0, held: 0, errors: 0, skipped: true } : null;
+  if (!env.GEMINI_API_KEY) return { enabled: false, created: 0, autoPublish: skipBackground ? noAutoPublish : await autoPublishVerifiedArticles(env) };
   const perRun = clamp(env.DRAFT_PER_RUN, 3, 1, 5);
   const dailyLimit = clamp(env.DRAFT_DAILY_LIMIT, 10, 1, 50);
   const model = line(env.GEMINI_MODEL, 80) || "gemini-3.8-flash";
@@ -399,6 +405,7 @@ export async function runDrafts(env, options = {}) {
   const today = await env.DB.prepare("SELECT COUNT(*) n FROM article_versions WHERE change_note LIKE ? AND created_at>=?").bind(NOTE_PREFIX + "%", dayStart).first();
   const room = dailyLimit - Number(today ? today.n : 0);
   if (room <= 0) {
+    if (skipBackground) return { enabled: true, created: 0, daily_limit_reached: true, verification: noBackground, autoPublish: noAutoPublish };
     const verification = await retryPendingVerifications(env, model);
     return { enabled: true, created: 0, daily_limit_reached: true, verification, autoPublish: await autoPublishVerifiedArticles(env) };
   }
@@ -479,8 +486,8 @@ export async function runDrafts(env, options = {}) {
       } catch {}
     }
   }
-  const verification = await retryPendingVerifications(env, model);
-  const autoPublish = await autoPublishVerifiedArticles(env);
+  const verification = skipBackground ? noBackground : await retryPendingVerifications(env, model);
+  const autoPublish = skipBackground ? noAutoPublish : await autoPublishVerifiedArticles(env);
   return { enabled: true, eligible: (rows.results || []).length, created, failed, skipped, imagesAttached, imagesMissing, verification, autoPublish, model };
 }
 
@@ -502,5 +509,10 @@ export async function draftsFetch(request, env) {
     const own=(deptIds.includes(item?.desk_id)||(actor.departmentDeskCodes||[]).includes(aiMap[item?.ai_desk_code]));
     if (!item || item.status !== "promoted" || !item.story_idea_id || (!manager&&!own)) return json({ error: "سوژه تأییدشده برای تدوین پیدا نشد یا خارج از دپارتمان شماست." }, 404);
   }
-  return json({ ok: true, ...(await runDrafts(env, { radarItemId })) });
+  try {
+    return json({ ok: true, ...(await runDrafts(env, { radarItemId, skipBackground: true })) });
+  } catch (e) {
+    console.error("تدوین دستی پیش‌نویس ناموفق:", radarItemId, line(e && e.message, 240));
+    return json({ error: "تدوین خودکار انجام نشد: " + line(e && e.message, 240) }, 500);
+  }
 }

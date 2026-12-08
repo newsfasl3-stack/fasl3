@@ -627,6 +627,7 @@ export async function radarFetch(request,env){
  }
  const promote=path.match(/^\/api\/radar\/items\/([^/]+)\/promote$/);
  if(promote&&method==="POST"){
+  try{
   const id=decodeURIComponent(promote[1]),item=await env.DB.prepare("SELECT i.*,s.desk_id FROM radar_items i JOIN radar_sources s ON s.id=i.source_id WHERE i.id=?").bind(id).first();
   if(!item)return json({error:"مورد رادار پیدا نشد."},404);if(item.ai_desk_code==="other")return json({error:"این سوژه خارج از حوزه شش دپارتمان فصل سوم دسته‌بندی شده و قابل ارجاع به تولید خبر نیست."},409);if(item.desk_id==="desk-world"&&!item.translated_at)return json({error:"این خبر بین‌المللی هنوز به فارسی ترجمه نشده و فعلاً قابل ارجاع نیست."},409);
   const deptIds=actor.departmentDeskIds||[],deptCodes=actor.departmentDeskCodes||[],aiMap={"citizenship":"rights","society":"society","education":"education-public","business":"economy","multimedia":"multimedia","international":"world"};
@@ -636,6 +637,7 @@ export async function radarFetch(request,env){
   const storyId=uid();await env.DB.prepare("INSERT INTO story_ideas (id,title,summary,desk_id,priority,source_url,created_by) VALUES (?,?,?,?,?,?,?)").bind(storyId,item.title,item.summary,item.desk_id,3,item.item_url,actor.id).run();
   await env.DB.prepare("UPDATE radar_items SET status='promoted',story_idea_id=? WHERE id=?").bind(storyId,id).run();
   return json({ok:true,story_idea_id:storyId},201);
+  }catch(e){return json({error:"تأیید سوژه انجام نشد: "+clean(e.message,240)},500)}
  }
  const dismiss=path.match(/^\/api\/radar\/items\/([^/]+)\/dismiss$/);
  if(dismiss&&method==="POST"){
