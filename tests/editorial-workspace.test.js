@@ -43,3 +43,12 @@ test("manager approval invokes the existing guarded auto-publication pipeline", 
   assert.match(drafts, /article\.article_status !== "approved" && !article\.manager_approved_by/);
   assert.match(drafts, /autoPublishVerifiedArticles\(env\)/);
 });
+
+test("workspace shows seven-stage per-article progress and an actionable batch summary", () => {
+  assert.match(panel, /function workflowStage\(article\)/);
+  assert.match(panel, /function workflowProgressView\(article\)/);
+  assert.match(panel, /workflow-progress-step/);
+  assert.match(panel, /خلاصه وضعیت خبرها/);
+  assert.match(panel, /نیازمند اقدام شما/);
+  assert.match(panel, /workflow-article-/);
+});
