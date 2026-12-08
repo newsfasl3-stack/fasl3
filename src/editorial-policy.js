@@ -1,4 +1,6 @@
 // فصل سوم: سیاست ایمنی و مسیر انتشار تحریریه
+// حداقل امتیاز ورود سوژه به رادار فعال
+export const RADAR_MIN_SCORE = 65;
 const normalize = (value) => String(value || "")
   .normalize("NFKC")
   .replace(/[يى]/g, "ی").replace(/ك/g, "ک")
