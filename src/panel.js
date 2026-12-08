@@ -436,6 +436,7 @@ function finalApprovalView(box){
      else imageSection.appendChild(h("p",{class:"mut"},["نشانی تصویر معتبر یا قابل نمایش نیست."]));
     });
     card.appendChild(imageSection);
+    appendWorkflowStepper(card,{workflow_stage:"ready"});
     list.appendChild(card);
     addDetails(card,a);
    });
@@ -865,6 +866,7 @@ function editorialReviewView(box){
      x.item_url?h("a",{href:x.item_url,target:"_blank",rel:"noopener"},["مشاهده منبع اصلی"]):null,
      x.article_id?h("p",{class:"meta"},["وضعیت مطلب: "+(x.article_status||"ثبت نشده")]):null
     ]);
+    if(x.article_id)appendWorkflowStepper(card,{workflow_stage:"manager_review",editorial_reason:x.reason});
     card.appendChild(editorialCommentsView(x.article_id||null,x.id));
     if(x.article_id){
      var fullArticle=h("div",{});
