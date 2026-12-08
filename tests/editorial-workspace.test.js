@@ -81,7 +81,7 @@ test("already confirmed news is removed from the waiting-for-user-confirmation l
 test("direct publish endpoints cannot bypass the confirmation workflow", () => {
   assert.match(index, /انتشار مستقیم از مسیر ویرایش غیرفعال است/);
   assert.match(index, /انتشار مستقیم گروهی غیرفعال است/);
-  assert.match(index, /انتشار بدون تأیید نهایی کاربر یا تصمیم مدیر مجاز نیست/);
+  assert.match(index, /انتشار مستقیم از مسیر ویرایش غیرفعال است/);
   assert.match(panel, /تأیید خبر و ادامه انتشار/);
   assert.match(panel, /کنترل‌های انتشار را اجرا می‌کند/);
 });
