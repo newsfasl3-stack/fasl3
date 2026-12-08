@@ -337,11 +337,21 @@ function articlesView(box){
 }
 
 function finalApprovalView(box){
- var list=h("div",{}),selected={},visibleIds=[],pickButtons={},bulkBar=h("div",{class:"bar"}),selectAll,notice=h("p",{class:"mut"},["مطالبی که بررسی دپارتمان را گذرانده‌اند در این بخش برای تصمیم نهایی نمایش داده می‌شوند."]);
+ var list=h("div",{}),selected={},visibleIds=[],pickButtons={},bulkBar=h("div",{class:"bar"}),selectAll,notice=h("p",{class:"mut"},["خبرهای آماده را اینجا می‌بینید و تأیید می‌کنید؛ پس از تأیید، سیستم کنترل‌های انتشار را اجرا می‌کند."]);
  function syncSelection(){visibleIds.forEach(function(id){if(pickButtons[id])pickButtons[id].textContent=selected[id]?"لغو انتخاب":"انتخاب خبر"});var all=visibleIds.length>0&&visibleIds.every(function(id){return !!selected[id]});selectAll.textContent=all?"لغو انتخاب همه":"انتخاب همه خبرهای آماده تأیید"}
  selectAll=h("button",{class:"btn ghost",type:"button",onclick:function(){var all=visibleIds.length>0&&visibleIds.every(function(id){return !!selected[id]});visibleIds.forEach(function(id){if(all)delete selected[id];else selected[id]=true});syncSelection()}},["انتخاب همه خبرهای آماده تأیید"]);
  bulkBar.appendChild(selectAll);
- var resultsBox=h("div",{});var bulkPublish=h("button",{class:"btn",type:"button",onclick:async function(){var ids=Object.keys(selected).filter(function(id){return selected[id]});if(!ids.length){toast("ابتدا دست‌کم یک مطلب را انتخاب کنید.",true);return}if(!confirm("انتشار گروهی "+fa(ids.length)+" مطلب انجام شود؟ موارد عادی منتشر می‌شوند و موارد حساس به پوشه بازبینی مدیر می‌روند؛ موارد ممنوع مسدود می‌مانند."))return;bulkPublish.disabled=true;resultsBox.textContent="";try{var d=await api("/api/articles/bulk-publish","POST",{ids:ids});var summary=d.summary||{};toast("نتیجه انتشار گروهی؛ منتشرشده: "+fa(summary.published||0)+"، بازبینی مدیر: "+fa(summary.manager_review||0)+"، مسدود: "+fa(summary.blocked||0)+"، سایر موارد: "+fa(summary.failed||0),!!(summary.failed||summary.blocked||summary.manager_review));(d.results||[]).filter(function(x){return x.status!=="published"&&x.status!=="already_published"}).forEach(function(x){resultsBox.appendChild(h("div",{class:"card"},[h("strong",{},[x.title||("شناسه: "+x.id)]),h("p",{},[x.reason||x.status])]))})}catch(e){toast(e.message||"خطا در انتشار گروهی",true)}bulkPublish.disabled=false;Object.keys(selected).forEach(function(id){delete selected[id]});load()}},["تأیید نهایی و انتشار گروهی"]);
+ var resultsBox=h("div",{});var bulkPublish=h("button",{class:"btn",type:"button",onclick:async function(){
+  var ids=Object.keys(selected).filter(function(id){return selected[id]});
+  if(!ids.length){toast("ابتدا دست‌کم یک خبر را انتخاب کنید.",true);return}
+  if(!confirm("تأیید نهایی "+fa(ids.length)+" خبر انتخاب‌شده ثبت شود؟ هر خبر جداگانه کنترل می‌شود و توقف یک خبر مانع بقیه نیست."))return;
+  bulkPublish.disabled=true;resultsBox.textContent="";
+  var outcomes=await Promise.all(ids.map(async function(id){try{return {id:id,ok:true,data:await api("/api/articles/"+encodeURIComponent(id)+"/confirm","POST",{})}}catch(e){return {id:id,ok:false,reason:e.message||"خطای نامشخص"}}}));
+  var ok=outcomes.filter(function(x){return x.ok}).length,bad=outcomes.length-ok;
+  toast("نتیجه تأیید گروهی؛ ثبت‌شده: "+fa(ok)+"، ناموفق: "+fa(bad),bad>0);
+  outcomes.forEach(function(x){if(!x.ok||x.data.workflow_stage!=="published")resultsBox.appendChild(h("div",{class:"card"},[h("strong",{},["خبر "+x.id]),h("p",{},[x.ok?(x.data.reason||"خبر به کنترل‌های نهایی رفت."):x.reason])]))});
+  Object.keys(selected).forEach(function(id){delete selected[id]});bulkPublish.disabled=false;load();
+}},["تأیید خبرهای انتخاب‌شده"]);}
  bulkBar.appendChild(bulkPublish);
  function addDetails(card,a){
   api("/api/articles/"+encodeURIComponent(a.id)+"/sources").then(function(d){
@@ -410,10 +420,10 @@ function finalApprovalView(box){
      h("div",{style:"white-space:pre-wrap;max-height:360px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:12px;background:var(--surface2)"},[a.body||"متن مطلب خالی است."]),
      h("div",{class:"row"},[
       h("button",{class:"btn",type:"button",onclick:function(){
-       if(!confirm("این مطلب منتشر و در سایت و کانال‌های متصل توزیع شود؟"))return;
+       if(!confirm("این خبر را تأیید می‌کنید؟ انتشار فقط پس از عبور از کنترل‌های منابع، ادعاها، تصویر و خط‌مشی انجام می‌شود."))return;
        var btn=this;btn.disabled=true;
-       api("/api/articles/"+encodeURIComponent(a.id),"PATCH",{status:"published",change_note:"تأیید نهایی و انتشار توسط سردبیر کل"}).then(function(){toast("مطلب با موفقیت منتشر شد.");load()}).catch(fail).finally(function(){btn.disabled=false});
-      }},["تأیید نهایی و انتشار"]),
+       api("/api/articles/"+encodeURIComponent(a.id)+"/confirm","POST",{}).then(function(d){toast(d.workflow_stage==="published"?"خبر با موفقیت منتشر شد.":d.workflow_stage==="manager_review"?"خبر به کارتابل مدیر ارجاع شد.":("تأیید ثبت شد؛ کنترل‌های انتشار هنوز کامل نیست. "+(d.reason||"")));load()}).catch(fail).finally(function(){btn.disabled=false});
+      }},["تأیید خبر و ادامه انتشار"]),
       h("button",{class:"btn ghost",type:"button",onclick:function(){
        var note=prompt("دلیل بازگرداندن برای اصلاح را بنویسید:");
        if(note===null)return;
@@ -951,7 +961,7 @@ function publicationWorkspaceView(box){
  section("۱. انتخاب سوژه از رادار","سوژه‌های واجد شرایط را انتخاب کنید؛ تولید خبر بدون خروج از این میز آغاز می‌شود.",radarView,true);
  section("۲. ثبت دستی یا مشاهده خبرهای در گردش","خبر دستی یا پیش‌نویس خودکار را همین‌جا ثبت، مشاهده و اصلاح کنید.",articlesView,true);
  section("۳. راستی‌آزمایی","وضعیت ادعاها و مستندات هر خبر را پیگیری کنید.",factCheckView,true);
- if(has(["admin","chief_editor"]))section("۴. خبرهای آماده تصمیم نهایی","خبرهای تکمیل‌شده برای تأیید نهایی در همین میز نمایش داده می‌شوند.",finalApprovalView,true);
+ section("۴. خبرهای آماده تأیید شما","خبرهای آماده را از همین صفحه تأیید کنید؛ هر پرونده مستقل پردازش می‌شود.",finalApprovalView,true);
  if(has(["admin","media_manager","chief_editor"]))section("۵. کارتابل مدیر و گفت‌وگوی پیگیری","موضوعات ارجاع‌شده، علت ارجاع، متن خبر و پیام‌های تحریریه در این بخش قرار دارند.",editorialReviewView,true);
 }
 function appView(){
