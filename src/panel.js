@@ -41,6 +41,12 @@ main{min-width:0;max-width:1160px;margin:0 auto}.workspace{display:grid;grid-tem
 .sidebar .nav-group[open] summary{color:var(--accent);background:var(--surface2)}
 .sidebar .nav-group-items{display:flex;flex-direction:column;gap:3px;padding:4px 6px 7px}
 .sidebar .nav-group-items button{font-size:12px;padding:9px 10px}
+.sidebar .department-nav-item{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:5px;padding:7px 5px;border-bottom:1px solid var(--line)}
+.sidebar .department-nav-item:last-child{border-bottom:0}
+.sidebar .department-nav-item strong{font-size:11px;line-height:1.6;color:var(--ink);padding:0 4px}
+.sidebar .department-nav-item button{width:auto;min-width:0;justify-content:center;padding:6px 8px;font-size:10px;white-space:nowrap;background:var(--surface2)}
+.sidebar .department-nav-item button:before{display:none}
+.sidebar .department-nav-item button.on{background:var(--accent-soft);color:var(--accent)}
 @media(max-width:850px){.sidebar nav{display:flex;flex-direction:column;gap:6px}.sidebar nav>button,.sidebar .nav-group-items button{justify-content:flex-start}.sidebar .nav-group-items{display:flex}}
 @media(max-width:560px){.sidebar nav{display:flex;flex-direction:column;gap:6px}.sidebar nav>button,.sidebar .nav-group-items button{font-size:12px;padding:9px 10px}}
 
