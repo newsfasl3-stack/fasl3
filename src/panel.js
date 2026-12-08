@@ -603,19 +603,20 @@ function radarView(box){
   if(item.ai_reason)detail.appendChild(h("p",{class:"mut"},["دلیل اولویت: "+item.ai_reason]));
   detail.appendChild(h("p",{class:"meta"},[(item.source_title||"منبع نامشخص")+" | "+(item.desk_title||"دپارتمان تعیین‌نشده")+" | "+fdate(item.published_at||item.discovered_at)]));
   if(item.item_url&&/^https?:\/\//i.test(String(item.item_url)))detail.appendChild(h("a",{href:item.item_url,target:"_blank",rel:"noopener noreferrer"},["مشاهده متن کامل در منبع اصلی"]));
-  var approve=h("button",{class:"btn",type:"button"},["تأیید سوژه و تدوین خبر در قالب فصل سوم"]);
+  var workflowLabel=item.article_status==="published"?"خبر منتشر شده":item.article_status==="draft"?"پیش‌نویس ساخته شده؛ در انتظار راستی‌آزمایی":item.article_status==="fact_check"?"در مرحله راستی‌آزمایی":item.article_status==="editing"?"در مرحله ویرایش":item.article_status==="seo_review"?"در بررسی سئو":item.article_status==="approved"?"آماده انتشار":item.editorial_status==="manager_review"?"متوقف برای بررسی مدیر":item.status==="promoted"?"ارجاع شده؛ در صف تدوین خودکار":"آماده انتخاب";
+  if(item.status==="promoted"||item.article_id){detail.appendChild(h("p",{class:"tag"},[workflowLabel]));if(item.article_id)detail.appendChild(h("p",{class:"mut"},["شناسه مطلب: "+item.article_id]));}else{var approve=h("button",{class:"btn",type:"button"},["تأیید سوژه و تدوین خبر در قالب فصل سوم"]);
   approve.addEventListener("click",function(){
    if(!confirm("این سوژه برای تدوین خبر فصل سوم تأیید شود؟ متن به‌صورت پیش‌نویس تولید می‌شود و انتشار فقط پس از تکمیل راستی‌آزمایی و مجوز تصویر انجام خواهد شد."))return;
    approve.disabled=true;approve.textContent="در حال تدوین خبر…";
    api("/api/radar/items/"+encodeURIComponent(item.id)+"/promote","POST",{})
-    .then(function(){return api("/api/drafts/run","POST",{radar_item_id:item.id})})
+    .then(function(){return api("/api/radar/drafts/run","POST",{radar_item_id:item.id})})
     .then(function(result){
       var made=Number(result.created||0);
       toast(made?"پیش‌نویس در قالب فصل سوم ساخته شد؛ تصویر دارای مجوز: "+fa(result.imagesAttached||0)+" مورد، بدون تصویر مناسب: "+fa(result.imagesMissing||0)+" مورد. خبر تا تکمیل راستی‌آزمایی منتشر نمی‌شود.":"سوژه تأیید شد؛ تدوین خودکار در صف پردازش قرار گرفت.");
       approve.textContent="سوژه تأیید شد";load();
     }).catch(function(e){fail(e);approve.disabled=false;approve.textContent="تأیید سوژه و تدوین خبر در قالب فصل سوم"});
   });
-  if(item.ai_desk_code==="other")detail.appendChild(h("p",{class:"mut"},["این سوژه خارج از حوزه شش دپارتمان فصل سوم است و برای تولید خبر پیشنهاد نمی‌شود."]));else detail.appendChild(approve);card.appendChild(detail);return card;
+  if(item.ai_desk_code==="other")detail.appendChild(h("p",{class:"mut"},["این سوژه خارج از حوزه شش دپارتمان فصل سوم است و برای تولید خبر پیشنهاد نمی‌شود."]));else if(item.status!=="promoted"&&!item.article_id)detail.appendChild(approve);}card.appendChild(detail);return card;
  }
  function load(){
   wrap.textContent="در حال دریافت سوژه‌های ۷۲ ساعت اخیر…";items.textContent="";sourceList.textContent="";
