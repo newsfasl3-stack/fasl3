@@ -334,6 +334,8 @@ async function retryPendingVerifications(env, model) {
   return { checked, verified, held, errors };
 }
 
+export async function runAutoPublication(env) { return autoPublishVerifiedArticles(env); }
+
 async function autoPublishVerifiedArticles(env) {
   const candidates = await env.DB.prepare(
     "SELECT a.id,a.desk_id,a.title,a.slug,a.lead,a.body,a.image_url,a.image_credit,a.image_license,a.image_source_url,q.id AS queue_id,d.title AS desk_title " +
