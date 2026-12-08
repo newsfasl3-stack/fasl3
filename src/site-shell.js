@@ -35,7 +35,7 @@ const headerMarkup = `
 
 const style = `
 /* بازطراحی هویت بصری فصل سوم */
-.masthead-redesign{height:clamp(235px,29vw,340px);min-height:235px;position:relative;overflow:hidden;border:0;border-bottom:3px solid #c5a15b;background:radial-gradient(ellipse at 50% 70%,#31546a 0,#17394f 48%,#0b2233 100%);isolation:isolate}
+.masthead-redesign{height:clamp(210px,22vw,280px);min-height:210px;position:relative;overflow:hidden;border:0;border-bottom:3px solid #c5a15b;background:radial-gradient(ellipse at 50% 70%,#31546a 0,#17394f 48%,#0b2233 100%);isolation:isolate}
 .masthead-redesign .masthead-scene{position:absolute;inset:0;z-index:-1;overflow:hidden}
 .masthead-redesign .masthead-glow{position:absolute;width:60vw;height:34vw;min-width:500px;min-height:280px;left:50%;bottom:-45%;transform:translateX(-50%);background:radial-gradient(ellipse,rgba(215,178,116,.22),transparent 68%)}
 .masthead-redesign .masthead-horizon{position:absolute;left:0;right:0;bottom:0;height:30%;background:linear-gradient(0deg,rgba(4,17,27,.7),transparent)}
@@ -119,7 +119,7 @@ export async function refreshPublicSite(response, request, env) {
   const url = new URL(request.url);
   let html = await response.text();
   html = html.replace(/<header class="masthead">[\s\S]*?<\/header>/i, headerMarkup);
-  html = html.replace(/<div class="breaking">[\s\S]*?<\\/div>\\s*/i, "");
+  html = html.replace(/<div class="breaking">[\s\S]*?<\/div>\s*/i, "");
   html = html.replace("</style>", style + "\n</style>");
   if (url.pathname === "/" && !url.searchParams.has("q")) {
     try {
