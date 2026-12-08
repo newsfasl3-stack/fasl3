@@ -402,7 +402,11 @@ export async function runDrafts(env, options = {}) {
   const dailyLimit = clamp(env.DRAFT_DAILY_LIMIT, 10, 1, 50);
   const model = line(env.GEMINI_MODEL, 80) || "gemini-3.8-flash";
   const dayStart = new Date().toISOString().slice(0, 10) + "T00:00:00.000Z";
-  const today = await env.DB.prepare("SELECT COUNT(*) n FROM article_versions WHERE change_note LIKE ? AND created_at>=?").bind(NOTE_PREFIX + "%", dayStart).first();
+  // شمارش پیش‌نویس‌های امروز از روی audit_logs انجام می‌شود، نه با LIKE روی
+  // change_note؛ الگوی LIKE با متن فارسی در D1 خطای «pattern too complex» می‌داد
+  // و تدوین دستی را با ۵۰۰ متوقف می‌کرد. هر پیش‌نویس موفق دقیقاً یک ردیف
+  // ai_draft_created در audit_logs ثبت می‌کند، پس شمارش معادل است.
+  const today = await env.DB.prepare("SELECT COUNT(*) n FROM audit_logs WHERE action='ai_draft_created' AND created_at>=?").bind(dayStart).first();
   const room = dailyLimit - Number(today ? today.n : 0);
   if (room <= 0) {
     if (skipBackground) return { enabled: true, created: 0, daily_limit_reached: true, verification: noBackground, autoPublish: noAutoPublish };
