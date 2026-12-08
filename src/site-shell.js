@@ -21,8 +21,7 @@ const headerMarkup = `
     <div class="masthead-flags">
       <div class="iran-flag" role="img" aria-label="پرچم ایران"><i></i><b></b><em></em><span>الله</span></div>
       <div class="union-flag" role="img" aria-label="پرچم اتحادیه سراسری کانون‌های وکلای دادگستری ایران">
-        <span class="union-seal"><b>ک</b><i>و</i></span>
-        <small>اتحادیه سراسری<br>کانون‌های وکلای دادگستری ایران</small>
+        <img src="/union-logo.svg" alt="نشان رسمی اتحادیه سراسری کانون‌های وکلای دادگستری ایران">
       </div>
     </div>
     <div class="masthead-brand">
@@ -49,7 +48,8 @@ const style = `
 .iran-flag i,.iran-flag b,.iran-flag em{display:block;flex:1}
 .iran-flag i{background:#239b62}.iran-flag b{background:#fff}.iran-flag em{background:#d64b4b}
 .iran-flag span{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);color:#d64b4b;font-size:19px;font-weight:900}
-.union-flag{width:128px;height:66px;background:linear-gradient(135deg,#fff,#edf0f2);border-radius:3px;display:flex;align-items:center;justify-content:center;gap:7px;padding:6px;box-shadow:0 8px 20px rgba(0,0,0,.25);border-right:4px solid #c5a15b;transform:perspective(220px) rotateY(7deg)}
+.union-flag{width:132px;height:94px;background:#fff;border-radius:3px;display:flex;align-items:center;justify-content:center;padding:3px;overflow:hidden;box-shadow:0 8px 20px rgba(0,0,0,.25);border-right:4px solid #c5a15b;transform:perspective(220px) rotateY(7deg)}
+.union-flag img{display:block;width:100%;height:100%;object-fit:contain}
 .union-seal{width:36px;height:36px;flex:none;border:2px solid #174b66;border-radius:50%;display:grid;place-items:center;color:#174b66;font-size:12px;font-weight:900;position:relative}
 .union-seal i{position:absolute;font-style:normal;font-size:9px;bottom:1px;right:12px;background:#fff}
 .union-flag small{font-size:8px;line-height:1.55;text-align:center;color:#193b50;font-weight:800}
@@ -82,8 +82,8 @@ const style = `
 .mission strong{color:#173f56}
 footer .footer-brand{color:#f2d8a6}
 @keyframes azadi-drift{from{transform:translateX(-50%) translateY(0)}to{transform:translateX(-50%) translateY(-7px)}}
-@media(max-width:850px){.masthead-redesign{height:240px}.masthead-redesign-inner{grid-template-columns:1fr 1.3fr;gap:10px}.masthead-caption{display:none}.masthead-flags{gap:9px}.iran-flag{width:82px;height:54px}.union-flag{width:105px;height:54px}.union-flag small{font-size:7px}.department-grid{grid-template-columns:repeat(2,minmax(0,1fr))}#latest .news-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:560px){.masthead-redesign{height:218px;min-height:218px}.masthead-redesign-inner{grid-template-columns:1fr;grid-template-rows:auto auto;align-content:center;gap:10px;padding:15px 0}.masthead-flags{grid-row:2;gap:12px}.masthead-brand{grid-row:1}.masthead-brand img{width:180px;max-height:74px}.masthead-brand p{font-size:13px}.iran-flag{width:72px;height:44px}.union-flag{width:100px;height:44px}.union-seal{width:28px;height:28px;font-size:10px}.union-flag small{font-size:6.5px}.masthead-redesign .azadi-tower{height:65%;max-width:70vw;opacity:.22}.department-grid{grid-template-columns:1fr;gap:10px}.department-panel-body{grid-template-columns:92px minmax(0,1fr)}.department-panel-image{width:92px}#latest .news-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}#latest .story h3{font-size:11px;line-height:1.8}#latest .story p{display:none}#latest .story>.tag,#latest .story>h3,#latest .story>.meta{margin-right:9px;margin-left:9px}.nav-inner{min-height:54px}}
+@media(max-width:850px){.masthead-redesign{height:240px}.masthead-redesign-inner{grid-template-columns:1fr 1.3fr;gap:10px}.masthead-caption{display:none}.masthead-flags{gap:9px}.iran-flag{width:82px;height:54px}.union-flag{width:102px;height:73px}.department-grid{grid-template-columns:repeat(2,minmax(0,1fr))}#latest .news-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.masthead-redesign{height:218px;min-height:218px}.masthead-redesign-inner{grid-template-columns:1fr;grid-template-rows:auto auto;align-content:center;gap:10px;padding:15px 0}.masthead-flags{grid-row:2;gap:12px}.masthead-brand{grid-row:1}.masthead-brand img{width:180px;max-height:74px}.masthead-brand p{font-size:13px}.iran-flag{width:72px;height:44px}.union-flag{width:94px;height:67px}.masthead-redesign .azadi-tower{height:65%;max-width:70vw;opacity:.22}.department-grid{grid-template-columns:1fr;gap:10px}.department-panel-body{grid-template-columns:92px minmax(0,1fr)}.department-panel-image{width:92px}#latest .news-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}#latest .story h3{font-size:11px;line-height:1.8}#latest .story p{display:none}#latest .story>.tag,#latest .story>h3,#latest .story>.meta{margin-right:9px;margin-left:9px}.nav-inner{min-height:54px}}
 @media(prefers-reduced-motion:reduce){.masthead-redesign .azadi-tower{animation:none}.department-panel{transition:none}}
 `;
 
