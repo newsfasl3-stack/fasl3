@@ -160,8 +160,8 @@ export async function renderHome(request, env) {
   try {
     if (!env.DB) throw new Error("D1 binding unavailable");
     const [a, d, p] = await Promise.all([
-      env.DB.prepare("SELECT a.id,a.title,a.slug,a.lead,a.seo_title,a.image_url,a.image_alt,a.published_at,a.importance_score,d.title AS desk_title,COALESCE(v.view_count,0) AS view_count FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 LEFT JOIN article_views v ON v.article_id=a.id WHERE a.status='published' AND a.published_at IS NOT NULL AND a.published_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-24 hours') AND (?='' OR a.title LIKE ? OR a.lead LIKE ? OR a.body LIKE ?) ORDER BY COALESCE(a.importance_score,50) DESC,COALESCE(v.view_count,0) DESC,a.published_at DESC LIMIT 13").bind(searchQuery,searchLike,searchLike,searchLike).all(),
-      env.DB.prepare("SELECT code,title,description FROM desks WHERE is_active=1 AND code IN ('rights','society','education-public','economy','multimedia','world') ORDER BY CASE code WHEN 'rights' THEN 1 WHEN 'society' THEN 2 WHEN 'education-public' THEN 3 WHEN 'economy' THEN 4 WHEN 'multimedia' THEN 5 WHEN 'world' THEN 6 ELSE 7 END").all(),env.DB.prepare("SELECT a.title,a.slug,a.published_at,d.title AS desk_title,v.view_count FROM article_views v JOIN articles a ON a.id=v.article_id LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 WHERE a.status='published' AND a.published_at IS NOT NULL AND a.published_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-24 hours') ORDER BY v.view_count DESC,v.last_viewed_at DESC LIMIT 5").all()
+      env.DB.prepare("SELECT a.id,a.title,a.slug,a.lead,a.seo_title,a.image_url,a.image_alt,a.published_at,a.importance_score,d.title AS desk_title,COALESCE(v.view_count,0) AS view_count FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 LEFT JOIN article_views v ON v.article_id=a.id WHERE a.status='published' AND (?='' OR a.title LIKE ? OR a.lead LIKE ? OR a.body LIKE ?) ORDER BY COALESCE(a.importance_score,50) DESC,COALESCE(v.view_count,0) DESC,a.published_at DESC LIMIT 13").bind(searchQuery,searchLike,searchLike,searchLike).all(),
+      env.DB.prepare("SELECT code,title,description FROM desks WHERE is_active=1 AND code IN ('rights','society','education-public','economy','multimedia','world') ORDER BY CASE code WHEN 'rights' THEN 1 WHEN 'society' THEN 2 WHEN 'education-public' THEN 3 WHEN 'economy' THEN 4 WHEN 'multimedia' THEN 5 WHEN 'world' THEN 6 ELSE 7 END").all(),env.DB.prepare("SELECT a.title,a.slug,a.published_at,d.title AS desk_title,v.view_count FROM article_views v JOIN articles a ON a.id=v.article_id LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 WHERE a.status='published' ORDER BY v.view_count DESC,v.last_viewed_at DESC LIMIT 5").all()
     ]);
     articles = a.results || [];
     desks = d.results || [];
@@ -173,7 +173,7 @@ export async function renderHome(request, env) {
   const description = "فصل سوم؛ رسانه‌ای برای پیگیری حقوق ملت، فصل سوم قانون اساسی، عدالت و مسائل جامعه.";
   let featured = [];
   try {
-    const f = await env.DB.prepare("SELECT a.id,a.title,a.slug,a.lead,a.image_url,a.image_alt,a.published_at,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 WHERE a.status='published' AND a.published_at IS NOT NULL AND a.published_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-24 hours') ORDER BY a.published_at DESC LIMIT 5").all();
+    const f = await env.DB.prepare("SELECT a.id,a.title,a.slug,a.lead,a.image_url,a.image_alt,a.published_at,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 WHERE a.status='published' ORDER BY a.published_at DESC LIMIT 5").all();
     featured = f.results || [];
   } catch (e) { console.error("Latest slider news read failed", e); }
   const featuredSlides = renderFeaturedSlider(featured, "تازه‌ترین خبرهای فصل سوم");
@@ -200,15 +200,15 @@ export async function renderArticle(request, env, slug) {
   const url = new URL(request.url);
   let article = null;
   try {
-    article = await env.DB.prepare("SELECT a.id,a.desk_id,a.title,a.slug,a.lead,a.body,a.image_url,a.image_alt,a.image_credit,a.image_license,a.image_source_url,a.published_at,d.code AS desk_code,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 WHERE a.slug=? AND a.status='published' AND a.published_at IS NOT NULL AND a.published_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-24 hours') LIMIT 1").bind(slug).first();
+    article = await env.DB.prepare("SELECT a.id,a.desk_id,a.title,a.slug,a.lead,a.body,a.image_url,a.image_alt,a.image_credit,a.image_license,a.image_source_url,a.published_at,d.code AS desk_code,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 WHERE a.slug=? AND a.status='published' LIMIT 1").bind(slug).first();
   } catch (e) { console.error("Article D1 read failed", e); }
   if (!article) return new Response("مطلب موردنظر پیدا نشد.", { status: 404, headers: { "content-type": "text/plain; charset=utf-8", "x-content-type-options": "nosniff" } });
   const canonical = url.origin + "/news/" + encodeURIComponent(article.slug);
   let sliderArticles = [];
   try {
     const f = article.desk_id
-      ? await env.DB.prepare("SELECT a.title,a.slug,a.lead,a.image_url,a.image_alt,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 WHERE a.status='published' AND a.published_at IS NOT NULL AND a.published_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-24 hours') AND a.desk_id=? ORDER BY a.published_at DESC LIMIT 5").bind(article.desk_id).all()
-      : await env.DB.prepare("SELECT a.title,a.slug,a.lead,a.image_url,a.image_alt,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 WHERE a.status='published' AND a.published_at IS NOT NULL AND a.published_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-24 hours') ORDER BY a.published_at DESC LIMIT 5").all();
+      ? await env.DB.prepare("SELECT a.title,a.slug,a.lead,a.image_url,a.image_alt,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 WHERE a.status='published' AND a.desk_id=? ORDER BY a.published_at DESC LIMIT 5").bind(article.desk_id).all()
+      : await env.DB.prepare("SELECT a.title,a.slug,a.lead,a.image_url,a.image_alt,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 WHERE a.status='published' ORDER BY a.published_at DESC LIMIT 5").all();
     sliderArticles = f.results || [];
   } catch (e) { console.error("Article department slider read failed", e); }
   const featuredSlides = renderFeaturedSlider(sliderArticles, article.desk_title || "تازه‌ترین خبرها");
@@ -266,7 +266,7 @@ export async function renderDesk(request, env, code) {
   try {
     desk = await env.DB.prepare("SELECT id,code,title,description FROM desks WHERE code=? AND is_active=1 LIMIT 1").bind(code).first();
     if (desk) {
-      const rows = await env.DB.prepare("SELECT a.title,a.slug,a.lead,a.body,a.image_url,a.image_alt,a.published_at,a.importance_score,d.title AS desk_title,COALESCE(v.view_count,0) AS view_count FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 LEFT JOIN article_views v ON v.article_id=a.id WHERE a.desk_id=? AND a.status='published' AND a.published_at IS NOT NULL AND a.published_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-24 hours') ORDER BY COALESCE(a.importance_score,50) DESC,COALESCE(v.view_count,0) DESC,a.published_at DESC LIMIT 50").bind(desk.id).all();
+      const rows = await env.DB.prepare("SELECT a.title,a.slug,a.lead,a.body,a.image_url,a.image_alt,a.published_at,a.importance_score,d.title AS desk_title,COALESCE(v.view_count,0) AS view_count FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 LEFT JOIN article_views v ON v.article_id=a.id WHERE a.desk_id=? AND a.status='published' ORDER BY COALESCE(a.importance_score,50) DESC,COALESCE(v.view_count,0) DESC,a.published_at DESC LIMIT 50").bind(desk.id).all();
       articles = rows.results || [];
     }
   } catch (e) { console.error("Desk page D1 read failed", e); }

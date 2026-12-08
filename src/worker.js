@@ -27,7 +27,7 @@ async function recordPageView(request, env, pathname) {
   let articleId=null;
   if(pathname.startsWith("/news/")){
     let slug;try{slug=decodeURIComponent(pathname.slice(6))}catch{return}
-    const article=await env.DB.prepare("SELECT id FROM articles WHERE slug=? AND status='published' AND published_at IS NOT NULL AND published_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-24 hours') LIMIT 1").bind(slug).first();
+    const article=await env.DB.prepare("SELECT id FROM articles WHERE slug=? AND status='published' LIMIT 1").bind(slug).first();
     if(!article)return;
     articleId=article.id;
   }
@@ -56,7 +56,7 @@ const xmlResponse = (body, type = "application/xml; charset=utf-8") => new Respo
 
 async function sitemap(env) {
   const [articles, desks] = await Promise.all([
-    env.DB.prepare("SELECT slug,updated_at,published_at FROM articles WHERE status='published' AND published_at IS NOT NULL AND published_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-24 hours') ORDER BY published_at DESC LIMIT 5000").all(),
+    env.DB.prepare("SELECT slug,updated_at,published_at FROM articles WHERE status='published' ORDER BY published_at DESC LIMIT 5000").all(),
     env.DB.prepare("SELECT code FROM desks WHERE is_active=1 ORDER BY title LIMIT 100").all()
   ]);
   const urls = [
@@ -71,7 +71,7 @@ async function sitemap(env) {
 }
 
 async function feed(env) {
-  const rows = await env.DB.prepare("SELECT a.title,a.slug,a.lead,a.published_at,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id WHERE a.status='published' AND a.published_at IS NOT NULL AND a.published_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-24 hours') ORDER BY a.published_at DESC LIMIT 30").all();
+  const rows = await env.DB.prepare("SELECT a.title,a.slug,a.lead,a.published_at,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id WHERE a.status='published' ORDER BY a.published_at DESC LIMIT 30").all();
   const items = (rows.results || []).map(a => {
     const link = `${SITE}/news/${encodeURIComponent(a.slug)}`;
     const date = a.published_at ? new Date(a.published_at).toUTCString() : "";
@@ -189,7 +189,7 @@ export default {
       try {
         const base64 = token.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - token.length % 4) % 4);
         const articleId = atob(base64);
-        const article = await env.DB.prepare("SELECT slug FROM articles WHERE id=? AND status='published' AND published_at IS NOT NULL AND published_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-24 hours') LIMIT 1").bind(articleId).first();
+        const article = await env.DB.prepare("SELECT slug FROM articles WHERE id=? AND status='published' LIMIT 1").bind(articleId).first();
         if (!article) return new Response("خبر پیدا نشد.", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
         return Response.redirect(new URL("/news/" + encodeURIComponent(article.slug), url).toString(), 302);
       } catch {
@@ -218,9 +218,13 @@ export default {
       console.log("رادار فصل سوم:", JSON.stringify(result));
       const drafts = await runDrafts(env);
       console.log("پیش‌نویس‌های خودکار فصل سوم:", JSON.stringify(drafts));
-      const expiryAudit = await env.DB.prepare("INSERT OR IGNORE INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) SELECT 'auto-expire-24h-' || id,NULL,'article_auto_archived','article',id,json_object('reason',CASE WHEN published_at IS NULL THEN 'زمان انتشار ثبت نشده و امکان احراز مهلت نمایش وجود ندارد' ELSE 'بیش از ۲۴ ساعت از انتشار گذشته است' END,'published_at',published_at) FROM articles WHERE status='published' AND (published_at IS NULL OR published_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-24 hours'))").run();
-      const expired = await env.DB.prepare("UPDATE articles SET status='archived',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE status='published' AND (published_at IS NULL OR published_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-24 hours'))").run();
-      if (Number(expired.meta?.changes || 0) > 0) console.log("خبرهای خارج‌شده از نمایش عمومی پس از ۲۴ ساعت:", JSON.stringify({archived:expired.meta.changes,audit:expiryAudit.meta?.changes || 0}));
+      // پاک‌سازی هوشمند سوژه‌های استفاده‌نشده رادار پس از ۲۴ ساعت؛
+      // فقط سوژه خامِ تازه‌وارد (وضعیت new) که نه انتخاب شده، نه وارد
+      // گردش کار تحریریه شده و نه از آن سوژه‌ای ساخته شده است، حذف می‌شود.
+      // خبر منتشرشده، آرشیو و گزارش‌ها هرگز مشمول این پاک‌سازی نیستند.
+      const staleAudit = await env.DB.prepare("INSERT OR IGNORE INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) SELECT 'radar-cleanup-24h-' || id,NULL,'radar_item_auto_deleted','radar_item',id,json_object('reason','سوژه خام رادار ظرف ۲۴ ساعت استفاده نشد','discovered_at',discovered_at) FROM radar_items WHERE status='new' AND story_idea_id IS NULL AND discovered_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-24 hours') AND NOT EXISTS (SELECT 1 FROM editorial_review_queue q WHERE q.radar_item_id=radar_items.id)").run();
+      const stale = await env.DB.prepare("DELETE FROM radar_items WHERE status='new' AND story_idea_id IS NULL AND discovered_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-24 hours') AND NOT EXISTS (SELECT 1 FROM editorial_review_queue q WHERE q.radar_item_id=radar_items.id)").run();
+      if (Number(stale.meta?.changes || 0) > 0) console.log("سوژه‌های استفاده‌نشده رادار پس از ۲۴ ساعت حذف شدند:", JSON.stringify({deleted:stale.meta.changes,audit:staleAudit.meta?.changes || 0}));
       if (new Date(controller.scheduledTime).getUTCHours() === 0) {
         const cleaned = await env.DB.prepare("DELETE FROM site_analytics_events WHERE occurred_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-90 days')").run();
         console.log("پاکسازی داده‌های تحلیل قدیمی:", JSON.stringify(cleaned.meta || {}));
