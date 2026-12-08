@@ -103,7 +103,13 @@ async function generate(env, item, model, corroboratingSources = []) {
 async function persist(env, item, draft, model) {
   const articleId = uid();
   const slug = "draft-" + item.story_idea_id; // یکتا بودن slug از ساخت پیش‌نویس تکراری برای یک سوژه جلوگیری می‌کند
-  const existing = await env.DB.prepare("SELECT id FROM sources WHERE url=? LIMIT 1").bind(item.item_url).first();
+  // نشانی منبع به HTTPS یکسان‌سازی می‌شود؛ انتشار (دستی و خودکار) نشانی امن می‌خواهد
+  // و منبع با نشانی http در بررسی آمادگی انتشار رد می‌شود.
+  const sourceUrl = String(item.item_url || "").replace(/^http:\/\//i, "https://");
+  let existing = await env.DB.prepare("SELECT id,url FROM sources WHERE url=? LIMIT 1").bind(sourceUrl).first();
+  if (!existing && sourceUrl !== item.item_url) {
+    existing = await env.DB.prepare("SELECT id,url FROM sources WHERE url=? LIMIT 1").bind(item.item_url).first();
+  }
   const sourceId = existing ? existing.id : uid();
   const statements = [
     env.DB.prepare("INSERT INTO articles (id,desk_id,story_idea_id,author_id,editor_id,title,slug,lead,body,status,seo_title,meta_description) VALUES (?,?,?,NULL,NULL,?,?,?,?,'draft',?,?)")
@@ -112,8 +118,10 @@ async function persist(env, item, draft, model) {
   if (!existing) {
     statements.push(
       env.DB.prepare("INSERT INTO sources (id,title,source_type,url,reliability_note,created_by) VALUES (?,?,'media',?,?,NULL)")
-        .bind(sourceId, line(item.source_title, 180) || "منبع رادار", item.item_url, "منبع ثبت‌شده توسط رادار؛ اعتبار و مجوز استفاده هنوز توسط تحریریه بررسی نشده است.")
+        .bind(sourceId, line(item.source_title, 180) || "منبع رادار", sourceUrl, "منبع ثبت‌شده توسط رادار؛ اعتبار و مجوز استفاده هنوز توسط تحریریه بررسی نشده است.")
     );
+  } else if (existing.url !== sourceUrl) {
+    statements.push(env.DB.prepare("UPDATE sources SET url=? WHERE id=?").bind(sourceUrl, existing.id));
   }
   statements.push(env.DB.prepare("INSERT OR IGNORE INTO article_sources (article_id,source_id,note) VALUES (?,?,?)").bind(articleId, sourceId, "منبع اصلی سوژه در رادار"));
   for (const claim of draft.claims) {

@@ -203,8 +203,10 @@ const isPinAttempt = (a) => a && typeof a === "object" && !Array.isArray(a) && t
 // ساخت گام‌های اجرایی یک ورودی برنامه: ورودی پین‌شده ({pin, alt}) به‌جای جست‌وجو،
 // فایل دقیق و از پیش بررسی‌شده را می‌گیرد. ورودی دارای پین، جست‌وجوی جایگزین (FALLBACK) ندارد.
 export function buildImageSteps(entry, fallback) {
-  const hasPin = (entry || []).some(isPinAttempt);
-  const attempts = (fallback && !hasPin) ? entry.concat([fallback]) : entry;
+  // ورودی ممکن است نباشد (پیش‌نویس بی‌پین)؛ در آن صورت فقط جست‌وجوی جایگزین اجرا می‌شود.
+  const list = entry || [];
+  const hasPin = list.some(isPinAttempt);
+  const attempts = (fallback && !hasPin) ? list.concat([fallback]) : list;
   const steps = [];
   for (const attempt of attempts) {
     if (isPinAttempt(attempt)) {
@@ -223,7 +225,11 @@ export function buildImageSteps(entry, fallback) {
 export function selectImageTargets(rows, plan) {
   const hasImage = (a) => a.image_url && String(a.image_url).trim() !== "";
   return (rows || []).filter((a) => {
-    if (!plan[a.id]) return false;
+    if (!plan[a.id]) {
+      // پیش‌نویس بی‌عکس و بی‌پین هم هدف است تا با جست‌وجوی جایگزین تصویر بگیرد؛
+      // در غیر این صورت پیش‌نویس بی‌عکس برای همیشه در بن‌بست تصویر می‌ماند و منتشر نمی‌شود.
+      return !hasImage(a) && a.status === "draft";
+    }
     if (!hasImage(a)) return true;
     const pins = plan[a.id].filter(isPinAttempt).map((x) => x.pin);
     return pins.length > 0 && !pins.includes(a.image_source_url);
@@ -237,7 +243,9 @@ export async function runImagePlan(env, opts = {}) {
     "SELECT id,title,slug,lead,body,status,seo_title,meta_description,image_url,image_alt,image_credit,image_license,image_source_url FROM articles " +
     // 'approved' هم پوشش داده می‌شود تا مطالب تأییدشده پیش از انتشار تصویر دارای مجوز بگیرند؛
     // بدون این پوشش، کرون تصویر هرگز به مطالب تأییدشده نمی‌رسید و انتشارشان به بن‌بست تصویر می‌خورد.
-    "WHERE status IN ('published','corrected','approved') ORDER BY published_at DESC LIMIT 100"
+    // پیش‌نویس‌های در انتظار راستی‌آزمایی هم پوشش داده می‌شوند تا پیش‌نویس بی‌عکس در بن‌بست تصویر نماند؛
+    // انتشار خودکار بدون تصویر دارای مجوز انجام نمی‌شود، پس تصویر پیش‌نویس باید در کرون ساعتی تأمین شود.
+    "WHERE status IN ('published','corrected','approved') OR (status='draft' AND EXISTS (SELECT 1 FROM editorial_review_queue q WHERE q.article_id=articles.id AND q.status='awaiting_fact_check')) ORDER BY published_at DESC LIMIT 100"
   ).all();
   const todo = selectImageTargets(rows.results || [], plan);
   const usedRows = await env.DB.prepare("SELECT image_source_url FROM articles WHERE image_source_url IS NOT NULL").all();

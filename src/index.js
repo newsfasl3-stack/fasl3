@@ -132,15 +132,22 @@ async function publicationReadiness(db, articleId, article) {
   if (sources.length < 2) return { ok:false, reason:"برای انتشار، دست‌کم دو منبع مستقل لازم است." };
   const domains = new Set();
   for (const source of sources) {
+    const sourceName = (source.title || source.url || "بدون عنوان").toString().trim().slice(0, 120) || "بدون عنوان";
     let parsed;
-    try { parsed = new URL(source.url || ""); } catch { return { ok:false, reason:"یکی از منابع نشانی معتبر ندارد." }; }
-    if (parsed.protocol !== "https:" || !parsed.hostname || !source.reliability_note?.trim()) {
-      return { ok:false, reason:"نشانی امن و ارزیابی اعتبار همه منابع باید ثبت شده باشد." };
+    try { parsed = new URL(source.url || ""); } catch { return { ok:false, reason:"منبع «"+sourceName+"» نشانی معتبر ندارد." }; }
+    if (parsed.protocol !== "https:") {
+      return { ok:false, reason:"منبع «"+sourceName+"» نشانی امن (HTTPS) ندارد؛ نشانی ثبت‌شده "+(source.url||"نامشخص")+" است. نشانی را به HTTPS اصلاح کنید." };
+    }
+    if (!parsed.hostname) {
+      return { ok:false, reason:"منبع «"+sourceName+"» میزبان معتبر ندارد." };
+    }
+    if (!source.reliability_note?.trim()) {
+      return { ok:false, reason:"برای منبع «"+sourceName+"» ارزیابی اعتبار ثبت نشده است؛ از بخش منابع، «ثبت/اصلاح ارزیابی اعتبار» را تکمیل کنید." };
     }
     const host = parsed.hostname.toLowerCase();
     domains.add(host.startsWith("www.") ? host.slice(4) : host);
     if (/not independently verified|unverified|تأیید نشده|بررسی نشده/i.test(source.reliability_note)) {
-      return { ok:false, reason:"اعتبار یکی از منابع هنوز مستقلاً بررسی نشده است." };
+      return { ok:false, reason:"اعتبار منبع «"+sourceName+"» هنوز مستقلاً بررسی نشده است؛ ارزیابی اعتبار آن را به‌روزرسانی کنید." };
     }
     try {
       let response = await fetch(parsed.toString(), { method:"HEAD", redirect:"follow", signal:AbortSignal.timeout(7000) });
@@ -148,21 +155,22 @@ async function publicationReadiness(db, articleId, article) {
         response = await fetch(parsed.toString(), { method:"GET", headers:{Range:"bytes=0-0"}, redirect:"follow", signal:AbortSignal.timeout(7000) });
       }
       if (!response.ok || !String(response.url || parsed.toString()).startsWith("https://")) {
-        return { ok:false, reason:"یکی از پیوندهای منبع در دسترس نیست یا به نشانی امن هدایت نمی‌شود." };
+        return { ok:false, reason:"پیوند منبع «"+sourceName+"» در دسترس نیست یا به نشانی امن هدایت نمی‌شود." };
       }
     } catch {
-      return { ok:false, reason:"دسترسی خودکار به یکی از منابع ممکن نشد؛ بررسی دستی لازم است." };
+      return { ok:false, reason:"دسترسی خودکار به منبع «"+sourceName+"» ممکن نشد؛ بررسی دستی لازم است." };
     }
   }
   if (domains.size < 2) return { ok:false, reason:"دو منبع از یک دامنه، دو منبع مستقل محسوب نمی‌شوند." };
   const claimsResult = await db.prepare(
-    "SELECT id,status,assessment,checked_by,checked_at FROM article_claims WHERE article_id=?"
+    "SELECT id,claim_text,status,assessment,checked_by,checked_at FROM article_claims WHERE article_id=?"
   ).bind(articleId).all();
   const claims = claimsResult.results || [];
-  if (!claims.length) return { ok:false, reason:"ادعاهای اصلی خبر هنوز برای راستی‌آزمایی ثبت نشده‌اند." };
+  if (!claims.length) return { ok:false, reason:"ادعاهای اصلی خبر هنوز برای راستی‌آزمایی ثبت نشده‌اند؛ از بخش «ادعاها و راستی‌آزمایی» دست‌کم یک ادعای قابل بررسی ثبت کنید." };
   for (const claim of claims) {
+    const claimName = (claim.claim_text || "ادعای بدون متن").toString().trim().slice(0, 120) || "ادعای بدون متن";
     if (claim.status !== "verified" || !claim.assessment?.trim() || !claim.checked_by || !claim.checked_at) {
-      return { ok:false, reason:"همه ادعاهای خبر باید توسط راستی‌آزما بررسی و نتیجه آن مستند شود." };
+      return { ok:false, reason:"ادعای «"+claimName+"» هنوز توسط راستی‌آزما بررسی و مستند نشده است؛ وضعیت آن «"+(claim.status||"نامشخص")+"» است." };
     }
     const evidence = await db.prepare(
       "SELECT id,source_id,evidence_url,relation FROM claim_evidence WHERE claim_id=?"
@@ -170,19 +178,19 @@ async function publicationReadiness(db, articleId, article) {
     const supporting = (evidence.results || []).filter(item =>
       item.relation === "supports" && item.evidence_url
     );
-    if (!supporting.length) return { ok:false, reason:"برای یکی از ادعاهای تأییدشده، پیوند مستند پشتیبان ثبت نشده است." };
+    if (!supporting.length) return { ok:false, reason:"برای ادعای «"+claimName+"» پیوند مستند پشتیبان ثبت نشده است." };
     for (const item of supporting) {
       let evidenceUrl;
-      try { evidenceUrl = new URL(item.evidence_url); } catch { return { ok:false, reason:"نشانی یکی از مستندات پشتیبان معتبر نیست." }; }
-      if (evidenceUrl.protocol !== "https:") return { ok:false, reason:"پیوند مستندات پشتیبان باید HTTPS باشد." };
+      try { evidenceUrl = new URL(item.evidence_url); } catch { return { ok:false, reason:"نشانی یکی از مستندات پشتیبان ادعای «"+claimName+"» معتبر نیست." }; }
+      if (evidenceUrl.protocol !== "https:") return { ok:false, reason:"پیوند مستند پشتیبان ادعای «"+claimName+"» باید HTTPS باشد." };
       try {
         let response = await fetch(evidenceUrl.toString(), { method:"HEAD", redirect:"follow", signal:AbortSignal.timeout(7000) });
         if (!response.ok) response = await fetch(evidenceUrl.toString(), { method:"GET", headers:{Range:"bytes=0-0"}, redirect:"follow", signal:AbortSignal.timeout(7000) });
         if (!response.ok || !String(response.url || evidenceUrl.toString()).startsWith("https://")) {
-          return { ok:false, reason:"یکی از مستندات پشتیبان در دسترس نیست یا به نشانی امن هدایت نمی‌شود." };
+          return { ok:false, reason:"مستند پشتیبان ادعای «"+claimName+"» در دسترس نیست یا به نشانی امن هدایت نمی‌شود." };
         }
       } catch {
-        return { ok:false, reason:"دسترسی خودکار به یکی از مستندات پشتیبان ممکن نشد؛ بررسی دستی لازم است." };
+        return { ok:false, reason:"دسترسی خودکار به مستند پشتیبان ادعای «"+claimName+"» ممکن نشد؛ بررسی دستی لازم است." };
       }
     }
   }
