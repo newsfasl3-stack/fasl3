@@ -297,7 +297,8 @@ function desksView(box){
    var count=counts.find(function(x){return x.id===d.id});
    list.appendChild(h("div",{class:"card"},[
     h("div",{class:"row"},[h("strong",{},[d.title]),h("span",{class:"tag"},["تعداد مطالب: "+fa(count?count.article_count:0)]),h("span",{class:"tag"},["فعال"])]),
-    h("div",{class:"meta"},[d.code])
+    h("div",{class:"meta"},[d.code]),
+    h("button",{class:"btn ghost",type:"button",onclick:function(){S.articleDeskFilter=d.id;S.articleDeskFilterTitle=d.title;setTab("publication");setTimeout(function(){var target=document.getElementById("ws-articles");if(target)target.scrollIntoView({behavior:"smooth",block:"start"})},250)}},["مشاهده مطالب این دپارتمان"])
    ]));
   });
  }
@@ -385,7 +386,7 @@ function articlesView(box){
  bulkBar.appendChild(selectAll);
  var bulkApprove=h("button",{class:"btn",type:"button",onclick:async function(){var ids=Object.keys(selected).filter(function(id){return selected[id]});if(!ids.length){toast("ابتدا دست‌کم یک مطلب را انتخاب کنید.",true);return}if(!confirm(fa(ids.length)+" مطلب انتخاب‌شده به مرحله تأیید نهایی منتقل شود؟"))return;bulkApprove.disabled=true;var ok=0,bad=0;for(var id of ids){try{await api("/api/articles/"+encodeURIComponent(id),"PATCH",{status:"approved",change_note:"انتقال گروهی به صف تأیید نهایی از پنل"});ok++}catch(e){bad++}}toast("انتقال گروهی انجام شد؛ موفق: "+fa(ok)+"، ناموفق: "+fa(bad),bad>0);Object.keys(selected).forEach(function(id){delete selected[id]});bulkApprove.disabled=false;load()}},["ارسال گروهی برای تأیید نهایی"]);
  bulkBar.appendChild(bulkApprove);
- function load(more){if(!more){archiveOffset=0;list.textContent="در حال بارگذاری…"}visibleIds=[];selected={};pickButtons={};syncSelection();api("/api/articles?"+(statusFilter.value==="all"?"":"status="+encodeURIComponent(statusFilter.value)+"&")+"limit=100&offset="+archiveOffset).then(function(d){if(!more)list.textContent="";(d.articles||[]).forEach(function(a){
+ function load(more){if(!more){archiveOffset=0;list.textContent="در حال بارگذاری…"}visibleIds=[];selected={};pickButtons={};syncSelection();api("/api/articles?"+(statusFilter.value==="all"?"":"status="+encodeURIComponent(statusFilter.value)+"&")+(S.articleDeskFilter?"desk_id="+encodeURIComponent(S.articleDeskFilter)+"&":"")+"limit=100&offset="+archiveOffset).then(function(d){if(!more)list.textContent="";(d.articles||[]).forEach(function(a){
   var states=deptOnly?{draft:"پیش‌نویس",fact_check:"راستی‌آزمایی",editing:"ویرایش",approved:"تأییدشده",published:"منتشرشده",corrected:"اصلاح‌شده",archived:"بایگانی"}:{draft:"پیش‌نویس",fact_check:"راستی‌آزمایی",editing:"ویرایش",seo_review:"بررسی سئو",approved:"تأییدشده",published:"منتشرشده",corrected:"اصلاح‌شده",archived:"بایگانی"};
   var canPublish=has(["admin","chief_editor"]);
   var st=h("select",{},Object.keys(states).map(function(k){return h("option",{value:k,disabled:k==="published"&&!canPublish},[states[k]])}));
@@ -429,7 +430,7 @@ function articlesView(box){
   var featuredSave=h("button",{class:"btn ghost",type:"button",onclick:function(){featuredSave.disabled=true;api("/api/featured","PUT",{ids:featuredSelected}).then(function(){toast("انتخاب خبرهای ویژه ذخیره شد.")}).catch(fail).finally(function(){featuredSave.disabled=false})}},["ذخیره خبرهای ویژه"]);
   bulkBar.appendChild(featuredSave);
  }
- statusFilter.addEventListener("change",function(){load()});box.appendChild(form);box.appendChild(h("div",{class:"bar"},[field("نمایش خبرها",statusFilter)]));box.appendChild(bulkBar);box.appendChild(list);
+ if(S.articleDeskFilter)box.appendChild(h("div",{class:"card"},[h("strong",{},["مطالب دپارتمان: "+(S.articleDeskFilterTitle||"انتخاب‌شده")]),h("button",{class:"btn ghost",type:"button",onclick:function(){S.articleDeskFilter=null;S.articleDeskFilterTitle=null;load()}},["نمایش همه دپارتمان‌ها"])])); statusFilter.addEventListener("change",function(){load()});box.appendChild(form);box.appendChild(h("div",{class:"bar"},[field("نمایش خبرها",statusFilter)]));box.appendChild(bulkBar);box.appendChild(list);
  if(has(["admin","chief_editor"]))api("/api/featured").then(function(d){featuredSelected=(d.articles||[]).map(function(a){return a.id});load()}).catch(function(e){fail(e);load()});else load()
 }
 
