@@ -139,7 +139,7 @@ async function processSmartCandidate(env,policy,primary,related){
    await env.DB.prepare("UPDATE publication_workflows SET status='blocked',current_step='مغایرت با سیاست مدیر',progress=65,updated_at=? WHERE id=?").bind(stamp(),workflowId).run();
    return {processed:true,status:"blocked"};
   }
-  const risk=classifyEditorialRisk({title:draft.title,lead:draft.lead,body:draft.body,deskTitle:item.desk_title||"گزارش"});
+  const risk=classifyEditorialRisk({title:draft.title,lead:(draft.lead||"")+" "+(draft.body||""),body:draft.body,deskTitle:item.desk_title||"گزارش"});
   const articleId=uid(),slug="smart-"+primary.id.slice(0,8)+"-"+Date.now().toString(36),body=draft.body;
   if(countEditorialWords(body)<250)throw new Error("حجم متن تولیدشده کمتر از حداقل انتشار است.");
   const snapshot=JSON.stringify({title:draft.title,slug,lead:draft.lead,body,status:"draft",seo_title:draft.seo_title,meta_description:draft.meta_description});
@@ -197,7 +197,7 @@ async function verifySmartPendingItems(env){
    const sources=rawSources.map(x=>{let host="";try{host=new URL(x.url).hostname.toLowerCase()}catch{}return {...x,host}});
    const result=await verifyArticleClaims(env,{id:row.article_id,title:row.title,lead:row.lead,body:row.body},claims.map((x,index)=>({...x,index})),sources,clean(env.GEMINI_MODEL,80)||"gemini-3.5-flash-lite");
    if(!result.verified)continue;
-   const risk=classifyEditorialRisk({title:row.title,lead:row.lead,body:row.body,deskTitle:row.desk_title||""});
+   const risk=classifyEditorialRisk({title:row.title,lead:(row.lead||"")+" "+(row.body||""),body:row.body,deskTitle:row.desk_title||""});
    if(risk.classification==="blocked"){
     await env.DB.prepare("UPDATE smart_publication_items SET status='blocked',decision_reason=?,processed_at=? WHERE id=?").bind(risk.reason,stamp(),row.item_id).run();
     await env.DB.prepare("UPDATE publication_workflows SET status='blocked',current_step='مسدود بر اساس سیاست تحریریه',progress=70,updated_at=? WHERE article_id=? AND mode='smart'").bind(stamp(),row.article_id).run();
