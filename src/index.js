@@ -652,6 +652,8 @@ async function api(req, env) {
     if(storyIdeaId){
       const story=await env.DB.prepare("SELECT id,desk_id FROM story_ideas WHERE id=?").bind(storyIdeaId).first();
       if(!story)return json({error:"سوژه پیوندخورده پیدا نشد."},404);
+      const linkedArticle=await env.DB.prepare("SELECT id FROM articles WHERE story_idea_id=? LIMIT 1").bind(storyIdeaId).first();
+      if(linkedArticle)return json({error:"برای این سوژه قبلاً پرونده خبر ایجاد شده است."},409);
       if(story.desk_id&&story.desk_id!==deskId)return json({error:"دپارتمان خبر باید با دپارتمان سوژه یکسان باشد."},409);
       if(!globalArticleEditor&&departmentEditor&&!(departmentDeskIds||[]).includes(story.desk_id))return json({error:"سوژه خارج از دپارتمان منصوب‌شده شماست."},403);
     }
