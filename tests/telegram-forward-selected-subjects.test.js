@@ -41,4 +41,5 @@ test("automatic drafting prepares the article but never publishes it", () => {
   assert.match(drafts, /published: 0/);
   assert.match(radar, /تأیید نهایی یا اصلاح توسط دبیر دپارتمان/);
   assert.match(radar, /panel\/articles\//);
+  assert.match(radar, /Telegram manager decision notification failed/);
 });
