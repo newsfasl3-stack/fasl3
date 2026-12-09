@@ -95,7 +95,7 @@ ${ogImageTags}
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:light;--ink:#172633;--muted:#667783;--line:#e2e8eb;--paper:#e2e3de;--card:#fff;--accent-blue:#22668d;--deep:#22668d;--gold:#ffcc70;--red:#a83f3b;--soft:#8ecdde}
+:root{color-scheme:light;--ink:#172633;--muted:#667783;--line:#e2e8eb;--paper:#f4f6f8;--card:#fff;--accent-blue:#22668d;--deep:#22668d;--gold:#ffcc70;--red:#a83f3b;--soft:#8ecdde}
 *{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--paper);color:var(--ink);font:15px/2 "Vazirmatn",Tahoma,sans-serif}a{color:inherit;text-decoration:none}a:hover{color:var(--accent-blue)}button,input{font:inherit}.wrap{width:min(1200px,calc(100% - 40px));margin:auto}
 .utility{background:#0b2638;color:#d0dce4;font-size:11px}.utility .wrap{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:5px 0}.utility a{color:#e6d5b5}
 .masthead{background:var(--deep);color:#fff;border-bottom:4px solid var(--gold)}.masthead-inner{display:flex;align-items:center;justify-content:space-between;gap:25px;padding:21px 0}.brand{display:flex;align-items:center;gap:13px;min-width:220px}.brandmark{width:53px;height:53px;border:1px solid rgba(220,190,130,.65);border-radius:50%;display:grid;place-items:center;color:#e5c78e;font-size:25px;font-weight:900;box-shadow:inset 0 0 0 4px rgba(255,255,255,.035)}.brandname{font-size:29px;font-weight:900;line-height:1.2;letter-spacing:-1px}.brandname small{display:block;color:#c5d3df;font-size:11px;font-weight:500;letter-spacing:0;margin-top:5px}.masthead-note{max-width:390px;text-align:left;color:#c8d6e2;font-size:12px;line-height:1.9}
@@ -165,18 +165,18 @@ footer{margin-top:20px;background:#22668d;color:#d5e0e9;padding:30px 0 18px;font
 @media(max-width:600px){.masthead-inner{min-height:145px!important;padding:17px 0 36px!important}.masthead .brandmark{width:58px!important;height:58px!important;bottom:-28px!important}.nav-inner{padding-top:30px!important}}
 
 /* سربرگ و پانوشت روشن به سبک سایت مختاری: کرم روشن، نام متنی، جست‌وجو در سربرگ */
-.utility{background:#cdc7bb!important;color:#22668d!important;border-bottom:1px solid #b1b7b7!important}
-.utility a{color:#22668d!important}
-.masthead{background:#cdc7bb!important;color:#22668d!important;border-bottom:1px solid #b1b7b7!important}
+.utility{background:#fffadd!important;color:#667783!important;border-bottom:1px solid #e3ddd0!important}
+.utility a{color:#8a6d1b!important}
+.masthead{background:#fffadd!important;color:#22668d!important;border-bottom:1px solid #e3ddd0!important}
 .masthead-inner{min-height:0!important;padding:14px 0!important;justify-content:space-between!important;align-items:center!important;flex-wrap:wrap!important;gap:12px!important}
 .masthead .brand{display:flex!important;align-items:center!important;gap:11px!important;min-width:0!important;width:auto!important}
 .masthead .brandmark{position:static!important;transform:none!important;left:auto!important;right:auto!important;top:auto!important;bottom:auto!important;width:30px!important;height:30px!important;flex:0 0 30px!important;margin:0!important;background:transparent!important;padding:0!important;border:0!important;border-radius:0!important;box-shadow:none!important;object-fit:contain!important;color:#22668d!important;order:0!important}
 .masthead .brand-text{display:flex!important;flex-direction:column!important;line-height:1.4!important}
 .masthead .brandname{font-size:22px!important;color:#22668d!important;font-weight:900!important;letter-spacing:0!important}
-.masthead .brand-text small{font-size:11px!important;color:#22668d!important;font-weight:500!important;margin-top:2px!important}
+.masthead .brand-text small{font-size:11px!important;color:#667783!important;font-weight:500!important;margin-top:2px!important}
 .masthead .brand-text-en{display:flex!important;flex-direction:column!important;line-height:1.4!important;direction:ltr!important;text-align:left!important;align-self:center!important}
 .masthead .brand-text-en strong{font-size:15px!important;color:#22668d!important;font-weight:800!important;letter-spacing:0!important;white-space:nowrap!important}
-.masthead .brand-text-en small{font-size:10px!important;color:#22668d!important;font-weight:500!important;margin-top:2px!important;white-space:nowrap!important}
+.masthead .brand-text-en small{font-size:10px!important;color:#667783!important;font-weight:500!important;margin-top:2px!important;white-space:nowrap!important}
 .masthead .masthead-note{display:none!important}
 .masthead-center{max-width:none!important;flex:0 0 auto!important}
 .masthead .site-search{display:flex!important;gap:6px!important;align-items:center!important;margin:0!important;padding:0!important;flex:1 1 100%!important}
