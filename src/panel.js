@@ -289,8 +289,53 @@ function ideaDetailView(box,id){
   var priority=h("select",{},[1,2,3,4,5].map(function(n){return h("option",{value:String(n)},[fa(n)])}));priority.value=String(item.priority||3);
   var desk=deskSel("بدون دپارتمان",true);desk.value=item.desk_id||"";
   var canChange=has(["admin","media_manager","chief_editor","desk_editor"])||(S.user.departmentDeskIds||[]).includes(item.desk_id);
-  var save=h("button",{class:"btn",type:"button",disabled:!canChange,onclick:function(){save.disabled=true;api("/api/story-ideas/"+encodeURIComponent(item.id),"PATCH",{status:status.value,priority:Number(priority.value),desk_id:desk.value}).then(function(){toast("تغییرات سوژه ذخیره شد.");openPage("ideas","detail",item.id)}).catch(fail).finally(function(){save.disabled=false})}},["ذخیره اقدامات"]);
+  var canAssign=has(["admin","media_manager","chief_editor","desk_editor"]);
+  var endpoint="/api/story-ideas/"+encodeURIComponent(item.id);
+  var save=h("button",{class:"btn",type:"button",disabled:!canChange,onclick:function(){save.disabled=true;api(endpoint,"PATCH",{status:status.value,priority:Number(priority.value),desk_id:desk.value}).then(function(){toast("تغییرات پرونده سوژه ذخیره شد.");openPage("ideas","detail",item.id)}).catch(fail).finally(function(){save.disabled=false})}},["ذخیره تغییرات"]);
   box.appendChild(h("div",{class:"card"},[h("strong",{},[item.title]),h("div",{class:"meta"},[item.desk_title||"بدون دپارتمان","ثبت: "+fdate(item.created_at)]),h("p",{style:"white-space:pre-wrap;line-height:2"},[item.summary||"شرحی برای این سوژه ثبت نشده است."]),item.source_url?h("a",{href:item.source_url,target:"_blank",rel:"noopener"},["مشاهده منبع اصلی"]):null,field("وضعیت سوژه",status),field("اولویت",priority),field("دپارتمان",desk),save]));
+  var actions=h("section",{class:"card"});
+  actions.appendChild(h("strong",{},["اقدامات پرونده سوژه"]));
+  if(canChange){
+   var actionBar=h("div",{class:"bar"});
+   function statusButton(label,next,confirmText,style){
+    var btn=h("button",{class:"btn"+(style?" "+style:""),type:"button",onclick:function(){
+     if(confirmText&&!confirm(confirmText))return;
+     btn.disabled=true;
+     api(endpoint,"PATCH",{status:next}).then(function(){toast("اقدام ثبت شد.");openPage("ideas","detail",item.id)}).catch(function(e){fail(e);btn.disabled=false});
+    }},[label]);
+    actionBar.appendChild(btn);
+   }
+   if(item.status==="new")statusButton("شروع بررسی سوژه","reviewing");
+   if(item.status==="new"||item.status==="reviewing")statusButton("تأیید سوژه","approved","این سوژه تأیید شود؟");
+   if(item.status!=="rejected"&&item.status!=="archived"&&item.status!=="published")statusButton("رد سوژه","rejected","این سوژه رد شود؟","ghost");
+   if(item.status==="rejected")statusButton("بازگرداندن به بررسی","reviewing");
+   if(item.status!=="archived"&&item.status!=="published")statusButton("بایگانی سوژه","archived","سوژه بایگانی شود؟","ghost");
+   if(actionBar.childNodes.length)actions.appendChild(actionBar);
+  }else{
+   actions.appendChild(h("p",{class:"mut"},["برای اقدام روی این سوژه، دسترسی دبیر یا مدیر دپارتمان لازم است."]));
+  }
+  if(canAssign&&item.status!=="rejected"&&item.status!=="archived"&&item.status!=="published"){
+   var assignee=h("select",{}),brief=h("textarea",{rows:"3",placeholder:"شرح مأموریت و خروجی مورد انتظار"}),due=inp("text","مهلت به شمسی؛ نمونه: ۱۴۰۵/۰۹/۱۶");
+   var assignForm=h("form",{class:"card"},[h("strong",{},["ارجاع سوژه به خبرنگار"]),field("انتخاب خبرنگار",assignee),field("شرح مأموریت",brief),field("مهلت (اختیاری)",due),h("button",{class:"btn",type:"submit"},["ثبت ارجاع و اقدام"])]);
+   assignee.appendChild(h("option",{value:""},["انتخاب خبرنگار"]));
+   api("/api/users?limit=100").then(function(u){(u.users||[]).filter(function(x){return !x.status||x.status==="active"}).forEach(function(x){assignee.appendChild(h("option",{value:x.id},[x.display_name||x.email||x.id]))})}).catch(fail);
+   brief.value="تهیه گزارش بر اساس سوژه: "+item.title+(item.summary?"\n\nشرح سوژه: "+item.summary:"");
+   assignForm.addEventListener("submit",function(e){e.preventDefault();
+    if(!assignee.value){toast("ابتدا خبرنگار را انتخاب کنید.",true);return}
+    if(!brief.value.trim()){toast("شرح مأموریت را وارد کنید.",true);return}
+    if(due.value&&!shamsiToIso(due.value)){toast("تاریخ را به شکل سال/ماه/روز شمسی وارد کنید.",true);return}
+    var submit=assignForm.querySelector("button[type=submit]");submit.disabled=true;
+    api("/api/assignments","POST",{assigned_to:assignee.value,story_idea_id:item.id,desk_id:item.desk_id||"",brief:brief.value.trim(),due_at:due.value?shamsiToIso(due.value):null}).then(function(){toast("سوژه به خبرنگار ارجاع شد.");openPage("ideas","detail",item.id)}).catch(function(e){fail(e);submit.disabled=false});
+   });
+   actions.appendChild(assignForm);
+  }
+  box.appendChild(actions);
+  var assignmentBox=h("section",{class:"card"},[h("strong",{},["سوابق ارجاع و پیگیری"])]);
+  box.appendChild(assignmentBox);
+  api("/api/assignments?limit=100").then(function(a){var rows=(a.assignments||[]).filter(function(x){return x.story_idea_id===item.id});
+   if(!rows.length){assignmentBox.appendChild(h("p",{class:"mut"},["برای این سوژه هنوز مأموریتی ثبت نشده است."]));return}
+   rows.forEach(function(x){assignmentBox.appendChild(h("div",{class:"card"},[h("strong",{},[x.assignee_name||"خبرنگار"]),h("p",{},[x.brief||"شرح مأموریت ثبت نشده است."]),h("div",{class:"meta"},[x.desk_title||item.desk_title||"بدون دپارتمان","وضعیت: "+(x.status||"ثبت‌شده"),x.due_at?fdate(x.due_at):"بدون مهلت"])]))});
+  }).catch(function(e){assignmentBox.appendChild(h("p",{class:"mut"},["دریافت سوابق ارجاع ممکن نشد: "+(e.message||"خطای نامشخص")]))});
   box.appendChild(h("button",{class:"btn ghost",type:"button",onclick:function(){openPage("ideas","list")}},["بازگشت به فهرست سوژه‌ها"]));
  }).catch(function(e){box.textContent="";fail(e)})
 }
