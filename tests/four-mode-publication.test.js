@@ -60,3 +60,14 @@ test("smart sensitive stories cannot bypass manager approval or final human revi
  assert.ok(radar.includes("status='awaiting_final_review'"));
  assert.ok(smart.includes('const finalStatus=publish?"published":"approved"'));
 });
+
+test("Telegram editorial queues expose direct links to the corresponding case files",()=>{
+ const flow=radar.slice(radar.indexOf("async function tgShowFlow"),radar.indexOf("export async function setupTelegramBot"));
+ assert.ok(flow.includes('WHERE q.status=\'manager_review\''));
+ assert.ok(flow.includes('WHERE q.status=\'awaiting_fact_check\''));
+ assert.ok(flow.includes('بازکردن پرونده برای تصمیم'));
+ assert.ok(flow.includes('بازکردن پرونده بازبینی'));
+ assert.ok(flow.includes('پیگیری پرونده'));
+ assert.ok(flow.includes('https://faslesevom.ir/panel/articles/'));
+ assert.ok(flow.includes('اقدام لازم: مدیر یا سردبیر باید پرونده را باز کند'));
+});

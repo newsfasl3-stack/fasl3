@@ -468,8 +468,8 @@ async function tgShowFlow(env,chatId,stage){
   radar_new:{title:"سوژه‌های تازه رادار",sql:"SELECT i.id,i.title,i.summary,i.ai_score FROM radar_items i WHERE i.status='new' AND NOT EXISTS (SELECT 1 FROM editorial_review_queue q WHERE q.radar_item_id=i.id AND (q.status='rejected' OR q.classification='blocked')) ORDER BY i.discovered_at DESC LIMIT 8",kind:"radar",empty:"سوژه تازه‌ای در رادار نیست."},
   radar_reviewing:{title:"سوژه‌های انتخاب‌شده و در مسیر تولید خبر",sql:"SELECT i.id,i.title,i.summary,i.ai_score,i.status,i.story_idea_id,d.title AS editorial_desk_title,a.id AS article_id,a.status AS article_status,q.status AS review_status FROM radar_items i LEFT JOIN story_ideas si ON si.id=i.story_idea_id LEFT JOIN desks d ON d.id=si.desk_id LEFT JOIN articles a ON a.story_idea_id=i.story_idea_id LEFT JOIN editorial_review_queue q ON q.article_id=a.id WHERE i.status IN ('reviewing','promoted') ORDER BY i.discovered_at DESC LIMIT 8",kind:"radar",empty:"سوژه‌ای در مرحله تولید خبر نیست."},
   drafts:{title:"خبرهای در حال تدوین و آماده بررسی",sql:"SELECT id,title,status,slug FROM articles WHERE status IN ('draft','editing') ORDER BY created_at DESC LIMIT 8",kind:"article",empty:"پیش‌نویسی در حال تدوین نیست."},
-  factcheck:{title:"خبرهای در انتظار بازبینی و راستی‌آزمایی",sql:"SELECT q.id,q.status,q.reason,a.title AS article_title FROM editorial_review_queue q LEFT JOIN articles a ON a.id=q.article_id WHERE q.status='awaiting_fact_check' ORDER BY q.updated_at DESC LIMIT 8",kind:"review",empty:"خبری در این مرحله منتظر نیست."},
-  manager:{title:"موارد منتظر تصمیم مدیر",sql:"SELECT q.id,q.status,q.reason,COALESCE(a.title,i.title) AS item_title FROM editorial_review_queue q LEFT JOIN articles a ON a.id=q.article_id LEFT JOIN radar_items i ON i.id=q.radar_item_id WHERE q.status='manager_review' ORDER BY q.updated_at DESC LIMIT 8",kind:"review",empty:"موردی در انتظار تصمیم مدیر نیست."},
+  factcheck:{title:"خبرهای در انتظار بازبینی و راستی‌آزمایی",sql:"SELECT q.id,q.status,q.reason,a.id AS article_id,a.title AS article_title FROM editorial_review_queue q LEFT JOIN articles a ON a.id=q.article_id WHERE q.status='awaiting_fact_check' ORDER BY q.updated_at DESC LIMIT 8",kind:"review",empty:"خبری در این مرحله منتظر نیست."},
+  manager:{title:"موارد منتظر تصمیم مدیر یا سردبیر",sql:"SELECT q.id,q.status,q.reason,q.classification,a.id AS article_id,COALESCE(a.title,i.title) AS item_title FROM editorial_review_queue q LEFT JOIN articles a ON a.id=q.article_id LEFT JOIN radar_items i ON i.id=q.radar_item_id WHERE q.status='manager_review' ORDER BY q.updated_at DESC LIMIT 8",kind:"review",empty:"موردی در انتظار تصمیم مدیر یا سردبیر نیست."},
   published:{title:"خبرهای منتشرشده",sql:"SELECT id,title,status,slug FROM articles WHERE status IN ('published','corrected') ORDER BY updated_at DESC LIMIT 8",kind:"article",empty:"خبر منتشرشده‌ای ثبت نشده است."}
  };
  if(stage==="overview"){
@@ -490,9 +490,17 @@ async function tgShowFlow(env,chatId,stage){
  const lines=items.map((item,index)=>(index+1)+". "+clean(item.title||item.article_title||item.item_title||"بدون عنوان",180)+(item.ai_score!==undefined&&item.ai_score!==null?"\nامتیاز رادار: "+item.ai_score+"/۱۰۰":"")+(item.summary?"\n"+clean(item.summary,180):"")+(item.reason?"\nیادداشت: "+clean(item.reason,180):""));
  const keyboard=[];
  if(config.kind==="radar"&&stage==="radar_new")for(const item of items)keyboard.push([{text:"برداشتن سوژه "+(items.indexOf(item)+1),callback_data:"take:"+item.id}]);
- const statusLines=stage==="radar_reviewing"?items.map(item=>item.review_status==="manager_review"?"وضعیت: خبر تنظیم شده و منتظر تأیید مدیر یا سردبیر است.":item.article_id?(item.article_status==="editing"?"وضعیت: خبر تنظیم و آماده تأیید نهایی است.":"وضعیت: پیش‌نویس خبر در حال بررسی است."):(item.status==="promoted"?"وضعیت: در صف تدوین خودکار؛ دپارتمان "+(item.editorial_desk_title||"در حال تعیین"):"وضعیت: انتخاب شده و در صف پردازش خودکار")):null;
- const rendered=items.map((item,index)=>lines[index]+(statusLines?"\n"+statusLines[index]:""));
- return tgSend(env,chatId,config.title+"\n\n"+rendered.join("\n\n"),keyboard.length?{inline_keyboard:keyboard}:undefined);
+ const statusLines=stage==="radar_reviewing"?items.map(item=>item.review_status==="manager_review"?"وضعیت: منتظر تصمیم مدیر یا سردبیر است؛ برای بررسی پرونده، دکمه زیر را بزنید.":item.article_id?(item.article_status==="editing"?"وضعیت: خبر تنظیم شده و آماده بازبینی نهایی دبیر است.":"وضعیت: پیش‌نویس خبر در حال بررسی است."):(item.status==="promoted"?"وضعیت: در صف تدوین خودکار؛ دپارتمان "+(item.editorial_desk_title||"در حال تعیین"):"وضعیت: انتخاب شده و در صف پردازش خودکار")):null;
+ const rendered=items.map((item,index)=>lines[index]+(statusLines?"\n"+statusLines[index]:"")+(stage==="manager"?"\nاقدام لازم: مدیر یا سردبیر باید پرونده را باز کند و درباره تأیید، رد یا اصلاح تصمیم بگیرد.":stage==="factcheck"?"\nاقدام لازم: پرونده را برای مشاهده نتیجه بررسی و تکمیل موارد باز کنید.":""));
+ const actionKeyboard=items.map((item,index)=>{
+  const articleId=item.article_id||item.id;
+  const url=item.article_id||stage==="drafts"||stage==="radar_reviewing"&&item.article_id
+   ?"https://faslesevom.ir/panel/articles/"+encodeURIComponent(articleId)
+   :"https://faslesevom.ir/panel/radar";
+  const label=stage==="manager"?"بازکردن پرونده برای تصمیم":stage==="factcheck"?"بازکردن پرونده بازبینی":stage==="radar_reviewing"?"پیگیری پرونده":stage==="drafts"?"بازکردن پیش‌نویس":null;
+  return label? [{text:label+" "+(index+1),url}]:[];
+ }).filter(row=>row.length);
+ return tgSend(env,chatId,config.title+"\n\n"+rendered.join("\n\n"),[...keyboard,...actionKeyboard].length?{inline_keyboard:[...keyboard,...actionKeyboard].slice(0,20)}:undefined);
 }
 export async function setupTelegramBot(env){
  if(!env.TELEGRAM_BOT_TOKEN||!env.AUTH_SECRET)throw new Error("توکن ربات یا کلید امن سرور تنظیم نشده است.");
