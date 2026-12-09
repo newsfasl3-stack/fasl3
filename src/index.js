@@ -944,6 +944,7 @@ async function api(req, env) {
     if (["published","corrected","archived"].includes(linkedArticle.status) && !hasRole(actor,["admin","media_manager","chief_editor","desk_editor"])) return json({error:"برای مطلب نهایی‌شده اجازه تغییر منبع ندارید."},403);
     if (!(await env.DB.prepare("SELECT id FROM sources WHERE id=?").bind(sourceId).first())) return json({error:"منبع پیدا نشد."},404);
     await env.DB.prepare("INSERT OR REPLACE INTO article_sources (article_id,source_id,note) VALUES (?,?,?)").bind(articleId,sourceId,note || null).run();
+    await env.DB.prepare("UPDATE publication_workflows SET status='in_progress',current_step='راستی‌آزمایی ادعاها',progress=55,updated_at=? WHERE article_id=? AND mode='manual'").bind(stamp(),articleId).run();
     await env.DB.prepare("UPDATE article_claims SET status='unverified',assessment=NULL,checked_by=NULL,checked_at=NULL,updated_at=? WHERE article_id=?").bind(stamp(),articleId).run();
     await audit(env.DB,actor.id,"article_source_linked","article",articleId,{source_id:sourceId});
     return json({ok:true});
@@ -963,6 +964,7 @@ async function api(req, env) {
     if (!claim || claim.length < 12) return json({ error: "متن ادعا باید دست‌کم ۱۲ نویسه داشته باشد." }, 400);
     const claimId = uid();
     await env.DB.prepare("INSERT INTO article_claims (id,article_id,claim_text,created_by) VALUES (?,?,?,?)").bind(claimId,articleId,claim,actor.id).run();
+    await env.DB.prepare("UPDATE publication_workflows SET status='in_progress',current_step='ثبت و بررسی ادعاها',progress=65,updated_at=? WHERE article_id=? AND mode='manual'").bind(stamp(),articleId).run();
     await audit(env.DB,actor.id,"claim_created","article_claim",claimId,{article_id:articleId});
     return json({ ok:true, claim:{id:claimId,article_id:articleId,claim_text:claim,status:"unverified"} },201);
   }
@@ -983,6 +985,11 @@ async function api(req, env) {
     const checkedAt = status === "unverified" ? null : stamp();
     await env.DB.prepare("UPDATE article_claims SET status=?,assessment=?,checked_by=?,checked_at=?,updated_at=? WHERE id=?").bind(status,assessment || null,status === "unverified" ? null : actor.id,checkedAt,stamp(),claimId).run();
     await audit(env.DB,actor.id,"claim_assessed","article_claim",claimId,{status});
+    const pendingClaims=await env.DB.prepare("SELECT COUNT(*) AS count FROM article_claims WHERE article_id=? AND status<>'verified'").bind(claim.article_id).first();
+    if(Number(pendingClaims?.count||0)===0){
+      const manualSteps=["ثبت سوژه","تکمیل اطلاعات","بررسی منابع","راستی‌آزمایی","بررسی تصویر","تدوین و بازبینی","تأیید و انتشار"].map((label,index)=>({key:String(index+1),label,status:index<6?"completed": "waiting_user"}));
+      await env.DB.prepare("UPDATE publication_workflows SET status='waiting_user',current_step='بازبینی نهایی کاربر',progress=85,steps_json=?,updated_at=? WHERE article_id=? AND mode='manual'").bind(JSON.stringify(manualSteps),stamp(),claim.article_id).run();
+    }
     return json({ok:true,status,checked_at:checkedAt});
   }
   const evidenceMatch = path.match(/^\/api\/claims\/([^/]+)\/evidence$/);
