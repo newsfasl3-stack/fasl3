@@ -412,7 +412,12 @@ async function retryPendingVerifications(env, model) {
       const result = await verifyArticleClaims(env, row, claims, sources, model);
       await env.DB.prepare("UPDATE editorial_review_queue SET reason=?,updated_at=? WHERE id=?")
         .bind(result.reason, stamp(), row.queue_id).run();
-      if (result.verified) verified++; else held++;
+      if (result.verified) {
+        // پس از تکمیل راستی‌آزمایی، خبر برای بازبینی و تأیید نهایی دبیر آماده است.
+        await env.DB.prepare("UPDATE articles SET status='editing',updated_at=? WHERE id=? AND status='draft'")
+          .bind(stamp(), row.id).run();
+        verified++;
+      } else held++;
     } catch (error) {
       errors++;
       console.error("Automatic claim verification failed", row.id, line(error.message, 220));
@@ -424,73 +429,9 @@ async function retryPendingVerifications(env, model) {
 export async function runAutoPublication(env) { return autoPublishVerifiedArticles(env); }
 
 async function autoPublishVerifiedArticles(env) {
-  const candidates = await env.DB.prepare(
-    "SELECT a.id,a.status AS article_status,a.desk_id,a.title,a.slug,a.lead,a.body,a.image_url,a.image_credit,a.image_license,a.image_source_url,q.id AS queue_id,q.decision_by AS manager_approved_by,d.title AS desk_title " +
-    "FROM articles a JOIN editorial_review_queue q ON q.article_id=a.id JOIN desks d ON d.id=a.desk_id AND d.is_active=1 AND d.code IN ('rights','society','education-public','economy','multimedia','world') " +
-    "WHERE a.status IN ('draft','fact_check','editing','seo_review','approved') " +
-    "AND q.classification IN ('standard','manager_review') AND q.status='awaiting_fact_check' " +
-    "ORDER BY a.updated_at ASC LIMIT 20"
-  ).all();
-  let published = 0, held = 0, errors = 0;
-  for (const article of candidates.results || []) {
-    try {
-      const risk = classifyEditorialRisk({ title: article.title, lead: article.lead, body: article.body, deskTitle: article.desk_title });
-      // خبر عادی هرگز صرفاً با عبور از کنترل‌های ماشینی منتشر نمی‌شود؛
-      // انتشار آن نیازمند دستور دبیر دپارتمان در پنل است.
-      if (risk.classification === "standard") { held++; continue; }
-      // خبر حساس فقط با تصمیم ثبت‌شده مدیر/سردبیر و پس از عبور از تمام کنترل‌های
-      // منبع، ادعا، تصویر و کیفیت قابل انتشار است.
-      if (risk.classification === "manager_review" && !article.manager_approved_by) { held++; continue; }
-      if (risk.classification !== "standard" && risk.classification !== "manager_review") { held++; continue; }
-      const sources = await env.DB.prepare(
-        "SELECT s.source_type,s.url,s.reliability_note FROM article_sources x JOIN sources s ON s.id=x.source_id WHERE x.article_id=?"
-      ).bind(article.id).all();
-      const sourceRows = sources.results || [];
-      const hosts = new Set();
-      const officialRequired = needsOfficialEvidence(article);
-      let sourceQuality = sourceRows.length >= 2 && (!officialRequired || sourceRows.some(x => x.source_type === "official"));
-      for (const source of sourceRows) {
-        try { hosts.add(new URL(source.url).hostname.toLowerCase().replace(/^www\./, "")); } catch { sourceQuality = false; }
-        const reliability = line(source.reliability_note, 300);
-        if (!["official","media"].includes(source.source_type) || !reliability || /بررسی نشده|تأیید نشده|نامشخص|نامعتبر/.test(reliability)) sourceQuality = false;
-      }
-      if (hosts.size < 2) sourceQuality = false;
-      const claims = await env.DB.prepare("SELECT id,status FROM article_claims WHERE article_id=?").bind(article.id).all();
-      const claimRows = claims.results || [];
-      let evidenceQuality = claimRows.length > 0;
-      for (const claim of claimRows) {
-        const evidence = await env.DB.prepare("SELECT evidence_url,relation FROM claim_evidence WHERE claim_id=?").bind(claim.id).all();
-        const evidenceHosts = new Set((evidence.results || []).filter(x => x.relation === "supports").map(x => evidenceHost(x.evidence_url)).filter(Boolean));
-        if (evidenceHosts.size < 2) evidenceQuality = false;
-      }
-      if (!sourceQuality || !evidenceQuality || !claimRows.length || claimRows.some(x => x.status !== "verified")) { held++; continue; }
-      if (!article.title || article.title.length < 10 || !article.lead || article.lead.length < 40 || !article.body || countEditorialWords(article.body) < 250) { held++; continue; }
-      if (/آنچه هنوز تأیید نشده|پیشنهاد پیگیری برای خبرنگار|نیازمند راستی.?آزمایی/i.test(article.body)) { held++; continue; }
-      if (!article.image_url || !article.image_credit || !article.image_license || !article.image_source_url || !/cc|creative commons|public domain|مالکیت عمومی|مجوز کتبی|مجاز/i.test(article.image_license)) { held++; continue; }
-      const cleanBody = article.body.startsWith(BANNER) ? article.body.slice(BANNER.length).replace(/^\s+/, "") : article.body;
-      const now = stamp();
-      const update = await env.DB.prepare(
-        "UPDATE articles SET body=?,status='published',published_at=?,updated_at=? WHERE id=? AND status!='published'"
-      ).bind(cleanBody, now, now, article.id).run();
-      if (!update.meta?.changes) { held++; continue; }
-      await env.DB.batch([
-        env.DB.prepare("UPDATE editorial_review_queue SET status='published',reason=?,updated_at=? WHERE id=?")
-          .bind(risk.classification === "manager_review" ? "انتشار خودکار با تأیید مدیر پس از احراز دو منبع مستقل، وجود منبع رسمی، تکمیل راستی‌آزمایی همه ادعاها و عبور از کنترل‌های محتوایی." : "انتشار خودکار بدون تأیید انسانی (مورد استاندارد) پس از احراز دو منبع مستقل، وجود منبع رسمی، تکمیل راستی‌آزمایی همه ادعاها و عبور از کنترل‌های محتوایی.", now, article.queue_id),
-        env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,NULL,'auto_published','article',?,?)")
-          .bind(uid(), article.id, JSON.stringify({ sources: hosts.size, claims: claimRows.length, policy: "manager_review", mode: "manager-approved", humanApproval: Boolean(article.manager_approved_by) }))
-      ]);
-      const full = await env.DB.prepare("SELECT a.id,a.desk_id,a.title,a.slug,a.lead,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id WHERE a.id=?").bind(article.id).first();
-      if (full) {
-        try { await sendPublishedArticleToTelegram(env, full); }
-        catch (notifyError) { console.error("Auto-publish Telegram notification failed", article.id, line(notifyError.message, 200)); }
-      }
-      published++;
-    } catch (error) {
-      errors++;
-      console.error("Auto-publish gate failed", article.id, line(error.message, 220));
-    }
-  }
-  return { published, held, errors };
+  // انتشار نهایی همیشه اقدام انسانی است؛ این تابع فقط برای سازگاری مسیرهای
+  // قدیمی حفظ شده و هیچ‌گاه خبر را منتشر یا وضعیت انتشار را تغییر نمی‌دهد.
+  return { published: 0, held: 0, errors: 0, disabled: true, reason: "انتشار نهایی فقط پس از تأیید انسانی و دستور انتشار انجام می‌شود." };
 }
 
 export async function runDrafts(env, options = {}) {
