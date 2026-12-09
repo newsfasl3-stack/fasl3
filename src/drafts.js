@@ -505,6 +505,11 @@ export async function runDrafts(env, options = {}) {
     }
     const fails = await env.DB.prepare("SELECT COUNT(*) n FROM audit_logs WHERE action='ai_draft_failed' AND entity_id=?").bind(item.story_idea_id).first();
     if (fails && Number(fails.n) >= MAX_FAILURES) { skipped++; continue; }
+    const lockKey = "draft:" + item.item_id, lockOwner = uid(), lockStarted = stamp();
+    const lockExpiry = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+    const lock = await env.DB.prepare("INSERT INTO radar_execution_locks (lock_key,owner_token,acquired_at,expires_at) VALUES (?,?,?,?) ON CONFLICT(lock_key) DO UPDATE SET owner_token=excluded.owner_token,acquired_at=excluded.acquired_at,expires_at=excluded.expires_at WHERE radar_execution_locks.expires_at<=excluded.acquired_at")
+      .bind(lockKey, lockOwner, lockStarted, lockExpiry).run();
+    if (Number(lock.meta?.changes || 0) === 0) { skipped++; continue; }
     try {
       let corroboratingSources = [];
       try { corroboratingSources = await findCorroboratingSources(env, item, model); }
@@ -534,6 +539,10 @@ export async function runDrafts(env, options = {}) {
         await env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,NULL,'ai_draft_failed','story_idea',?,?)")
           .bind(uid(), item.story_idea_id, JSON.stringify({ error: message })).run();
       } catch {}
+    } finally {
+      try { await env.DB.prepare("DELETE FROM radar_execution_locks WHERE lock_key=? AND owner_token=?").bind(lockKey, lockOwner).run(); }
+      catch (lockError) { console.error("Draft execution lock release failed", item.item_id, line(lockError.message, 160)); }
+    }
     }
   }
   const verification = skipBackground ? noBackground : await retryPendingVerifications(env, model);
