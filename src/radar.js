@@ -130,7 +130,7 @@ async function translateInternationalItems(env,items){
  return translated;
 }
 async function translatePendingInternationalItems(env){
- const pending=await env.DB.prepare("SELECT i.id,i.title,i.summary FROM radar_items i WHERE i.status IN ('new','promoted') AND i.story_idea_id IS NULL AND i.translated_at IS NULL AND NOT EXISTS (SELECT 1 FROM editorial_review_queue q WHERE q.radar_item_id=i.id) ORDER BY i.discovered_at ASC LIMIT 40").all();
+ const pending=await env.DB.prepare("SELECT i.id,i.title,i.summary FROM radar_items i WHERE i.status IN ('new','promoted') AND i.story_idea_id IS NULL AND i.translated_at IS NULL AND NOT EXISTS (SELECT 1 FROM editorial_review_queue q WHERE q.radar_item_id=i.id) AND NOT EXISTS (SELECT 1 FROM publication_workflows w WHERE w.radar_item_id=i.id) ORDER BY i.discovered_at ASC LIMIT 40").all();
  const rows=pending.results||[];if(!rows.length)return {translated:0,pending:0};
  const foreign=rows.filter(item=>needsPersianTranslation(item.title,item.summary));
  let translated=[];
@@ -153,7 +153,7 @@ async function translatePendingInternationalItems(env){
 
 async function scoreRadarItems(env) {
  if(!env.GEMINI_API_KEY) return {enabled:false,scored:0};
- const pending=await env.DB.prepare("SELECT i.id,i.title,i.summary,i.item_url,i.published_at,i.ai_desk_code FROM radar_items i WHERE i.status IN ('new','promoted') AND i.story_idea_id IS NULL AND i.translated_at IS NOT NULL AND COALESCE(i.ai_model,'') NOT LIKE '%:radar-v2' AND NOT EXISTS (SELECT 1 FROM editorial_review_queue q WHERE q.radar_item_id=i.id) ORDER BY i.discovered_at ASC LIMIT 30").all();
+ const pending=await env.DB.prepare("SELECT i.id,i.title,i.summary,i.item_url,i.published_at,i.ai_desk_code FROM radar_items i WHERE i.status IN ('new','promoted') AND i.story_idea_id IS NULL AND i.translated_at IS NOT NULL AND COALESCE(i.ai_model,'') NOT LIKE '%:radar-v2' AND NOT EXISTS (SELECT 1 FROM editorial_review_queue q WHERE q.radar_item_id=i.id) AND NOT EXISTS (SELECT 1 FROM publication_workflows w WHERE w.radar_item_id=i.id) ORDER BY i.discovered_at ASC LIMIT 30").all();
  const items=pending.results||[];
  if(!items.length) return {enabled:true,scored:0};
  const model=clean(env.GEMINI_MODEL,80)||"gemini-3.5-flash-lite";
