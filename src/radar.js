@@ -502,7 +502,7 @@ export async function telegramWebhook(request,env,ctx){
    const cmd=clean(m.text,500).split(/\s+/)[0].split("@")[0].toLowerCase();
    const menuText=clean(m.text,100);
    if(cmd==="/start"||cmd==="/menu"||menuText==="🏠 منوی اصلی")await tgMenu(env,cid);
-   else if(cmd==="/help"||menuText==="❔ راهنما")await tgSend(env,cid,"راهنمای ربات تحریریه فصل سوم:\n• دپارتمان‌ها: مشاهده مستقیم شش بخش خبری\n• سوژه‌های تازه رادار: انتخاب سوژه و آغاز خودکار بررسی، راستی‌آزمایی و تدوین خبر\n• سوژه‌های انتخاب‌شده: پیگیری خبرهای در حال تولید تا مرحله تأیید نهایی\n• تدوین، بازبینی و تأیید مدیر: مشاهده مرحله هر خبر\n• گزارش گردش سوژه: شمارش موارد هر مرحله\nاین منو برای پیگیری است؛ تصمیم‌های تحریریه و انتشار طبق سطح دسترسی و قواعد فعلی پنل انجام می‌شود.");
+   else if(cmd==="/help"||menuText==="❔ راهنما")await tgSend(env,cid,"راهنمای ربات تحریریه فصل سوم:\n• دپارتمان‌ها: مشاهده همه دپارتمان‌های خبری، از جمله سایر و سوابق بخش‌های متوقف\n• سوژه‌های تازه رادار: انتخاب سوژه و آغاز خودکار بررسی، راستی‌آزمایی و تدوین خبر\n• سوژه‌های انتخاب‌شده: پیگیری خبرهای در حال تولید تا مرحله تأیید نهایی\n• تدوین، بازبینی و تأیید مدیر: مشاهده مرحله هر خبر\n• گزارش گردش سوژه: شمارش موارد هر مرحله\nاین منو برای پیگیری است؛ تصمیم‌های تحریریه و انتشار طبق سطح دسترسی و قواعد فعلی پنل انجام می‌شود.");
    else if(menuText==="📚 فهرست دپارتمان‌ها"||cmd==="/desks")await tgShowDesks(env,cid);
    else if(menuText.startsWith("📂 ")) {
     const departmentTitle=menuText.slice(3).replace(/\s+\(متوقف\)$/,"");
@@ -538,7 +538,7 @@ export async function telegramWebhook(request,env,ctx){
    if(p[0]==="dept"&&cid&&p[1])await tgShowDesk(env,cid,p[1]);
    if(p[0]==="flow"&&cid&&p[1])await tgShowFlow(env,cid,p[1]);
    if(p[0]==="menu"&&cid){
-    if(p[1]==="desks"){const a=await env.DB.prepare("SELECT CASE WHEN o.title LIKE 'دپارتمان %' THEN substr(o.title,10) ELSE o.title END AS title FROM org_units o JOIN desks d ON d.id=o.linked_desk_id WHERE o.unit_type='editorial' AND o.is_active=1 AND d.is_active=1 ORDER BY o.sort_order").all();await tgSend(env,cid,"دپارتمان‌های خبری:\n"+(a.results||[]).map(x=>x.title).join("\n"));}
+    if(p[1]==="desks"){const a=await env.DB.prepare("SELECT CASE WHEN o.title LIKE 'دپارتمان %' THEN substr(o.title,10) ELSE o.title END AS title,MAX(CASE WHEN o.is_active=1 AND d.is_active=1 THEN 1 ELSE 0 END) AS is_active,MIN(o.sort_order) AS sort_order FROM org_units o JOIN desks d ON d.id=o.linked_desk_id WHERE o.unit_type='editorial' GROUP BY d.id,o.title ORDER BY sort_order").all();await tgSend(env,cid,"دپارتمان‌های خبری:\n"+(a.results||[]).map(x=>x.title+(Number(x.is_active)===1?"":" (متوقف)")).join("\n"));}
     else if(p[1]==="status"){const a=await env.DB.prepare("SELECT d.title,ch.is_active FROM desk_telegram_channels ch JOIN desks d ON d.id=ch.desk_id WHERE ch.chat_id=?").bind(cid).first();await tgSend(env,cid,a?"اتصال: "+a.title+" — "+(a.is_active?"فعال":"متوقف"):"گروه متصل نیست.");}
     else await tgSend(env,cid,p[1]==="ideas"?"برای سوژه‌های تازه دستور /ideas را در گروه بفرستید.":"دستورات: /start، /desks، /ideas، /status، /help");
    }
