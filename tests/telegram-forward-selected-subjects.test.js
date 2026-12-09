@@ -21,6 +21,10 @@ test("automatic selection promotes the subject to its AI-assigned active editori
   assert.match(radar, /const deskCodes=\{citizenship:"rights",society:"society",education:"education-public",business:"economy",multimedia:"multimedia",international:"world"\}/);
   assert.match(radar, /o\.unit_type='editorial' AND o\.is_active=1/);
   assert.match(radar, /group_purpose='editorial' AND is_active=1/);
+  assert.match(radar, /priorReview\?\.classification==="blocked"\|\|priorReview\?\.status==="rejected"/);
+  assert.match(radar, /item\.ai_desk_code==="international"/);
+  assert.match(drafts, /item\.review_status === "manager_review" \|\| item\.review_classification === "manager_review"/);
+  assert.match(drafts, /q\.status<>'rejected' AND q\.classification<>'blocked'/);
   assert.match(radar, /UPDATE radar_items SET status='promoted',story_idea_id=\?/);
   assert.match(radar, /INSERT INTO story_ideas[\s\S]*WHERE EXISTS \(SELECT 1 FROM radar_items WHERE id=\? AND story_idea_id=\?\)/);
 });
