@@ -9,6 +9,7 @@ const radar=readFileSync(new URL("../src/radar.js",import.meta.url),"utf8");
 const drafts=readFileSync(new URL("../src/drafts.js",import.meta.url),"utf8");
 const smart=readFileSync(new URL("../src/publication-workflows.js",import.meta.url),"utf8");
 const migration=readFileSync(new URL("../migrations/0051_four_mode_publication.sql",import.meta.url),"utf8");
+const migrationTrust=readFileSync(new URL("../migrations/0052_smart_publication_source_trust.sql",import.meta.url),"utf8");
 const wrangler=readFileSync(new URL("../wrangler.toml",import.meta.url),"utf8");
 
 test("publication home offers exactly four dedicated methods",()=>{
@@ -47,8 +48,8 @@ test("smart monitoring has its own schedule and does not replace the radar sched
 
 test("smart publishing uses independent sources, manager policy and claim verification",()=>{
  for(const table of ["smart_publication_policies","smart_publication_sources","smart_publication_items"])assert.ok(migration.includes("CREATE TABLE IF NOT EXISTS "+table));
- assert.ok(migration.includes("is_trusted"));
- assert.ok(migration.includes("ALTER TABLE article_sources ADD COLUMN smart_source_id"));
+ assert.ok(migrationTrust.includes("is_trusted"));
+ assert.ok(migrationTrust.includes("ALTER TABLE article_sources ADD COLUMN smart_source_id"));
  assert.ok(smart.includes("matchSmartItems"));
  assert.ok(smart.includes("verifyArticleClaims"));
  assert.ok(smart.includes("Number(policy.auto_publish)===1"));
