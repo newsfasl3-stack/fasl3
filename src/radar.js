@@ -222,7 +222,7 @@ const RECOMMENDED_RADAR_SOURCES = [
  {id:"radar-seed-fars",title:"فارس",feed_url:"https://news.google.com/rss/search?q=site%3Afarsnews.ir&hl=fa&gl=IR&ceid=IR:fa",desk_id:"desk-politics"},
  {id:"radar-seed-mizan",title:"خبرگزاری میزان",feed_url:"https://news.google.com/rss/search?q=site%3Amizanonline.ir&hl=fa&gl=IR&ceid=IR:fa",desk_id:"desk-judiciary"},
  {id:"radar-seed-ilna",title:"ایلنا",feed_url:"https://news.google.com/rss/search?q=site%3Ailna.ir&hl=fa&gl=IR&ceid=IR:fa",desk_id:"desk-society"},
- {id:"radar-seed-donyaeqtesad",title:"دنیای اقتصاد",feed_url:"https://news.google.com/rss/search?q=site%3A%20donya-e-eqtesad.com&hl=fa&gl=IR&ceid=IR:fa",desk_id:"desk-economy"},
+ {id:"radar-seed-donyaeqtesad",title:"دنیای اقتصاد",feed_url:"https://news.google.com/rss/search?q=site%3Adonya-e-eqtesad.com&hl=fa&gl=IR&ceid=IR:fa",desk_id:"desk-economy"},
  {id:"radar-seed-ecoiran",title:"اکوایران",feed_url:"https://news.google.com/rss/search?q=site%3Aecoiran.com&hl=fa&gl=IR&ceid=IR:fa",desk_id:"desk-economy"},
  {id:"radar-seed-khabaronline",title:"خبرآنلاین",feed_url:"https://news.google.com/rss/search?q=site%3Akhabaronline.ir&hl=fa&gl=IR&ceid=IR:fa",desk_id:"desk-politics"},
  {id:"radar-seed-asriran",title:"عصر ایران",feed_url:"https://news.google.com/rss/search?q=site%3Aasriran.com&hl=fa&gl=IR&ceid=IR:fa",desk_id:"desk-society"},
