@@ -221,6 +221,7 @@ async function verifySmartPendingItems(env){
    await env.DB.prepare("UPDATE publication_workflows SET status=?,current_step=?,progress=?,steps_json=?,updated_at=? WHERE article_id=? AND mode='smart'")
     .bind(publish?"completed":"waiting_user",publish?"منتشرشده":"بازبینی نهایی کاربر",publish?100:85,JSON.stringify(steps),stamp(),row.article_id).run();
    if(publish)await notifySmartPublication(env,{id:row.article_id,desk_id:row.desk_id,title:row.title,slug:row.slug,lead:row.lead});
+   else await notifySmartDesk(env,{id:row.article_id,desk_id:row.desk_id,title:row.title,slug:row.slug,lead:row.lead},"review");
    verifiedCount++;
   }catch(error){errors++;console.error("Smart pending verification failed",row.article_id,clean(error.message,220))}
  }
