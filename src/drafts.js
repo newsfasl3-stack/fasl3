@@ -159,8 +159,8 @@ export function draftBodyToHtml(plain = "") {
 }
 
 async function persist(env, item, draft, model) {
-  const articleId = uid();
-  const slug = "draft-" + item.story_idea_id; // یکتا بودن slug از ساخت پیش‌نویس تکراری برای یک سوژه جلوگیری می‌کند
+  const articleId = item.target_article_id || uid();
+  const slug = item.target_slug || ("draft-" + item.story_idea_id); // پرونده خالی موجود حفظ می‌شود.
   // نشانی منبع را یک بار دنبال می‌کنیم تا نشانی نهایی ناشر ثبت شود (پیوند
   // گوگل‌نیوز به‌تنهایی منبع قابل استناد نیست) و سپس به HTTPS یکسان‌سازی می‌شود؛
   // انتشار (دستی و خودکار) نشانی امن می‌خواهد و منبع با نشانی http در بررسی
@@ -174,10 +174,12 @@ async function persist(env, item, draft, model) {
   }
   const sourceId = existing ? existing.id : uid();
   const importanceScore = Number.isFinite(Number(item.ai_score)) ? Math.max(0, Math.min(100, Math.round(Number(item.ai_score)))) : null;
-  const statements = [
-    env.DB.prepare("INSERT INTO articles (id,desk_id,story_idea_id,author_id,editor_id,title,slug,lead,body,status,seo_title,meta_description,importance_score) VALUES (?,?,?,NULL,NULL,?,?,?,?,'draft',?,?,?)")
-      .bind(articleId, item.desk_id || null, item.story_idea_id, draft.title, slug, draft.lead, BANNER + "\n\n" + draft.body, draft.seo_title, draft.meta_description, importanceScore)
-  ];
+  const articleWrite = item.target_article_id
+    ? env.DB.prepare("UPDATE articles SET title=?,slug=?,lead=?,body=?,status='draft',seo_title=?,meta_description=?,importance_score=?,updated_at=? WHERE id=? AND story_idea_id=? AND COALESCE(TRIM(body),'')='' AND status NOT IN ('published','corrected','archived')")
+        .bind(draft.title,slug,draft.lead,BANNER + "\n\n" + draft.body,draft.seo_title,draft.meta_description,importanceScore,stamp(),articleId,item.story_idea_id)
+    : env.DB.prepare("INSERT INTO articles (id,desk_id,story_idea_id,author_id,editor_id,title,slug,lead,body,status,seo_title,meta_description,importance_score) VALUES (?,?,?,NULL,NULL,?,?,?,?,'draft',?,?,?)")
+        .bind(articleId, item.desk_id || null, item.story_idea_id, draft.title, slug, draft.lead, BANNER + "\n\n" + draft.body, draft.seo_title, draft.meta_description, importanceScore);
+  const statements = [articleWrite];
   if (!existing) {
     statements.push(
       env.DB.prepare("INSERT INTO sources (id,title,source_type,url,reliability_note,created_by) VALUES (?,?,'media',?,?,NULL)")
@@ -188,10 +190,11 @@ async function persist(env, item, draft, model) {
   }
   statements.push(env.DB.prepare("INSERT OR IGNORE INTO article_sources (article_id,source_id,note) VALUES (?,?,?)").bind(articleId, sourceId, "منبع اصلی سوژه در رادار"));
   for (const claim of draft.claims) {
-    statements.push(env.DB.prepare("INSERT INTO article_claims (id,article_id,claim_text,status,created_by) VALUES (?,?,?,'unverified',NULL)").bind(uid(), articleId, claim));
+    statements.push(env.DB.prepare("INSERT INTO article_claims (id,article_id,claim_text,status,created_by) SELECT ?,?,?, 'unverified',NULL WHERE NOT EXISTS (SELECT 1 FROM article_claims WHERE article_id=? AND claim_text=?)").bind(uid(), articleId, claim, articleId, claim));
   }
-  const snapshot = JSON.stringify({ title: draft.title, lead: draft.lead, body: BANNER + "\n\n" + draft.body, status: "draft", seo_title: draft.seo_title, meta_description: draft.meta_description });
-  statements.push(env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,1,?,NULL,?)").bind(uid(), articleId, snapshot, NOTE_PREFIX + " (مدل " + model + ")"));
+  const snapshot = JSON.stringify({ title: draft.title, slug, lead: draft.lead, body: BANNER + "\n\n" + draft.body, status: "draft", seo_title: draft.seo_title, meta_description: draft.meta_description });
+  const versionNumber = Number((await env.DB.prepare("SELECT COALESCE(MAX(version_number),0)+1 n FROM article_versions WHERE article_id=?").bind(articleId).first())?.n || 1);
+  statements.push(env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,?,?,NULL,?)").bind(uid(), articleId, versionNumber, snapshot, NOTE_PREFIX + (item.target_article_id ? " تکمیل پرونده خالی (مدل " : " (مدل ") + model + ")"));
   statements.push(
     env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,NULL,'ai_draft_created','article',?,?)")
       // عبارت‌های جست‌وجوی عکس پیش‌نویس را هم ذخیره می‌کنیم تا کرون تصویر بتواند
@@ -485,6 +488,7 @@ export async function runDrafts(env, options = {}) {
   }
 
   const targetRadarItemId = line(options.radarItemId, 100) || null;
+  const targetArticleId = line(options.targetArticleId, 100) || null;
   const tehranNow = new Date(Date.now() + 210 * 60 * 1000);
   const tehranDay = tehranNow.toISOString().slice(0, 10);
   const tehranDayStart = new Date(Date.parse(tehranDay + "T00:00:00.000Z") - 210 * 60 * 1000).toISOString();
@@ -493,11 +497,11 @@ export async function runDrafts(env, options = {}) {
     "FROM articles a JOIN radar_items i ON i.story_idea_id=a.story_idea_id WHERE a.status='published' AND a.published_at>=?"
   ).bind(tehranDayStart).first();
   const rows = await env.DB.prepare(
-    "SELECT i.id AS item_id,i.title,i.summary,i.item_url,i.published_at,i.story_idea_id,i.ai_geography,i.ai_score,s.title AS source_title,s.id AS source_id,si.desk_id,d.title AS desk_title,q.status AS review_status,q.classification AS review_classification,q.decision_by AS manager_decision_by,q.reason AS review_reason " +
-    "FROM radar_items i JOIN radar_sources s ON s.id=i.source_id JOIN story_ideas si ON si.id=i.story_idea_id LEFT JOIN desks d ON d.id=si.desk_id AND d.is_active=1 LEFT JOIN editorial_review_queue q ON q.radar_item_id=i.id " +
-    "WHERE i.status='promoted' AND s.is_active=1 AND d.id IS NOT NULL AND i.story_idea_id IS NOT NULL AND (q.status IS NULL OR (q.status<>'rejected' AND q.classification<>'blocked')) AND (? IS NULL OR i.id=?) AND NOT EXISTS (SELECT 1 FROM articles a WHERE a.story_idea_id=i.story_idea_id) " +
+    "SELECT i.id AS item_id,i.title,i.summary,i.item_url,i.published_at,i.story_idea_id,i.ai_geography,i.ai_score,s.title AS source_title,s.id AS source_id,si.desk_id,d.title AS desk_title,q.status AS review_status,q.classification AS review_classification,q.decision_by AS manager_decision_by,q.reason AS review_reason,target_article.id AS target_article_id,target_article.slug AS target_slug " +
+    "FROM radar_items i JOIN radar_sources s ON s.id=i.source_id JOIN story_ideas si ON si.id=i.story_idea_id LEFT JOIN desks d ON d.id=si.desk_id AND d.is_active=1 LEFT JOIN editorial_review_queue q ON q.radar_item_id=i.id LEFT JOIN articles target_article ON target_article.story_idea_id=i.story_idea_id AND target_article.id=? " +
+    "WHERE i.status='promoted' AND s.is_active=1 AND d.id IS NOT NULL AND i.story_idea_id IS NOT NULL AND (q.status IS NULL OR (q.status<>'rejected' AND q.classification<>'blocked')) AND (? IS NULL OR i.id=?) AND (NOT EXISTS (SELECT 1 FROM articles a WHERE a.story_idea_id=i.story_idea_id) OR (target_article.id IS NOT NULL AND COALESCE(TRIM(target_article.body),'')='' AND target_article.status NOT IN ('published','corrected','archived'))) " +
     "ORDER BY CASE WHEN i.id=? THEN 0 ELSE 1 END,i.ai_score DESC,i.discovered_at DESC LIMIT 12"
-  ).bind(targetRadarItemId, targetRadarItemId, targetRadarItemId).all();
+  ).bind(targetArticleId,targetRadarItemId, targetRadarItemId, targetRadarItemId).all();
 
   const pending = [...(rows.results || [])];
   const planned = Math.min(perRun, room, pending.length);
@@ -590,7 +594,20 @@ export async function draftsFetch(request, env) {
   if (!env.GEMINI_API_KEY) return json({ error: "کلید GEMINI_API_KEY هنوز در تنظیمات محرمانه Worker ثبت نشده است." }, 409);
   let body = {};
   try { body = await request.json(); } catch {}
-  const radarItemId = line(body.radar_item_id, 100) || null;
+  let radarItemId = line(body.radar_item_id, 100) || null;
+  const articleId = line(body.article_id,100) || null;
+  let targetArticleId = null;
+  if(articleId){
+    const article=await env.DB.prepare("SELECT id,story_idea_id,desk_id,author_id,status,body FROM articles WHERE id=?").bind(articleId).first();
+    if(!article)return json({error:"پرونده خبر پیدا نشد."},404);
+    const ownArticle=deptIds.includes(article.desk_id)||article.author_id===actor.id;
+    if(!manager&&!ownArticle)return json({error:"این پرونده خارج از دپارتمان یا دسترسی شماست."},403);
+    if(String(article.body||"").trim()||["published","corrected","archived"].includes(article.status))return json({error:"این پرونده متن دارد یا نهایی شده است؛ تولید مجدد از این مسیر مجاز نیست."},409);
+    if(!article.story_idea_id)return json({error:"این پرونده به سوژه رادار متصل نیست؛ برای آن باید از مسیر تدوین دستی استفاده کنید."},409);
+    const linked=await env.DB.prepare("SELECT id FROM radar_items WHERE story_idea_id=? AND status='promoted' ORDER BY discovered_at DESC LIMIT 1").bind(article.story_idea_id).first();
+    if(!linked)return json({error:"سوژه تأییدشده رادار برای این پرونده پیدا نشد."},404);
+    radarItemId=linked.id;targetArticleId=articleId;
+  }
   if(!manager&&!radarItemId)return json({error:"دبیر دپارتمان باید یک سوژه مشخص را برای تدوین انتخاب کند."},403);
   if (radarItemId) {
     const item = await env.DB.prepare("SELECT i.id,i.status,i.story_idea_id,s.desk_id,i.ai_desk_code FROM radar_items i JOIN radar_sources s ON s.id=i.source_id WHERE i.id=?").bind(radarItemId).first();
@@ -599,7 +616,7 @@ export async function draftsFetch(request, env) {
     if (!item || item.status !== "promoted" || !item.story_idea_id || (!manager&&!own)) return json({ error: "سوژه تأییدشده برای تدوین پیدا نشد یا خارج از دپارتمان شماست." }, 404);
   }
   try {
-    return json({ ok: true, ...(await runDrafts(env, { radarItemId, skipBackground: true })) });
+    return json({ ok: true, ...(await runDrafts(env, { radarItemId, targetArticleId, skipBackground: true })) });
   } catch (e) {
     console.error("تدوین دستی پیش‌نویس ناموفق:", radarItemId, line(e && e.message, 240));
     return json({ error: "تدوین خودکار انجام نشد: " + line(e && e.message, 240) }, 500);
