@@ -8,12 +8,40 @@ const index = readFileSync(new URL("../src/index.js", import.meta.url), "utf8");
 const migration = readFileSync(new URL("../migrations/0036_editorial_review_comments.sql", import.meta.url), "utf8");
 const drafts = readFileSync(new URL("../src/drafts.js", import.meta.url), "utf8");
 
-test("all editorial production stages are composed in one workspace", () => {
-  assert.match(panel, /function publicationWorkspaceView\(box\)/);
-  for (const stage of ["radarView", "articlesView", "factCheckView", "finalApprovalView", "editorialReviewView"]) {
-    assert.match(panel, new RegExp("section\\([\\s\\S]{0,260}" + stage));
-  }
-  assert.match(panel, /میز تولید و انتشار خبر/);
+function between(source, start, end) {
+  const a = source.indexOf(start), b = source.indexOf(end, a + start.length);
+  assert.notEqual(a, -1, `missing ${start}`);
+  assert.notEqual(b, -1, `missing ${end}`);
+  return source.slice(a, b);
+}
+
+test("the production workspace is a compact directory, not a long form page", () => {
+  const workspace = between(panel, "function publicationWorkspaceView(box)", "function appView()");
+  assert.match(workspace, /فهرست خبرها/);
+  assert.match(workspace, /ثبت دستی خبر/);
+  assert.match(workspace, /فهرست سوژه‌ها/);
+  assert.match(workspace, /ثبت سوژه/);
+  assert.doesNotMatch(workspace, /articlesView\(target\)|ideasView\(target\)|radarView\(target\)|factCheckView\(target\)/);
+  assert.doesNotMatch(workspace, /<form|ideaForm\(/);
+});
+
+test("news and story ideas have independent list, create, edit, and detail routes", () => {
+  assert.match(panel, /function pageFromPath\(\)/);
+  assert.match(panel, /\/panel\\\/(articles\|ideas)/);
+  assert.match(panel, /function openPage\(type,action,id\)/);
+  assert.match(panel, /function articleEditorView\(box,id\)/);
+  assert.match(panel, /function articleDetailView\(box,id\)/);
+  assert.match(panel, /function ideaCreateView\(box\)/);
+  assert.match(panel, /function ideaDetailView\(box,id\)/);
+  assert.match(panel, /ورود به پرونده خبر/);
+  assert.match(panel, /مشاهده سوژه و اقدامات/);
+});
+
+test("article list and idea list contain links rather than embedded forms or expanded details", () => {
+  const articles = between(panel, "function articlesView(box)", "function articleEditorView(box,id)");
+  const ideas = between(panel, "function ideasView(box)", "function ideaCreateView(box)");
+  assert.doesNotMatch(articles, /h\("form"|textarea|ویرایش متن خبر|مشاهده متن کامل خبر/);
+  assert.doesNotMatch(ideas, /ideaForm\(|h\("form"|شرح کامل سوژه/);
 });
 
 test("legacy production tabs redirect to the unified workspace", () => {
@@ -29,11 +57,13 @@ test("manager and article participants can exchange persistent editorial comment
   assert.match(migration, /idx_editorial_review_comments_queue_created/);
 });
 
-test("manual news enters the same editorial queue", () => {
+test("manual news enters the same editorial queue and has a permission-checked detail endpoint", () => {
   assert.match(index, /INSERT INTO editorial_review_queue \(id,article_id,classification,status,reason\)/);
+  assert.match(index, /if \(artm && method === "GET"\)/);
+  assert.match(index, /اجازه مشاهده این مطلب را ندارید/);
   assert.match(index, /q\.status editorial_status/);
   assert.match(index, /editorial_comment_count/);
-  assert.match(panel, /Number\(a\.editorial_comment_count\)>0/);
+  assert.match(panel, /function articleDetailView\(box,id\)/);
 });
 
 test("manager approval invokes the existing guarded auto-publication pipeline", () => {
@@ -44,11 +74,10 @@ test("manager approval invokes the existing guarded auto-publication pipeline", 
   assert.match(drafts, /autoPublishVerifiedArticles\(env\)/);
 });
 
-test("workspace shows seven-stage per-article progress and an actionable batch summary", () => {
+test("seven-stage workflow logic remains available while actions open their own pages", () => {
   assert.match(panel, /function workflowStage\(article\)/);
   assert.match(panel, /function workflowProgressView\(article\)/);
-  assert.match(panel, /workflow-progress-step/);
-  assert.match(panel, /خلاصه وضعیت خبرها/);
-  assert.match(panel, /نیازمند اقدام شما/);
-  assert.match(panel, /workflow-article-/);
+  assert.match(panel, /function publicationWorkspaceView\(box\)/);
+  assert.match(panel, /openPage\("articles","detail"/);
+  assert.match(panel, /openPage\("ideas","detail"/);
 });
