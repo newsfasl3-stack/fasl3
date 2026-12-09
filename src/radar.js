@@ -713,24 +713,6 @@ export async function radarFetch(request,env){
     return json({ok:true,configured:true,model,candidateCount:0,providerStatus:null,elapsedMs:Date.now()-startedAt,error:timedOut?"مهلت ۵۵ ثانیه‌ای درخواست به Gemini تمام شد؛ سرویس هنوز پاسخی نداده است.":clean(e.message,500)});
    }
   }
- if(path==="/api/radar/classify"&&method==="POST"){
-  if(!canManage(actor))return json({error:"اجازه دسته‌بندی سوژه‌ها را ندارید."},403);
-  if(!env.GEMINI_API_KEY)return json({error:"کلید GEMINI_API_KEY در تنظیمات امن Worker ثبت نشده است.",enabled:false},503);
-  try{
-   const result=await withRadarExecution(env,"manual_classify",async metrics=>{
-    const ai=await scoreRadarItems(env);metrics.ai_scored=ai.scored||0;
-    const triage=await triageRadarItems(env);metrics.triage_checked=triage.checked||0;metrics.errors+=triage.errors||0;
-    const pending=await env.DB.prepare("SELECT COUNT(*) AS n FROM radar_items WHERE status IN ('new','promoted') AND (ai_desk_code IS NULL OR ai_desk_code NOT IN ('citizenship','society','education','business','multimedia','international','other')) AND (source_id IS NULL OR NOT EXISTS (SELECT 1 FROM radar_sources rs WHERE rs.id=radar_items.source_id AND rs.desk_id='desk-world') OR translated_at IS NOT NULL)").first();
-    return {ok:true,ai,triage,remaining:Number(pending?.n||0)};
-   });
-   return json(result);
-  }catch(e){if(e.code==="RADAR_BUSY")return json({error:e.message,code:e.code},409);return json({error:"دسته‌بندی هوشمند انجام نشد: "+clean(e.message,240)},502)}
- }
- if(path==="/api/radar/run"&&method==="POST"){
-  if(!canManage(actor))return json({error:"اجازه اجرای رادار را ندارید."},403);
-  try{return json({ok:true,...await runRadar(env,"manual")});}
-  catch(e){if(e.code==="RADAR_BUSY")return json({error:e.message,code:e.code},409);return json({error:"اجرای رادار ناموفق بود: "+clean(e.message,220)},500)}
- }
  const promote=path.match(/^\/api\/radar\/items\/([^/]+)\/promote$/);
  if(promote&&method==="POST"){
   try{
