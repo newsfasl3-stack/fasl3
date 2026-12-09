@@ -406,8 +406,11 @@ async function api(req, env) {
     return json({ roles: rows.results || [] });
   }
   if (path === "/api/users" && method === "GET") {
-    if (!hasRole(actor, ["admin", "media_manager", "auditor"])) return json({ error: "اجازه دسترسی ندارید." }, 403);
-    const us = await env.DB.prepare("SELECT id,display_name,email,status,created_at FROM users ORDER BY created_at DESC LIMIT 200").all();
+    const globalViewer=hasRole(actor, ["admin", "media_manager", "auditor"]), departmentIds=actor.departmentDeskIds||[];
+    if (!globalViewer && !departmentIds.length) return json({ error: "اجازه دسترسی ندارید." }, 403);
+    const us = globalViewer
+      ? await env.DB.prepare("SELECT id,display_name,email,status,created_at FROM users ORDER BY created_at DESC LIMIT 200").all()
+      : await env.DB.prepare("SELECT DISTINCT u.id,u.display_name,u.email,u.status,u.created_at FROM users u JOIN org_unit_members m ON m.user_id=u.id JOIN org_units o ON o.id=m.org_unit_id WHERE u.status='active' AND o.is_active=1 AND o.unit_type='editorial' AND o.linked_desk_id IN ("+departmentIds.map(()=>"?").join(",")+") ORDER BY u.display_name LIMIT 200").bind(...departmentIds).all();
     const rs = await env.DB.prepare("SELECT ur.user_id,r.code,r.title FROM user_roles ur JOIN roles r ON r.id=ur.role_id").all();
     const map = new Map();
     for (const r of rs.results || []) { if (!map.has(r.user_id)) map.set(r.user_id, []); map.get(r.user_id).push({ code: r.code, title: r.title }); }
@@ -575,6 +578,10 @@ async function api(req, env) {
     if (!globalAssigner && (!deskId || !departmentIds.includes(deskId))) return json({ error: "ارجاع مأموریت فقط در دپارتمان منصوب‌شده شما مجاز است." }, 403);
     if (!assignedTo || !brief) return json({ error: "انتخاب خبرنگار و شرح مأموریت الزامی است." }, 400);
     if (!(await env.DB.prepare("SELECT id FROM users WHERE id=? AND status='active'").bind(assignedTo).first())) return json({ error: "کاربر فعال پیدا نشد." }, 400);
+    if(!globalAssigner){
+      const member=await env.DB.prepare("SELECT m.user_id FROM org_unit_members m JOIN org_units o ON o.id=m.org_unit_id WHERE m.user_id=? AND o.is_active=1 AND o.unit_type='editorial' AND o.linked_desk_id=? LIMIT 1").bind(assignedTo,deskId).first();
+      if(!member)return json({error:"خبرنگار انتخاب‌شده عضو دپارتمان شما نیست."},403);
+    }
     const story = storyId ? await env.DB.prepare("SELECT id,desk_id FROM story_ideas WHERE id=?").bind(storyId).first() : null;
     if (storyId && !story) return json({ error: "سوژه پیدا نشد." }, 400);
     if (!globalAssigner && story && story.desk_id !== deskId) return json({ error: "سوژه خارج از دپارتمان منصوب‌شده شماست." }, 403);
