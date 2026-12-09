@@ -417,6 +417,12 @@ async function tgForwardSelectedItem(env,chatId,itemId,telegramUser){
   return tgSend(env,chatId,"وضعیت سوژه تغییر کرده است؛ فهرست سوژه‌های انتخاب‌شده را دوباره باز کنید.");
  }
  if(Number(results?.[1]?.meta?.changes||0)===0)return tgSend(env,chatId,"ثبت ایده تحریریه کامل نشد؛ سوژه را دوباره بررسی کنید و در صورت تکرار خطا به مدیر سامانه اطلاع دهید.");
+ const existingWorkflow=await env.DB.prepare("SELECT id FROM publication_workflows WHERE radar_item_id=? AND mode='automatic' AND channel='telegram' ORDER BY created_at DESC LIMIT 1").bind(itemId).first();
+ if(!existingWorkflow){
+  const steps=["انتخاب سوژه","بررسی منابع","راستی‌آزمایی","بررسی تصویر","تدوین خبر","بازبینی نهایی","انتشار"].map((label,index)=>({key:String(index+1),label,status:index===0?"completed":index===1?"in_progress":"pending"}));
+  await env.DB.prepare("INSERT INTO publication_workflows (id,mode,channel,status,current_step,progress,steps_json,telegram_chat_id,radar_item_id,story_idea_id,input_json) VALUES (?,'automatic','telegram','in_progress','بررسی منابع',20,?,?,?,?,?)")
+   .bind(uid(),JSON.stringify(steps),chatId,itemId,storyId,JSON.stringify({telegram_user_id:String(telegramUser?.id||"")})).run();
+ }
  return tgSend(env,chatId,"سوژه انتخاب شد و وارد چرخه خودکار تولید خبر شد.\nدپارتمان مقصد: "+desk.title+"\nسیستم اکنون بررسی منابع، راستی‌آزمایی و تنظیم خبر در قالب فصل سوم را انجام می‌دهد. پس از آماده‌شدن متن، برای تأیید یا اصلاح و سپس انتشار به شما اطلاع می‌دهیم.");
 }
 
@@ -430,6 +436,11 @@ function tgStartAutomaticDrafting(env,chatId,itemId,ctx){
    if(article){
     const queue=await env.DB.prepare("SELECT status,classification,reason FROM editorial_review_queue WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(article.id).first();
     const stage=queue?.status==="manager_review"?"در انتظار تصمیم مدیر یا سردبیر":article.status==="editing"?"آماده تأیید نهایی یا اصلاح توسط دبیر دپارتمان":"پیش‌نویس تنظیم شده و در انتظار تکمیل راستی‌آزمایی";
+    const wfStatus=queue?.status==="manager_review"?"waiting_manager":article.status==="editing"?"waiting_user":"in_progress";
+    const wfProgress=queue?.status==="manager_review"?70:article.status==="editing"?85:60;
+    const wfSteps=["انتخاب سوژه","بررسی منابع","راستی‌آزمایی","بررسی تصویر","تدوین خبر","بازبینی نهایی","انتشار"].map((label,index)=>({key:String(index+1),label,status:index<2||index===3||index===4?"completed":index===2?(article.status==="editing"?"completed":queue?.status==="manager_review"?"waiting_manager":"in_progress"):index===5&&article.status==="editing"?"waiting_user":"pending"}));
+    await env.DB.prepare("UPDATE publication_workflows SET status=?,current_step=?,progress=?,steps_json=?,article_id=?,updated_at=? WHERE radar_item_id=? AND mode='automatic' AND channel='telegram'")
+     .bind(wfStatus,wfStatus==="waiting_manager"?"در انتظار تأیید مدیر یا سردبیر":wfStatus==="waiting_user"?"بازبینی نهایی کاربر":"راستی‌آزمایی ادعاها",wfProgress,JSON.stringify(wfSteps),article.id,stamp(),itemId).run();
     await tgSend(env,chatId,"خبر در قالب فصل سوم تنظیم شد.\n"+article.title+"\nوضعیت: "+stage+"\nبرای مشاهده پرونده، اصلاح یا تأیید نهایی و سپس دستور انتشار وارد پنل شوید:\nhttps://faslesevom.ir/panel/articles/"+encodeURIComponent(article.id));
    }else if(result?.enabled===false){
     await tgSend(env,chatId,"سوژه انتخاب شد، اما موتور تدوین خودکار در دسترس نیست؛ کلید هوش مصنوعی در تنظیمات Worker بررسی شود.");
