@@ -75,6 +75,50 @@ test("automatic publication rejects news below 250 words", () => {
 });
 
 
+test("legislative news mentioning imprisonment only as a penalty clause is not blocked", () => {
+  // طرح مجلس که حبس را فقط به‌عنوان ماده مجازات ذکر می‌کند، خبر بازداشت نیست.
+  assert.equal(classifyEditorialRisk({
+    title: "استخراج غیرمجاز رمزارز؛ مجلس مجازات ماینرها را تشدید کرد",
+    lead: "نمایندگان مجلس شورای اسلامی طرح تشدید مجازات استخراج غیرمجاز رمزارز را تصویب کردند؛ این طرح برای متخلفان حبس در نظر می‌گیرد."
+  }).classification, "standard");
+});
+
+test("a penalty word in the body alone does not change the topic", () => {
+  // حبس فقط در متن خبر تقنینی آمده و موضوع، اصلاح قانون است؛ متن کامل اسکن نمی‌شود.
+  assert.equal(classifyEditorialRisk({
+    title: "اصلاح قانون مجازات اسلامی در کمیسیون قضایی",
+    lead: "نمایندگان کمیسیون قضایی مجلس طرح اصلاح مواد مربوط به حبس را بررسی کردند.",
+    body: "در این طرح، بازداشت موقت متهمان نیز مورد بازنگری قرار گرفت."
+  }).classification, "standard");
+  // اما اگر حبس در موضوع خبر باشد و خبر تقنینی نباشد، همچنان مسدود است؛
+  // واژه تقنینیِ فقط در متن، استثنا نمی‌سازد.
+  assert.equal(classifyEditorialRisk({
+    title: "حبس یک شهروند ایرانی",
+    lead: "یک شهروند ایرانی به حبس محکوم شد.",
+    body: "این حکم در حالی صادر شد که مجلس در حال بررسی طرحی است."
+  }).classification, "blocked");
+});
+
+test("a genuine arrest topic stays blocked even when the body mentions a bill", () => {
+  assert.equal(classifyEditorialRisk({
+    title: "بازداشت یک فعال مدنی در تهران",
+    lead: "یک فعال مدنی در تهران بازداشت شد.",
+    body: "مجلس در حال بررسی طرحی درباره حقوق شهروندی است."
+  }).classification, "blocked");
+});
+
+test("government as actor routes to manager review unless the news is legislative", () => {
+  assert.equal(classifyEditorialRisk({
+    title: "وام ودیعه مسکن به ۳۰۰ همت رسید",
+    lead: "سخنگوی دولت اعلام کرد سقف وام ودیعه مسکن در تهران ۳۶۵ میلیون تومان شد."
+  }).classification, "manager_review");
+  // خبر تقنینی درباره انتخابات: نشانگر حساس موضوعی همچنان به مدیر می‌رود.
+  assert.equal(classifyEditorialRisk({
+    title: "طرح اصلاح قانون انتخابات به مجلس رفت",
+    lead: "طرح اصلاح قانون انتخابات با امضای نمایندگان به مجلس شورای اسلامی رفت."
+  }).classification, "manager_review");
+});
+
 test("radar requires a high public-impact score", () => {
   assert.equal(RADAR_MIN_SCORE, 65);
   assert.ok(RADAR_MIN_SCORE > 0 && RADAR_MIN_SCORE <= 100);

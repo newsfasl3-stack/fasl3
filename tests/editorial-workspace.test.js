@@ -72,7 +72,11 @@ test("manager approval invokes the existing guarded auto-publication pipeline", 
   assert.match(radar, /runAutoPublication\(env\)/);
   assert.match(drafts, /manager_approved_by/);
   assert.match(drafts, /risk\.classification === "blocked"/);
-  assert.match(drafts, /article\.article_status !== "approved" && !article\.manager_approved_by/);
+  // مورد «نیازمند تصمیم مدیر» فقط با تأیید مدیر منتشر می‌شود؛ مورد استاندارد
+  // که همه کنترل‌ها را گذرانده باشد، بدون تأیید انسانی منتشر می‌شود و وضعیت
+  // «approved» دیگر پیش‌شرط انتشار خودکار نیست.
+  assert.match(drafts, /risk\.classification === "manager_review" && !article\.manager_approved_by/);
+  assert.doesNotMatch(drafts, /article\.article_status !== "approved" && !article\.manager_approved_by/);
   assert.match(drafts, /autoPublishVerifiedArticles\(env\)/);
 });
 

@@ -8,9 +8,13 @@ const API = "https://commons.wikimedia.org/w/api.php";
 const NEGATIVE = " -nude -naked -erotic -dead -corpse -victim -killed -fatal -blood";
 const MAX_BYTES = 1024 * 1024;
 const MIN_BYTES = 5000;
-const SEARCHES_PER_ARTICLE = 6;
 const DOWNLOADS_PER_ARTICLE = 3;
-const MAX_NOT_FOUND_RUNS = 4;
+// در هر اجرا فقط یک گام جست‌وجو برای هر خبر برداشته می‌شود؛ پیش‌تر در هر دور
+// ۶ گام مصرف می‌شد و خبر پس از یک دور ناموفق برای همیشه «تمام‌شده» تلقی می‌شد.
+// سقف دورها هم بالا رفت تا همه گام‌ها (عبارت‌های پیش‌نویس + جایگزین) فرصت
+// آزمایش پیدا کنند.
+const STEPS_PER_RUN = 1;
+const MAX_NOT_FOUND_RUNS = 12;
 const EXT = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
 const LICENSE_OK = /^(CC0|CC BY(-SA)? [\d.]+|Public domain|PD\b)/i;
 const LICENSE_BAD = /(^|[-\s])(NC|ND)([-\s]|$)|GFDL|fair use|non-?free|copyrighted/i;
@@ -236,6 +240,23 @@ export function selectImageTargets(rows, plan) {
   });
 }
 
+// عبارت‌های جست‌وجوی عکس پیش‌نویس را از گزارش ساخت آن (ai_draft_created) می‌خوانیم
+// تا کرون تصویر برای پیش‌نویس تازه، پیش از جست‌وجوی عمومی، عکس موضوعی را امتحان کند.
+export async function draftImageQuerySteps(env, articleId) {
+  let row = null;
+  try {
+    row = await env.DB.prepare("SELECT details_json FROM audit_logs WHERE action='ai_draft_created' AND entity_id=? ORDER BY created_at DESC LIMIT 1").bind(articleId).first();
+  } catch { return []; }
+  let details = {};
+  try { details = JSON.parse(row?.details_json || "{}"); } catch { details = {}; }
+  const queries = (Array.isArray(details.image_queries) ? details.image_queries : []).map((q) => String(q || "").trim().slice(0, 120)).filter(Boolean).slice(0, 3);
+  const alt = String(details.image_alt || "").slice(0, 240);
+  return queries.map((q) => {
+    const terms = q.split(/\s+/).filter((x) => x.length > 2).slice(0, 8);
+    return { alt, re: terms.length ? termsRe(terms) : /(?:)/, q };
+  });
+}
+
 export async function runImagePlan(env, opts = {}) {
   const plan = opts.plan || IMAGE_PLAN, fallback = opts.fallback === undefined ? FALLBACK : opts.fallback;
   const perRun = clamp(opts.limit || env.IMAGE_PER_RUN, 3, 1, 6);
@@ -256,13 +277,18 @@ export async function runImagePlan(env, opts = {}) {
     if (summary.attached + summary.not_found + summary.errors >= perRun) break;
     const failed = await env.DB.prepare("SELECT COUNT(*) n FROM audit_logs WHERE action='article_image_not_found' AND entity_id=?").bind(article.id).first();
     const runs = Number(failed ? failed.n : 0);
-    const steps = buildImageSteps(plan[article.id], fallback);
-    const start = runs * SEARCHES_PER_ARTICLE;
+    // گام‌های عبارت جست‌وجوی پیش‌نویس پیش از گام‌های برنامه/جایگزین می‌آیند تا
+    // عکس موضوعی شانس اول را داشته باشد.
+    const draftSteps = await draftImageQuerySteps(env, article.id);
+    const steps = [...draftSteps, ...buildImageSteps(plan[article.id], fallback)];
+    // پیشرفت گام‌به‌گام: هر دور ناموفق فقط یک گام مصرف می‌کند، نه همه گام‌ها؛
+    // پس خبر پس از یک دور ناموفق «تمام‌شده» نمی‌شود و در دورهای بعد گام بعدی را می‌آزماید.
+    const start = runs * STEPS_PER_RUN;
     if (runs >= MAX_NOT_FOUND_RUNS || start >= steps.length) { summary.exhausted++; continue; }
 
     const tally = {};
     let done = null, downloads = 0, transient = false;
-    for (const step of steps.slice(start, start + SEARCHES_PER_ARTICLE)) {
+    for (const step of steps.slice(start, start + STEPS_PER_RUN)) {
       let pages;
       if (step.pin) {
         try {

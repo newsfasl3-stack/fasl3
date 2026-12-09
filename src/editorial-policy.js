@@ -43,12 +43,15 @@ const DOMESTIC_MARKERS = [
   "ایران", "ایرانی", "تهران", "استان", "شهروندان کشور", "در داخل کشور",
   "دولت ایران", "قوه قضاییه ایران", "نیروی انتظامی", "پلیس ایران"
 ];
-const PROHIBITED_MARKERS = [
+const PENALTY_MARKERS = ["حبس", "زندان", "زندانی"];
+const EVENT_MARKERS = [
   "بازداشت", "دستگیری", "دستگیر شد", "بازداشت شد", "بازداشتگاه",
-  "حبس", "زندان", "زندانی", "توقیف روزنامه نگار", "توقیف فعال",
-  "توقیف شخص", "امنیت داخلی", "امنیتی داخلی", "نهادهای امنیتی",
+  "توقیف روزنامه نگار", "توقیف فعال", "توقیف شخص",
+  "امنیت داخلی", "امنیتی داخلی", "نهادهای امنیتی",
   "پرونده امنیتی", "اتهام امنیتی", "اقدام علیه امنیت"
 ];
+const PROHIBITED_MARKERS = [...EVENT_MARKERS, ...PENALTY_MARKERS];
+const LEGISLATIVE_MARKERS = ["طرح", "لایحه", "مصوبه", "تصویب"];
 const SENSITIVE_MARKERS = [
   "انتخابات", "انتخاباتی", "حزب سیاسی", "فعالیت سیاسی", "اعتراض",
   "تجمع", "تحصن", "مقام امنیتی", "نهاد امنیتی", "امنیت ملی",
@@ -80,12 +83,18 @@ export function validateEditorialLength(input = {}) {
 }
 
 export function classifyEditorialRisk(input = {}) {
-  const text = normalize([input.title, input.summary, input.lead, input.body, input.deskTitle].join(" "));
+  // ریسک را بر اساس موضوع خبر (تیتر، خلاصه، لید و میز) قضاوت می‌کنیم، نه بر اساس
+  // یک واژه در هر جای متن. متن کامل خبر (body) اسکن نمی‌شود تا واژه‌ای که فقط در
+  // جزئیات یا زمینه آمده، موضوع خبر را تغییر ندهد. ممنوعیت بازداشت/حبس/امنیت داخلی
+  // همچنان پابرجاست؛ فقط تطبیق واژه‌ای آن دقیق‌تر شده است.
+  const topic = normalize([input.title, input.summary, input.lead, input.deskTitle].join(" "));
   const desk = normalize(input.deskTitle);
   const internationalDesk = containsAny(desk, ["بین الملل", "بین المللی", "جهان", "international", "world"]);
-  const domestic = containsAny(text, DOMESTIC_MARKERS) || (!!desk && !internationalDesk);
-  const prohibited = domestic && containsAny(text, PROHIBITED_MARKERS);
-  if (prohibited) {
+  const domestic = containsAny(topic, DOMESTIC_MARKERS) || (!!desk && !internationalDesk);
+  const isLegislative = containsAny(topic, LEGISLATIVE_MARKERS);
+  // رویداد واقعی بازداشت یا امنیت داخلی در موضوع خبر: همیشه مسدود است؛ حتی اگر
+  // خبر به یک طرح یا لایحه هم اشاره کند.
+  if (domestic && containsAny(topic, EVENT_MARKERS)) {
     return {
       classification: "blocked",
       reason: "موضوع با خط قرمز محتوایی فصل سوم درباره بازداشت، حبس، توقیف اشخاص یا امنیت داخلی در ایران تطبیق دارد.",
@@ -93,7 +102,21 @@ export function classifyEditorialRisk(input = {}) {
       requiresManager: false
     };
   }
-  if (containsAny(text, SENSITIVE_MARKERS) || (domestic && containsAny(text, ["وزیر", "رئیس جمهور", "مجلس شورای اسلامی", "دولت"]))) {
+  // حبس و زندان به‌عنوان ماده مجازات در خبر تقنینی (طرح، لایحه، مصوبه، تصویب)،
+  // خبر بازداشت نیست؛ اما اگر موضوع خبر تقنینی نباشد، همچنان مسدود است.
+  if (domestic && !isLegislative && containsAny(topic, PENALTY_MARKERS)) {
+    return {
+      classification: "blocked",
+      reason: "موضوع با خط قرمز محتوایی فصل سوم درباره بازداشت، حبس، توقیف اشخاص یا امنیت داخلی در ایران تطبیق دارد.",
+      publishAllowed: false,
+      requiresManager: false
+    };
+  }
+  const sensitiveTopic = containsAny(topic, SENSITIVE_MARKERS);
+  const govActor = domestic && containsAny(topic, ["وزیر", "رئیس جمهور", "مجلس شورای اسلامی", "دولت"]);
+  // خبر تقنینی صرفاً به‌این‌علت که مجلس یا دولت بازیگر آن است «حساس» نیست؛ اما
+  // نشانگرهای حساس دیگر (انتخابات، اعتراض، امنیت ملی...) همچنان به بازبینی مدیر می‌رود.
+  if (sensitiveTopic || (govActor && !isLegislative)) {
     return {
       classification: "manager_review",
       reason: "موضوع دارای نشانه‌های حساسیت سیاسی یا امنیتی است و باید پیش از هرگونه انتشار به بازبینی مدیر برسد.",

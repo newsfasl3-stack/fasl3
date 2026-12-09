@@ -1,6 +1,6 @@
 // International radar translation deployment trigger.
 import { classifyEditorialRisk, RADAR_MIN_SCORE } from "./editorial-policy.js";
-import { runAutoPublication } from "./drafts.js";
+import { runAutoPublication, resolveFinalUrl } from "./drafts.js";
 // Radar UI and scoring coverage improvements merged in December 2026.
 const HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" };
 const json = (data,status=200)=>new Response(JSON.stringify(data),{status,headers:HEADERS});
@@ -174,11 +174,16 @@ async function triageRadarItems(env) {
   try {
    if(risk.classification==="standard") {
     const storyId=uid();
+    // نشانی تغییرمسیر (گوگل‌نیوز) را یک بار دنبال می‌کنیم تا نشانی نهایی ناشر
+    // در سوژه و ایده خبر ثبت شود؛ اگر دنبال‌کردن ناموفق بود، نشانی اصلی حفظ
+    // می‌شود و جریان متوقف نمی‌شود.
+    let finalUrl=item.item_url;
+    try { finalUrl = await resolveFinalUrl(item.item_url); } catch {}
     await env.DB.batch([
      env.DB.prepare("INSERT INTO story_ideas (id,title,summary,desk_id,priority,source_url,created_by) VALUES (?,?,?,?,?,?,NULL)")
-      .bind(storyId,item.title,item.summary||null,item.desk_id||null,3,item.item_url),
-     env.DB.prepare("UPDATE radar_items SET status='promoted',story_idea_id=? WHERE id=? AND status='new'")
-      .bind(storyId,item.id),
+      .bind(storyId,item.title,item.summary||null,item.desk_id||null,3,finalUrl),
+     env.DB.prepare("UPDATE radar_items SET status='promoted',story_idea_id=?,item_url=? WHERE id=? AND status='new'")
+      .bind(storyId,finalUrl,item.id),
      env.DB.prepare("INSERT INTO editorial_review_queue (id,radar_item_id,classification,status,reason) VALUES (?,?,'standard','awaiting_fact_check',?)")
       .bind(queueId,item.id,risk.reason)
     ]);

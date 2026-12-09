@@ -1,5 +1,5 @@
-import base from "./worker.js";
-import { runDrafts, draftsFetch } from "./drafts.js";
+import base, { runScheduledEditorialCycle } from "./worker.js";
+import { draftsFetch } from "./drafts.js";
 import { runImagePlan, imagesFetch } from "./images.js";
 
 export default {
@@ -10,16 +10,19 @@ export default {
     return base.fetch(request, env, ctx);
   },
   async scheduled(controller, env, ctx) {
-    await base.scheduled(controller, env, ctx);
-    ctx.waitUntil(
-      runDrafts(env)
-        .then((result) => console.log("موتور پیش‌نویس فصل سوم:", JSON.stringify(result)))
-        .catch((error) => console.error("Draft engine failed", error))
-    );
-    ctx.waitUntil(
-      runImagePlan(env)
-        .then((result) => console.log("تصویر خبرها:", JSON.stringify(result)))
-        .catch((error) => console.error("Image plan failed", error))
-    );
+    // چرخه تحریریه به‌ترتیب و پشت سر هم اجرا می‌شود: رادار → پیش‌نویس → پاک‌سازی،
+    // بعد تصویر. فراخوانی مضاعف runDrafts حذف شد؛ پیش‌تر runDrafts هم داخل
+    // چرخه پایه و هم جداگانه و هم‌زمان با آن اجرا می‌شد.
+    try {
+      await runScheduledEditorialCycle(controller, env);
+    } catch (error) {
+      console.error("Scheduled editorial job failed", error);
+    }
+    try {
+      const images = await runImagePlan(env);
+      console.log("تصویر خبرها:", JSON.stringify(images));
+    } catch (error) {
+      console.error("Image plan failed", error);
+    }
   }
 };
