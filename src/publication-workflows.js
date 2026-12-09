@@ -23,7 +23,7 @@ async function actorOf(req,env){
  }catch{return null}
 }
 const manager=a=>a&&a.roles.some(x=>["admin","media_manager","chief_editor"].includes(x));
-const jsonArray=(value,max=30)=>Array.isArray(value)?value.map(x=>clean(x,500)).filter(Boolean).slice(0,max):[];
+const jsonArray=(value,max=30,maxLength=500)=>Array.isArray(value)?value.map(x=>clean(x,maxLength)).filter(Boolean).slice(0,max):[];
 function xmlText(s){return String(s||"").replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g,"$1").replace(/<[^>]*>/g," ").replace(/&amp;/g,"&").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&quot;/g,'"').replace(/&#39;|&apos;/g,"'").replace(/\s+/g," ").trim()}
 function feedEntries(xml){
  const blocks=xml.match(/<(item|entry)(?:\s[^>]*)?>[\s\S]*?<\/\1\s*>/gi)||[];
@@ -326,7 +326,7 @@ export async function publicationWorkflowFetch(request,env){
  }
  if(path==="/api/publication-workflows/smart/policies"&&method==="POST"){
   if(!manager(actor))return json({error:"فقط مدیران می‌توانند سیاست انتشار هوشمند تعریف کنند."},403);
-  const b=await request.json().catch(()=>({})),title=clean(b.title,160),deskId=clean(b.desk_id,80),topics=jsonArray(b.topics,30),geographies=jsonArray(b.geographies,2),policy=clean(b.policy_text,5000),examples=jsonArray(b.style_examples,8),interval=Math.max(15,Math.min(1440,Number(b.scan_interval_minutes)||60));
+  const b=await request.json().catch(()=>({})),title=clean(b.title,160),deskId=clean(b.desk_id,80),topics=jsonArray(b.topics,30),geographies=jsonArray(b.geographies,2),policy=clean(b.policy_text,5000),examples=jsonArray(b.style_examples,5,4000),interval=Math.max(15,Math.min(1440,Number(b.scan_interval_minutes)||60));
   if(!title||!deskId||!topics.length||!policy)return json({error:"عنوان، دپارتمان مقصد، دست‌کم یک حوزه موضوعی و سیاست تحریریه الزامی است."},400);
   if(!await env.DB.prepare("SELECT id FROM desks WHERE id=? AND is_active=1").bind(deskId).first())return json({error:"دپارتمان مقصد فعال نیست."},400);
   if(geographies.some(x=>!["domestic","international"].includes(x)))return json({error:"محدوده جغرافیایی معتبر نیست."},400);
@@ -338,7 +338,7 @@ export async function publicationWorkflowFetch(request,env){
  if(policyMatch&&method==="PATCH"){
   if(!manager(actor))return json({error:"فقط مدیران می‌توانند سیاست انتشار هوشمند را تغییر دهند."},403);
   const id=decodeURIComponent(policyMatch[1]),old=await env.DB.prepare("SELECT * FROM smart_publication_policies WHERE id=?").bind(id).first();if(!old)return json({error:"سیاست پیدا نشد."},404);
-  const b=await request.json().catch(()=>({})),title=b.title===undefined?old.title:clean(b.title,160),deskId=b.desk_id===undefined?old.desk_id:clean(b.desk_id,80),topics=b.topics===undefined?JSON.parse(old.topics_json):jsonArray(b.topics,30),geos=b.geographies===undefined?JSON.parse(old.geographies_json):jsonArray(b.geographies,2),policy=b.policy_text===undefined?old.policy_text:clean(b.policy_text,5000),examples=b.style_examples===undefined?JSON.parse(old.style_examples_json):jsonArray(b.style_examples,8),autoPublish=b.auto_publish===undefined?old.auto_publish:(b.auto_publish===true?1:0),active=b.is_active===undefined?old.is_active:(b.is_active===true?1:0),interval=b.scan_interval_minutes===undefined?old.scan_interval_minutes:Math.max(15,Math.min(1440,Number(b.scan_interval_minutes)||60));
+  const b=await request.json().catch(()=>({})),title=b.title===undefined?old.title:clean(b.title,160),deskId=b.desk_id===undefined?old.desk_id:clean(b.desk_id,80),topics=b.topics===undefined?JSON.parse(old.topics_json):jsonArray(b.topics,30),geos=b.geographies===undefined?JSON.parse(old.geographies_json):jsonArray(b.geographies,2),policy=b.policy_text===undefined?old.policy_text:clean(b.policy_text,5000),examples=b.style_examples===undefined?JSON.parse(old.style_examples_json):jsonArray(b.style_examples,5,4000),autoPublish=b.auto_publish===undefined?old.auto_publish:(b.auto_publish===true?1:0),active=b.is_active===undefined?old.is_active:(b.is_active===true?1:0),interval=b.scan_interval_minutes===undefined?old.scan_interval_minutes:Math.max(15,Math.min(1440,Number(b.scan_interval_minutes)||60));
   if(!title||!deskId||!topics.length||!policy||geos.some(x=>!["domestic","international"].includes(x)))return json({error:"عنوان، دپارتمان، حوزه‌ها، محدوده جغرافیایی یا سیاست معتبر نیست."},400);
   if(!await env.DB.prepare("SELECT id FROM desks WHERE id=? AND is_active=1").bind(deskId).first())return json({error:"دپارتمان مقصد فعال نیست."},400);
   await env.DB.prepare("UPDATE smart_publication_policies SET title=?,desk_id=?,topics_json=?,geographies_json=?,policy_text=?,style_examples_json=?,auto_publish=?,is_active=?,scan_interval_minutes=?,updated_at=? WHERE id=?")
