@@ -29,16 +29,12 @@ test("published news are sent with image when available and always include the w
  assert.ok(delivery.includes("article.image_url"));
 });
 
-test("historical backfill is manager-only, resumable, oldest-first, and only processes published articles",()=>{
- assert.ok(index.includes('const telegramBackfillPath = "/api/telegram/published-backfill"'));
- assert.ok(index.includes('hasRole(actor, ["admin","chief_editor"])'));
- assert.ok(index.includes("ORDER BY COALESCE(a.published_at,a.created_at) ASC LIMIT 5"));
- assert.ok(index.includes("WHERE a.status='published'"));
- assert.ok(index.includes("article_telegram_deliveries"));
+test("old archive backfill is intentionally absent because legacy-domain articles were removed",()=>{
+ assert.ok(!index.includes("/api/telegram/published-backfill"));
+ assert.ok(!panel.includes("/api/telegram/published-backfill"));
 });
 
-test("Telegram settings panel exposes archive backfill progress and prevents duplicate resend",()=>{
- assert.ok(panel.includes('"/api/telegram/published-backfill"'));
- assert.ok(panel.includes("ارسال خبرهای منتشرشده قبلی به تلگرام"));
- assert.ok(panel.includes("خبرهایی که قبلاً با موفقیت ارسال شده‌اند دوباره فرستاده نمی‌شوند"));
+test("Telegram settings remain focused on bot and destination configuration",()=>{
+ assert.ok(panel.includes("عیب‌یابی اتصال ربات"));
+ assert.ok(panel.includes("مقصدهای فعال تلگرام"));
 });
