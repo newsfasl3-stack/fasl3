@@ -152,7 +152,7 @@ async function processSmartCandidate(env,policy,primary,related){
  }
 }
 async function verifySmartPendingItems(env){
- const rows=(await env.DB.prepare("SELECT i.id item_id,i.policy_id,i.article_id,p.auto_publish,a.title,a.lead,a.body,a.slug,a.desk_id,d.title desk_title,q.id queue_id,q.decision_by,q.status queue_status FROM smart_publication_items i JOIN smart_publication_policies p ON p.id=i.policy_id JOIN articles a ON a.id=i.article_id LEFT JOIN desks d ON d.id=a.desk_id LEFT JOIN editorial_review_queue q ON q.article_id=a.id WHERE i.status='awaiting_verification' AND p.is_active=1 ORDER BY i.discovered_at ASC LIMIT 8").all()).results||[];
+ const rows=(await env.DB.prepare("SELECT i.id item_id,i.policy_id,i.article_id,p.auto_publish,a.title,a.lead,a.body,a.slug,a.desk_id,d.title desk_title,q.id queue_id,q.decision_by,q.status queue_status FROM smart_publication_items i JOIN smart_publication_policies p ON p.id=i.policy_id JOIN articles a ON a.id=i.article_id LEFT JOIN desks d ON d.id=a.desk_id LEFT JOIN editorial_review_queue q ON q.article_id=a.id WHERE i.status='awaiting_verification' AND p.is_active=1 ORDER BY i.discovered_at ASC LIMIT 4").all()).results||[];
  let checked=0,verifiedCount=0,errors=0;
  for(const row of rows){
   checked++;
@@ -193,13 +193,13 @@ async function verifySmartPendingItems(env){
 }
 export async function runSmartPublicationMonitor(env){
  if(!env.DB||!env.GEMINI_API_KEY)return {policies:0,checked:0,eligible:0,rejected:0,errors:0,disabled:true};
- const policies=(await env.DB.prepare("SELECT * FROM smart_publication_policies WHERE is_active=1 ORDER BY updated_at DESC LIMIT 20").all()).results||[];
+ const policies=(await env.DB.prepare("SELECT * FROM smart_publication_policies WHERE is_active=1 ORDER BY updated_at DESC LIMIT 5").all()).results||[];
  let checked=0,eligible=0,rejected=0,errors=0;
  const verification=await verifySmartPendingItems(env);errors+=verification.errors;
  for(const policy of policies){
   const interval=Math.max(15,Math.min(1440,Number(policy.scan_interval_minutes)||60));
   if(policy.last_run_at&&Date.now()-Date.parse(policy.last_run_at)<interval*60000)continue;
-  const sources=(await env.DB.prepare("SELECT * FROM smart_publication_sources WHERE policy_id=? AND is_active=1 ORDER BY created_at LIMIT 30").bind(policy.id).all()).results||[];
+  const sources=(await env.DB.prepare("SELECT * FROM smart_publication_sources WHERE policy_id=? AND is_active=1 ORDER BY created_at LIMIT 8").bind(policy.id).all()).results||[];
   for(const source of sources){
    try{
     if(!safeFeedUrl(source.feed_url))throw new Error("نشانی خوراک HTTPS معتبر نیست.");
@@ -210,7 +210,7 @@ export async function runSmartPublicationMonitor(env){
     if(!/xml|rss|atom|text\/plain/i.test(type))throw new Error("قالب خوراک XML نیست.");
     const raw=await response.text();if(raw.length>700000)throw new Error("حجم خوراک بیش از حد مجاز است.");
     const entries=feedEntries(raw);
-    for(const item of entries){
+    for(const item of entries.slice(0,5)){
      const inserted=await env.DB.prepare("INSERT OR IGNORE INTO smart_publication_items (id,policy_id,source_id,item_url,title,summary,geography,classification,status) VALUES (?,?,?,?,?,?,?,'pending','discovered')")
       .bind(uid(),policy.id,source.id,item.url,item.title,item.summary.slice(0,2000),source.geography==="international"?"international":"domestic").run();
      if(!Number(inserted.meta?.changes||0))continue;
@@ -232,10 +232,10 @@ export async function runSmartPublicationMonitor(env){
     errors++;await env.DB.prepare("UPDATE smart_publication_sources SET last_checked_at=?,last_error=?,updated_at=? WHERE id=?").bind(stamp(),clean(error.message,500),stamp(),source.id).run();
    }
   }
-  const candidates=(await env.DB.prepare("SELECT i.*,s.title AS source_title,d.title AS desk_title FROM smart_publication_items i JOIN smart_publication_sources s ON s.id=i.source_id LEFT JOIN desks d ON d.id=? WHERE i.policy_id=? AND i.status='eligible' AND i.discovered_at>=datetime('now','-72 hours') ORDER BY i.discovered_at DESC LIMIT 20").bind(policy.desk_id||"",policy.id).all()).results||[];
+  const candidates=(await env.DB.prepare("SELECT i.*,s.title AS source_title,d.title AS desk_title FROM smart_publication_items i JOIN smart_publication_sources s ON s.id=i.source_id LEFT JOIN desks d ON d.id=? WHERE i.policy_id=? AND i.status='eligible' AND i.discovered_at>=datetime('now','-72 hours') ORDER BY i.discovered_at DESC LIMIT 2").bind(policy.desk_id||"",policy.id).all()).results||[];
   for(const candidate of candidates){
    try{
-    const others=(await env.DB.prepare("SELECT i.*,s.title AS source_title FROM smart_publication_items i JOIN smart_publication_sources s ON s.id=i.source_id WHERE i.policy_id=? AND i.id<>? AND i.source_id<>? AND i.status='eligible' AND i.discovered_at>=datetime('now','-72 hours') ORDER BY i.discovered_at DESC LIMIT 30").bind(policy.id,candidate.id,candidate.source_id).all()).results||[];
+    const others=(await env.DB.prepare("SELECT i.*,s.title AS source_title FROM smart_publication_items i JOIN smart_publication_sources s ON s.id=i.source_id WHERE i.policy_id=? AND i.id<>? AND i.source_id<>? AND i.status='eligible' AND i.discovered_at>=datetime('now','-72 hours') ORDER BY i.discovered_at DESC LIMIT 12").bind(policy.id,candidate.id,candidate.source_id).all()).results||[];
     const matched=await matchSmartItems(env,candidate,others);
     if(matched.length)await processSmartCandidate(env,policy,candidate,matched);
     else await env.DB.prepare("UPDATE smart_publication_items SET decision_reason='در انتظار یافتن گزارش مستقل از منبع دیگر.' WHERE id=? AND status='eligible'").bind(candidate.id).run();
