@@ -196,9 +196,13 @@ export async function publicationWorkflowFetch(request,env){
  if(!env.DB)return json({error:"پایگاه داده در دسترس نیست."},503);
  const actor=await actorOf(request,env);if(!actor)return json({error:"برای دسترسی باید وارد شوید."},401);
  const url=new URL(request.url),path=url.pathname,method=request.method;
+ const canUse=actor.roles.some(x=>["admin","media_manager","chief_editor","desk_editor","reporter","researcher","fact_checker"].includes(x));
+ if(!canUse)return json({error:"اجازه استفاده از گردش‌های تولید و انتشار را ندارید."},403);
  if(path==="/api/publication-workflows"&&method==="GET"){
-  const mode=clean(url.searchParams.get("mode"),20),where=mode? "WHERE mode=?":"",values=mode?[mode]:[];
-  const rows=await env.DB.prepare("SELECT id,mode,channel,status,current_step,progress,steps_json,actor_user_id,telegram_chat_id,radar_item_id,story_idea_id,article_id,created_at,updated_at FROM publication_workflows "+where+" ORDER BY updated_at DESC LIMIT 100").bind(...values).all();
+  const mode=clean(url.searchParams.get("mode"),20),where=[],values=[];
+  if(mode){where.push("mode=?");values.push(mode)}
+  if(!manager(actor)){where.push("actor_user_id=?");values.push(actor.id)}
+  const rows=await env.DB.prepare("SELECT id,mode,channel,status,current_step,progress,steps_json,actor_user_id,telegram_chat_id,radar_item_id,story_idea_id,article_id,created_at,updated_at FROM publication_workflows "+(where.length?"WHERE "+where.join(" AND "):"")+" ORDER BY updated_at DESC LIMIT 100").bind(...values).all();
   return json({workflows:rows.results||[]});
  }
  if(path==="/api/publication-workflows"&&method==="POST"){
