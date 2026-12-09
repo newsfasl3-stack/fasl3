@@ -15,12 +15,10 @@ function between(source, start, end) {
   return source.slice(a, b);
 }
 
-test("the production workspace is a compact directory, not a long form page", () => {
+test("the production workspace is a four-method directory with separate dedicated pages", () => {
   const workspace = between(panel, "function publicationWorkspaceView(box)", "function appView()");
-  assert.match(workspace, /فهرست خبرها/);
-  assert.match(workspace, /ثبت دستی خبر/);
-  assert.match(workspace, /فهرست سوژه‌ها/);
-  assert.match(workspace, /ثبت سوژه/);
+  for (const label of ["تولید خودکار خبر","تولید دستی خبر","رادار زمان‌بندی‌شده","انتشار هوشمند"]) assert.ok(workspace.includes(label), label);
+  assert.match(workspace, /openWorkflow\(x\[0\]\)/);
   assert.doesNotMatch(workspace, /articlesView\(target\)|ideasView\(target\)|radarView\(target\)|factCheckView\(target\)/);
   assert.doesNotMatch(workspace, /<form|ideaForm\(/);
 });
