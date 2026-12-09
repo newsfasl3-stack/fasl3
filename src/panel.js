@@ -767,13 +767,16 @@ function radarView(box){
     approve.addEventListener("click",function(){
      if(!confirm("این سوژه برای تدوین خبر فصل سوم تأیید شود؟ متن به‌صورت پیش‌نویس تولید می‌شود و انتشار فقط پس از تکمیل راستی‌آزمایی و مجوز تصویر انجام خواهد شد."))return;
      approve.disabled=true;approve.textContent="در حال تدوین خبر…";
-     api("/api/radar/items/"+encodeURIComponent(item.id)+"/promote","POST",{})
+     var workflowId=null,workflowSteps=["انتخاب سوژه","بررسی منابع","راستی‌آزمایی","بررسی تصویر","تدوین خبر","بازبینی نهایی","انتشار"].map(function(label,index){return {key:String(index+1),label:label,status:index===0?"completed":index===1?"in_progress":"pending"}});
+     api("/api/publication-workflows","POST",{mode:"automatic",channel:"site"})
+      .then(function(w){workflowId=w.id;return api("/api/radar/items/"+encodeURIComponent(item.id)+"/promote","POST",{})})
+      .then(function(){return api("/api/publication-workflows/"+encodeURIComponent(workflowId),"PATCH",{status:"in_progress",current_step:"بررسی منابع و آماده‌سازی تدوین",progress:20,radar_item_id:item.id,steps:workflowSteps})})
       .then(function(){return api("/api/drafts/run","POST",{radar_item_id:item.id})})
       .then(function(result){
        var made=Number(result.created||0);
-       toast(made?"پیش‌نویس در قالب فصل سوم ساخته شد؛ تصویر دارای مجوز: "+fa(result.imagesAttached||0)+" مورد، بدون تصویر مناسب: "+fa(result.imagesMissing||0)+" مورد. خبر تا تکمیل راستی‌آزمایی منتشر نمی‌شود.":"سوژه تأیید شد؛ تدوین خودکار در صف پردازش قرار گرفت.");
-       approve.textContent="سوژه تأیید شد";load();
-      }).catch(function(e){fail(e);approve.disabled=false;approve.textContent="تأیید سوژه و تدوین خبر در قالب فصل سوم"});
+       if(made){workflowSteps=workflowSteps.map(function(x,i){return {key:x.key,label:x.label,status:i<5?"completed":i===5?"waiting_user":"pending"}});return api("/api/radar/items?limit=100").then(function(d){var row=(d.items||[]).find(function(x){return x.id===item.id});return api("/api/publication-workflows/"+encodeURIComponent(workflowId),"PATCH",{status:"waiting_user",current_step:"بازبینی نهایی کاربر",progress:80,article_id:row&&row.article_id||null,steps:workflowSteps})}).then(function(){toast("پیش‌نویس آماده شد؛ پس از تکمیل کنترل‌ها برای بازبینی نهایی شما در دسترس است.")})}
+       return api("/api/publication-workflows/"+encodeURIComponent(workflowId),"PATCH",{status:"in_progress",current_step:"در انتظار تکمیل تدوین",progress:25,steps:workflowSteps}).then(function(){toast("سوژه تأیید شد؛ تدوین در صف پردازش قرار گرفت.")});
+      }).then(function(){approve.textContent="سوژه تأیید شد";load()}).catch(function(e){fail(e);approve.disabled=false;approve.textContent="تأیید سوژه و تدوین خبر در قالب فصل سوم"});
     });
     detail.appendChild(approve);
     if(has(["admin","media_manager","chief_editor"])){
