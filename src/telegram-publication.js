@@ -1,6 +1,6 @@
 const uid=()=>crypto.randomUUID();
 const stamp=()=>new Date().toISOString();
-const clean=(value,max=220)=>String(value||"").replace(/<[^>]*>/g," ").replace(/&nbsp;/gi," ").replace(/&amp;/gi,"&").replace(/&lt;/gi,"<").replace(/&gt;/gi,">").replace(/&quot;/gi,'"').replace(/&#39;/gi,"'").replace(/\\s+/g," ").trim().slice(0,max);
+const clean=(value,max=220)=>String(value||"").replace(/<[^>]*>/g," ").replace(/&nbsp;/gi," ").replace(/&amp;/gi,"&").replace(/&lt;/gi,"<").replace(/&gt;/gi,">").replace(/&quot;/gi,'"').replace(/&#39;/gi,"'").replace(/\s+/g," ").trim().slice(0,max);
 
 export async function sendPublishedArticleToTelegram(env,article){
  if(!env.TELEGRAM_BOT_TOKEN)return {enabled:false,sent:0,errors:0,reason:"توکن ربات تنظیم نشده است."};
@@ -13,8 +13,8 @@ export async function sendPublishedArticleToTelegram(env,article){
  let sent=0,errors=0,skipped=0;
  const link="https://faslesevom.ir/news/"+encodeURIComponent(article.slug);
  const title=clean(article.title,220),lead=clean(article.lead,1000),desk=clean(article.desk_title||"بخش خبری",100);
- const message=("خبر منتشرشده | فصل سوم\\n"+title+"\\n\\n"+lead+"\\n\\n"+desk+"\\n"+link).slice(0,4000);
- const caption=("خبر منتشرشده | فصل سوم\\n"+title+"\\n\\n"+lead+"\\n\\n"+desk+"\\n"+link).slice(0,1000);
+ const message=("خبر منتشرشده | فصل سوم\n"+title+"\n\n"+lead+"\n\n"+desk+"\n"+link).slice(0,4000);
+ const caption=("خبر منتشرشده | فصل سوم\n"+title+"\n\n"+lead+"\n\n"+desk+"\n"+link).slice(0,1000);
  for(const channel of channels.results||[]){
   const prior=await env.DB.prepare("SELECT id,status,updated_at FROM article_telegram_deliveries WHERE article_id=? AND channel_id=?").bind(article.id,channel.id).first();
   if(prior?.status==="sent"){skipped++;continue}
@@ -26,7 +26,7 @@ export async function sendPublishedArticleToTelegram(env,article){
   if(!Number(claim.meta?.changes||0)){skipped++;continue}
   try{
    let response,result;
-   if(article.image_url&&/^https:\\/\\//i.test(article.image_url)){
+   if(article.image_url&&/^https:\/\//i.test(article.image_url)){
     response=await fetch("https://api.telegram.org/bot"+env.TELEGRAM_BOT_TOKEN+"/sendPhoto",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({chat_id:channel.chat_id,photo:article.image_url,caption,disable_notification:false}),signal:AbortSignal.timeout(12000)});
     result=await response.json();
     if(!response.ok||!result.ok){
