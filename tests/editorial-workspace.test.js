@@ -72,6 +72,7 @@ test("sensitive news stays in manager review while ordinary publication can be o
   assert.match(radar, /runAutoPublication\(env\)/);
   assert.match(drafts, /manager_approved_by/);
   assert.match(drafts, /risk\.classification === "manager_review" && !article\.manager_approved_by/);
+  assert.match(drafts, /risk\.classification === "standard"\) \{ held\+\+; continue; \}/);
   assert.match(drafts, /q\.classification IN \('standard','manager_review'\)/);
   assert.match(index, /!hasRole\(actor,\["admin","chief_editor"\]\) && !departmentEditor/);
   assert.match(index, /SELECT status,decision_by FROM editorial_review_queue WHERE article_id=\? ORDER BY updated_at DESC LIMIT 1/);
