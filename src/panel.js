@@ -808,7 +808,7 @@ function radarView(box){
    sources.appendChild(sourceList);
   }).catch(function(e){wrap.textContent="دریافت رادار ناموفق بود: "+(e.message||"خطای نامشخص");fail(e)});
  }
- function classifyRemaining(total,round){if(round>=200||!total.ai||!total.ai.enabled||Number(total.ai.scored||0)<=0)return Promise.resolve(total);runProgress.textContent="پردازش مرحله‌ای رادار: "+fa(round+1)+" دسته تکمیل‌شده؛ "+fa(total.ai.scored||0)+" سوژه دسته‌بندی‌شده.";return api("/api/radar/classify","POST",{}).then(function(next){var batch=Number(next.ai&&next.ai.scored||0);total.ai.scored=Number(total.ai.scored||0)+batch;total.remaining=Number(next.remaining||0);total.triage=next.triage||total.triage;runProgress.textContent="پردازش مرحله‌ای رادار: "+fa(round+1)+" دسته؛ "+fa(total.ai.scored)+" سوژه تکمیل‌شده؛ "+fa(total.remaining)+" سوژه باقی‌مانده.";if(batch>0&&total.remaining>0)return classifyRemaining(total,round+1);return total})}
+ function classifyRemaining(total,round){if(round>=3||!total.ai||!total.ai.enabled||Number(total.ai.scored||0)<=0)return Promise.resolve(total);runProgress.textContent="پردازش مرحله‌ای رادار: "+fa(round+1)+" دسته تکمیل‌شده؛ "+fa(total.ai.scored||0)+" سوژه دسته‌بندی‌شده.";return api("/api/radar/classify","POST",{}).then(function(next){var batch=Number(next.ai&&next.ai.scored||0);total.ai.scored=Number(total.ai.scored||0)+batch;total.remaining=Number(next.remaining||0);total.triage=next.triage||total.triage;runProgress.textContent="پردازش مرحله‌ای رادار: "+fa(round+1)+" دسته؛ "+fa(total.ai.scored)+" سوژه تکمیل‌شده؛ "+fa(total.remaining)+" سوژه باقی‌مانده.";if(batch>0&&total.remaining>0)return classifyRemaining(total,round+1);return total})}
  aiTest.addEventListener("click",function(){
   aiTest.disabled=true;aiTest.textContent="در حال آزمون سرویس…";
   api("/api/radar/ai-diagnostic","POST",{}).then(function(d){
@@ -823,6 +823,9 @@ function radarView(box){
    diagBox.textContent="";
    if(!d.ok)throw new Error(d.error||"گزارش فنی دریافت نشد.");
    var t=d.totals||[],parts=[
+    "ده اجرای اخیر رادار:",
+    (d.recentExecutions||[]).map(function(x){return x.started_at+" | "+x.execution_type+" | منابع: "+fa(x.sources_checked)+"/"+fa(x.source_count)+" | خوراک: "+fa(x.feed_items_seen)+" | درج تازه: "+fa(x.inserted_items)+" | تکراری: "+fa(x.duplicate_items)+" | دسته‌بندی: "+fa(x.ai_scored)+" | خطا: "+fa(x.errors)+" | "+fa(x.duration_ms)+" میلی‌ثانیه"}).join("\\n"),
+    "",
     "کل سوژه‌ها: "+fa(t.all_items||0),
     "سوژه‌های فعال: "+fa(t.active_items||0),
     "فعال‌های ارزیابی‌شده: "+fa(t.scored_active||0),

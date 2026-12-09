@@ -10,6 +10,27 @@ const unb64=s=>Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/")+"=".re
 const uid=()=>crypto.randomUUID();
 const stamp=()=>new Date().toISOString();
 const clean=(v,n=1000)=>typeof v==="string"?v.trim().slice(0,n):"";
+
+const RADAR_LOCK_KEY="radar-cycle";
+const RADAR_LOCK_TTL_MS=15*60*1000;
+async function withRadarExecution(env,executionType,work){
+ const id=uid(),owner=uid(),startedAt=stamp(),expiresAt=new Date(Date.now()+RADAR_LOCK_TTL_MS).toISOString();
+ const acquired=await env.DB.prepare("INSERT INTO radar_execution_locks (lock_key,owner_token,acquired_at,expires_at) VALUES (?,?,?,?) ON CONFLICT(lock_key) DO UPDATE SET owner_token=excluded.owner_token,acquired_at=excluded.acquired_at,expires_at=excluded.expires_at WHERE radar_execution_locks.expires_at<=excluded.acquired_at")
+  .bind(RADAR_LOCK_KEY,owner,startedAt,expiresAt).run();
+ if(Number(acquired.meta?.changes||0)===0){const error=new Error("چرخه رادار دیگری در حال اجراست؛ پس از پایان آن دوباره تلاش کنید.");error.code="RADAR_BUSY";throw error;}
+ const metrics={source_count:0,sources_checked:0,feed_items_seen:0,insert_attempts:0,inserted_items:0,duplicate_items:0,ai_scored:0,triage_checked:0,telegram_sent:0,errors:0,details:{}};
+ let status="success",result;
+ try{result=await work(metrics);return {...result,execution:{id,execution_type:executionType,started_at:startedAt,metrics}};}
+ catch(error){status="failed";metrics.errors++;metrics.details.error=clean(error?.message||"خطای نامشخص",300);throw error;}
+ finally{
+  const finishedAt=stamp(),durationMs=Date.now()-Date.parse(startedAt);
+  try{await env.DB.prepare("INSERT INTO radar_execution_logs (id,execution_type,started_at,finished_at,duration_ms,status,source_count,sources_checked,feed_items_seen,insert_attempts,inserted_items,duplicate_items,ai_scored,triage_checked,telegram_sent,errors,details_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+   .bind(id,executionType,startedAt,finishedAt,durationMs,status,metrics.source_count,metrics.sources_checked,metrics.feed_items_seen,metrics.insert_attempts,metrics.inserted_items,metrics.duplicate_items,metrics.ai_scored,metrics.triage_checked,metrics.telegram_sent,metrics.errors,JSON.stringify(metrics.details)).run();}
+  catch(error){console.error("Radar execution metrics could not be saved",clean(error?.message,220));}
+  try{await env.DB.prepare("DELETE FROM radar_execution_locks WHERE lock_key=? AND owner_token=?").bind(RADAR_LOCK_KEY,owner).run();}
+  catch(error){console.error("Radar execution lock release failed",clean(error?.message,220));}
+ }
+}
 async function auth(req,env){
  const h=req.headers.get("Authorization")||"";
  if(!h.startsWith("Bearer ")||!env.AUTH_SECRET)return null;
@@ -245,42 +266,52 @@ async function ensureRecommendedRadarSources(env){
  return RECOMMENDED_RADAR_SOURCES.length;
 }
 
-export async function runRadar(env){
+async function runRadarUnlocked(env,metrics){
  await ensureRecommendedRadarSources(env);
  // تعداد کل منابع محدود نیست؛ در هر نوبت ۲۰ منبع قدیمی‌تر بررسی می‌شوند تا اجرای Worker از زمان مجاز خارج نشود.
  const sources=await env.DB.prepare("SELECT s.id,s.title,s.feed_url,s.desk_id,d.code AS desk_code,s.daily_limit FROM radar_sources s LEFT JOIN desks d ON d.id=s.desk_id WHERE s.is_active=1 ORDER BY s.last_checked_at ASC LIMIT 20").all();
+ metrics.source_count=(sources.results||[]).length;
  let checked=0,added=0,errors=0;
  for(const source of sources.results||[]){
-  checked++;
+  checked++;metrics.sources_checked++;
   try{
    if(!safeFeedUrl(source.feed_url))throw new Error("فقط نشانی HTTPS عمومی پذیرفته می‌شود.");
    const items=await fetchFeed(source);
+   metrics.feed_items_seen+=items.length;
    // سقف روزانهٔ ثابت حذف شده است؛ تا ۱۰۰ مطلب تازهٔ هر خوراک بررسی می‌شود.
    const ordered=[...items].sort((a,b)=>(Date.parse(b.date)||0)-(Date.parse(a.date)||0));
    const selected=ordered.slice(0,100);
    const international=source.desk_id==="desk-world"||source.desk_code==="world";
    // خبر بین‌المللی تنها پس از ترجمه کامل تیتر و خلاصه به فارسی اجازه ورود به رادار دارد.
    const readyItems=international?await translateInternationalItems(env,selected):selected;
-   for(const item of readyItems){
-    const id=uid();
-    const result=await env.DB.prepare("INSERT OR IGNORE INTO radar_items (id,source_id,title,summary,item_url,published_at,original_title,original_summary,source_language,translated_at) VALUES (?,?,?,?,?,?,?,?,?,?)")
-      .bind(id,source.id,item.title,item.summary||null,item.url,item.date&&Number.isFinite(Date.parse(item.date))?new Date(item.date).toISOString():null,item.original_title||null,item.original_summary||null,item.source_language||null,item.translated_at||null).run();
-    const inserted=Number(result.meta?.changes||0);
-    added+=inserted;
-
+   const statements=readyItems.map(item=>env.DB.prepare("INSERT OR IGNORE INTO radar_items (id,source_id,title,summary,item_url,published_at,original_title,original_summary,source_language,translated_at) VALUES (?,?,?,?,?,?,?,?,?,?)")
+    .bind(uid(),source.id,item.title,item.summary||null,item.url,item.date&&Number.isFinite(Date.parse(item.date))?new Date(item.date).toISOString():null,item.original_title||null,item.original_summary||null,item.source_language||null,item.translated_at||null));
+   metrics.insert_attempts+=statements.length;
+   // بسته‌های کوچک، تعداد رفت‌وبرگشت‌های D1 را کم می‌کنند؛ شمارش درج و تکراری دقیق می‌ماند.
+   for(let offset=0;offset<statements.length;offset+=25){
+    const batch=statements.slice(offset,offset+25),results=await env.DB.batch(batch);
+    let insertedInBatch=0;
+    for(const result of results||[]){
+     const inserted=Number(result.meta?.changes||0);
+     added+=inserted;metrics.inserted_items+=inserted;insertedInBatch+=inserted;
+    }
+    metrics.duplicate_items+=batch.length-insertedInBatch;
    }
    await env.DB.prepare("UPDATE radar_sources SET last_checked_at=?,last_error=NULL,updated_at=? WHERE id=?").bind(stamp(),stamp(),source.id).run();
-  }catch(e){errors++;await env.DB.prepare("UPDATE radar_sources SET last_checked_at=?,last_error=?,updated_at=? WHERE id=?").bind(stamp(),clean(e.message,300),stamp(),source.id).run();}
+  }catch(e){errors++;metrics.errors++;await env.DB.prepare("UPDATE radar_sources SET last_checked_at=?,last_error=?,updated_at=? WHERE id=?").bind(stamp(),clean(e.message,300),stamp(),source.id).run();}
  }
  let translation={translated:0,pending:0,error:null};
- try{translation=await translatePendingInternationalItems(env)}catch(e){translation.error=clean(e.message,240);console.error("International radar translation failed",translation.error)}
+ try{translation=await translatePendingInternationalItems(env);metrics.details.translated_pending=translation.translated||0}catch(e){translation.error=clean(e.message,240);metrics.errors++;console.error("International radar translation failed",translation.error)}
  let ai={enabled:Boolean(env.GEMINI_API_KEY),scored:0};
- if(env.GEMINI_API_KEY){try{ai=await scoreRadarItems(env)}catch(e){ai={enabled:true,scored:0,error:clean(e.message,240)}}}
+ if(env.GEMINI_API_KEY){try{ai=await scoreRadarItems(env);metrics.ai_scored=ai.scored||0}catch(e){metrics.errors++;ai={enabled:true,scored:0,error:clean(e.message,240)}}}
  let triage={checked:0,standard:0,managerReview:0,blocked:0,errors:0};
- try{triage=await triageRadarItems(env)}catch(e){triage={checked:0,standard:0,managerReview:0,blocked:0,errors:1,error:clean(e.message,220)}}
+ try{triage=await triageRadarItems(env);metrics.triage_checked=triage.checked||0;metrics.errors+=triage.errors||0}catch(e){metrics.errors++;triage={checked:0,standard:0,managerReview:0,blocked:0,errors:1,error:clean(e.message,220)}}
  let telegram={enabled:Boolean(env.TELEGRAM_BOT_TOKEN),sent:0,errors:0};
- if(env.TELEGRAM_BOT_TOKEN){try{telegram=await sendTelegramAlerts(env)}catch(e){telegram={enabled:true,sent:0,errors:1,error:clean(e.message,240)}}}
+ if(env.TELEGRAM_BOT_TOKEN){try{telegram=await sendTelegramAlerts(env);metrics.telegram_sent=telegram.sent||0;metrics.errors+=telegram.errors||0}catch(e){metrics.errors++;telegram={enabled:true,sent:0,errors:1,error:clean(e.message,240)}}}
  return {checked,added,errors,translation,ai,triage,telegram};
+}
+export async function runRadar(env,executionType="scheduled"){
+ return withRadarExecution(env,executionType,metrics=>runRadarUnlocked(env,metrics));
 }
 export async function sendTelegramDigest(env) {
  if(!env.TELEGRAM_BOT_TOKEN)return {enabled:false,sent:0};
@@ -656,7 +687,8 @@ export async function radarFetch(request,env){
    ]);
    const pending=await env.DB.prepare("SELECT COUNT(*) AS count FROM radar_items WHERE status IN ('new','promoted') AND (ai_desk_code IS NULL OR ai_desk_code NOT IN ("+valid+")) AND (source_id IS NULL OR NOT EXISTS (SELECT 1 FROM radar_sources rs WHERE rs.id=radar_items.source_id AND rs.desk_id='desk-world') OR translated_at IS NOT NULL)").first();
    const totals=await env.DB.prepare("SELECT COUNT(*) AS all_items,SUM(CASE WHEN status IN ('new','promoted') THEN 1 ELSE 0 END) AS active_items,SUM(CASE WHEN status IN ('new','promoted') AND ai_scored_at IS NOT NULL THEN 1 ELSE 0 END) AS scored_active,SUM(CASE WHEN status IN ('new','promoted') AND ai_desk_code IN ("+valid+") THEN 1 ELSE 0 END) AS assigned_active,SUM(CASE WHEN status IN ('new','promoted') AND source_id IS NULL THEN 1 ELSE 0 END) AS missing_source FROM radar_items").first();
-   return json({ok:true,totals,pending:Number(pending?.count||0),stalledWithoutDesk:Number(stalled?.count||0),status:status.results||[],deskBreakdown:desks.results||[],reviewQueue:queue.results||[],unassignedSamples:samples.results||[],sources:sources.results||[]});
+   const recentExecutions=await env.DB.prepare("SELECT id,execution_type,started_at,finished_at,duration_ms,status,source_count,sources_checked,feed_items_seen,insert_attempts,inserted_items,duplicate_items,ai_scored,triage_checked,telegram_sent,errors FROM radar_execution_logs ORDER BY started_at DESC LIMIT 10").all();
+   return json({ok:true,totals,pending:Number(pending?.count||0),stalledWithoutDesk:Number(stalled?.count||0),status:status.results||[],deskBreakdown:desks.results||[],reviewQueue:queue.results||[],unassignedSamples:samples.results||[],sources:sources.results||[],recentExecutions:recentExecutions.results||[]});
   }catch(e){return json({error:"گزارش فنی رادار تهیه نشد: "+clean(e.message,240)},500)}
  }
   if(path==="/api/radar/ai-diagnostic"&&method==="POST"){
@@ -685,15 +717,19 @@ export async function radarFetch(request,env){
   if(!canManage(actor))return json({error:"اجازه دسته‌بندی سوژه‌ها را ندارید."},403);
   if(!env.GEMINI_API_KEY)return json({error:"کلید GEMINI_API_KEY در تنظیمات امن Worker ثبت نشده است.",enabled:false},503);
   try{
-   const ai=await scoreRadarItems(env);
-   const triage=await triageRadarItems(env);
-   const pending=await env.DB.prepare("SELECT COUNT(*) AS n FROM radar_items WHERE status IN ('new','promoted') AND (ai_desk_code IS NULL OR ai_desk_code NOT IN ('citizenship','society','education','business','multimedia','international','other')) AND (source_id IS NULL OR NOT EXISTS (SELECT 1 FROM radar_sources rs WHERE rs.id=radar_items.source_id AND rs.desk_id='desk-world') OR translated_at IS NOT NULL)").first();
-   return json({ok:true,ai,triage,remaining:Number(pending?.n||0)});
-  }catch(e){return json({error:"دسته‌بندی هوشمند انجام نشد: "+clean(e.message,240)},502)}
+   const result=await withRadarExecution(env,"manual_classify",async metrics=>{
+    const ai=await scoreRadarItems(env);metrics.ai_scored=ai.scored||0;
+    const triage=await triageRadarItems(env);metrics.triage_checked=triage.checked||0;metrics.errors+=triage.errors||0;
+    const pending=await env.DB.prepare("SELECT COUNT(*) AS n FROM radar_items WHERE status IN ('new','promoted') AND (ai_desk_code IS NULL OR ai_desk_code NOT IN ('citizenship','society','education','business','multimedia','international','other')) AND (source_id IS NULL OR NOT EXISTS (SELECT 1 FROM radar_sources rs WHERE rs.id=radar_items.source_id AND rs.desk_id='desk-world') OR translated_at IS NOT NULL)").first();
+    return {ok:true,ai,triage,remaining:Number(pending?.n||0)};
+   });
+   return json(result);
+  }catch(e){if(e.code==="RADAR_BUSY")return json({error:e.message,code:e.code},409);return json({error:"دسته‌بندی هوشمند انجام نشد: "+clean(e.message,240)},502)}
  }
  if(path==="/api/radar/run"&&method==="POST"){
   if(!canManage(actor))return json({error:"اجازه اجرای رادار را ندارید."},403);
-  return json({ok:true,...await runRadar(env)});
+  try{return json({ok:true,...await runRadar(env,"manual")});}
+  catch(e){if(e.code==="RADAR_BUSY")return json({error:e.message,code:e.code},409);return json({error:"اجرای رادار ناموفق بود: "+clean(e.message,220)},500)}
  }
  const promote=path.match(/^\/api\/radar\/items\/([^/]+)\/promote$/);
  if(promote&&method==="POST"){
