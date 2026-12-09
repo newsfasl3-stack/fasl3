@@ -435,6 +435,9 @@ async function retryPendingVerifications(env, model, preferredRadarItemId = null
         const cleanBody = row.body.startsWith(BANNER) ? row.body.slice(BANNER.length).replace(/^\s+/, "") : row.body;
         await env.DB.prepare("UPDATE articles SET body=?,status='editing',updated_at=? WHERE id=? AND status IN ('draft','editing')")
           .bind(cleanBody, stamp(), row.id).run();
+        const completedSteps=["انتخاب سوژه","بررسی منابع","راستی‌آزمایی","بررسی تصویر","تدوین خبر","بازبینی نهایی","انتشار"].map((label,index)=>({key:String(index+1),label,status:index<5?"completed":index===5?"waiting_user":"pending"}));
+        await env.DB.prepare("UPDATE publication_workflows SET status='waiting_user',current_step='بازبینی نهایی کاربر',progress=85,steps_json=?,article_id=?,updated_at=? WHERE radar_item_id=? AND mode='automatic'")
+          .bind(JSON.stringify(completedSteps),row.id,stamp(),row.item_id).run();
         if (row.item_id !== suppressNotificationRadarItemId) {
           try { await notifyTelegramDraftReady(env, { id: row.id, title: row.title, item_id: row.item_id }, row.review_status); }
           catch (notifyError) { console.error("Telegram final-review notification failed", row.id, line(notifyError.message, 180)); }
@@ -555,6 +558,9 @@ export async function runDrafts(env, options = {}) {
       const queueReason = finalClassification === "manager_review" ? (item.review_reason || finalRisk.reason) : "پیش‌نویس خودکار ساخته شد؛ ادعاها باید راستی‌آزمایی شوند و پس از تکمیل، تأیید نهایی دبیر دپارتمان لازم است.";
       await env.DB.prepare("INSERT INTO editorial_review_queue (id,radar_item_id,article_id,classification,status,reason) VALUES (?,?,?,?,?,?) ON CONFLICT(radar_item_id) DO UPDATE SET article_id=excluded.article_id,classification=excluded.classification,status=excluded.status,decision_by=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.decision_by END,decision_at=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.decision_at END,decision_note=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.decision_note END,reason=excluded.reason,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')")
         .bind(uid(), item.item_id, articleId, finalClassification, queueStatus, queueReason).run();
+      const workflowSteps=["انتخاب سوژه","بررسی منابع","راستی‌آزمایی","بررسی تصویر","تدوین خبر","بازبینی نهایی","انتشار"].map((label,index)=>({key:String(index+1),label,status:index<2||index===3||index===4?"completed":index===2?(finalClassification==="manager_review"?"waiting_manager":"in_progress"):"pending"}));
+      await env.DB.prepare("UPDATE publication_workflows SET status=?,current_step=?,progress=?,steps_json=?,article_id=?,updated_at=? WHERE radar_item_id=? AND mode='automatic'")
+        .bind(finalClassification==="manager_review"?"waiting_manager":"in_progress",finalClassification==="manager_review"?"در انتظار تأیید مدیر یا سردبیر":"راستی‌آزمایی ادعاها",finalClassification==="manager_review"?70:60,JSON.stringify(workflowSteps),articleId,stamp(),item.item_id).run();
       created++;
     } catch (e) {
       failed++;
