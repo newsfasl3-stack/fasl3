@@ -29,3 +29,14 @@ test("panel desks tab is called «بخش‌های خبری»", () => {
   assert.match(panel, /"بخش‌های خبری"/);
   assert.doesNotMatch(panel, /"میزهای خبری"/);
 });
+
+test("migration 0047 deletes only the four published multimedia scenario articles", () => {
+  const migration = readFileSync(new URL("../migrations/0047_delete_multimedia_scenarios.sql", import.meta.url), "utf8");
+  for (const id of ["restored-multimedia-04", "restored-multimedia-05", "restored-multimedia-07", "restored-multimedia-10"]) {
+    assert.match(migration, new RegExp(id));
+  }
+  assert.match(migration, /DELETE FROM articles/);
+  assert.match(migration, /status = 'published'/);
+  assert.doesNotMatch(migration, /restored-multimedia-0[123689]/);
+  assert.match(migration, /article_deleted/);
+});
