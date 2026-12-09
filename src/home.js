@@ -177,7 +177,7 @@ footer{margin-top:20px;background:#22668d;color:#d5e0e9;padding:30px 0 18px;font
 .masthead .brand{display:flex!important;align-items:center!important;gap:6px!important;min-width:0!important;width:auto!important}
 .masthead .brandmark{position:static!important;transform:none!important;left:auto!important;right:auto!important;top:auto!important;bottom:auto!important;width:52px!important;height:52px!important;flex:0 0 52px!important;margin:0!important;background:transparent!important;padding:0!important;border:0!important;border-radius:0!important;box-shadow:none!important;object-fit:contain!important;color:#daa521!important;order:0!important}
 .masthead .brand-text{display:flex!important;flex-direction:column!important;line-height:1.4!important}
-.masthead .brandname{font-size:18px!important;color:#fff!important;font-weight:700!important;letter-spacing:0!important;white-space:nowrap!important}
+.masthead .brandname{font-size:16px!important;color:#fff!important;font-weight:700!important;letter-spacing:0!important;white-space:nowrap!important}
 .masthead .brand-text small{font-size:11px!important;color:#c5d3df!important;font-weight:500!important;margin-top:2px!important;white-space:nowrap!important}
 .masthead .brand-text-en{display:flex!important;flex-direction:column!important;line-height:1.4!important;direction:ltr!important;text-align:left!important;align-self:center!important}
 .masthead .brand-text-en strong{font-size:15px!important;color:#fff!important;font-weight:800!important;letter-spacing:0!important;white-space:nowrap!important}
@@ -198,7 +198,7 @@ footer .footer-grid h3{color:#22668d!important}
 footer .footer-links a{color:#40586a!important;display:block!important}
 footer .copyright{border-top:1px solid rgba(34,102,141,.25)!important;color:#22668d!important}
 @media(max-width:700px){.masthead .brand-text-en{display:none!important}}
-@media(max-width:600px){.masthead-inner{flex-wrap:wrap!important;gap:10px!important}.masthead .site-search{flex:1 1 100%!important}.masthead .site-search input{flex:1!important;width:auto!important}.masthead .brandname{font-size:16px!important}.masthead .brandmark{width:48px!important;height:48px!important;flex-basis:48px!important}.navbar .nav-inner{justify-content:flex-start!important;min-height:44px!important}.navbar .nav a{font-size:12px!important;padding:9px 11px!important}}
+@media(max-width:600px){.masthead-inner{flex-wrap:wrap!important;gap:10px!important}.masthead .site-search{flex:1 1 100%!important}.masthead .site-search input{flex:1!important;width:auto!important}.masthead .brandname{font-size:14px!important}.masthead .brandmark{width:48px!important;height:48px!important;flex-basis:48px!important}.navbar .nav-inner{justify-content:flex-start!important;min-height:44px!important}.navbar .nav a{font-size:12px!important;padding:9px 11px!important}}
 /* منوی کشویی صفحه اصلی؛ لینک‌ها تا زمان نیاز فضای نوار را اشغال نمی‌کنند */
 .home-collapsible-nav{position:relative!important;z-index:20!important}
 .home-collapsible-nav .nav-inner{min-height:66px!important;overflow:visible!important;justify-content:flex-start!important}
