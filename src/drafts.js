@@ -111,7 +111,7 @@ async function geminiJson(env,system,user,{temperature=0.1,maxOutputTokens=4096,
   return {out:parseJson(content),model,finishReason:data.candidates?.[0]?.finishReason||null};
 }
 
-async function generate(env, item, model, corroboratingSources = []) {
+export async function generate(env, item, model, corroboratingSources = []) {
   // متن کامل منبع اصلی و منابع مکمل را هم به مدل می‌دهیم تا جزئیات و ارقام در
   // پیش‌نویس بیاید، نه فقط تیتر و خلاصه. خواندن متن کامل اختیاری است؛ اگر ناموفق
   // بود، خلاصه جایگزین می‌شود و تولید متوقف نمی‌شود.
@@ -341,7 +341,7 @@ async function fetchArticleEvidence(url) {
   } catch { return null; }
 }
 
-async function verifyArticleClaims(env, article, claims, sources, model) {
+export async function verifyArticleClaims(env, article, claims, sources, model) {
   if (!claims.length || sources.length < 2) return { verified: false, reason: "برای تطبیق مستقل ادعاها دست‌کم دو منبع هم‌رویداد از میزبان‌های متفاوت پیدا نشد." };
   const fetched = await Promise.all(sources.map(async source => ({ ...source, full_text: await fetchArticleEvidence(source.url) })));
   const usable = fetched.filter(x => evidenceHost(x.url) && x.full_text && x.full_text.length >= 500);
