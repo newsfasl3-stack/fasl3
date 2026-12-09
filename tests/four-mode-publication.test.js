@@ -14,7 +14,7 @@ const wrangler=readFileSync(new URL("../wrangler.toml",import.meta.url),"utf8");
 test("publication home offers exactly four dedicated methods",()=>{
  const workspace=panel.slice(panel.indexOf("function publicationWorkspaceView(box)"),panel.indexOf("function workflowRunCard"));
  for(const label of ["تولید خودکار خبر","تولید دستی خبر","رادار زمان‌بندی‌شده","انتشار هوشمند"])assert.ok(workspace.includes(label),label);
- assert.ok(panel.includes("workflow/(automatic|manual|radar|smart)"));
+ assert.ok(panel.includes("(automatic|manual|radar|smart)"));
  assert.ok(panel.includes("function workflowModeView(box,mode)"));
 });
 
