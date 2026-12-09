@@ -394,8 +394,7 @@ async function tgForwardSelectedItem(env,chatId,itemId,telegramUser){
   return tgSend(env,chatId,"این سوژه قبلاً به ایده تحریریه منتقل شده است."+(existing?.title?"\nدپارتمان مقصد: "+existing.title:""));
  }
  if(item.status!=="reviewing"||item.story_idea_id)return tgSend(env,chatId,"این سوژه دیگر در وضعیت انتخاب‌شده و آماده ارجاع نیست. فهرست را دوباره بررسی کنید.");
- const deskCodes={citizenship:"rights",society:"society",education:"education-public",business:"economy",multimedia:"multimedia",international:"world"};
- if(item.ai_desk_code==="other")return tgSend(env,chatId,"این سوژه خارج از حوزه دپارتمان‌های تحریریه دسته‌بندی شده و قابل ارجاع نیست.");
+ const deskCodes={citizenship:"rights",society:"society",education:"education-public",business:"economy",multimedia:"multimedia",international:"world",other:"other"};
  let targetCode=deskCodes[item.ai_desk_code]||null;
  if(!targetCode&&!item.ai_desk_code){
   const source=await env.DB.prepare("SELECT code FROM desks WHERE id=? AND is_active=1").bind(item.source_desk_id).first();
@@ -503,10 +502,11 @@ export async function telegramWebhook(request,env,ctx){
    const cmd=clean(m.text,500).split(/\s+/)[0].split("@")[0].toLowerCase();
    const menuText=clean(m.text,100);
    if(cmd==="/start"||cmd==="/menu"||menuText==="🏠 منوی اصلی")await tgMenu(env,cid);
-   else if(cmd==="/help"||menuText==="❔ راهنما")await tgSend(env,cid,"راهنمای ربات تحریریه فصل سوم:\n• دپارتمان‌ها: مشاهده مستقیم شش بخش خبری\n• سوژه‌های تازه رادار: انتخاب سوژه و آغاز خودکار بررسی، راستی‌آزمایی و تدوین خبر\n• سوژه‌های انتخاب‌شده: پیگیری خبرهای در حال تولید تا مرحله تأیید نهایی\n• تدوین، بازبینی و تأیید مدیر: مشاهده مرحله هر خبر\n• گزارش گردش سوژه: شمارش موارد هر مرحله\nاین منو برای پیگیری است؛ تصمیم‌های تحریریه و انتشار طبق سطح دسترسی و قواعد فعلی پنل انجام می‌شود.");
+   else if(cmd==="/help"||menuText==="❔ راهنما")await tgSend(env,cid,"راهنمای ربات تحریریه فصل سوم:\n• دپارتمان‌ها: مشاهده همه دپارتمان‌های خبری، از جمله سایر و سوابق بخش‌های متوقف\n• سوژه‌های تازه رادار: انتخاب سوژه و آغاز خودکار بررسی، راستی‌آزمایی و تدوین خبر\n• سوژه‌های انتخاب‌شده: پیگیری خبرهای در حال تولید تا مرحله تأیید نهایی\n• تدوین، بازبینی و تأیید مدیر: مشاهده مرحله هر خبر\n• گزارش گردش سوژه: شمارش موارد هر مرحله\nاین منو برای پیگیری است؛ تصمیم‌های تحریریه و انتشار طبق سطح دسترسی و قواعد فعلی پنل انجام می‌شود.");
    else if(menuText==="📚 فهرست دپارتمان‌ها"||cmd==="/desks")await tgShowDesks(env,cid);
    else if(menuText.startsWith("📂 ")) {
-    const d=await env.DB.prepare("SELECT code FROM desks WHERE title=? AND is_active=1 LIMIT 1").bind(menuText.slice(3)).first();
+    const departmentTitle=menuText.slice(3).replace(/\s+\(متوقف\)$/,"");
+    const d=await env.DB.prepare("SELECT code FROM desks WHERE title=? LIMIT 1").bind(departmentTitle).first();
     if(d)await tgShowDesk(env,cid,d.code);else await tgSend(env,cid,"دپارتمان انتخاب‌شده پیدا نشد.");
    }
    else if(menuText==="🆕 سوژه‌های تازه رادار")await tgShowFlow(env,cid,"radar_new");
@@ -877,12 +877,15 @@ export async function radarFetch(request,env){
  if(promote&&method==="POST"){
   try{
   const id=decodeURIComponent(promote[1]),item=await env.DB.prepare("SELECT i.*,s.desk_id FROM radar_items i JOIN radar_sources s ON s.id=i.source_id WHERE i.id=?").bind(id).first();
-  if(!item)return json({error:"مورد رادار پیدا نشد."},404);if(item.ai_desk_code==="other")return json({error:"این سوژه خارج از حوزه شش دپارتمان فصل سوم دسته‌بندی شده و قابل ارجاع به تولید خبر نیست."},409);if(item.desk_id==="desk-world"&&!item.translated_at)return json({error:"این خبر بین‌المللی هنوز به فارسی ترجمه نشده و فعلاً قابل ارجاع نیست."},409);
-  const deptIds=actor.departmentDeskIds||[],deptCodes=actor.departmentDeskCodes||[],aiMap={"citizenship":"rights","society":"society","education":"education-public","business":"economy","multimedia":"multimedia","international":"world"};
-  const ownDept=deptIds.includes(item.desk_id)||deptCodes.includes(aiMap[item.ai_desk_code]);
+  if(!item)return json({error:"مورد رادار پیدا نشد."},404);if(item.desk_id==="desk-world"&&!item.translated_at)return json({error:"این خبر بین‌المللی هنوز به فارسی ترجمه نشده و فعلاً قابل ارجاع نیست."},409);
+  const deptIds=actor.departmentDeskIds||[],deptCodes=actor.departmentDeskCodes||[],aiMap={"citizenship":"rights","society":"society","education":"education-public","business":"economy","multimedia":"multimedia","international":"world","other":"other"};
+  const otherDesk=item.ai_desk_code==="other"?await env.DB.prepare("SELECT id FROM desks WHERE code='other' AND is_active=1 LIMIT 1").first():null;
+  if(item.ai_desk_code==="other"&&!otherDesk)return json({error:"دپارتمان سایر در ساختار تحریریه فعال نیست."},409);
+  const targetDeskId=otherDesk?.id||item.desk_id;
+  const ownDept=deptIds.includes(targetDeskId)||deptCodes.includes(aiMap[item.ai_desk_code]);
   if(!canManage(actor)&&!ownDept)return json({error:"این سوژه خارج از دپارتمان منصوب‌شده شماست."},403);
   if(item.status==="promoted"&&item.story_idea_id)return json({ok:true,story_idea_id:item.story_idea_id});
-  const storyId=uid();await env.DB.prepare("INSERT INTO story_ideas (id,title,summary,desk_id,priority,source_url,created_by) VALUES (?,?,?,?,?,?,?)").bind(storyId,item.title,item.summary,item.desk_id,3,item.item_url,actor.id).run();
+  const storyId=uid();await env.DB.prepare("INSERT INTO story_ideas (id,title,summary,desk_id,priority,source_url,created_by) VALUES (?,?,?,?,?,?,?)").bind(storyId,item.title,item.summary,targetDeskId,3,item.item_url,actor.id).run();
   await env.DB.prepare("UPDATE radar_items SET status='promoted',story_idea_id=? WHERE id=?").bind(storyId,id).run();
   return json({ok:true,story_idea_id:storyId},201);
   }catch(e){return json({error:"تأیید سوژه انجام نشد: "+clean(e.message,240)},500)}
