@@ -387,15 +387,14 @@ export async function telegramWebhook(request,env){
    if(cmd==="/start"||cmd==="/menu"||menuText==="🏠 منوی اصلی")await tgMenu(env,cid);
    else if(cmd==="/help"||menuText==="❔ راهنما")await tgSend(env,cid,"راهنمای ربات تحریریه فصل سوم:\n• بخش‌های خبری: مشاهده دپارتمان‌های فعال\n• سوژه‌های تازه: مشاهده ایده‌های ثبت‌شده در بخش متصل\n• وضعیت اتصال: بررسی اتصال گروه به دپارتمان\nبرای نمایش دوباره دکمه‌ها، «منوی اصلی» را انتخاب کنید.");
    else if(menuText==="📂 بخش‌های خبری")await tgSend(env,cid,"برای مشاهده فهرست بخش‌های خبری، گزینه «فهرست بخش‌ها» را بزنید.",{inline_keyboard:[[{text:"فهرست بخش‌ها",callback_data:"menu:desks"}]]});
-   else if(menuText==="📰 سوژه‌های تازه")m.text="/ideas";
-   else if(menuText==="🔎 وضعیت اتصال")m.text="/status";
+   
    else if(cmd==="/desks"){
     const a=await env.DB.prepare("SELECT CASE WHEN o.title LIKE 'دپارتمان %' THEN substr(o.title,10) ELSE o.title END AS title FROM org_units o JOIN desks d ON d.id=o.linked_desk_id WHERE o.unit_type='editorial' AND o.is_active=1 AND d.is_active=1 ORDER BY o.sort_order").all();
     await tgSend(env,cid,"دپارتمان‌های فصل سوم:\n"+(a.results||[]).map((x,i)=>(i+1)+". "+x.title).join("\n"));
-   }else if(cmd==="/status"){
+   }else if(cmd==="/status"||menuText==="🔎 وضعیت اتصال"){
     const a=await env.DB.prepare("SELECT d.title,ch.is_active FROM desk_telegram_channels ch JOIN desks d ON d.id=ch.desk_id WHERE ch.chat_id=?").bind(cid).first();
     await tgSend(env,cid,a?"اتصال به بخش "+a.title+"؛ "+(a.is_active?"فعال":"متوقف")+".":"این گروه هنوز به بخش خبری متصل نیست.");
-   }else if(cmd==="/ideas"){
+   }else if(cmd==="/ideas"||menuText==="📰 سوژه‌های تازه"){
     const a=await env.DB.prepare("SELECT desk_id FROM desk_telegram_channels WHERE chat_id=? AND is_active=1 LIMIT 1").bind(cid).first();
     if(!a)await tgSend(env,cid,"این گروه به بخش خبری فعالی متصل نیست.");
     else{
