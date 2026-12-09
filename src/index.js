@@ -793,7 +793,7 @@ async function api(req, env) {
   const artm = path.match(/^\/api\/articles\/([^/]+)$/);
   if (artm && method === "DELETE") {
     const id=decodeURIComponent(artm[1]);
-    if (!hasRole(actor,["admin"])) return json({error:"حذف دائمی خبر فقط در اختیار مدیر سامانه است."},403);
+    if (!hasRole(actor,["chief_editor"])) return json({error:"حذف دائمی خبر فقط در اختیار سردبیر است."},403);
     const article=await env.DB.prepare("SELECT id,title,slug,status FROM articles WHERE id=?").bind(id).first();
     if (!article) return json({error:"مطلب پیدا نشد."},404);
     await audit(env.DB,actor.id,"article_deleted","article",id,{title:article.title,slug:article.slug,status:article.status});
