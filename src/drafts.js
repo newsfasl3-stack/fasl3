@@ -391,9 +391,27 @@ async function verifyArticleClaims(env, article, claims, sources, model) {
   return { verified: allVerified, evidence: savedEvidence, reason: allVerified ? "همه ادعاها با شواهد عینی از میزبان‌های مستقل تطبیق داده شدند." : "یک یا چند ادعا شواهد کافی از دو منبع مستقل نداشت؛ مطلب در صف باقی ماند." };
 }
 
-async function retryPendingVerifications(env, model, preferredRadarItemId = null) {
+async function notifyTelegramDraftReady(env, article, reviewStatus) {
+  if (!env.TELEGRAM_BOT_TOKEN || !article?.id) return;
+  const selection = await env.DB.prepare("SELECT chat_id FROM telegram_item_responses WHERE radar_item_id=? AND action='take' ORDER BY created_at DESC LIMIT 1").bind(article.item_id).first();
+  if (!selection?.chat_id) return;
+  const stage = reviewStatus === "manager_review"
+    ? "راستی‌آزمایی خودکار انجام شد؛ خبر حساس در انتظار تصمیم مدیر یا سردبیر است."
+    : "خبر تنظیم و راستی‌آزمایی شد و برای تأیید نهایی یا اصلاح دبیر دپارتمان آماده است.";
+  const message = stage + "\\n" + line(article.title, 220) + "\\nپرونده خبر: https://faslesevom.ir/panel/articles/" + encodeURIComponent(article.id);
+  const response = await fetch("https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN + "/sendMessage", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ chat_id: selection.chat_id, text: message, disable_web_page_preview: true }),
+    signal: AbortSignal.timeout(10000)
+  });
+  const result = await response.json();
+  if (!response.ok || !result.ok) throw new Error(line(result.description || ("Telegram " + response.status), 180));
+}
+
+async function retryPendingVerifications(env, model, preferredRadarItemId = null, notifyTelegram = true) {
   const rows = await env.DB.prepare(
-    "SELECT a.id,a.title,a.lead,a.body,q.id AS queue_id,i.id AS item_id,i.title AS item_title,i.summary AS item_summary,i.item_url,i.published_at,s.id AS source_id,s.title AS source_title " +
+    "SELECT a.id,a.title,a.lead,a.body,q.id AS queue_id,q.status AS review_status,i.id AS item_id,i.title AS item_title,i.summary AS item_summary,i.item_url,i.published_at,s.id AS source_id,s.title AS source_title " +
     "FROM articles a JOIN editorial_review_queue q ON q.article_id=a.id JOIN radar_items i ON i.id=q.radar_item_id JOIN radar_sources s ON s.id=i.source_id " +
     "WHERE a.status IN ('draft','editing') AND q.classification IN ('standard','manager_review') AND q.status IN ('awaiting_fact_check','manager_review') " +
     "AND EXISTS (SELECT 1 FROM article_claims pending_claim WHERE pending_claim.article_id=a.id AND pending_claim.status<>'verified') " +
@@ -417,6 +435,10 @@ async function retryPendingVerifications(env, model, preferredRadarItemId = null
         const cleanBody = row.body.startsWith(BANNER) ? row.body.slice(BANNER.length).replace(/^\s+/, "") : row.body;
         await env.DB.prepare("UPDATE articles SET body=?,status='editing',updated_at=? WHERE id=? AND status IN ('draft','editing')")
           .bind(cleanBody, stamp(), row.id).run();
+        if (notifyTelegram) {
+          try { await notifyTelegramDraftReady(env, { id: row.id, title: row.title, item_id: row.item_id }, row.review_status); }
+          catch (notifyError) { console.error("Telegram final-review notification failed", row.id, line(notifyError.message, 180)); }
+        }
         verified++;
       } else held++;
     } catch (error) {
@@ -455,7 +477,7 @@ export async function runDrafts(env, options = {}) {
   const room = dailyLimit - Number(today ? today.n : 0);
   if (room <= 0) {
     if (skipBackground) return { enabled: true, created: 0, daily_limit_reached: true, verification: noBackground, autoPublish: noAutoPublish };
-    const verification = await retryPendingVerifications(env, model, line(options.radarItemId, 100) || null);
+    const verification = await retryPendingVerifications(env, model, line(options.radarItemId, 100) || null, options.notifyTelegram !== false);
     return { enabled: true, created: 0, daily_limit_reached: true, verification, autoPublish: await autoPublishVerifiedArticles(env) };
   }
 
@@ -544,7 +566,7 @@ export async function runDrafts(env, options = {}) {
       catch (lockError) { console.error("Draft execution lock release failed", item.item_id, line(lockError.message, 160)); }
     }
   }
-  const verification = skipBackground ? noBackground : await retryPendingVerifications(env, model, radarItemId);
+  const verification = skipBackground ? noBackground : await retryPendingVerifications(env, model, radarItemId, options.notifyTelegram !== false);
   const autoPublish = skipBackground ? noAutoPublish : await autoPublishVerifiedArticles(env);
   return { enabled: true, eligible: (rows.results || []).length, created, failed, skipped, imagesAttached, imagesMissing, verification, autoPublish, model };
 }
