@@ -32,11 +32,12 @@ test("story cards show an importance badge and the view count", () => {
   assert.match(home, /view_count/);
 });
 
-test("radar panel shows all active subjects regardless of age or score", () => {
-  assert.match(panel, /x\.status==="new"\|\|\(x\.status==="promoted"/);
+test("radar panel shows only translated high-quality subjects and uses global category counts", () => {
+  assert.match(panel, /api\("\/api\/radar\/items\?active=1&limit=100&offset=0"\)/);
+  assert.match(panel, /radarCounts\[d\.ai\]/);
+  assert.match(panel, /eligible=selected\.filter\(function\(x\).*Number\(x\.ai_score\)>=75/);
+  assert.match(panel, /بارگذاری ۱۰۰ سوژه بعدی/);
   assert.doesNotMatch(panel, /۷۲ ساعت اخیر|72\*60\*60\*1000/);
-  assert.doesNotMatch(panel, /fresh=.*ai_score/);
-  assert.match(panel, /eligible=selected\.filter\(function\(x\).*Number\(x\.ai_score\)>=65/);
 });
 
 test("radar automatically registers IBA and reputable international sources", () => {
