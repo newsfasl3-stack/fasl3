@@ -156,7 +156,7 @@ footer{margin-top:20px;background:#102f45;color:#d5e0e9;padding:30px 0 18px;font
 .utility a{color:#8a6d1b!important}
 .masthead{background:#f7f4eb!important;color:#102f45!important;border-bottom:1px solid #e3ddd0!important}
 .masthead-inner{min-height:0!important;padding:14px 0!important;justify-content:space-between!important;align-items:center!important;flex-wrap:wrap!important;gap:12px!important}
-.masthead .brand{display:flex!important;align-items:center!important;gap:11px!important;min-width:0!important}
+.masthead .brand{display:flex!important;align-items:center!important;gap:11px!important;min-width:0!important;width:auto!important}
 .masthead .brandmark{position:static!important;transform:none!important;left:auto!important;right:auto!important;top:auto!important;bottom:auto!important;width:30px!important;height:30px!important;flex:0 0 30px!important;margin:0!important;background:transparent!important;padding:0!important;border:0!important;border-radius:0!important;box-shadow:none!important;object-fit:contain!important;color:#102f45!important;order:0!important}
 .masthead .brand-text{display:flex!important;flex-direction:column!important;line-height:1.4!important}
 .masthead .brandname{font-size:22px!important;color:#102f45!important;font-weight:900!important;letter-spacing:0!important}
