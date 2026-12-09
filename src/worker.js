@@ -1,6 +1,6 @@
 import app from "./index.js";
 import { PANEL_HTML } from "./panel.js";
-import { renderHome, renderArticle, renderDesk } from "./home.js";
+import { renderHome, renderArticle, renderDesk, renderAbout } from "./home.js";
 import { radarFetch, runRadar, sendTelegramDigest, telegramWebhook } from "./radar.js";
 import { runDrafts, draftsFetch } from "./drafts.js";
 import { downloadImageFile, bytesToArrayBuffer, storedImageToBytes, commonsFileUrl } from "./images.js";
@@ -169,6 +169,11 @@ export default {
     }
     if (pathname === "/" && (request.method === "GET" || request.method === "HEAD")) {
       const response = await renderHome(request, env);
+      if(request.method==="GET")ctx.waitUntil(recordPageView(request,env,pathname).catch(error=>console.error("Site analytics write failed",error)));
+      return request.method === "HEAD" ? new Response(null, response) : response;
+    }
+    if (pathname === "/about" && (request.method === "GET" || request.method === "HEAD")) {
+      const response = renderAbout(request);
       if(request.method==="GET")ctx.waitUntil(recordPageView(request,env,pathname).catch(error=>console.error("Site analytics write failed",error)));
       return request.method === "HEAD" ? new Response(null, response) : response;
     }
