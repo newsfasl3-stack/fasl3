@@ -57,8 +57,9 @@ const dateFa = (v) => {
   try { return new Intl.DateTimeFormat("fa-IR-u-ca-persian-nu-arabext", { dateStyle: "long", calendar: "persian", numberingSystem: "arabext", timeZone: "Asia/Tehran" }).format(new Date(v)); }
   catch { return ""; }
 };
-const page = (title, description, body, canonical, jsonLd = null, breaking = {}, featuredSlides = "") => {
+const page = (title, description, body, canonical, jsonLd = null, breaking = {}, featuredSlides = "", collapsibleNav = false) => {
   const ld = jsonLd ? '<script type="application/ld+json">' + JSON.stringify(jsonLd).replace(/</g, "\\u003c") + "</script>" : "";
+  const nav = collapsibleNav ? `<nav class="navbar nav home-collapsible-nav" aria-label="دپارتمان‌های خبری"><div class="wrap nav-inner"><details class="home-nav-dropdown"><summary aria-label="باز کردن فهرست دپارتمان‌ها"><span class="home-nav-hamburger" aria-hidden="true"><i></i><i></i><i></i></span><span>دپارتمان‌ها</span><span class="home-nav-chevron" aria-hidden="true">⌄</span></summary><div class="home-nav-panel"><a href="/desk/rights">حقوق شهروندی</a><a href="/desk/society">حقوق و جامعه</a><a href="/desk/education-public">آموزش حقوقی</a><a href="/desk/economy">حقوق کسب‌وکار و اقتصاد</a><a href="/desk/multimedia">چندرسانه‌ای</a><a href="/desk/world">بین‌الملل</a><form class="site-search" action="/" method="get" role="search"><input name="q" type="search" placeholder="جست‌وجو در خبرها" aria-label="جست‌وجو در خبرها"><button type="submit">جست‌وجو</button></form></div></details></div></nav>` : `<nav class="navbar nav" aria-label="دپارتمان‌های خبری"><div class="wrap nav-inner"><a href="/desk/rights">حقوق شهروندی</a><a href="/desk/society">حقوق و جامعه</a><a href="/desk/education-public">آموزش حقوقی</a><a href="/desk/economy">حقوق کسب‌وکار و اقتصاد</a><a href="/desk/multimedia">چندرسانه‌ای</a><a href="/desk/world">بین‌الملل</a><form class="site-search" action="/" method="get" role="search"><input name="q" type="search" placeholder="جست‌وجو در خبرها" aria-label="جست‌وجو در خبرها"><button type="submit">جست‌وجو</button></form></div></nav>`;`<nav class="navbar nav" aria-label="دپارتمان‌های خبری"><div class="wrap nav-inner"><a href="/desk/rights">حقوق شهروندی</a><a href="/desk/society">حقوق و جامعه</a><a href="/desk/education-public">آموزش حقوقی</a><a href="/desk/economy">حقوق کسب‌وکار و اقتصاد</a><a href="/desk/multimedia">چندرسانه‌ای</a><a href="/desk/world">بین‌الملل</a><form class="site-search" action="/" method="get" role="search"><input name="q" type="search" placeholder="جست‌وجو در خبرها" aria-label="جست‌وجو در خبرها"><button type="submit">جست‌وجو</button></form></div></nav>`;
   return `<!doctype html>
 <html lang="fa" dir="rtl">
 <head>
@@ -174,13 +175,28 @@ footer .footer-grid h3{color:#102f45!important}
 footer .footer-links a{color:#40586a!important;display:block!important}
 footer .copyright{border-top:1px solid #e3ddd0!important;color:#8a94a0!important}
 @media(max-width:600px){.masthead-inner{flex-wrap:wrap!important;gap:10px!important}.masthead .site-search{flex:1 1 100%!important}.masthead .site-search input{flex:1!important;width:auto!important}.masthead .brandname{font-size:20px!important}.masthead .brandmark{width:40px!important;height:40px!important;flex-basis:40px!important}.navbar .nav-inner{justify-content:flex-start!important;min-height:44px!important}.navbar .nav a{font-size:12px!important;padding:9px 11px!important}}
+/* منوی کشویی صفحه اصلی؛ لینک‌ها تا زمان نیاز فضای نوار را اشغال نمی‌کنند */
+.home-collapsible-nav{position:relative!important;z-index:20!important}
+.home-collapsible-nav .nav-inner{min-height:66px!important;overflow:visible!important;justify-content:flex-start!important}
+.home-nav-dropdown{position:relative;direction:rtl}
+.home-nav-dropdown>summary{list-style:none;display:flex;align-items:center;gap:10px;min-height:38px;padding:7px 13px;border:1px solid #d8d2c4;border-radius:4px;color:#102f45;font-size:12px;font-weight:800;cursor:pointer;user-select:none;background:#f7f4eb}
+.home-nav-dropdown>summary::-webkit-details-marker{display:none}
+.home-nav-hamburger{width:17px;display:grid;gap:4px}
+.home-nav-hamburger i{display:block;height:2px;border-radius:2px;background:#8a6d1b}
+.home-nav-chevron{font-size:16px;line-height:1;margin-right:2px;transition:transform .18s ease}
+.home-nav-dropdown[open] .home-nav-chevron{transform:rotate(180deg)}
+.home-nav-panel{position:absolute;top:calc(100% + 9px);right:0;z-index:30;width:min(340px,calc(100vw - 32px));padding:8px;background:#fff;border:1px solid #e2e8eb;border-top:3px solid #c5a15b;border-radius:5px;box-shadow:0 14px 30px rgba(5,20,31,.14);display:grid;grid-template-columns:1fr 1fr;gap:3px}
+.home-nav-panel>a{display:flex;align-items:center;min-height:39px;padding:8px 10px;border:0!important;border-radius:3px;color:#102f45;font-size:12px;white-space:normal}
+.home-nav-panel>a:hover,.home-nav-panel>a:focus{background:#f7f4eb;color:#8a6d1b}
+@media(max-width:600px){.home-collapsible-nav .nav-inner{min-height:62px!important;padding-top:30px!important}.home-nav-panel{width:min(320px,calc(100vw - 28px));grid-template-columns:1fr 1fr}.home-nav-panel>a{font-size:11px;padding:8px 7px}}
+@media(prefers-reduced-motion:reduce){.home-nav-chevron{transition:none}}
 </style>
 ${ld}
 </head>
 <body>
 <div class="utility"><div class="wrap"><span>رسانه‌ای برای حقوق ملت و جامعه</span><span>فصل سوم قانون اساسی؛ حقوق ملت <a href="/desk/rights">بیشتر بخوانید</a></span></div></div>
 <header class="masthead"><div class="wrap masthead-inner"><a class="brand" href="/" aria-label="فصل سوم، صفحه اصلی"><img class="brandmark" src="/medallion-bronze.png" alt="نشان فصل سوم" width="44" height="44"><span class="brand-text"><strong class="brandname">فصل سوم</strong><small>پایگاه خبری حقوق ملت</small></span></a><form class="site-search" action="/" method="get" role="search"><input name="q" type="search" placeholder="جست‌وجو در خبرها" aria-label="جست‌وجو در خبرها"><button type="submit">جست‌وجو</button></form></div></header>
-<nav class="navbar nav" aria-label="دپارتمان‌های خبری"><div class="wrap nav-inner"><a href="/desk/rights">حقوق شهروندی</a><a href="/desk/society">حقوق و جامعه</a><a href="/desk/education-public">آموزش حقوقی</a><a href="/desk/economy">حقوق کسب‌وکار و اقتصاد</a><a href="/desk/multimedia">چندرسانه‌ای</a><a href="/desk/world">بین‌الملل</a></div></nav>
+<nav class="navbar nav home-collapsible-nav" aria-label="دپارتمان‌های خبری"><div class="wrap nav-inner"><details class="home-nav-dropdown"><summary aria-label="باز کردن فهرست دپارتمان‌ها"><span class="home-nav-hamburger" aria-hidden="true"><i></i><i></i><i></i></span><span>دپارتمان‌ها</span><span class="home-nav-chevron" aria-hidden="true">⌄</span></summary><div class="home-nav-panel"><a href="/desk/rights">حقوق شهروندی</a><a href="/desk/society">حقوق و جامعه</a><a href="/desk/education-public">آموزش حقوقی</a><a href="/desk/economy">حقوق کسب‌وکار و اقتصاد</a><a href="/desk/multimedia">چندرسانه‌ای</a><a href="/desk/world">بین‌الملل</a></div></details></div></nav>
 <div class="breaking"><div class="wrap breaking-inner"><span class="breaking-label">${esc(breaking.label || "آخرین خبرها")}</span><span class="breaking-text">${esc(breaking.text || "حقوق ملت، قانون اساسی، عدالت و مسائل روز جامعه؛ با تکیه بر سند، روایت و راستی‌آزمایی")}</span></div></div>
 ${featuredSlides}
 ${body}
@@ -236,7 +252,7 @@ export async function renderHome(request, env) {
  <section class="section wrap" id="desks"><div class="section-title"><h2>میزهای خبری فصل سوم</h2><span>پوشش تخصصی رویدادها و مسائل عمومی</span></div>${deskCards ? `<div class="desks">${deskCards}</div>` : `<div class="empty">میزهای خبری در دسترس نیستند.</div>`}</section>
 <section class="wrap"><div class="mission"><div><strong>چرا فصل سوم؟</strong><p>تمرکز بر حقوق ملت و فصل سوم قانون اساسی؛ از خبر و گزارش تا تحلیل و راستی‌آزمایی.</p></div><span class="mission-mark">حقوق ملت</span></div></section></main>`;
   const schema = { "@context": "https://schema.org", "@type": "NewsMediaOrganization", name: "فصل سوم", url: canonical, description };
-  return new Response(page("فصل سوم | رسانه حقوق ملت و جامعه", description, body, canonical, schema, { label: searchQuery ? "جست‌وجو" : "آخرین خبرها", text: searchQuery ? "نتایج جست‌وجو برای: " + searchQuery : articles.slice(0,4).map(a => a.title).join("　|　") }, featuredSlides), {
+  return new Response(page("فصل سوم | رسانه حقوق ملت و جامعه", description, body, canonical, schema, { label: searchQuery ? "جست‌وجو" : "آخرین خبرها", text: searchQuery ? "نتایج جست‌وجو برای: " + searchQuery : articles.slice(0,4).map(a => a.title).join("　|　") }, featuredSlides, true), {
     status: 200,
     headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "strict-origin-when-cross-origin" }
   });
