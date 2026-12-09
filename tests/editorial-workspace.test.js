@@ -68,15 +68,14 @@ test("manual news enters the same editorial queue and has a permission-checked d
   assert.match(panel, /function articleDetailView\(box,id\)/);
 });
 
-test("manager approval invokes the existing guarded auto-publication pipeline", () => {
+test("sensitive news stays in manager review while ordinary publication can be ordered by its desk editor", () => {
   assert.match(radar, /runAutoPublication\(env\)/);
   assert.match(drafts, /manager_approved_by/);
-  assert.match(drafts, /risk\.classification === "blocked"/);
-  // مورد «نیازمند تصمیم مدیر» فقط با تأیید مدیر منتشر می‌شود؛ مورد استاندارد
-  // که همه کنترل‌ها را گذرانده باشد، بدون تأیید انسانی منتشر می‌شود و وضعیت
-  // «approved» دیگر پیش‌شرط انتشار خودکار نیست.
   assert.match(drafts, /risk\.classification === "manager_review" && !article\.manager_approved_by/);
-  assert.doesNotMatch(drafts, /article\.article_status !== "approved" && !article\.manager_approved_by/);
+  assert.match(drafts, /q\.classification IN \('standard','manager_review'\)/);
+  assert.match(index, /!hasRole\(actor,\["admin","chief_editor"\]\) && !departmentEditor/);
+  assert.match(index, /SELECT status,decision_by FROM editorial_review_queue WHERE article_id=\? ORDER BY updated_at DESC LIMIT 1/);
+  assert.match(panel, /دستور انتشار خبر/);
   assert.match(drafts, /autoPublishVerifiedArticles\(env\)/);
 });
 
