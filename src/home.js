@@ -126,7 +126,7 @@ footer{margin-top:20px;background:#22668d;color:#d5e0e9;padding:30px 0 18px;font
 .masthead .brand{justify-content:center;min-width:0}
 .masthead .brandname{font-size:28px;letter-spacing:0}
 .masthead .brand-text{justify-content:flex-start}.masthead .brandname{font-size:28px;color:#fff;font-weight:700;letter-spacing:0}
-.masthead .brandname small{font-size:13px;color:#e4d4b2;margin-top:3px}
+.masthead .brandname small{font-size:13px;color:#e4d4b2;margin-top:3px;white-space:nowrap}
 .masthead .masthead-note{display:block;max-width:none;text-align:right;color:#c5d3df;font-size:12px}
 .masthead .brandmark{display:block;flex:0 0 52px;width:52px;height:52px;object-fit:contain;background:transparent;padding:5px;box-sizing:border-box;border:0;border-radius:50%;box-shadow:none;margin-right:22px}
 
@@ -178,7 +178,7 @@ footer{margin-top:20px;background:#22668d;color:#d5e0e9;padding:30px 0 18px;font
 .masthead .brandmark{position:static!important;transform:none!important;left:auto!important;right:auto!important;top:auto!important;bottom:auto!important;width:52px!important;height:52px!important;flex:0 0 140px!important;margin:0!important;background:transparent!important;padding:0!important;border:0!important;border-radius:0!important;box-shadow:none!important;object-fit:contain!important;color:#daa521!important;order:0!important}
 .masthead .brand-text{display:flex!important;flex-direction:column!important;line-height:1.4!important}
 .masthead .brandname{font-size:24px!important;color:#fff!important;font-weight:700!important;letter-spacing:0!important;white-space:nowrap!important}
-.masthead .brand-text small{font-size:11px!important;color:#c5d3df!important;font-weight:500!important;margin-top:2px!important}
+.masthead .brand-text small{font-size:11px!important;color:#c5d3df!important;font-weight:500!important;margin-top:2px!important;white-space:nowrap!important}
 .masthead .brand-text-en{display:flex!important;flex-direction:column!important;line-height:1.4!important;direction:ltr!important;text-align:left!important;align-self:center!important}
 .masthead .brand-text-en strong{font-size:15px!important;color:#fff!important;font-weight:800!important;letter-spacing:0!important;white-space:nowrap!important}
 .masthead .brand-text-en small{font-size:10px!important;color:#c5d3df!important;font-weight:500!important;margin-top:2px!important;white-space:nowrap!important}
@@ -243,7 +243,7 @@ ${ld}
 </head>
 <body>
 <div class="utility"><div class="wrap"><span>رسانه‌ای برای حقوق ملت و جامعه</span><span>فصل سوم قانون اساسی؛ حقوق ملت <a href="/chapter-three">بیشتر بخوانید</a></span></div></div>
-<header class="masthead"><div class="wrap masthead-inner"><a class="brand" href="/" aria-label="فصل سوم، صفحه اصلی"><span class="brand-text"><strong class="brandname">فصل سوم</strong><small>پایگاه خبری حقوق ملت</small></span><img class="brandmark" src="/advocate-scales.png" alt="ترازوی عدالت و کتاب — فصل سوم" width="52" height="52"></a><span class="brand-text-en" dir="ltr"><strong>Chapter Three News Portal</strong><small>Voicing Civil Rights, Tracking Social Issues</small></span><form class="site-search" action="/" method="get" role="search"><input name="q" type="search" placeholder="جست‌وجو در خبرها" aria-label="جست‌وجو در خبرها"><button type="submit">جست‌وجو</button></form></div></header>
+<header class="masthead"><div class="wrap masthead-inner"><a class="brand" href="/" aria-label="فصل سوم، صفحه اصلی"><img class="brandmark" src="/advocate-scales.png" alt="ترازوی عدالت و کتاب — فصل سوم" width="52" height="52"><span class="brand-text"><strong class="brandname">فصل سوم</strong><small>پایگاه خبری حقوق ملت</small></span></a><span class="brand-text-en" dir="ltr"><strong>Chapter Three News Portal</strong><small>Voicing Civil Rights, Tracking Social Issues</small></span><form class="site-search" action="/" method="get" role="search"><input name="q" type="search" placeholder="جست‌وجو در خبرها" aria-label="جست‌وجو در خبرها"><button type="submit">جست‌وجو</button></form></div></header>
 <div class="breaking"><div class="wrap breaking-inner"><span class="breaking-label">${esc(breaking.label || "آخرین خبرها")}</span><span class="breaking-text">${esc(breaking.text || "حقوق ملت، قانون اساسی، عدالت و مسائل روز جامعه؛ با تکیه بر سند، روایت و راستی‌آزمایی")}</span></div></div>
 ${featuredSlides}
 ${body}
