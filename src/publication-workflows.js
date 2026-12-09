@@ -88,7 +88,8 @@ async function smartSourceRecord(env,item){
    .bind(sourceId,clean(item.source_title,180)||"منبع خبری",sourceType,url,officialNote||"منبع مستقل رصد هوشمند؛ در انتظار تطبیق ادعاهای خبر.").run();
   row=await env.DB.prepare("SELECT id,source_type,url FROM sources WHERE url=? LIMIT 1").bind(url).first();
  }
- return row?{source_id:row.id,title:clean(item.source_title,180)||"منبع خبری",url:row.url,host:parsed.hostname.toLowerCase(),source_type:row.source_type,summary:clean(item.summary,1800)}:null;
+ if(row&&item.manager_trusted)await env.DB.prepare("UPDATE sources SET reliability_note=? WHERE id=?").bind("منبع با تصمیم مدیر برای رصد هوشمند تأیید شده است.",row.id).run();
+ return row?{source_id:row.id,title:clean(item.source_title,180)||"منبع خبری",url:row.url,host:parsed.hostname.toLowerCase(),source_type:row.source_type,summary:clean(item.summary,1800),manager_trusted:Boolean(item.manager_trusted)}:null;
 }
 async function notifySmartPublication(env,article){
  if(!env.TELEGRAM_BOT_TOKEN||!article.desk_id)return;
@@ -156,7 +157,7 @@ async function processSmartCandidate(env,policy,primary,related){
   const verified=await verifyArticleClaims(env,{id:articleId,title:draft.title,lead:draft.lead,body},claims,sources,clean(env.GEMINI_MODEL,80)||"gemini-3.5-flash-lite");
   const imageRecord=await env.DB.prepare("SELECT image_url,image_license,image_source_url FROM articles WHERE id=?").bind(articleId).first();
   const hostSet=new Set(sources.map(x=>x.host));
-  const autoGate=canAutoPublish({contentType:"news",title:draft.title,lead:(draft.lead||"")+" "+body,body,deskTitle:item.desk_title,sources:sources.map(x=>({independent:hostSet.size>=2,trusted:Boolean(trustedSourceAssessment(x.url))})),claims:claims.map(()=>({status:verified.verified?"verified":"unverified"})),imageUrl:imageRecord?.image_url||null,imageLicenseVerified:!imageRecord?.image_url||Boolean(imageRecord.image_license&&imageRecord.image_source_url),editorialQualityPassed:compliance.compliant&&(JSON.parse(policy.style_examples_json||"[]").length===0||compliance.styleMatch)});
+  const autoGate=canAutoPublish({contentType:"news",title:draft.title,lead:(draft.lead||"")+" "+body,body,deskTitle:item.desk_title,sources:sources.map(x=>({independent:hostSet.size>=2,trusted:Boolean(trustedSourceAssessment(x.url)||x.manager_trusted)})),claims:claims.map(()=>({status:verified.verified?"verified":"unverified"})),imageUrl:imageRecord?.image_url||null,imageLicenseVerified:!imageRecord?.image_url||Boolean(imageRecord.image_license&&imageRecord.image_source_url),editorialQualityPassed:compliance.compliant&&(JSON.parse(policy.style_examples_json||"[]").length===0||compliance.styleMatch)});
   let queueStatus=null,finalStatus="editing",published=false;
   if(risk.classification==="blocked"){queueStatus="blocked";finalStatus="draft"}
   else if(risk.classification==="manager_review"){queueStatus="manager_review";finalStatus="draft"}
@@ -196,7 +197,7 @@ async function verifySmartPendingItems(env){
   checked++;
   try{
    const claims=(await env.DB.prepare("SELECT id,claim_text FROM article_claims WHERE article_id=? ORDER BY rowid").bind(row.article_id).all()).results||[];
-   const rawSources=(await env.DB.prepare("SELECT s.id source_id,s.title,s.url,s.source_type FROM article_sources x JOIN sources s ON s.id=x.source_id WHERE x.article_id=?").bind(row.article_id).all()).results||[];
+   const rawSources=(await env.DB.prepare("SELECT s.id source_id,s.title,s.url,s.source_type,s.reliability_note FROM article_sources x JOIN sources s ON s.id=x.source_id WHERE x.article_id=?").bind(row.article_id).all()).results||[];
    const sources=rawSources.map(x=>{let host="";try{host=new URL(x.url).hostname.toLowerCase()}catch{}return {...x,host}});
    const result=await verifyArticleClaims(env,{id:row.article_id,title:row.title,lead:row.lead,body:row.body},claims.map((x,index)=>({...x,index})),sources,clean(env.GEMINI_MODEL,80)||"gemini-3.5-flash-lite");
    if(!result.verified)continue;
@@ -208,7 +209,7 @@ async function verifySmartPendingItems(env){
     continue;
    }
    const hostSet=new Set(sources.map(x=>x.host));
-   const autoGate=canAutoPublish({contentType:"news",title:row.title,lead:(row.lead||"")+" "+(row.body||""),body:row.body,deskTitle:row.desk_title||"",sources:sources.map(x=>({independent:hostSet.size>=2,trusted:Boolean(trustedSourceAssessment(x.url))})),claims:claims.map(()=>({status:"verified"})),imageUrl:row.image_url||null,imageLicenseVerified:!row.image_url||Boolean(row.image_license&&row.image_source_url),editorialQualityPassed:true});
+   const autoGate=canAutoPublish({contentType:"news",title:row.title,lead:(row.lead||"")+" "+(row.body||""),body:row.body,deskTitle:row.desk_title||"",sources:sources.map(x=>({independent:hostSet.size>=2,trusted:Boolean(trustedSourceAssessment(x.url)||String(x.reliability_note||"").includes("منبع با تصمیم مدیر"))})),claims:claims.map(()=>({status:"verified"})),imageUrl:row.image_url||null,imageLicenseVerified:!row.image_url||Boolean(row.image_license&&row.image_source_url),editorialQualityPassed:true});
    const risk=classifyEditorialRisk({title:row.title,lead:(row.lead||"")+" "+(row.body||""),body:row.body,deskTitle:row.desk_title||""});
    if(risk.classification==="blocked"){
     await env.DB.prepare("UPDATE smart_publication_items SET status='blocked',decision_reason=?,processed_at=? WHERE id=?").bind(risk.reason,stamp(),row.item_id).run();
@@ -281,10 +282,10 @@ export async function runSmartPublicationMonitor(env){
     errors++;await env.DB.prepare("UPDATE smart_publication_sources SET last_checked_at=?,last_error=?,updated_at=? WHERE id=?").bind(stamp(),clean(error.message,500),stamp(),source.id).run();
    }
   }
-  const candidates=(await env.DB.prepare("SELECT i.*,s.title AS source_title,d.title AS desk_title FROM smart_publication_items i JOIN smart_publication_sources s ON s.id=i.source_id LEFT JOIN desks d ON d.id=? WHERE i.policy_id=? AND i.status='eligible' AND i.discovered_at>=datetime('now','-72 hours') ORDER BY i.discovered_at DESC LIMIT 2").bind(policy.desk_id||"",policy.id).all()).results||[];
+  const candidates=(await env.DB.prepare("SELECT i.*,s.title AS source_title,s.is_trusted AS manager_trusted,d.title AS desk_title FROM smart_publication_items i JOIN smart_publication_sources s ON s.id=i.source_id LEFT JOIN desks d ON d.id=? WHERE i.policy_id=? AND i.status='eligible' AND i.discovered_at>=datetime('now','-72 hours') ORDER BY i.discovered_at DESC LIMIT 2").bind(policy.desk_id||"",policy.id).all()).results||[];
   for(const candidate of candidates){
    try{
-    const others=(await env.DB.prepare("SELECT i.*,s.title AS source_title FROM smart_publication_items i JOIN smart_publication_sources s ON s.id=i.source_id WHERE i.policy_id=? AND i.id<>? AND i.source_id<>? AND i.status='eligible' AND i.discovered_at>=datetime('now','-72 hours') ORDER BY i.discovered_at DESC LIMIT 12").bind(policy.id,candidate.id,candidate.source_id).all()).results||[];
+    const others=(await env.DB.prepare("SELECT i.*,s.title AS source_title,s.is_trusted AS manager_trusted FROM smart_publication_items i JOIN smart_publication_sources s ON s.id=i.source_id WHERE i.policy_id=? AND i.id<>? AND i.source_id<>? AND i.status='eligible' AND i.discovered_at>=datetime('now','-72 hours') ORDER BY i.discovered_at DESC LIMIT 12").bind(policy.id,candidate.id,candidate.source_id).all()).results||[];
     const matched=await matchSmartItems(env,candidate,others);
     if(matched.length)await processSmartCandidate(env,policy,candidate,matched);
     else await env.DB.prepare("UPDATE smart_publication_items SET decision_reason='در انتظار یافتن گزارش مستقل از منبع دیگر.' WHERE id=? AND status='eligible'").bind(candidate.id).run();
@@ -362,17 +363,17 @@ export async function publicationWorkflowFetch(request,env){
   if(!manager(actor))return json({error:"فقط مدیران می‌توانند منابع انتشار هوشمند را مدیریت کنند."},403);
   const policyId=decodeURIComponent(sourceList[1]),exists=await env.DB.prepare("SELECT id FROM smart_publication_policies WHERE id=?").bind(policyId).first();if(!exists)return json({error:"سیاست پیدا نشد."},404);
   if(method==="GET"){const rows=await env.DB.prepare("SELECT * FROM smart_publication_sources WHERE policy_id=? ORDER BY created_at DESC").bind(policyId).all();return json({sources:rows.results||[]})}
-  const b=await request.json().catch(()=>({})),title=clean(b.title,160),feed=clean(b.feed_url,1500),geography=["domestic","international","both"].includes(b.geography)?b.geography:"domestic";
+  const b=await request.json().catch(()=>({})),title=clean(b.title,160),feed=clean(b.feed_url,1500),geography=["domestic","international","both"].includes(b.geography)?b.geography:"domestic",isTrusted=b.is_trusted===true?1:0;
   if(!title||!safeFeedUrl(feed))return json({error:"عنوان و نشانی خوراک HTTPS معتبر لازم است."},400);
-  const id=uid();try{await env.DB.prepare("INSERT INTO smart_publication_sources (id,policy_id,title,feed_url,geography) VALUES (?,?,?,?,?)").bind(id,policyId,title,feed,geography).run()}catch{return json({error:"این خوراک قبلاً برای سیاست انتخاب‌شده ثبت شده است."},409)}
+  const id=uid();try{await env.DB.prepare("undefined").bind(id,policyId,title,feed,geography,isTrusted).run()}catch{return json({error:"این خوراک قبلاً برای سیاست انتخاب‌شده ثبت شده است."},409)}
   return json({ok:true,id},201);
  }
  const sourceMatch=path.match(/^\/api\/publication-workflows\/smart\/sources\/([^/]+)$/);
  if(sourceMatch&&method==="PATCH"){
   if(!manager(actor))return json({error:"فقط مدیران می‌توانند منبع را تغییر دهند."},403);
-  const id=decodeURIComponent(sourceMatch[1]),b=await request.json().catch(()=>({})),active=b.is_active===true?1:b.is_active===false?0:null;
-  if(active===null)return json({error:"وضعیت منبع معتبر نیست."},400);
-  const result=await env.DB.prepare("UPDATE smart_publication_sources SET is_active=?,updated_at=? WHERE id=?").bind(active,stamp(),id).run();
+  const id=decodeURIComponent(sourceMatch[1]),b=await request.json().catch(()=>({})),active=b.is_active===true?1:b.is_active===false?0:null,trusted=b.is_trusted===true?1:b.is_trusted===false?0:null;
+  if(active===null&&trusted===null)return json({error:"تغییر وضعیت یا اعتبار منبع مشخص نشده است."},400);
+  const result=await env.DB.prepare("UPDATE smart_publication_sources SET is_active=COALESCE(?,is_active),is_trusted=COALESCE(?,is_trusted),updated_at=? WHERE id=?").bind(active,trusted,stamp(),id).run();
   if(!result.meta?.changes)return json({error:"منبع پیدا نشد."},404);return json({ok:true});
  }
  if(path==="/api/publication-workflows/smart/items"&&method==="GET"){
