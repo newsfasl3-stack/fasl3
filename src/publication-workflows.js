@@ -130,9 +130,9 @@ async function processSmartCandidate(env,policy,primary,related){
   for(const item of related){const source=await smartSourceRecord(env,item);if(source&&source.host!==primarySource?.host&&!relatedSources.some(x=>x.host===source.host))relatedSources.push({...source,item_url:item.item_url,id:item.id,published_at:item.published_at})}
   const sources=[primarySource,...relatedSources].filter(Boolean);
   if(sources.length<2)throw new Error("دو منبع مستقل برای این رویداد احراز نشد.");
-  const item={item_id:primary.id,item_url:primary.item_url,title:primary.title,summary:primary.summary,published_at:primary.published_at||null,source_id:primary.source_id,source_title:primary.source_title,desk_id:policy.desk_id||null,desk_title:primary.desk_title||"گزارش"};
+  const item={item_id:primary.id,item_url:primarySource.url,title:primary.title,summary:primary.summary,published_at:primary.published_at||null,source_id:primarySource.source_id,source_title:primarySource.title,desk_id:policy.desk_id||null,desk_title:primary.desk_title||"گزارش"};
   const editorialInstructions=policy.policy_text+"\nنمونه‌های نگارشی مدیر:\n"+JSON.parse(policy.style_examples_json||"[]").join("\n");
-  const draft=await generate(env,item,clean(env.GEMINI_MODEL,80)||"gemini-3.5-flash-lite",related.map(x=>({...x,item_url:x.item_url,source_title:x.source_title})),editorialInstructions);
+  const draft=await generate(env,item,clean(env.GEMINI_MODEL,80)||"gemini-3.5-flash-lite",relatedSources.map(x=>({item_url:x.url,source_title:x.title,title:x.title,summary:x.summary,published_at:x.published_at})),editorialInstructions);
   const compliance=await checkSmartPolicyCompliance(env,policy,draft);
   if(!compliance.compliant||(JSON.parse(policy.style_examples_json||"[]").length>0&&!compliance.styleMatch)){
    await env.DB.prepare("UPDATE smart_publication_items SET classification='blocked',status='blocked',decision_reason=?,processed_at=? WHERE id=?").bind(compliance.reason||"متن با سیاست مدیر منطبق نیست.",stamp(),primary.id).run();
