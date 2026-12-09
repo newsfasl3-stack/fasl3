@@ -353,12 +353,12 @@ async function tgSend(env,chatId,text,markup){
  return tgCall(env,"sendMessage",{chat_id:chatId,text,disable_web_page_preview:true,...(markup?{reply_markup:markup}:{})});
 }
 async function tgMenu(env,chatId){
- const departments=await env.DB.prepare("SELECT d.code,CASE WHEN o.title LIKE 'دپارتمان %' THEN substr(o.title,10) ELSE o.title END AS title FROM org_units o JOIN desks d ON d.id=o.linked_desk_id WHERE o.unit_type='editorial' AND o.is_active=1 AND d.is_active=1 ORDER BY o.sort_order").all();
- const rows=(departments.results||[]).map(x=>({text:clean(x.title,60),callback_data:"dept:"+x.code}));
- const keyboard=[];for(let i=0;i<rows.length;i+=2)keyboard.push(rows.slice(i,i+2));
- keyboard.push([{text:"سوژه‌های تازه",callback_data:"menu:ideas"},{text:"وضعیت اتصال",callback_data:"menu:status"}]);
- keyboard.push([{text:"راهنما",callback_data:"menu:help"}]);
- return tgSend(env,chatId,"به ربات تحریریه فصل سوم خوش آمدید.\nدپارتمان موردنظر را انتخاب کنید:",{inline_keyboard:keyboard});
+ const keyboard=[
+  [{text:"🏠 منوی اصلی"},{text:"📂 بخش‌های خبری"}],
+  [{text:"📰 سوژه‌های تازه"},{text:"🔎 وضعیت اتصال"}],
+  [{text:"❔ راهنما"}]
+ ];
+ return tgSend(env,chatId,"منوی تحریریه فصل سوم\nیکی از گزینه‌های زیر را انتخاب کنید. برای بازگشت به این منو، دکمه «منوی اصلی» را بزنید.",{keyboard,resize_keyboard:true,is_persistent:true});
 }
 export async function setupTelegramBot(env){
  if(!env.TELEGRAM_BOT_TOKEN||!env.AUTH_SECRET)throw new Error("توکن ربات یا کلید امن سرور تنظیم نشده است.");
@@ -383,15 +383,18 @@ export async function telegramWebhook(request,env){
      .bind(cid,clean(ch.title||ch.username||cid,180),ch.type,ch.username?("@"+ch.username):null,stamp()).run();
    }
    const cmd=clean(m.text,500).split(/\s+/)[0].split("@")[0].toLowerCase();
-   if(cmd==="/start"||cmd==="/menu")await tgMenu(env,cid);
-   else if(cmd==="/help")await tgSend(env,cid,"راهنما: /start منوی اصلی، /desks بخش‌ها، /ideas سوژه‌های تازه، /status وضعیت اتصال.");
+   const menuText=clean(m.text,100);
+   if(cmd==="/start"||cmd==="/menu"||menuText==="🏠 منوی اصلی")await tgMenu(env,cid);
+   else if(cmd==="/help"||menuText==="❔ راهنما")await tgSend(env,cid,"راهنمای ربات تحریریه فصل سوم:\n• بخش‌های خبری: مشاهده دپارتمان‌های فعال\n• سوژه‌های تازه: مشاهده ایده‌های ثبت‌شده در بخش متصل\n• وضعیت اتصال: بررسی اتصال گروه به دپارتمان\nبرای نمایش دوباره دکمه‌ها، «منوی اصلی» را انتخاب کنید.");
+   else if(menuText==="📂 بخش‌های خبری")await tgSend(env,cid,"برای مشاهده فهرست بخش‌های خبری، گزینه «فهرست بخش‌ها» را بزنید.",{inline_keyboard:[[{text:"فهرست بخش‌ها",callback_data:"menu:desks"}]]});
+   
    else if(cmd==="/desks"){
     const a=await env.DB.prepare("SELECT CASE WHEN o.title LIKE 'دپارتمان %' THEN substr(o.title,10) ELSE o.title END AS title FROM org_units o JOIN desks d ON d.id=o.linked_desk_id WHERE o.unit_type='editorial' AND o.is_active=1 AND d.is_active=1 ORDER BY o.sort_order").all();
     await tgSend(env,cid,"دپارتمان‌های فصل سوم:\n"+(a.results||[]).map((x,i)=>(i+1)+". "+x.title).join("\n"));
-   }else if(cmd==="/status"){
+   }else if(cmd==="/status"||menuText==="🔎 وضعیت اتصال"){
     const a=await env.DB.prepare("SELECT d.title,ch.is_active FROM desk_telegram_channels ch JOIN desks d ON d.id=ch.desk_id WHERE ch.chat_id=?").bind(cid).first();
     await tgSend(env,cid,a?"اتصال به بخش "+a.title+"؛ "+(a.is_active?"فعال":"متوقف")+".":"این گروه هنوز به بخش خبری متصل نیست.");
-   }else if(cmd==="/ideas"){
+   }else if(cmd==="/ideas"||menuText==="📰 سوژه‌های تازه"){
     const a=await env.DB.prepare("SELECT desk_id FROM desk_telegram_channels WHERE chat_id=? AND is_active=1 LIMIT 1").bind(cid).first();
     if(!a)await tgSend(env,cid,"این گروه به بخش خبری فعالی متصل نیست.");
     else{
