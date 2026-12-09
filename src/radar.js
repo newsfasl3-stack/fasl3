@@ -381,10 +381,45 @@ async function tgShowDesks(env,chatId){
  if(!list.length)return tgSend(env,chatId,"در حال حاضر دپارتمان فعالی ثبت نشده است.");
  return tgSend(env,chatId,"دپارتمان موردنظر را انتخاب کنید:",{inline_keyboard:keyboard});
 }
+async function tgForwardSelectedItem(env,chatId,itemId,telegramUser){
+ const linked=await env.DB.prepare("SELECT desk_id FROM desk_telegram_channels WHERE chat_id=? AND is_active=1 LIMIT 1").bind(chatId).first();
+ if(!linked)return tgSend(env,chatId,"این گروه به دپارتمان فعالی متصل نیست؛ ارجاع سوژه از این گروه مجاز نیست.");
+ const item=await env.DB.prepare("SELECT i.id,i.title,i.summary,i.item_url,i.status,i.story_idea_id,i.ai_desk_code,s.desk_id AS source_desk_id FROM radar_items i LEFT JOIN radar_sources s ON s.id=i.source_id WHERE i.id=?").bind(itemId).first();
+ if(!item)return tgSend(env,chatId,"سوژه موردنظر پیدا نشد.");
+ if(item.status==="promoted"&&item.story_idea_id){
+  const existing=await env.DB.prepare("SELECT d.title FROM story_ideas si LEFT JOIN desks d ON d.id=si.desk_id WHERE si.id=?").bind(item.story_idea_id).first();
+  return tgSend(env,chatId,"این سوژه قبلاً به ایده تحریریه منتقل شده است."+(existing?.title?"\nدپارتمان مقصد: "+existing.title:""));
+ }
+ if(item.status!=="reviewing"||item.story_idea_id)return tgSend(env,chatId,"این سوژه دیگر در وضعیت انتخاب‌شده و آماده ارجاع نیست. فهرست را دوباره بررسی کنید.");
+ const deskCodes={citizenship:"rights",society:"society",education:"education-public",business:"economy",multimedia:"multimedia",international:"world"};
+ if(item.ai_desk_code==="other")return tgSend(env,chatId,"این سوژه خارج از حوزه دپارتمان‌های تحریریه دسته‌بندی شده و قابل ارجاع نیست.");
+ let targetCode=deskCodes[item.ai_desk_code]||null;
+ if(!targetCode&&!item.ai_desk_code){
+  const source=await env.DB.prepare("SELECT code FROM desks WHERE id=? AND is_active=1").bind(item.source_desk_id).first();
+  targetCode=source?.code||null;
+ }
+ if(!targetCode)return tgSend(env,chatId,"دپارتمان مقصد سوژه مشخص نیست؛ ابتدا دسته‌بندی آن باید در پنل بررسی شود.");
+ const desk=await env.DB.prepare("SELECT d.id,d.title FROM desks d JOIN org_units o ON o.linked_desk_id=d.id WHERE d.code=? AND d.is_active=1 AND o.unit_type='editorial' AND o.is_active=1 LIMIT 1").bind(targetCode).first();
+ if(!desk)return tgSend(env,chatId,"دپارتمان مقصد فعال برای این سوژه پیدا نشد؛ ارجاع انجام نشد.");
+ const storyId=uid(),now=stamp();
+ const results=await env.DB.batch([
+  env.DB.prepare("UPDATE radar_items SET status='promoted',story_idea_id=? WHERE id=? AND status='reviewing' AND story_idea_id IS NULL").bind(storyId,itemId),
+  env.DB.prepare("INSERT INTO story_ideas (id,title,summary,desk_id,priority,source_url,created_by) SELECT ?,?,?,?,?,?,NULL WHERE EXISTS (SELECT 1 FROM radar_items WHERE id=? AND story_idea_id=?)").bind(storyId,item.title,item.summary||null,desk.id,3,item.item_url,itemId,storyId),
+  env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,NULL,'telegram_story_forwarded','story_idea',?,? WHERE EXISTS (SELECT 1 FROM story_ideas WHERE id=?)").bind(uid(),storyId,JSON.stringify({radar_item_id:itemId,desk_id:desk.id,telegram_chat_id:chatId,telegram_user_id:String(telegramUser?.id||""),telegram_username:clean(telegramUser?.username,80)||null,forwarded_at:now}),storyId)
+ ]);
+ if(Number(results?.[0]?.meta?.changes||0)===0){
+  const current=await env.DB.prepare("SELECT status,story_idea_id FROM radar_items WHERE id=?").bind(itemId).first();
+  if(current?.status==="promoted"&&current.story_idea_id)return tgSend(env,chatId,"این سوژه هم‌زمان توسط همکار دیگری به تحریریه ارجاع شد.");
+  return tgSend(env,chatId,"وضعیت سوژه تغییر کرده است؛ فهرست سوژه‌های انتخاب‌شده را دوباره باز کنید.");
+ }
+ if(Number(results?.[1]?.meta?.changes||0)===0)return tgSend(env,chatId,"ثبت ایده تحریریه کامل نشد؛ سوژه را دوباره بررسی کنید و در صورت تکرار خطا به مدیر سامانه اطلاع دهید.");
+ return tgSend(env,chatId,"سوژه با موفقیت به ایده‌های تحریریه منتقل شد.\nدپارتمان مقصد: "+desk.title+"\nمرحله بعد: بررسی و تدوین طبق گردش کار تحریریه.");
+}
+
 async function tgShowFlow(env,chatId,stage){
  const configs={
   radar_new:{title:"سوژه‌های تازه رادار",sql:"SELECT id,title,summary,ai_score FROM radar_items WHERE status='new' ORDER BY discovered_at DESC LIMIT 8",kind:"radar",empty:"سوژه تازه‌ای در رادار نیست."},
-  radar_reviewing:{title:"سوژه‌های انتخاب‌شده و ارجاع‌شده به تحریریه",sql:"SELECT id,title,summary,ai_score,status FROM radar_items WHERE status IN ('reviewing','promoted') ORDER BY discovered_at DESC LIMIT 8",kind:"radar",empty:"سوژه‌ای در مرحله پیگیری یا ارجاع نیست."},
+  radar_reviewing:{title:"سوژه‌های انتخاب‌شده و ارجاع‌شده به تحریریه",sql:"SELECT i.id,i.title,i.summary,i.ai_score,i.status,i.story_idea_id,d.title AS editorial_desk_title FROM radar_items i LEFT JOIN story_ideas si ON si.id=i.story_idea_id LEFT JOIN desks d ON d.id=si.desk_id WHERE i.status IN ('reviewing','promoted') ORDER BY i.discovered_at DESC LIMIT 8",kind:"radar",empty:"سوژه‌ای در مرحله پیگیری یا ارجاع نیست."},
   drafts:{title:"خبرهای در حال تدوین",sql:"SELECT id,title,status,slug FROM articles WHERE status='draft' ORDER BY created_at DESC LIMIT 8",kind:"article",empty:"پیش‌نویسی در حال تدوین نیست."},
   factcheck:{title:"خبرهای در انتظار بازبینی و راستی‌آزمایی",sql:"SELECT q.id,q.status,q.reason,a.title AS article_title FROM editorial_review_queue q LEFT JOIN articles a ON a.id=q.article_id WHERE q.status='awaiting_fact_check' ORDER BY q.updated_at DESC LIMIT 8",kind:"review",empty:"خبری در این مرحله منتظر نیست."},
   manager:{title:"موارد منتظر تصمیم مدیر",sql:"SELECT q.id,q.status,q.reason,COALESCE(a.title,i.title) AS item_title FROM editorial_review_queue q LEFT JOIN articles a ON a.id=q.article_id LEFT JOIN radar_items i ON i.id=q.radar_item_id WHERE q.status='manager_review' ORDER BY q.updated_at DESC LIMIT 8",kind:"review",empty:"موردی در انتظار تصمیم مدیر نیست."},
@@ -408,7 +443,12 @@ async function tgShowFlow(env,chatId,stage){
  const lines=items.map((item,index)=>(index+1)+". "+clean(item.title||item.article_title||item.item_title||"بدون عنوان",180)+(item.ai_score!==undefined&&item.ai_score!==null?"\nامتیاز رادار: "+item.ai_score+"/۱۰۰":"")+(item.summary?"\n"+clean(item.summary,180):"")+(item.reason?"\nیادداشت: "+clean(item.reason,180):""));
  const keyboard=[];
  if(config.kind==="radar"&&stage==="radar_new")for(const item of items)keyboard.push([{text:"برداشتن سوژه "+(items.indexOf(item)+1),callback_data:"take:"+item.id}]);
- return tgSend(env,chatId,config.title+"\n\n"+lines.join("\n\n"),keyboard.length?{inline_keyboard:keyboard}:undefined);
+ if(config.kind==="radar"&&stage==="radar_reviewing")for(const item of items){
+  if(item.status==="reviewing"&&!item.story_idea_id)keyboard.push([{text:"ارجاع به تحریریه: "+(items.indexOf(item)+1),callback_data:"forward:"+item.id}]);
+ }
+ const statusLines=stage==="radar_reviewing"?items.map(item=>item.status==="promoted"?"وضعیت: ارجاع‌شده به "+(item.editorial_desk_title||"تحریریه"):"وضعیت: انتخاب‌شده؛ آماده ارجاع"):null;
+ const rendered=items.map((item,index)=>lines[index]+(statusLines?"\n"+statusLines[index]:""));
+ return tgSend(env,chatId,config.title+"\n\n"+rendered.join("\n\n"),keyboard.length?{inline_keyboard:keyboard}:undefined);
 }
 export async function setupTelegramBot(env){
  if(!env.TELEGRAM_BOT_TOKEN||!env.AUTH_SECRET)throw new Error("توکن ربات یا کلید امن سرور تنظیم نشده است.");
@@ -474,6 +514,7 @@ export async function telegramWebhook(request,env){
     else if(p[1]==="status"){const a=await env.DB.prepare("SELECT d.title,ch.is_active FROM desk_telegram_channels ch JOIN desks d ON d.id=ch.desk_id WHERE ch.chat_id=?").bind(cid).first();await tgSend(env,cid,a?"اتصال: "+a.title+" — "+(a.is_active?"فعال":"متوقف"):"گروه متصل نیست.");}
     else await tgSend(env,cid,p[1]==="ideas"?"برای سوژه‌های تازه دستور /ideas را در گروه بفرستید.":"دستورات: /start، /desks، /ideas، /status، /help");
    }
+   if(p[0]==="forward"&&p[1]&&q.from&&cid)await tgForwardSelectedItem(env,cid,p[1],q.from);
    if((p[0]==="take"||p[0]==="skip")&&p[1]&&q.from&&cid){
     await env.DB.prepare("INSERT INTO telegram_item_responses(id,radar_item_id,telegram_user_id,telegram_username,action,chat_id) VALUES(?,?,?,?,?,?) ON CONFLICT(radar_item_id,telegram_user_id) DO UPDATE SET action=excluded.action,chat_id=excluded.chat_id,created_at=?")
      .bind(uid(),p[1],String(q.from.id),clean(q.from.username,80)||null,p[0],cid,stamp()).run();
