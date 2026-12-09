@@ -641,7 +641,7 @@ export async function radarFetch(request,env){
      const message=decision==="approve"
       ?article?.status==="editing"?"تأیید مدیر یا سردبیر ثبت شد. خبر اکنون برای تأیید نهایی یا اصلاح دبیر دپارتمان آماده است؛ انتشار همچنان با دستور انسانی انجام می‌شود.":"تأیید مدیر یا سردبیر ثبت شد؛ راستی‌آزمایی خودکار هنوز در جریان است. پس از آماده‌شدن نسخه نهایی برای بررسی، اطلاع می‌دهیم."
       :"خبر در مرحله تصمیم مدیر یا سردبیر رد شد."+(note?"\\nتوضیح: "+note:"");
-     await tgSend(env,selected.chat_id,message+(article?"\\n"+article.title+"\\nhttps://faslesevom.ir/panel/articles/"+encodeURIComponent(article.id):""));
+     await tgSend(env,selected.chat_id,message+(article?"\n"+article.title+"\\nhttps://faslesevom.ir/panel/articles/"+encodeURIComponent(article.id):""));
     }
    }catch(notifyError){console.error("Telegram manager decision notification failed",item.article_id,clean(notifyError.message,180))}
   }
