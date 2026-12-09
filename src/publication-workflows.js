@@ -126,7 +126,7 @@ async function processSmartCandidate(env,policy,primary,related){
   else if(risk.classification==="manager_review"){queueStatus="manager_review";finalStatus="draft"}
   else if(!verified.verified){queueStatus="awaiting_fact_check";finalStatus="draft"}
   else if(Number(policy.auto_publish)===1){finalStatus="published";published=true}
-  else finalStatus="editing";
+  else finalStatus="approved";
   if(queueStatus){
    await env.DB.prepare("INSERT INTO editorial_review_queue (id,article_id,classification,status,reason) VALUES (?,?,?,?,?)")
     .bind(uid(),articleId,risk.classification==="blocked"?"blocked":risk.classification==="manager_review"?"manager_review":"standard",queueStatus,risk.reason||verified.reason).run();
@@ -152,7 +152,7 @@ async function processSmartCandidate(env,policy,primary,related){
  }
 }
 async function verifySmartPendingItems(env){
- const rows=(await env.DB.prepare("SELECT i.id item_id,i.policy_id,i.article_id,p.auto_publish,a.title,a.lead,a.body,a.slug,a.desk_id,q.id queue_id,q.decision_by,q.status queue_status FROM smart_publication_items i JOIN smart_publication_policies p ON p.id=i.policy_id JOIN articles a ON a.id=i.article_id LEFT JOIN editorial_review_queue q ON q.article_id=a.id WHERE i.status='awaiting_verification' ORDER BY i.discovered_at ASC LIMIT 8").all()).results||[];
+ const rows=(await env.DB.prepare("SELECT i.id item_id,i.policy_id,i.article_id,p.auto_publish,a.title,a.lead,a.body,a.slug,a.desk_id,d.title desk_title,q.id queue_id,q.decision_by,q.status queue_status FROM smart_publication_items i JOIN smart_publication_policies p ON p.id=i.policy_id JOIN articles a ON a.id=i.article_id LEFT JOIN desks d ON d.id=a.desk_id LEFT JOIN editorial_review_queue q ON q.article_id=a.id WHERE i.status='awaiting_verification' ORDER BY i.discovered_at ASC LIMIT 8").all()).results||[];
  let checked=0,verifiedCount=0,errors=0;
  for(const row of rows){
   checked++;
@@ -162,7 +162,7 @@ async function verifySmartPendingItems(env){
    const sources=rawSources.map(x=>{let host="";try{host=new URL(x.url).hostname.toLowerCase()}catch{}return {...x,host}});
    const result=await verifyArticleClaims(env,{id:row.article_id,title:row.title,lead:row.lead,body:row.body},claims.map((x,index)=>({...x,index})),sources,clean(env.GEMINI_MODEL,80)||"gemini-3.5-flash-lite");
    if(!result.verified)continue;
-   const risk=classifyEditorialRisk({title:row.title,lead:row.lead,body:row.body,deskTitle:""});
+   const risk=classifyEditorialRisk({title:row.title,lead:row.lead,body:row.body,deskTitle:row.desk_title||""});
    if(risk.classification==="blocked"){
     await env.DB.prepare("UPDATE smart_publication_items SET status='blocked',decision_reason=?,processed_at=? WHERE id=?").bind(risk.reason,stamp(),row.item_id).run();
     await env.DB.prepare("UPDATE publication_workflows SET status='blocked',current_step='مسدود بر اساس سیاست تحریریه',progress=70,updated_at=? WHERE article_id=? AND mode='smart'").bind(stamp(),row.article_id).run();
@@ -176,9 +176,9 @@ async function verifySmartPendingItems(env){
     continue;
    }
    const publish=risk.classification==="standard"&&Number(row.auto_publish)===1;
-   const finalStatus=publish?"published":risk.classification==="manager_review"?"approved":"editing";
+   const finalStatus=publish?"published":"approved";
    await env.DB.prepare("UPDATE articles SET status=?,published_at=?,updated_at=? WHERE id=?").bind(finalStatus,publish?stamp():null,stamp(),row.article_id).run();
-   if(row.queue_id&&managerApproved)await env.DB.prepare("UPDATE editorial_review_queue SET status='approved',updated_at=? WHERE id=?").bind(stamp(),row.queue_id).run();
+   if(row.queue_id)await env.DB.prepare("UPDATE editorial_review_queue SET status='approved',updated_at=? WHERE id=?").bind(stamp(),row.queue_id).run();
    const itemStatus=publish?"published":"awaiting_final_review";
    await env.DB.prepare("UPDATE smart_publication_items SET status=?,decision_reason=?,processed_at=? WHERE id=?").bind(itemStatus,publish?"راستی‌آزمایی کامل شد و خبر طبق سیاست مدیر منتشر شد.":"راستی‌آزمایی کامل شد؛ در انتظار بازبینی نهایی کاربر.",stamp(),row.item_id).run();
    const labels=["تطبیق منابع مستقل","دریافت متن منابع","تدوین خبر","راستی‌آزمایی ادعاها","کنترل حساسیت و سیاست","انتشار یا ارجاع مدیریتی"];
