@@ -286,8 +286,7 @@ export async function renderDesk(request, env, code) {
   if (!desk) return new Response("میز خبری موردنظر پیدا نشد.", { status: 404, headers: { "content-type": "text/plain; charset=utf-8", "x-content-type-options": "nosniff" } });
   const canonical = url.origin + "/desk/" + encodeURIComponent(desk.code);
   const cards = articles.map((a, i) => storyCard(a, i)).join("");
-  const featuredSlides = renderFeaturedSlider(articles.slice(0,5), desk.title);
   const description = clip(desk.description || ("مطالب و گزارش‌های میز " + desk.title + " در فصل سوم."), 180);
   const body = `<main class="wrap"><nav class="article-topline"><a class="back" href="/">← بازگشت به صفحه اصلی</a></nav><section class="archive-head"><span class="kicker">آرشیو تخصصی فصل سوم</span><h1>${esc(desk.title)}</h1><p>${esc(desk.description || "آخرین خبرها و گزارش‌های این حوزه")}</p></section><section class="section"><div class="section-title"><h2>مطالب منتشرشده</h2><span>${faNum(articles.length)} مطلب اخیر</span></div>${cards ? `<div class="news-grid">${cards}</div>` : '<div class="empty">هنوز مطلبی در این میز منتشر نشده است.</div>'}</section></main>`;
-  return new Response(page(desk.title + " | فصل سوم", description, body, canonical, { "@context":"https://schema.org", "@type":"CollectionPage", name:desk.title, url:canonical }, { label: desk.title, text: articles.slice(0,4).map(a => a.title).join("　|　") }, featuredSlides), { headers:{ "content-type":"text/html; charset=utf-8", "cache-control":"no-store", "x-content-type-options":"nosniff" } });
+  return new Response(page(desk.title + " | فصل سوم", description, body, canonical, { "@context":"https://schema.org", "@type":"CollectionPage", name:desk.title, url:canonical }, { label: desk.title, text: articles.slice(0,4).map(a => a.title).join("　|　") }), { headers:{ "content-type":"text/html; charset=utf-8", "cache-control":"no-store", "x-content-type-options":"nosniff" } });
 }
