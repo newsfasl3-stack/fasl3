@@ -212,28 +212,35 @@ export default {
     return app.fetch(request, env, ctx);
   },
   async scheduled(controller, env, ctx) {
-    ctx.waitUntil((async () => {
-      // خلاصه تلگرام مستقل از چرخه سنگین رادار اجرا می‌شود.
-      if (controller.cron === "0 5 * * *") {
-        const digest = await sendTelegramDigest(env);
-        console.log("خلاصه تلگرامی فصل سوم:", JSON.stringify(digest));
-        return;
-      }
-      const result = await runRadar(env);
-      console.log("رادار فصل سوم:", JSON.stringify(result));
-      const drafts = await runDrafts(env);
-      console.log("پیش‌نویس‌های خودکار فصل سوم:", JSON.stringify(drafts));
-      // پاک‌سازی هوشمند سوژه‌های استفاده‌نشده رادار پس از ۲۴ ساعت؛
-      // فقط سوژه خامِ تازه‌وارد (وضعیت new) که نه انتخاب شده، نه وارد
-      // گردش کار تحریریه شده و نه از آن سوژه‌ای ساخته شده است، حذف می‌شود.
-      // خبر منتشرشده، آرشیو و گزارش‌ها هرگز مشمول این پاک‌سازی نیستند.
-      const staleAudit = await env.DB.prepare("INSERT OR IGNORE INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) SELECT 'radar-cleanup-24h-' || id,NULL,'radar_item_auto_deleted','radar_item',id,json_object('reason','سوژه خام رادار ظرف ۲۴ ساعت استفاده نشد','discovered_at',discovered_at) FROM radar_items WHERE status='new' AND story_idea_id IS NULL AND discovered_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-24 hours') AND NOT EXISTS (SELECT 1 FROM editorial_review_queue q WHERE q.radar_item_id=radar_items.id)").run();
-      const stale = await env.DB.prepare("DELETE FROM radar_items WHERE status='new' AND story_idea_id IS NULL AND discovered_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-24 hours') AND NOT EXISTS (SELECT 1 FROM editorial_review_queue q WHERE q.radar_item_id=radar_items.id)").run();
-      if (Number(stale.meta?.changes || 0) > 0) console.log("سوژه‌های استفاده‌نشده رادار پس از ۲۴ ساعت حذف شدند:", JSON.stringify({deleted:stale.meta.changes,audit:staleAudit.meta?.changes || 0}));
-      if (new Date(controller.scheduledTime).getUTCHours() === 0) {
-        const cleaned = await env.DB.prepare("DELETE FROM site_analytics_events WHERE occurred_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-90 days')").run();
-        console.log("پاکسازی داده‌های تحلیل قدیمی:", JSON.stringify(cleaned.meta || {}));
-      }
-    })().catch(error => console.error("Scheduled editorial job failed", error)));
+    ctx.waitUntil(runScheduledEditorialCycle(controller, env).catch(error => console.error("Scheduled editorial job failed", error)));
   }
 };
+
+// چرخه زمان‌بندی تحریریه: رادار → پیش‌نویس → پاک‌سازی، به‌ترتیب و پشت سر هم.
+// به‌صورت تابع جداگانه صادر می‌شود تا نقطه ورود اصلی (main.js) بتواند آن را
+// مستقیم await کند و سپس تصویر را اجرا کند؛ در غیر این صورت runDrafts دو بار
+// و هم‌زمان با زنجیره اصلی اجرا می‌شد.
+export async function runScheduledEditorialCycle(controller, env) {
+  // خلاصه تلگرام مستقل از چرخه سنگین رادار اجرا می‌شود.
+  if (controller.cron === "0 5 * * *") {
+    const digest = await sendTelegramDigest(env);
+    console.log("خلاصه تلگرامی فصل سوم:", JSON.stringify(digest));
+    return { digest };
+  }
+  const result = await runRadar(env);
+  console.log("رادار فصل سوم:", JSON.stringify(result));
+  const drafts = await runDrafts(env);
+  console.log("پیش‌نویس‌های خودکار فصل سوم:", JSON.stringify(drafts));
+  // پاک‌سازی هوشمند سوژه‌های استفاده‌نشده رادار پس از ۲۴ ساعت؛
+  // فقط سوژه خامِ تازه‌وارد (وضعیت new) که نه انتخاب شده، نه وارد
+  // گردش کار تحریریه شده و نه از آن سوژه‌ای ساخته شده است، حذف می‌شود.
+  // خبر منتشرشده، آرشیو و گزارش‌ها هرگز مشمول این پاک‌سازی نیستند.
+  const staleAudit = await env.DB.prepare("INSERT OR IGNORE INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) SELECT 'radar-cleanup-24h-' || id,NULL,'radar_item_auto_deleted','radar_item',id,json_object('reason','سوژه خام رادار ظرف ۲۴ ساعت استفاده نشد','discovered_at',discovered_at) FROM radar_items WHERE status='new' AND story_idea_id IS NULL AND discovered_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-24 hours') AND NOT EXISTS (SELECT 1 FROM editorial_review_queue q WHERE q.radar_item_id=radar_items.id)").run();
+  const stale = await env.DB.prepare("DELETE FROM radar_items WHERE status='new' AND story_idea_id IS NULL AND discovered_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-24 hours') AND NOT EXISTS (SELECT 1 FROM editorial_review_queue q WHERE q.radar_item_id=radar_items.id)").run();
+  if (Number(stale.meta?.changes || 0) > 0) console.log("سوژه‌های استفاده‌نشده رادار پس از ۲۴ ساعت حذف شدند:", JSON.stringify({deleted:stale.meta.changes,audit:staleAudit.meta?.changes || 0}));
+  if (new Date(controller.scheduledTime).getUTCHours() === 0) {
+    const cleaned = await env.DB.prepare("DELETE FROM site_analytics_events WHERE occurred_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-90 days')").run();
+    console.log("پاکسازی داده‌های تحلیل قدیمی:", JSON.stringify(cleaned.meta || {}));
+  }
+  return { radar: result, drafts };
+}
