@@ -821,7 +821,7 @@ function radarView(box){
   api("/api/radar/ai-diagnostic","POST",{}).then(function(d){
    var lines=["وضعیت کلید Gemini: "+(d.configured?"تنظیم شده":"تنظیم نشده"),"مدل: "+(d.model||"نامشخص"),"وضعیت پاسخ سرویس: "+(d.providerStatus||"بدون پاسخ"),"مدت پاسخ: "+(d.elapsedMs==null?"نامشخص":fa(d.elapsedMs)+" میلی‌ثانیه"),"پاسخ آزمایشی: "+(d.probeText||"ندارد"),"علت یا خطا: "+(d.error||"اتصال برقرار است؛ این آزمون هیچ داده‌ای را تغییر نمی‌دهد.")];
    diagBox.textContent="";
-   diagBox.appendChild(h("div",{class:"card"},[h("strong",{},["نتیجه آزمایش اتصال هوش مصنوعی؛ بدون تغییر داده‌ها"]),h("pre",{style:"white-space:pre-wrap;overflow-wrap:anywhere;font:12px/2 system-ui;margin:0"},[lines.join("\\n")])]));
+   diagBox.appendChild(h("div",{class:"card"},[h("strong",{},["نتیجه آزمایش اتصال هوش مصنوعی؛ بدون تغییر داده‌ها"]),h("pre",{style:"white-space:pre-wrap;overflow-wrap:anywhere;font:12px/2 system-ui;margin:0"},[lines.join("\n")])]));
   }).catch(function(e){diagBox.textContent="آزمون ناموفق بود: "+(e.message||"خطای نامشخص");fail(e)}).finally(function(){aiTest.disabled=false;aiTest.textContent="آزمایش اتصال هوش مصنوعی"});
  });
  diag.addEventListener("click",function(){
@@ -831,7 +831,7 @@ function radarView(box){
    if(!d.ok)throw new Error(d.error||"گزارش فنی دریافت نشد.");
    var t=d.totals||[],parts=[
     "ده اجرای اخیر رادار:",
-    (d.recentExecutions||[]).map(function(x){return x.started_at+" | "+x.execution_type+" | منابع: "+fa(x.sources_checked)+"/"+fa(x.source_count)+" | خوراک: "+fa(x.feed_items_seen)+" | درج تازه: "+fa(x.inserted_items)+" | تکراری: "+fa(x.duplicate_items)+" | دسته‌بندی: "+fa(x.ai_scored)+" | خطا: "+fa(x.errors)+" | "+fa(x.duration_ms)+" میلی‌ثانیه"}).join("\\n"),
+    (d.recentExecutions||[]).map(function(x){return x.started_at+" | "+x.execution_type+" | منابع: "+fa(x.sources_checked)+"/"+fa(x.source_count)+" | خوراک: "+fa(x.feed_items_seen)+" | درج تازه: "+fa(x.inserted_items)+" | تکراری: "+fa(x.duplicate_items)+" | دسته‌بندی: "+fa(x.ai_scored)+" | خطا: "+fa(x.errors)+" | "+fa(x.duration_ms)+" میلی‌ثانیه"}).join("\n"),
     "",
     "کل سوژه‌ها: "+fa(t.all_items||0),
     "سوژه‌های فعال: "+fa(t.active_items||0),
@@ -842,18 +842,18 @@ function radarView(box){
     "ارزیابی‌شده ولی بدون دپارتمان: "+fa(d.stalledWithoutDesk||0),
     "",
     "تفکیک وضعیت‌ها:",
-    (d.status||[]).map(function(x){return x.status+": "+fa(x.count)}).join("\\n"),
+    (d.status||[]).map(function(x){return x.status+": "+fa(x.count)}).join("\n"),
     "",
     "تفکیک دپارتمان هوش مصنوعی / میز منبع:",
-    (d.deskBreakdown||[]).map(function(x){return (x.ai_desk_code||"بدون دسته‌بندی")+" / "+(x.source_desk_code||"نامشخص")+" ("+(x.source_desk_id||"بدون میز")+") : "+fa(x.count)}).join("\\n"),
+    (d.deskBreakdown||[]).map(function(x){return (x.ai_desk_code||"بدون دسته‌بندی")+" / "+(x.source_desk_code||"نامشخص")+" ("+(x.source_desk_id||"بدون میز")+") : "+fa(x.count)}).join("\n"),
     "",
     "صف بررسی تحریریه:",
-    (d.reviewQueue||[]).map(function(x){return x.status+" / "+x.classification+": "+fa(x.count)}).join("\\n"),
+    (d.reviewQueue||[]).map(function(x){return x.status+" / "+x.classification+": "+fa(x.count)}).join("\n"),
     "",
     "نمونه سوژه‌های بدون دپارتمان:",
-    (d.unassignedSamples||[]).map(function(x){return "• "+x.title+" | وضعیت: "+x.status+" | کد هوش مصنوعی: "+(x.ai_desk_code||"خالی")+" | ارزیابی: "+(x.ai_scored_at||"ندارد")+" | میز منبع: "+(x.source_desk_code||"نامشخص")+" | منبع: "+(x.source_title||"ندارد")}).join("\\n")
+    (d.unassignedSamples||[]).map(function(x){return "• "+x.title+" | وضعیت: "+x.status+" | کد هوش مصنوعی: "+(x.ai_desk_code||"خالی")+" | ارزیابی: "+(x.ai_scored_at||"ندارد")+" | میز منبع: "+(x.source_desk_code||"نامشخص")+" | منبع: "+(x.source_title||"ندارد")}).join("\n")
    ];
-   diagBox.appendChild(h("div",{class:"card"},[h("strong",{},["گزارش فنی رادار؛ فقط برای مدیر کل"]),h("pre",{style:"white-space:pre-wrap;overflow-wrap:anywhere;font:12px/2 system-ui;margin:0"},[parts.join("\\n")])]));
+   diagBox.appendChild(h("div",{class:"card"},[h("strong",{},["گزارش فنی رادار؛ فقط برای مدیر کل"]),h("pre",{style:"white-space:pre-wrap;overflow-wrap:anywhere;font:12px/2 system-ui;margin:0"},[parts.join("\n")])]));
   }).catch(function(e){diagBox.textContent="تهیه گزارش ناموفق بود: "+(e.message||"خطای نامشخص");fail(e)}).finally(function(){diag.disabled=false;diag.textContent="گزارش فنی رادار"});
  });
  box.appendChild(h("h2",{},["رادار سوژه‌ها بر اساس دپارتمان‌های فصل سوم"]));
@@ -1097,7 +1097,7 @@ function workflowModeView(box,mode){
    api("/api/publication-workflows/smart/policies").then(function(d){policies.textContent="";(d.policies||[]).forEach(function(p){var card=h("div",{class:"card"}),toggle=h("button",{class:"btn ghost",type:"button"},[p.is_active?"توقف سیاست":"فعال‌سازی سیاست"]),autoToggle=h("button",{class:"btn ghost",type:"button"},[p.auto_publish?"غیرفعال‌کردن انتشار خودکار":"اجازه انتشار خودکار"]),srcTitle=inp("text","عنوان منبع"),srcUrl=inp("url","نشانی خوراک RSS/Atom با HTTPS"),srcGeo=h("select",{},[h("option",{value:"domestic"},["داخلی"]),h("option",{value:"international"},["بین‌المللی"]),h("option",{value:"both"},["هر دو"])]),add=h("button",{class:"btn",type:"button"},["افزودن منبع"]);
     var editPolicy=h("button",{class:"btn ghost",type:"button"},["ویرایش حوزه‌ها و سیاست"]);
     toggle.addEventListener("click",function(){api("/api/publication-workflows/smart/policies/"+encodeURIComponent(p.id),"PATCH",{is_active:!p.is_active}).then(loadSmart).catch(fail)});autoToggle.addEventListener("click",function(){api("/api/publication-workflows/smart/policies/"+encodeURIComponent(p.id),"PATCH",{auto_publish:!p.auto_publish}).then(loadSmart).catch(fail)});
-    editPolicy.addEventListener("click",function(){var nextTitle=prompt("عنوان سیاست",p.title);if(nextTitle===null)return;var nextTopics=prompt("حوزه‌ها؛ هر مورد را با خط جدید جدا کنید",JSON.parse(p.topics_json||"[]").join("\\n"));if(nextTopics===null)return;var nextPolicy=prompt("سیاست تحریریه مدیر",p.policy_text||"");if(nextPolicy===null)return;var nextExamples=prompt("نمونه‌های نگارشی؛ هر نمونه در یک خط",JSON.parse(p.style_examples_json||"[]").join("\\n"));if(nextExamples===null)return;api("/api/publication-workflows/smart/policies/"+encodeURIComponent(p.id),"PATCH",{title:nextTitle,topics:nextTopics.split("\\n").map(function(x){return x.trim()}).filter(Boolean),policy_text:nextPolicy,style_examples:nextExamples.split("\\n").map(function(x){return x.trim()}).filter(Boolean)}).then(loadSmart).catch(fail)});
+    editPolicy.addEventListener("click",function(){var nextTitle=prompt("عنوان سیاست",p.title);if(nextTitle===null)return;var nextTopics=prompt("حوزه‌ها؛ هر مورد را با خط جدید جدا کنید",JSON.parse(p.topics_json||"[]").join("\n"));if(nextTopics===null)return;var nextPolicy=prompt("سیاست تحریریه مدیر",p.policy_text||"");if(nextPolicy===null)return;var nextExamples=prompt("نمونه‌های نگارشی؛ هر نمونه در یک خط",JSON.parse(p.style_examples_json||"[]").join("\n"));if(nextExamples===null)return;api("/api/publication-workflows/smart/policies/"+encodeURIComponent(p.id),"PATCH",{title:nextTitle,topics:nextTopics.split("\n").map(function(x){return x.trim()}).filter(Boolean),policy_text:nextPolicy,style_examples:nextExamples.split("\n").map(function(x){return x.trim()}).filter(Boolean)}).then(loadSmart).catch(fail)});
     add.addEventListener("click",function(){api("/api/publication-workflows/smart/policies/"+encodeURIComponent(p.id)+"/sources","POST",{title:srcTitle.value,feed_url:srcUrl.value,geography:srcGeo.value}).then(function(){toast("منبع اضافه شد.");loadSmart()}).catch(fail)});
     card.appendChild(h("div",{class:"row"},[h("strong",{},[p.title]),h("span",{class:"tag"},[p.is_active?"فعال":"متوقف"])]));card.appendChild(h("p",{class:"mut"},["حوزه‌ها: "+JSON.parse(p.topics_json||"[]").join("، ")]));card.appendChild(h("p",{class:"mut"},["دپارتمان مقصد: "+(S.desks.find(function(d){return d.id===p.desk_id})||{}).title+" · آخرین رصد: "+(p.last_run_at?fdate(p.last_run_at):"هنوز اجرا نشده")+" · سوژه‌های واجد شرایط: "+fa(p.eligible_count||0)]));card.appendChild(toggle);card.appendChild(autoToggle);card.appendChild(editPolicy);card.appendChild(h("div",{class:"grid"},[field("عنوان منبع",srcTitle),field("نشانی خوراک",srcUrl),field("محدوده",srcGeo),add]));api("/api/publication-workflows/smart/policies/"+encodeURIComponent(p.id)+"/sources").then(function(v){(v.sources||[]).forEach(function(src){var line=h("div",{class:"row"},[h("span",{class:"mut"},[src.title+" — "+(src.is_active?"فعال":"متوقف")+(src.last_error?" — خطا: "+src.last_error:"")]),h("button",{class:"btn ghost",type:"button"},[src.is_active?"توقف":"فعال‌سازی"])]);line.lastChild.addEventListener("click",function(){api("/api/publication-workflows/smart/sources/"+encodeURIComponent(src.id),"PATCH",{is_active:!src.is_active}).then(loadSmart).catch(fail)});card.appendChild(line)})}).catch(fail);policies.appendChild(card)});if(!(d.policies||[]).length)policies.appendChild(h("p",{class:"mut"},["هنوز سیاستی تعریف نشده است."]))}).catch(fail);
    api("/api/publication-workflows/smart/items").then(function(d){items.textContent="";var rows=d.items||[];items.appendChild(h("div",{class:"card"},[h("strong",{},["نتایج رصد هوشمند"]),h("p",{class:"mut"},["سوژه‌های مرتبط در این فهرست ثبت می‌شوند؛ شناسایی خودکار به‌تنهایی مجوز انتشار نیست."])]));rows.slice(0,40).forEach(function(x){items.appendChild(h("div",{class:"card"},[h("div",{class:"row"},[h("strong",{},[x.title]),h("span",{class:"tag"},[x.status])]),h("p",{class:"mut"},[x.source_title+" · "+x.geography+" · امتیاز ارتباط "+fa(x.relevance_score||0)]),h("p",{class:"mut"},[x.decision_reason||""])]))});if(!rows.length)items.appendChild(h("p",{class:"mut"},["هنوز سوژه‌ای رصد نشده است."]))}).catch(fail);
