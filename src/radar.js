@@ -361,24 +361,24 @@ async function tgMenu(env,chatId){
   [{text:"📊 گزارش گردش سوژه"},{text:"🔎 وضعیت اتصال"}],
   [{text:"❔ راهنما"}]
  ];
- const departments=await env.DB.prepare("SELECT d.title,MAX(CASE WHEN o.is_active=1 AND d.is_active=1 THEN 1 ELSE 0 END) AS is_active,MIN(o.sort_order) AS sort_order FROM org_units o JOIN desks d ON d.id=o.linked_desk_id WHERE o.unit_type='editorial' GROUP BY d.id,d.title ORDER BY sort_order").all();
- const deskButtons=(departments.results||[]).map(d=>({text:"📂 "+clean(d.title,40)+(Number(d.is_active)===1?"":" (متوقف)")}));
+ const departments=await env.DB.prepare("SELECT DISTINCT d.title FROM org_units o JOIN desks d ON d.id=o.linked_desk_id WHERE o.unit_type='editorial' AND o.is_active=1 AND d.is_active=1 ORDER BY o.sort_order").all();
+ const deskButtons=(departments.results||[]).map(d=>({text:"📂 "+clean(d.title,48)}));
  for(let i=0;i<deskButtons.length;i+=2)keyboard.push(deskButtons.slice(i,i+2));
  return tgSend(env,chatId,"پنل تحریریه فصل سوم\nدپارتمان، سوژه و مرحله گردش خبر را از این منو انتخاب کنید.",{keyboard,resize_keyboard:true,is_persistent:true});
 }
 async function tgShowDesk(env,chatId,code){
- const d=await env.DB.prepare("SELECT d.id,d.title,d.code,MAX(CASE WHEN o.is_active=1 AND d.is_active=1 THEN 1 ELSE 0 END) AS is_active FROM org_units o JOIN desks d ON d.id=o.linked_desk_id WHERE d.code=? AND o.unit_type='editorial' GROUP BY d.id,d.title,d.code LIMIT 1").bind(code).first();
- if(!d)return tgSend(env,chatId,"این دپارتمان در ساختار تحریریه ثبت نشده است.");
+ const d=await env.DB.prepare("SELECT DISTINCT d.id,d.title,d.code FROM org_units o JOIN desks d ON d.id=o.linked_desk_id WHERE d.code=? AND o.unit_type='editorial' AND o.is_active=1 AND d.is_active=1 LIMIT 1").bind(code).first();
+ if(!d)return tgSend(env,chatId,"دپارتمان فعال پیدا نشد.");
  const rows=await env.DB.prepare("SELECT id,title,summary,status FROM story_ideas WHERE desk_id=? AND status IN ('new','reviewing','approved','assigned') ORDER BY created_at DESC LIMIT 8").bind(d.id).all();
  const items=rows.results||[];
- const msg=d.title+(Number(d.is_active)===1?"":" (متوقف؛ فقط مشاهده سوابق)")+"\n"+(items.length?items.map((x,i)=>(i+1)+". "+clean(x.title,180)+" — "+x.status+(x.summary?"\n"+clean(x.summary,130):"")).join("\n\n"):"هنوز سوژه فعالی برای این دپارتمان ثبت نشده است.")+"\n\nصفحه دپارتمان: https://faslesevom.ir/desk/"+encodeURIComponent(d.code);
+ const msg=d.title+"\n"+(items.length?items.map((x,i)=>(i+1)+". "+clean(x.title,180)+" — "+x.status+(x.summary?"\n"+clean(x.summary,130):"")).join("\n\n"):"هنوز سوژه فعالی برای این دپارتمان ثبت نشده است.")+"\n\nصفحه دپارتمان: https://faslesevom.ir/desk/"+encodeURIComponent(d.code);
  return tgSend(env,chatId,msg);
 }
 async function tgShowDesks(env,chatId){
- const rows=await env.DB.prepare("SELECT d.code,d.title,MAX(CASE WHEN o.is_active=1 AND d.is_active=1 THEN 1 ELSE 0 END) AS is_active,MIN(o.sort_order) AS sort_order FROM org_units o JOIN desks d ON d.id=o.linked_desk_id WHERE o.unit_type='editorial' GROUP BY d.id,d.code,d.title ORDER BY sort_order").all();
+ const rows=await env.DB.prepare("SELECT DISTINCT d.code,d.title FROM org_units o JOIN desks d ON d.id=o.linked_desk_id WHERE o.unit_type='editorial' AND o.is_active=1 AND d.is_active=1 ORDER BY o.sort_order").all();
  const list=rows.results||[];
- const keyboard=list.map(d=>[{text:d.title+(Number(d.is_active)===1?"":" (متوقف)"),callback_data:"dept:"+d.code}]);
- if(!list.length)return tgSend(env,chatId,"هنوز دپارتمانی در ساختار تحریریه ثبت نشده است.");
+ const keyboard=list.map(d=>[{text:d.title,callback_data:"dept:"+d.code}]);
+ if(!list.length)return tgSend(env,chatId,"در حال حاضر دپارتمان فعالی ثبت نشده است.");
  return tgSend(env,chatId,"دپارتمان موردنظر را انتخاب کنید:",{inline_keyboard:keyboard});
 }
 async function tgForwardSelectedItem(env,chatId,itemId,telegramUser){
