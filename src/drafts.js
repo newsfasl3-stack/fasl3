@@ -1,7 +1,6 @@
 import { classifyEditorialRisk, countEditorialWords, trustedSourceAssessment } from "./editorial-policy.js";
-import { sendPublishedArticleToTelegram } from "./index.js";
 import { attachRelevantImage } from "./images.js";
-// چرخه خودکار: کشف منبع مکمل، تطبیق ادعا با متن کامل، ثبت شاهد و انتشار فقط پس از عبور از دروازه‌های تحریریه.
+// چرخه خودکار: کشف منبع مکمل، تطبیق ادعا با متن کامل و ثبت شواهد؛ انتشار نهایی فقط با دستور انسانی.
 // موتور پیش‌نویس هوشمند فصل سوم
 // فقط برای سوژه‌هایی اجرا می‌شود که دبیر آن‌ها را به سوژه تحریریه تبدیل کرده است (radar_items.status = 'promoted').
 // خروجی همیشه «پیش‌نویس» است: منتشر نمی‌شود، ادعاها «بررسی‌نشده» ثبت می‌شوند و منبع به مقاله وصل می‌شود.
@@ -392,14 +391,14 @@ async function verifyArticleClaims(env, article, claims, sources, model) {
   return { verified: allVerified, evidence: savedEvidence, reason: allVerified ? "همه ادعاها با شواهد عینی از میزبان‌های مستقل تطبیق داده شدند." : "یک یا چند ادعا شواهد کافی از دو منبع مستقل نداشت؛ مطلب در صف باقی ماند." };
 }
 
-async function retryPendingVerifications(env, model) {
+async function retryPendingVerifications(env, model, preferredRadarItemId = null) {
   const rows = await env.DB.prepare(
     "SELECT a.id,a.title,a.lead,a.body,q.id AS queue_id,i.id AS item_id,i.title AS item_title,i.summary AS item_summary,i.item_url,i.published_at,s.id AS source_id,s.title AS source_title " +
     "FROM articles a JOIN editorial_review_queue q ON q.article_id=a.id JOIN radar_items i ON i.id=q.radar_item_id JOIN radar_sources s ON s.id=i.source_id " +
     "WHERE a.status IN ('draft','editing') AND q.classification IN ('standard','manager_review') AND q.status IN ('awaiting_fact_check','manager_review') " +
     "AND EXISTS (SELECT 1 FROM article_claims pending_claim WHERE pending_claim.article_id=a.id AND pending_claim.status<>'verified') " +
-    "ORDER BY q.updated_at ASC LIMIT 5"
-  ).all();
+    "ORDER BY CASE WHEN i.id=? THEN 0 ELSE 1 END,q.updated_at ASC LIMIT 5"
+  ).bind(preferredRadarItemId || "").all();
   let checked = 0, verified = 0, held = 0, errors = 0;
   for (const row of rows.results || []) {
     checked++;
@@ -437,7 +436,7 @@ async function autoPublishVerifiedArticles(env) {
 
 export async function runDrafts(env, options = {}) {
   // فراخوانی دستی از پنل (تأیید سوژه) فقط پیش‌نویس همان سوژه را می‌سازد و
-  // بازبینی دوباره پیش‌نویس‌های قبلی و انتشار خودکار را به کرون ساعتی می‌سپارد،
+  // بازبینی دوباره ادعاهای پیش‌نویس‌های قبلی را به چرخه زمان‌بندی‌شده می‌سپارد؛ انتشار خودکار انجام نمی‌شود،
   // تا پاسخ دستی سریع برگردد و در صف انتظار شبکه/هوش مصنوعی گیر نکند.
   const skipBackground = options.skipBackground === true;
   const noBackground = skipBackground ? { checked: 0, verified: 0, held: 0, errors: 0, skipped: true } : null;
@@ -544,7 +543,7 @@ export async function runDrafts(env, options = {}) {
       catch (lockError) { console.error("Draft execution lock release failed", item.item_id, line(lockError.message, 160)); }
     }
   }
-  const verification = skipBackground ? noBackground : await retryPendingVerifications(env, model);
+  const verification = skipBackground ? noBackground : await retryPendingVerifications(env, model, radarItemId);
   const autoPublish = skipBackground ? noAutoPublish : await autoPublishVerifiedArticles(env);
   return { enabled: true, eligible: (rows.results || []).length, created, failed, skipped, imagesAttached, imagesMissing, verification, autoPublish, model };
 }
