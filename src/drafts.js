@@ -415,7 +415,7 @@ async function retryPendingVerifications(env, model, preferredRadarItemId = null
       if (result.verified) {
         // پس از تکمیل راستی‌آزمایی، خبر برای بازبینی و تأیید نهایی دبیر آماده است.
         const cleanBody = row.body.startsWith(BANNER) ? row.body.slice(BANNER.length).replace(/^\s+/, "") : row.body;
-        await env.DB.prepare("UPDATE articles SET body=?,status='editing',updated_at=? WHERE id=? AND status='draft'")
+        await env.DB.prepare("UPDATE articles SET body=?,status='editing',updated_at=? WHERE id=? AND status IN ('draft','editing')")
           .bind(cleanBody, stamp(), row.id).run();
         verified++;
       } else held++;
