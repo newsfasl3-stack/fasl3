@@ -94,7 +94,7 @@ test("a penalty word in the body alone does not change the topic", () => {
     title: "حبس یک شهروند ایرانی",
     lead: "یک شهروند ایرانی به حبس محکوم شد.",
     body: "این حکم در حالی صادر شد که مجلس در حال بررسی طرحی است."
-  }).classification, "blocked");
+  }).classification, "manager_review");
 });
 
 test("a genuine arrest topic still requires manager review when the body mentions a bill", () => {
