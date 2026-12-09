@@ -138,6 +138,17 @@ footer{margin-top:20px;background:#102f45;color:#d5e0e9;padding:30px 0 18px;font
 .masthead .brandmark{order:2!important;flex:0 0 58px!important;margin:0 22px 0 0!important}
 @media(max-width:850px){.masthead .brandmark{margin-right:15px!important}}
 @media(max-width:600px){.masthead .brandmark{margin-right:10px!important}}
+
+/* بازگرداندن نشان برنزی به جایگاه مرکزی روی خط جداکننده سربرگ و منو */
+.masthead{position:relative!important;z-index:5!important}
+.masthead-inner{position:relative!important;min-height:150px!important;padding:22px 0 38px!important;justify-content:flex-start!important}
+.masthead-center{width:100%!important;max-width:none!important;align-items:stretch!important;margin:0!important}
+.masthead .brand,.masthead .brandname,.masthead .masthead-note{width:100%!important;text-align:right!important}
+.masthead .brandmark{position:absolute!important;left:50%!important;right:auto!important;top:auto!important;bottom:-30px!important;transform:translateX(-50%)!important;z-index:8!important;width:68px!important;height:68px!important;flex:none!important;margin:0!important;background:var(--deep)!important;padding:5px!important;border:5px solid var(--gold)!important;border-radius:50%!important;box-shadow:0 0 0 5px var(--deep),0 5px 16px rgba(0,0,0,.2)!important;object-fit:contain!important}
+.navbar{position:relative!important;z-index:2!important}
+.nav-inner{padding-top:34px!important}
+@media(max-width:850px){.masthead-inner{min-height:145px!important;padding-bottom:36px!important}.masthead .brandmark{width:62px!important;height:62px!important;bottom:-29px!important}}
+@media(max-width:600px){.masthead-inner{min-height:145px!important;padding:17px 0 36px!important}.masthead .brandmark{width:58px!important;height:58px!important;bottom:-28px!important}.nav-inner{padding-top:30px!important}}
 </style>
 ${ld}
 </head>
