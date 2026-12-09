@@ -35,7 +35,7 @@ function tags(block,names){
 }
 function entries(xml){
  const blocks=xml.match(/<(item|entry)(?:\s[^>]*)?>[\s\S]*?<\/\1\s*>/gi)||[];
- return blocks.slice(0,40).map(b=>{
+ return blocks.slice(0,100).map(b=>{
   const title=tags(b,["title"]);
   let url=tags(b,["link","guid","id"]);
   if(!url){const m=b.match(/<link\b[^>]*href=["']([^"']+)["']/i);if(m)url=m[1];}
@@ -197,7 +197,30 @@ async function triageRadarItems(env) {
  return {checked:(rows.results||[]).length,standard,managerReview,blocked,errors};
 }
 
+const RECOMMENDED_RADAR_SOURCES = [
+ {id:"radar-seed-ibanet",title:"انجمن بین‌المللی وکلا (IBA)",feed_url:"https://news.google.com/rss/search?q=site%3Aibanet.org&hl=en-US&gl=US&ceid=US:en",desk_id:"desk-world"},
+ {id:"radar-seed-echr-press",title:"دادگاه اروپایی حقوق بشر؛ اطلاعیه‌ها",feed_url:"https://hudoc.echr.coe.int/app/transform/rss?length=20&library=echrengpress&query=contentsitename%3AECHR+AND+doctype%3DPR&rankingModelId=11111111-0000-0000-0000-000000000000&sort=kpdate+Descending&start=0",desk_id:"desk-world"},
+ {id:"radar-seed-un-geneva",title:"سازمان ملل؛ دفتر ژنو",feed_url:"https://www.ungeneva.org/news-media/press-releases-list/rss.xml",desk_id:"desk-world"},
+ {id:"radar-seed-bbc-world",title:"بی‌بی‌سی؛ اخبار جهان",feed_url:"https://feeds.bbci.co.uk/news/world/rss.xml",desk_id:"desk-world"},
+ {id:"radar-seed-dw",title:"دویچه‌وله؛ اخبار بین‌المللی",feed_url:"https://rss.dw.com/xml/rss-en-all",desk_id:"desk-world"},
+ {id:"radar-seed-france24",title:"فرانس ۲۴؛ اخبار جهان",feed_url:"https://www.france24.com/en/rss",desk_id:"desk-world"},
+ {id:"radar-seed-guardian",title:"گاردین؛ اخبار جهان",feed_url:"https://www.theguardian.com/world/rss",desk_id:"desk-world"},
+ {id:"radar-seed-aljazeera",title:"الجزیره انگلیسی",feed_url:"https://www.aljazeera.com/xml/rss/all.xml",desk_id:"desk-world"},
+ {id:"radar-seed-reuters",title:"خبرگزاری رویترز",feed_url:"https://news.google.com/rss/search?q=site%3Areuters.com&hl=en-US&gl=US&ceid=US:en",desk_id:"desk-world"},
+ {id:"radar-seed-ap",title:"خبرگزاری آسوشیتدپرس",feed_url:"https://news.google.com/rss/search?q=site%3Aapnews.com&hl=en-US&gl=US&ceid=US:en",desk_id:"desk-world"},
+ {id:"radar-seed-afp",title:"خبرگزاری فرانسه (AFP)",feed_url:"https://news.google.com/rss/search?q=site%3Aafp.com&hl=en-US&gl=US&ceid=US:en",desk_id:"desk-world"}
+];
+async function ensureRecommendedRadarSources(env){
+ const statements=RECOMMENDED_RADAR_SOURCES.map(source=>env.DB.prepare(
+  "INSERT OR IGNORE INTO radar_sources (id,title,feed_url,desk_id,daily_limit,is_active) VALUES (?,?,?,?,NULL,1)"
+ ).bind(source.id,source.title,source.feed_url,source.desk_id));
+ await env.DB.batch(statements);
+ return RECOMMENDED_RADAR_SOURCES.length;
+}
+
 export async function runRadar(env){
+ await ensureRecommendedRadarSources(env);
+ // تعداد کل منابع محدود نیست؛ در هر نوبت ۲۰ منبع قدیمی‌تر بررسی می‌شوند تا اجرای Worker از زمان مجاز خارج نشود.
  const sources=await env.DB.prepare("SELECT s.id,s.title,s.feed_url,s.desk_id,d.code AS desk_code,s.daily_limit FROM radar_sources s LEFT JOIN desks d ON d.id=s.desk_id WHERE s.is_active=1 ORDER BY s.last_checked_at ASC LIMIT 20").all();
  let checked=0,added=0,errors=0;
  for(const source of sources.results||[]){
@@ -205,18 +228,9 @@ export async function runRadar(env){
   try{
    if(!safeFeedUrl(source.feed_url))throw new Error("فقط نشانی HTTPS عمومی پذیرفته می‌شود.");
    const items=await fetchFeed(source);
-   // سقف روزانه بر مبنای روز تقویمی تهران؛ تازه‌ترین مطالب در اولویت‌اند.
-   const tehranNow=new Date(Date.now()+210*60*1000);
-   const tehranDay=tehranNow.toISOString().slice(0,10);
-   const dayStart=new Date(Date.parse(tehranDay+"T00:00:00.000Z")-210*60*1000).toISOString();
-   const dailyLimit=Number.isInteger(source.daily_limit)&&source.daily_limit>0?source.daily_limit:null;
-   let acceptedToday=0;
-   if(dailyLimit!==null){
-    const count=await env.DB.prepare("SELECT COUNT(*) AS n FROM radar_items WHERE source_id=? AND discovered_at>=?").bind(source.id,dayStart).first();
-    acceptedToday=Number(count?.n||0);
-   }
+   // سقف روزانهٔ ثابت حذف شده است؛ تا ۱۰۰ مطلب تازهٔ هر خوراک بررسی می‌شود.
    const ordered=[...items].sort((a,b)=>(Date.parse(b.date)||0)-(Date.parse(a.date)||0));
-   const selected=dailyLimit===null?ordered:ordered.slice(0,Math.max(0,dailyLimit-acceptedToday));
+   const selected=ordered.slice(0,100);
    const international=source.desk_id==="desk-world"||source.desk_code==="world";
    // خبر بین‌المللی تنها پس از ترجمه کامل تیتر و خلاصه به فارسی اجازه ورود به رادار دارد.
    const readyItems=international?await translateInternationalItems(env,selected):selected;
@@ -226,7 +240,7 @@ export async function runRadar(env){
       .bind(id,source.id,item.title,item.summary||null,item.url,item.date&&Number.isFinite(Date.parse(item.date))?new Date(item.date).toISOString():null,item.original_title||null,item.original_summary||null,item.source_language||null,item.translated_at||null).run();
     const inserted=Number(result.meta?.changes||0);
     added+=inserted;
-    if(inserted&&dailyLimit!==null)acceptedToday++;
+
    }
    await env.DB.prepare("UPDATE radar_sources SET last_checked_at=?,last_error=NULL,updated_at=? WHERE id=?").bind(stamp(),stamp(),source.id).run();
   }catch(e){errors++;await env.DB.prepare("UPDATE radar_sources SET last_checked_at=?,last_error=?,updated_at=? WHERE id=?").bind(stamp(),clean(e.message,300),stamp(),source.id).run();}

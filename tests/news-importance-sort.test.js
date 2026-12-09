@@ -32,8 +32,23 @@ test("story cards show an importance badge and the view count", () => {
   assert.match(home, /view_count/);
 });
 
-test("radar panel only shows important national or international subjects", () => {
-  assert.match(panel, /ai_geography==="domestic"\|\|x\.ai_geography==="international"/);
-  assert.match(panel, /Number\(x\.ai_score\)>=65/);
-  assert.match(panel, /ai_desk_code!=="other"/);
+test("radar panel shows all active subjects regardless of age or score", () => {
+  assert.match(panel, /x\.status==="new"\|\|\(x\.status==="promoted"/);
+  assert.doesNotMatch(panel, /۷۲ ساعت اخیر|72\*60\*60\*1000/);
+  assert.doesNotMatch(panel, /fresh=.*ai_score/);
+  assert.match(panel, /eligible=selected\.filter\(function\(x\).*Number\(x\.ai_score\)>=65/);
+});
+
+test("radar automatically registers IBA and reputable international sources", () => {
+  const radar = readFileSync(new URL("../src/radar.js", import.meta.url), "utf8");
+  for (const id of ["radar-seed-ibanet","radar-seed-echr-press","radar-seed-un-geneva","radar-seed-bbc-world","radar-seed-dw","radar-seed-france24","radar-seed-guardian","radar-seed-aljazeera","radar-seed-reuters","radar-seed-ap","radar-seed-afp"]) {
+    assert.match(radar, new RegExp(id));
+  }
+});
+
+test("radar ingestion is not restricted by a per-source daily item cap", () => {
+  const radar = readFileSync(new URL("../src/radar.js", import.meta.url), "utf8");
+  assert.match(radar, /blocks\.slice\(0,100\)/);
+  assert.match(radar, /const selected=ordered\.slice\(0,100\)/);
+  assert.doesNotMatch(radar, /dailyLimit|acceptedToday/);
 });
