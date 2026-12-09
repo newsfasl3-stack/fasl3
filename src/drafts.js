@@ -543,7 +543,6 @@ export async function runDrafts(env, options = {}) {
       try { await env.DB.prepare("DELETE FROM radar_execution_locks WHERE lock_key=? AND owner_token=?").bind(lockKey, lockOwner).run(); }
       catch (lockError) { console.error("Draft execution lock release failed", item.item_id, line(lockError.message, 160)); }
     }
-    }
   }
   const verification = skipBackground ? noBackground : await retryPendingVerifications(env, model);
   const autoPublish = skipBackground ? noAutoPublish : await autoPublishVerifiedArticles(env);
