@@ -70,7 +70,8 @@ test("manual news enters the same editorial queue and has a permission-checked d
 
 test("sensitive news requires manager approval and all final publication remains human-directed", () => {
   assert.match(radar, /runAutoPublication\(env\)/);
-  assert.match(drafts, /finalRisk\.classification === "manager_review"/);
+  assert.match(drafts, /finalClassification === "manager_review"/);
+  assert.match(drafts, /priorManagerApproved/);
   assert.match(drafts, /q\.classification IN \('standard','manager_review'\)/);
   assert.match(drafts, /انتشار نهایی همیشه اقدام انسانی است/);
   assert.match(drafts, /published: 0/);
