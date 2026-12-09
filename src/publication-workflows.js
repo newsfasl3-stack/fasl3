@@ -34,7 +34,7 @@ function feedEntries(xml){
  }).filter(x=>x.title&&/^https:\/\//i.test(x.url));
 }
 function safeFeedUrl(value){
- try{const u=new URL(value);const h=u.hostname.toLowerCase();return u.protocol==="https:"&&!u.username&&!u.password&&!h.endsWith(".local")&&h!=="localhost"&&!/^\d{1,3}(\.\d{1,3}){3}$/.test(h)}catch{return false}
+ try{const u=new URL(value),h=u.hostname.toLowerCase();return u.protocol==="https:"&&!u.username&&!u.password&&!h.includes(":")&&!h.endsWith(".local")&&!h.endsWith(".internal")&&!h.endsWith(".localhost")&&!["localhost","metadata.google.internal"].includes(h)&&!/^\d{1,3}(\.\d{1,3}){3}$/.test(h)}catch{return false}
 }
 async function classify(env,policy,item){
  if(!env.GEMINI_API_KEY)throw new Error("کلید هوش مصنوعی در تنظیمات Worker ثبت نشده است.");
@@ -70,7 +70,7 @@ async function matchSmartItems(env,primary,candidates){
  for(const m of Array.isArray(result.matches)?result.matches:[]){
   const row=byId.get(clean(m.id,100)),confidence=Number(m.confidence);
   if(!row||!Number.isFinite(confidence)||confidence<0.85)continue;
-  let host="";try{host=new URL(await resolveFinalUrl(row.item_url)).hostname.toLowerCase()}catch{continue}
+  let host="";try{const finalUrl=await resolveFinalUrl(row.item_url);if(!safeFeedUrl(finalUrl))continue;host=new URL(finalUrl).hostname.toLowerCase()}catch{continue}
   if(!host||seen.has(host))continue;seen.add(host);matches.push({...row,host});
   if(matches.length>=3)break;
  }
@@ -78,6 +78,7 @@ async function matchSmartItems(env,primary,candidates){
 }
 async function smartSourceRecord(env,item){
  let url=String(item.item_url||"");try{url=await resolveFinalUrl(url)}catch{}
+ if(!safeFeedUrl(url))return null;
  let parsed;try{parsed=new URL(url)}catch{return null}
  if(parsed.protocol!=="https:"||!parsed.hostname)return null;
  let row=await env.DB.prepare("SELECT id,source_type,url FROM sources WHERE url=? LIMIT 1").bind(url).first();
@@ -224,6 +225,7 @@ export async function runSmartPublicationMonitor(env){
     const raw=await response.text();if(raw.length>700000)throw new Error("حجم خوراک بیش از حد مجاز است.");
     const entries=feedEntries(raw);
     for(const item of entries.slice(0,5)){
+     if(!safeFeedUrl(item.url))continue;
      const inserted=await env.DB.prepare("INSERT OR IGNORE INTO smart_publication_items (id,policy_id,source_id,item_url,title,summary,geography,classification,status) VALUES (?,?,?,?,?,?,?,'pending','discovered')")
       .bind(uid(),policy.id,source.id,item.url,item.title,item.summary.slice(0,2000),source.geography==="international"?"international":"domestic").run();
      if(!Number(inserted.meta?.changes||0))continue;
