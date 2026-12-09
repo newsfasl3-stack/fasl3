@@ -421,7 +421,7 @@ function tgStartAutomaticDrafting(env,chatId,itemId,ctx){
   try{
    let article=await env.DB.prepare("SELECT a.id,a.title,a.status,a.story_idea_id FROM articles a JOIN radar_items i ON i.story_idea_id=a.story_idea_id WHERE i.id=? ORDER BY a.created_at DESC LIMIT 1").bind(itemId).first();
    let result=null;
-   result=await runDrafts(env,{radarItemId:itemId});
+   result=await runDrafts(env,{radarItemId:itemId,notifyTelegram:false});
    article=await env.DB.prepare("SELECT a.id,a.title,a.status,a.story_idea_id FROM articles a JOIN radar_items i ON i.story_idea_id=a.story_idea_id WHERE i.id=? ORDER BY a.created_at DESC LIMIT 1").bind(itemId).first();
    if(article){
     const queue=await env.DB.prepare("SELECT status,classification,reason FROM editorial_review_queue WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(article.id).first();
@@ -639,7 +639,7 @@ export async function radarFetch(request,env){
     if(selected?.chat_id){
      const article=await env.DB.prepare("SELECT id,title FROM articles WHERE id=?").bind(item.article_id).first();
      const message=decision==="approve"
-      ?"تأیید مدیر یا سردبیر برای خبر ثبت شد. اکنون خبر برای تأیید نهایی یا اصلاح دبیر دپارتمان آماده است؛ انتشار همچنان با دستور انسانی انجام می‌شود."
+      ?article?.status==="editing"?"تأیید مدیر یا سردبیر ثبت شد. خبر اکنون برای تأیید نهایی یا اصلاح دبیر دپارتمان آماده است؛ انتشار همچنان با دستور انسانی انجام می‌شود.":"تأیید مدیر یا سردبیر ثبت شد؛ راستی‌آزمایی خودکار هنوز در جریان است. پس از آماده‌شدن نسخه نهایی برای بررسی، اطلاع می‌دهیم."
       :"خبر در مرحله تصمیم مدیر یا سردبیر رد شد."+(note?"\\nتوضیح: "+note:"");
      await tgSend(env,selected.chat_id,message+(article?"\\n"+article.title+"\\nhttps://faslesevom.ir/panel/articles/"+encodeURIComponent(article.id):""));
     }
