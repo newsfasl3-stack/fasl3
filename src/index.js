@@ -788,6 +788,13 @@ async function api(req, env) {
       "(SELECT COUNT(*) FROM articles a WHERE a.status='published' AND NOT EXISTS (SELECT 1 FROM desk_telegram_channels ch WHERE ch.desk_id=a.desk_id AND ch.is_active=1)) AS no_destination"
     ).first();
     if (method === "GET") return json({ok:true,stats:await stats()});
+    const resetRequested = new URL(request.url).searchParams.get("reset") === "1";
+    if (resetRequested) {
+      await env.DB.prepare(
+        "UPDATE article_telegram_deliveries SET status='pending',telegram_message_id=NULL,sent_at=NULL,error=NULL,updated_at=? " +
+        "WHERE article_id IN (SELECT id FROM articles WHERE status='published')"
+      ).bind(new Date().toISOString()).run();
+    }
     const rows = await env.DB.prepare(
       "SELECT a.id,a.desk_id,a.title,a.slug,a.lead,a.image_url,d.title AS desk_title " +
       "FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 " +
