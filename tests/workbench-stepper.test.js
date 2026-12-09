@@ -4,31 +4,27 @@ import { readFileSync } from "node:fs";
 
 const panel = readFileSync(new URL("../src/panel.js", import.meta.url), "utf8");
 
-test("workbench stepper scrolls to its section instead of switching to a dead tab", () => {
-  // The stepper used to set S.tab to ideas/radar/articles/factcheck/finalapproval,
-  // which appView resets to dashboard because those are not nav tabs — so the
-  // click bounced the user away from the workbench instead of going to the stage.
-  assert.match(panel, /scrollIntoView\(\{behavior:"smooth",block:"start"\}\)/);
-  assert.doesNotMatch(panel, /S\.tab=s\[2\];render\(\)/);
+test("dashboard shortcuts open dedicated article and idea pages", () => {
+  assert.match(panel, /openPage\("articles","new"\)/);
+  assert.match(panel, /openPage\("ideas","new"\)/);
+  assert.match(panel, /openPage\("articles","list"\)/);
+  assert.match(panel, /openPage\("ideas","list"\)/);
 });
 
-test("stepper on the dashboard navigates to the workbench, then scrolls to the stage", () => {
-  // The stepper lives on the dashboard, but its target sections only exist in
-  // the publication workbench — so a bare scrollIntoView on the dashboard finds
-  // nothing. Clicking a step must go to the workbench first, then scroll once
-  // the sections exist.
-  assert.match(panel, /S\.pendingSectionScroll=s\[2\]/);
-  assert.match(panel, /setTab\("publication"\)/);
-  assert.match(panel, /pendingSectionScroll/);
-  assert.match(panel, /document\.getElementById\(pendingSection\)/);
+test("editorial workbench is a directory and does not render workflow sections inline", () => {
+  const start = panel.indexOf("function publicationWorkspaceView(box)");
+  const end = panel.indexOf("function appView()", start);
+  assert.ok(start >= 0 && end > start, "workspace function exists");
+  const workspace = panel.slice(start, end);
+  assert.doesNotMatch(workspace, /section\("ws-/);
+  assert.doesNotMatch(workspace, /radarView\(|articlesView\(|factCheckView\(|finalApprovalView\(|editorialReviewView\(/);
+  assert.match(workspace, /\["radar","view"/);
+  assert.match(workspace, /\["factcheck","view"/);
 });
 
-test("each workbench section has a stable id the stepper can scroll to", () => {
-  for (const id of ["ws-radar", "ws-articles", "ws-factcheck", "ws-finalapproval", "ws-editorialreview"]) {
-    assert.ok(panel.includes(`section("${id}",`), `missing workbench section ${id}`);
-  }
-  assert.match(panel, /\["۱","انتخاب سوژه","ws-radar"\]/);
-  assert.match(panel, /\["۳","تدوین خبر","ws-articles"\]/);
-  assert.match(panel, /\["۴","راستی‌آزمایی","ws-factcheck"\]/);
-  assert.match(panel, /\["۵","بازبینی و تأیید","ws-finalapproval"\]/);
+test("standalone pages support direct navigation and browser history", () => {
+  assert.match(panel, /function pageFromPath\(\)/);
+  assert.match(panel, /function pageFromPathFromUrl\(url\)/);
+  assert.match(panel, /window\.addEventListener\("popstate"/);
+  assert.match(panel, /window\.history\.pushState\(\{panelPage:S\.page\}/);
 });

@@ -506,6 +506,14 @@ async function api(req, env) {
     return json({ ok: true, story_idea: { id: storyId, title, summary, desk_id: deskId || null, priority, status: "new" } }, 201);
   }
   const sm = path.match(/^\/api\/story-ideas\/([^/]+)$/);
+  if (sm && method === "GET") {
+    const storyId=decodeURIComponent(sm[1]);
+    const story=await env.DB.prepare("SELECT s.id,s.title,s.summary,s.desk_id,d.title desk_title,s.status,s.priority,s.source_url,s.created_by,s.assigned_editor_id,s.created_at,s.updated_at FROM story_ideas s LEFT JOIN desks d ON d.id=s.desk_id AND d.is_active=1 WHERE s.id=?").bind(storyId).first();
+    if(!story)return json({error:"سوژه پیدا نشد."},404);
+    const ids=actor.departmentDeskIds||[],global=hasRole(actor,["admin","media_manager","chief_editor","desk_editor"]);
+    if(!global&&!ids.includes(story.desk_id)&&story.created_by!==actor.id)return json({error:"اجازه مشاهده این سوژه را ندارید."},403);
+    return json({story_idea:story});
+  }
   if (sm && method === "PATCH") {
     const ids=actor.departmentDeskIds||[],global=hasRole(actor,["admin","media_manager","chief_editor","desk_editor"]);
     if(!global&&!ids.length)return json({error:"اجازه تغییر سوژه را ندارید."},403);
@@ -791,6 +799,15 @@ async function api(req, env) {
     return json({article});
   }
   const artm = path.match(/^\/api\/articles\/([^/]+)$/);
+  if (artm && method === "GET") {
+    const id=decodeURIComponent(artm[1]);
+    const article=await env.DB.prepare("SELECT a.id,a.title,a.slug,a.lead,a.body,a.status,a.seo_title,a.meta_description,a.image_url,a.image_alt,a.image_credit,a.image_license,a.image_source_url,a.desk_id,a.author_id,a.editor_id,a.published_at,a.created_at,a.updated_at,d.title desk_title,u.display_name author_name,q.status editorial_status,q.reason editorial_reason,q.decision_note manager_decision_note,(SELECT COUNT(*) FROM editorial_review_comments ec WHERE ec.queue_id=q.id) editorial_comment_count FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 LEFT JOIN users u ON u.id=a.author_id LEFT JOIN editorial_review_queue q ON q.id=(SELECT q2.id FROM editorial_review_queue q2 WHERE q2.article_id=a.id ORDER BY q2.updated_at DESC LIMIT 1) WHERE a.id=?").bind(id).first();
+    if (!article) return json({error:"مطلب پیدا نشد."},404);
+    const globalArticleEditor=hasRole(actor,["admin","media_manager","chief_editor","desk_editor","seo_editor","fact_checker"]);
+    const departmentDeskIds=actor.departmentDeskIds||[];
+    if (!globalArticleEditor && !departmentDeskIds.includes(article.desk_id) && article.author_id!==actor.id) return json({error:"اجازه مشاهده این مطلب را ندارید."},403);
+    return json({article});
+  }
   if (artm && method === "DELETE") {
     const id=decodeURIComponent(artm[1]);
     if (!hasRole(actor,["chief_editor"])) return json({error:"حذف دائمی خبر فقط در اختیار سردبیر است."},403);
