@@ -80,12 +80,12 @@ async function audit(db, actor, action, type, entity, details = {}) {
 }
 export async function sendPublishedArticleToTelegram(env, article) {
   if (!env.TELEGRAM_BOT_TOKEN) return { enabled: false, sent: 0, errors: 0, reason: "توکن ربات تنظیم نشده است." };
-  if (!article.desk_id) return { enabled: true, sent: 0, errors: 0, reason: "مطلب به میز خبری متصل نیست." };
+  if (!article.desk_id) return { enabled: true, sent: 0, errors: 0, reason: "مطلب به بخش خبری متصل نیست." };
   const channels = await env.DB.prepare("SELECT id,chat_id FROM desk_telegram_channels WHERE desk_id=? AND is_active=1").bind(article.desk_id).all();
   let sent = 0, errors = 0;
   const plain = value => String(value || "").replace(/<[^>]*>/g, " ").replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&quot;/gi, '"').replace(/&#39;/gi, "'").replace(/\s+/g, " ").trim();
   const link = "https://dlf.ir/news/" + encodeURIComponent(article.slug);
-  const message = ("خبر منتشرشده | فصل سوم\n" + article.title + "\n\n" + plain(article.lead).slice(0, 1100) + "\n\n" + (article.desk_title || "میز خبری") + "\n" + link).slice(0, 4000);
+  const message = ("خبر منتشرشده | فصل سوم\n" + article.title + "\n\n" + plain(article.lead).slice(0, 1100) + "\n\n" + (article.desk_title || "بخش خبری") + "\n" + link).slice(0, 4000);
   for (const channel of channels.results || []) {
     const prior = await env.DB.prepare("SELECT id,status FROM article_telegram_deliveries WHERE article_id=? AND channel_id=?").bind(article.id, channel.id).first();
     if (prior?.status === "sent") continue;
@@ -461,7 +461,7 @@ async function api(req, env) {
     if (!hasRole(actor, ["admin","media_manager","chief_editor"])) return json({ error: "اجازه ایجاد دپارتمان خبری ندارید." }, 403);
     return json({ error: "ساختار خبری فصل سوم فقط شامل شش دپارتمان مصوب است و افزودن دپارتمان جدید مجاز نیست." }, 409);
     const b = await bodyOf(req), code = text(b.code, 40).toLowerCase().replace(/[^a-z0-9_-]/g, ""), title = text(b.title, 120), desc = text(b.description, 500);
-    if (!code || !title) return json({ error: "کد و عنوان میز خبری الزامی است." }, 400);
+    if (!code || !title) return json({ error: "کد و عنوان بخش خبری الزامی است." }, 400);
     const deskId = uid();
     await env.DB.prepare("INSERT INTO desks (id,code,title,description) VALUES (?,?,?,?)").bind(deskId, code, title, desc || null).run();
     await audit(env.DB, actor.id, "desk_created", "desk", deskId, { code, title });
@@ -469,7 +469,7 @@ async function api(req, env) {
   }
   const dm = path.match(/^\/api\/desks\/([^/]+)$/);
   if (dm && method === "PATCH") {
-    if (!hasRole(actor, ["admin","media_manager","chief_editor"])) return json({ error: "اجازه ویرایش میز خبری ندارید." }, 403);
+    if (!hasRole(actor, ["admin","media_manager","chief_editor"])) return json({ error: "اجازه ویرایش بخش خبری ندارید." }, 403);
     const deskId = decodeURIComponent(dm[1]);
     const old = await env.DB.prepare("SELECT id,code,title,description,is_active FROM desks WHERE id=?").bind(deskId).first();
     if (!old) return json({ error: "دپارتمان خبری پیدا نشد." }, 404);
@@ -653,7 +653,7 @@ async function api(req, env) {
     if (!globalArticleEditor && !departmentEditor && !hasRole(actor,["reporter","researcher"])) return json({error:"اجازه ایجاد مطلب ندارید."},403);
     const b = await bodyOf(req), title=text(b.title,240), slug=text(b.slug,180).toLowerCase().replace(/[^a-z0-9-]/g,"-").replace(/-+/g,"-").replace(/^-|-$/g,""), lead=text(b.lead,1200), body=text(b.body,50000), deskId=text(b.desk_id,80), seoTitle=text(b.seo_title,240), metaDescription=text(b.meta_description,320);
     if (!title || !slug) return json({error:"عنوان و نشانی یکتای مطلب الزامی است."},400);
-    if (departmentEditor && (!deskId || !departmentDeskIds.includes(deskId))) return json({error:"هر دپارتمان فقط می‌تواند مطلب را در میز خبری اختصاصی خود ثبت کند."},403);
+    if (departmentEditor && (!deskId || !departmentDeskIds.includes(deskId))) return json({error:"هر دپارتمان فقط می‌تواند مطلب را در بخش خبری اختصاصی خود ثبت کند."},403);
     if (deskId && !(await env.DB.prepare("SELECT id FROM desks WHERE id=? AND is_active=1 AND code IN ('rights','society','education-public','economy','multimedia','world')").bind(deskId).first())) return json({error:"فقط یکی از شش دپارتمان خبری فصل سوم قابل انتخاب است."},400);
     const storyIdeaId=text(b.story_idea_id,80);
     if(storyIdeaId){
@@ -851,7 +851,7 @@ async function api(req, env) {
     const status=b.status===undefined?old.status:text(b.status,30);
     const statuses=["draft","fact_check","editing","seo_review","approved","published","corrected","archived"];
     if (!title || !slug || !statuses.includes(status)) return json({error:"عنوان، نشانی یا وضعیت مطلب معتبر نیست."},400);
-    if (departmentEditor && (!deskId || !departmentDeskIds.includes(deskId))) return json({error:"مطلب باید در میز اختصاصی دپارتمان باقی بماند."},403);
+    if (departmentEditor && (!deskId || !departmentDeskIds.includes(deskId))) return json({error:"مطلب باید در بخش اختصاصی دپارتمان باقی بماند."},403);
     if (departmentEditor && !["draft","fact_check","editing","approved","published"].includes(status)) return json({error:"این مرحله برای دپارتمان مجاز نیست."},403);
     if (b.status!==undefined && status!==old.status && !editor && !(status==="fact_check" && hasRole(actor,["fact_checker"])) && !(status==="seo_review" && hasRole(actor,["seo_editor"]))) return json({error:"اجازه تغییر مرحله مطلب را ندارید."},403);
     if (status==="published" && !hasRole(actor,["admin","chief_editor"])) return json({error:"انتشار نهایی فقط در اختیار مدیر اصلی یا سردبیر کل است."},403);
