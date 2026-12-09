@@ -414,7 +414,7 @@ async function retryPendingVerifications(env, model, preferredRadarItemId = null
     "SELECT a.id,a.title,a.lead,a.body,q.id AS queue_id,q.status AS review_status,i.id AS item_id,i.title AS item_title,i.summary AS item_summary,i.item_url,i.published_at,s.id AS source_id,s.title AS source_title " +
     "FROM articles a JOIN editorial_review_queue q ON q.article_id=a.id JOIN radar_items i ON i.id=q.radar_item_id JOIN radar_sources s ON s.id=i.source_id " +
     "WHERE a.status IN ('draft','editing') AND q.classification IN ('standard','manager_review') AND q.status IN ('awaiting_fact_check','manager_review') " +
-    "AND EXISTS (SELECT 1 FROM article_claims pending_claim WHERE pending_claim.article_id=a.id AND pending_claim.status<>'verified') " +
+    "AND EXISTS (SELECT 1 FROM article_claims pending_claim WHERE pending_claim.article_id=a.id AND pending_claim.status='unverified') " +
     "ORDER BY CASE WHEN i.id=? THEN 0 ELSE 1 END,q.updated_at ASC LIMIT 5"
   ).bind(preferredRadarItemId || "").all();
   let checked = 0, verified = 0, held = 0, errors = 0;
