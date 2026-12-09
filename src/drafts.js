@@ -396,7 +396,7 @@ async function retryPendingVerifications(env, model) {
   const rows = await env.DB.prepare(
     "SELECT a.id,a.title,a.lead,a.body,q.id AS queue_id,i.id AS item_id,i.title AS item_title,i.summary AS item_summary,i.item_url,i.published_at,s.id AS source_id,s.title AS source_title " +
     "FROM articles a JOIN editorial_review_queue q ON q.article_id=a.id JOIN radar_items i ON i.id=q.radar_item_id JOIN radar_sources s ON s.id=i.source_id " +
-    "WHERE a.status='draft' AND q.classification='standard' AND q.status='awaiting_fact_check' " +
+    "WHERE a.status='draft' AND q.classification IN ('standard','manager_review') AND q.status IN ('awaiting_fact_check','manager_review') " +
     "ORDER BY q.updated_at ASC LIMIT 5"
   ).all();
   let checked = 0, verified = 0, held = 0, errors = 0;
@@ -428,21 +428,18 @@ async function autoPublishVerifiedArticles(env) {
     "SELECT a.id,a.status AS article_status,a.desk_id,a.title,a.slug,a.lead,a.body,a.image_url,a.image_credit,a.image_license,a.image_source_url,q.id AS queue_id,q.decision_by AS manager_approved_by,d.title AS desk_title " +
     "FROM articles a JOIN editorial_review_queue q ON q.article_id=a.id JOIN desks d ON d.id=a.desk_id AND d.is_active=1 AND d.code IN ('rights','society','education-public','economy','multimedia','world') " +
     "WHERE a.status IN ('draft','fact_check','editing','seo_review','approved') " +
-    "AND q.classification='standard' AND q.status='awaiting_fact_check' " +
+    "AND q.classification IN ('standard','manager_review') AND q.status='awaiting_fact_check' " +
     "ORDER BY a.updated_at ASC LIMIT 20"
   ).all();
   let published = 0, held = 0, errors = 0;
   for (const article of candidates.results || []) {
     try {
       const risk = classifyEditorialRisk({ title: article.title, lead: article.lead, body: article.body, deskTitle: article.desk_title });
-      // سیاست انتشار خودکار فصل سوم: مورد «مسدود» (امنیت داخلی، بازداشت، حبس،
-      // توقیف اشخاص) هرگز خودکار منتشر نمی‌شود و به تأیید سردبیر و مدیر سایت
-      // نیاز دارد؛ مورد «نیازمند تصمیم مدیر» فقط با تأیید مدیر منتشر می‌شود؛
-      // مورد «استاندارد» که همه کنترل‌های زیر را گذرانده باشد، بدون تأیید انسانی
-      // منتشر می‌شود. وضعیت «approved» انسانی دیگر پیش‌شرط انتشار خودکار نیست؛
-      // کنترل‌های زیر (دو منبع مستقل، منبع رسمی، همه ادعاها راستی‌آزمایی‌شده،
-      // حداقل ۲۵۰ واژه، تصویر دارای مجوز) جای آن را گرفته‌اند.
-      if (risk.classification === "blocked") { held++; continue; }
+      // خبر عادی هرگز صرفاً با عبور از کنترل‌های ماشینی منتشر نمی‌شود؛
+      // انتشار آن نیازمند دستور دبیر دپارتمان در پنل است.
+      if (risk.classification === "standard") { held++; continue; }
+      // خبر حساس فقط با تصمیم ثبت‌شده مدیر/سردبیر و پس از عبور از تمام کنترل‌های
+      // منبع، ادعا، تصویر و کیفیت قابل انتشار است.
       if (risk.classification === "manager_review" && !article.manager_approved_by) { held++; continue; }
       if (risk.classification !== "standard" && risk.classification !== "manager_review") { held++; continue; }
       const sources = await env.DB.prepare(
@@ -480,7 +477,7 @@ async function autoPublishVerifiedArticles(env) {
         env.DB.prepare("UPDATE editorial_review_queue SET status='published',reason=?,updated_at=? WHERE id=?")
           .bind(risk.classification === "manager_review" ? "انتشار خودکار با تأیید مدیر پس از احراز دو منبع مستقل، وجود منبع رسمی، تکمیل راستی‌آزمایی همه ادعاها و عبور از کنترل‌های محتوایی." : "انتشار خودکار بدون تأیید انسانی (مورد استاندارد) پس از احراز دو منبع مستقل، وجود منبع رسمی، تکمیل راستی‌آزمایی همه ادعاها و عبور از کنترل‌های محتوایی.", now, article.queue_id),
         env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,NULL,'auto_published','article',?,?)")
-          .bind(uid(), article.id, JSON.stringify({ sources: hosts.size, claims: claimRows.length, policy: "standard", mode: risk.classification === "manager_review" ? "manager-approved" : "standard-auto", humanApproval: risk.classification === "manager_review" ? Boolean(article.manager_approved_by) : false }))
+          .bind(uid(), article.id, JSON.stringify({ sources: hosts.size, claims: claimRows.length, policy: "manager_review", mode: "manager-approved", humanApproval: Boolean(article.manager_approved_by) }))
       ]);
       const full = await env.DB.prepare("SELECT a.id,a.desk_id,a.title,a.slug,a.lead,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id WHERE a.id=?").bind(article.id).first();
       if (full) {
@@ -560,10 +557,7 @@ export async function runDrafts(env, options = {}) {
   for (const item of orderedItems) {
     if (created >= Math.min(perRun, room)) break;
     const risk = classifyEditorialRisk({ title: item.title, summary: item.summary, deskTitle: item.desk_title });
-    if (risk.classification !== "standard" && !(risk.classification === "manager_review" && item.review_status === "approved")) {
-      const status = risk.classification === "blocked" ? "blocked" : "manager_review";
-      await env.DB.prepare("INSERT INTO editorial_review_queue (id,radar_item_id,classification,status,reason) VALUES (?,?,?,?,?) ON CONFLICT(radar_item_id) DO UPDATE SET classification=excluded.classification,status=excluded.status,reason=excluded.reason,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')")
-        .bind(uid(), item.item_id, risk.classification, status, risk.reason).run();
+    if (risk.classification !== "standard" && risk.classification !== "manager_review") {
       skipped++;
       continue;
     }
@@ -583,8 +577,9 @@ export async function runDrafts(env, options = {}) {
         imagesMissing++;
         console.error("تصویر خودکار پیش‌نویس پیدا یا ذخیره نشد:", articleId, line(imageError.message, 180));
       }
-      await env.DB.prepare("INSERT INTO editorial_review_queue (id,radar_item_id,article_id,classification,status,reason) VALUES (?,?,?,'standard','awaiting_fact_check',?) ON CONFLICT(radar_item_id) DO UPDATE SET article_id=excluded.article_id,status='awaiting_fact_check',reason=excluded.reason,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')")
-        .bind(uid(), item.item_id, articleId, "پیش‌نویس خودکار ساخته شد؛ ادعاها هنوز بررسی‌نشده‌اند و انتشار خودکار تا تکمیل راستی‌آزمایی مجاز نیست.").run();
+      const queueStatus = risk.classification === "manager_review" ? "manager_review" : "awaiting_fact_check";
+      await env.DB.prepare("INSERT INTO editorial_review_queue (id,radar_item_id,article_id,classification,status,reason) VALUES (?,?,?,?,?,?) ON CONFLICT(radar_item_id) DO UPDATE SET article_id=excluded.article_id,classification=excluded.classification,status=excluded.status,decision_by=CASE WHEN excluded.classification='manager_review' THEN NULL ELSE editorial_review_queue.decision_by END,decision_at=CASE WHEN excluded.classification='manager_review' THEN NULL ELSE editorial_review_queue.decision_at END,decision_note=CASE WHEN excluded.classification='manager_review' THEN NULL ELSE editorial_review_queue.decision_note END,reason=excluded.reason,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')")
+        .bind(uid(), item.item_id, articleId, risk.classification, queueStatus, "پیش‌نویس خودکار ساخته شد؛ ادعاها باید راستی‌آزمایی شوند و خبر حساس پس از آماده‌شدن متن به تأیید مدیر یا سردبیر نیاز دارد.").run();
       created++;
     } catch (e) {
       failed++;
