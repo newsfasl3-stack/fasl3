@@ -76,7 +76,9 @@ test("sensitive news stays in manager review while ordinary publication can be o
   assert.match(drafts, /q\.classification IN \('standard','manager_review'\)/);
   assert.match(index, /!hasRole\(actor,\["admin","chief_editor"\]\) && !departmentEditor/);
   assert.match(index, /SELECT status,decision_by FROM editorial_review_queue WHERE article_id=\? ORDER BY updated_at DESC LIMIT 1/);
+  assert.match(panel, /تأیید بازبینی دپارتمان/);
   assert.match(panel, /دستور انتشار خبر/);
+  assert.match(index, /دبیر دپارتمان اختیار تأیید یا انتشار خبرهای امنیتی و حساس را ندارد/);
   assert.match(drafts, /autoPublishVerifiedArticles\(env\)/);
 });
 
