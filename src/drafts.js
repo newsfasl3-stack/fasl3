@@ -414,8 +414,9 @@ async function retryPendingVerifications(env, model, preferredRadarItemId = null
         .bind(result.reason, stamp(), row.queue_id).run();
       if (result.verified) {
         // پس از تکمیل راستی‌آزمایی، خبر برای بازبینی و تأیید نهایی دبیر آماده است.
-        await env.DB.prepare("UPDATE articles SET status='editing',updated_at=? WHERE id=? AND status='draft'")
-          .bind(stamp(), row.id).run();
+        const cleanBody = row.body.startsWith(BANNER) ? row.body.slice(BANNER.length).replace(/^\s+/, "") : row.body;
+        await env.DB.prepare("UPDATE articles SET body=?,status='editing',updated_at=? WHERE id=? AND status='draft'")
+          .bind(cleanBody, stamp(), row.id).run();
         verified++;
       } else held++;
     } catch (error) {
