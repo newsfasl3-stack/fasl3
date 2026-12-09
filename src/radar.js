@@ -1,3 +1,4 @@
+import { notifyWorkflowTelegram } from "./publication-workflows.js";
 // International radar translation deployment trigger.
 import { classifyEditorialRisk, RADAR_MIN_SCORE } from "./editorial-policy.js";
 import { runAutoPublication, resolveFinalUrl, runDrafts } from "./drafts.js";
@@ -671,6 +672,7 @@ export async function radarFetch(request,env){
      .bind(workflowStatus,decision==="approve"?"تکمیل راستی‌آزمایی و بازبینی نهایی":"ردشده در تصمیم مدیر",decision==="approve"?75:70,JSON.stringify(workflowSteps),stamp(),item.article_id).run();
     if(decision==="reject")await env.DB.prepare("UPDATE smart_publication_items SET status='rejected',decision_reason=? WHERE article_id=?").bind(note||"در تصمیم مدیر رد شد.",item.article_id).run();
    }
+   await notifyWorkflowTelegram(env,item.article_id);
   }
   await env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,?,'editorial_manager_decision','editorial_review',?,?)")
    .bind(uid(),actor.id,id,JSON.stringify({decision,note})).run();
