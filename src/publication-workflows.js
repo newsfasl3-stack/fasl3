@@ -75,7 +75,7 @@ async function smartSourceRecord(env,item){
  if(parsed.protocol!=="https:"||!parsed.hostname)return null;
  let row=await env.DB.prepare("SELECT id,source_type,url FROM sources WHERE url=? LIMIT 1").bind(url).first();
  if(!row){
-  const sourceId=uid(),officialNote=trustedSourceAssessment(url),sourceType=officialNote?"official":"media";
+  const sourceId=uid(),officialNote=trustedSourceAssessment(url),sourceType=officialNote&&officialNote.startsWith("منبع رسمی اولیه")?"official":"media";
   await env.DB.prepare("INSERT OR IGNORE INTO sources (id,title,source_type,url,reliability_note,created_by) VALUES (?,?,?,?,?,NULL)")
    .bind(sourceId,clean(item.source_title,180)||"منبع خبری",sourceType,url,officialNote||"منبع مستقل رصد هوشمند؛ در انتظار تطبیق ادعاهای خبر.").run();
   row=await env.DB.prepare("SELECT id,source_type,url FROM sources WHERE url=? LIMIT 1").bind(url).first();
@@ -152,7 +152,7 @@ async function processSmartCandidate(env,policy,primary,related){
  }
 }
 async function verifySmartPendingItems(env){
- const rows=(await env.DB.prepare("SELECT i.id item_id,i.policy_id,i.article_id,p.auto_publish,a.title,a.lead,a.body,a.slug,a.desk_id,d.title desk_title,q.id queue_id,q.decision_by,q.status queue_status FROM smart_publication_items i JOIN smart_publication_policies p ON p.id=i.policy_id JOIN articles a ON a.id=i.article_id LEFT JOIN desks d ON d.id=a.desk_id LEFT JOIN editorial_review_queue q ON q.article_id=a.id WHERE i.status='awaiting_verification' ORDER BY i.discovered_at ASC LIMIT 8").all()).results||[];
+ const rows=(await env.DB.prepare("SELECT i.id item_id,i.policy_id,i.article_id,p.auto_publish,a.title,a.lead,a.body,a.slug,a.desk_id,d.title desk_title,q.id queue_id,q.decision_by,q.status queue_status FROM smart_publication_items i JOIN smart_publication_policies p ON p.id=i.policy_id JOIN articles a ON a.id=i.article_id LEFT JOIN desks d ON d.id=a.desk_id LEFT JOIN editorial_review_queue q ON q.article_id=a.id WHERE i.status='awaiting_verification' AND p.is_active=1 ORDER BY i.discovered_at ASC LIMIT 8").all()).results||[];
  let checked=0,verifiedCount=0,errors=0;
  for(const row of rows){
   checked++;
@@ -283,7 +283,7 @@ export async function publicationWorkflowFetch(request,env){
  }
  if(path==="/api/publication-workflows/smart/policies"&&method==="GET"){
   if(!manager(actor))return json({error:"فقط مدیران می‌توانند سیاست‌های انتشار هوشمند را ببینند."},403);
-  const rows=await env.DB.prepare("SELECT p.*,(SELECT COUNT(*) FROM smart_publication_sources s WHERE s.policy_id=p.id) source_count,(SELECT COUNT(*) FROM smart_publication_items i WHERE i.policy_id=p.id AND i.status='eligible') eligible_count FROM smart_publication_policies p ORDER BY p.updated_at DESC LIMIT 50").all();
+  const rows=await env.DB.prepare("SELECT p.*,(SELECT COUNT(*) FROM smart_publication_sources s WHERE s.policy_id=p.id) source_count,(SELECT COUNT(*) FROM smart_publication_items i WHERE i.policy_id=p.id AND i.status='eligible') eligible_count,(SELECT COUNT(*) FROM smart_publication_items i WHERE i.policy_id=p.id AND i.status='published') published_count,(SELECT COUNT(*) FROM smart_publication_items i WHERE i.policy_id=p.id AND i.status='manager_review') manager_review_count FROM smart_publication_policies p ORDER BY p.updated_at DESC LIMIT 50").all();
   return json({policies:rows.results||[]});
  }
  if(path==="/api/publication-workflows/smart/policies"&&method==="POST"){
