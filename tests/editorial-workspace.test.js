@@ -27,7 +27,7 @@ test("the production workspace is a compact directory, not a long form page", ()
 
 test("news and story ideas have independent list, create, edit, and detail routes", () => {
   assert.match(panel, /function pageFromPath\(\)/);
-  assert.match(panel, /\/panel\\\/(articles\|ideas)/);
+  assert.match(panel, /\/panel\/(articles|ideas)/);
   assert.match(panel, /function openPage\(type,action,id\)/);
   assert.match(panel, /function articleEditorView\(box,id\)/);
   assert.match(panel, /function articleDetailView\(box,id\)/);
