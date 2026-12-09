@@ -61,6 +61,8 @@ test("manual news enters the same editorial queue and has a permission-checked d
   assert.match(index, /INSERT INTO editorial_review_queue \(id,article_id,classification,status,reason\)/);
   assert.match(index, /if \(artm && method === "GET"\)/);
   assert.match(index, /اجازه مشاهده این مطلب را ندارید/);
+  assert.match(index, /if \(sm && method === "GET"\)/);
+  assert.match(index, /اجازه مشاهده این سوژه را ندارید/);
   assert.match(index, /q\.status editorial_status/);
   assert.match(index, /editorial_comment_count/);
   assert.match(panel, /function articleDetailView\(box,id\)/);
