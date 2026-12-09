@@ -313,7 +313,7 @@ function ideaDetailView(box,id){
      toast("پرونده خبر به این سوژه پیوند خورد.");
      openPage("articles","detail",aid);
     }).catch(function(e){fail(e);draft.disabled=false});
-   }},["ایجاد پرونده تدوین خبر"]});
+   }},["ایجاد پرونده تدوین خبر"]);
    workflow.appendChild(draft);
   }else{
    workflow.appendChild(h("p",{class:"mut"},["پس از ارجاع سوژه یا دریافت دسترسی خبرنگار، پرونده تدوین خبر از همین بخش ایجاد می‌شود."]));
