@@ -382,6 +382,8 @@ async function tgShowDesks(env,chatId){
  return tgSend(env,chatId,"دپارتمان موردنظر را انتخاب کنید:",{inline_keyboard:keyboard});
 }
 async function tgForwardSelectedItem(env,chatId,itemId,telegramUser){
+ const allowedGroup=await env.DB.prepare("SELECT id FROM org_unit_telegram_groups WHERE chat_id=? AND group_purpose='editorial' AND is_active=1 LIMIT 1").bind(chatId).first();
+ if(!allowedGroup)return tgSend(env,chatId,"این گروه هنوز به‌عنوان گروه تحریریه در ساختار سازمانی فصل سوم ثبت نشده است؛ انتخاب سوژه از گروه ثبت‌نشده مجاز نیست.");
  const item=await env.DB.prepare("SELECT i.id,i.title,i.summary,i.item_url,i.status,i.story_idea_id,i.ai_desk_code,s.desk_id AS source_desk_id FROM radar_items i LEFT JOIN radar_sources s ON s.id=i.source_id WHERE i.id=?").bind(itemId).first();
  if(!item)return tgSend(env,chatId,"سوژه موردنظر پیدا نشد.");
  if(item.status==="promoted"&&item.story_idea_id){
@@ -455,7 +457,7 @@ async function tgShowFlow(env,chatId,stage){
   const [radar,ideas,drafts,review,published]=await Promise.all([
    env.DB.prepare("SELECT status,COUNT(*) count FROM radar_items WHERE status IN ('new','reviewing','promoted') GROUP BY status").all(),
    env.DB.prepare("SELECT status,COUNT(*) count FROM story_ideas WHERE status IN ('new','reviewing','approved','assigned') GROUP BY status").all(),
-   env.DB.prepare("SELECT COUNT(*) count FROM articles WHERE status='draft'").first(),
+   env.DB.prepare("SELECT COUNT(*) count FROM articles WHERE status IN ('draft','editing')").first(),
    env.DB.prepare("SELECT status,COUNT(*) count FROM editorial_review_queue WHERE status IN ('manager_review','awaiting_fact_check','approved','rejected') GROUP BY status").all(),
    env.DB.prepare("SELECT COUNT(*) count FROM articles WHERE status IN ('published','corrected')").first()
   ]);
