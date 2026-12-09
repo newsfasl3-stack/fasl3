@@ -55,8 +55,8 @@ test("صفحه خبر بدون عکس، og:image پیش‌فرض سایت را �
   assert.equal(response.status, 200);
   const html = await response.text();
   assert.match(html, /<meta property="og:image" content="https:\/\/faslesevom\.ir\/og-image\.png">/);
-  assert.match(html, /<meta property="og:image:width" content="1200">/);
-  assert.match(html, /<meta property="og:image:height" content="586">/);
+  assert.match(html, /<meta property="og:image:width" content="800">/);
+  assert.match(html, /<meta property="og:image:height" content="391">/);
 });
 
 test("تابع page همیشه og:image و og:site_name دارد", () => {
@@ -65,12 +65,12 @@ test("تابع page همیشه og:image و og:site_name دارد", () => {
   assert.match(home, /twitter:image/);
 });
 
-test("تصویر پیش‌فرض og-image.png در public هست و ۱۲۰۰×۵۸۶ است", () => {
+test("تصویر پیش‌فرض og-image.png در public هست و ۸۰۰×۳۹۱ است", () => {
   const path = new URL("../public/og-image.png", import.meta.url);
   assert.ok(existsSync(path), "public/og-image.png باید وجود داشته باشد");
   const buf = readFileSync(path);
   // PNG signature + IHDR width/height (big-endian uint32 at bytes 16 and 20)
   assert.equal(buf.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
-  assert.equal(buf.readUInt32BE(16), 1200);
-  assert.equal(buf.readUInt32BE(20), 586);
+  assert.equal(buf.readUInt32BE(16), 800);
+  assert.equal(buf.readUInt32BE(20), 391);
 });
