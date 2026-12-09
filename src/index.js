@@ -506,6 +506,14 @@ async function api(req, env) {
     return json({ ok: true, story_idea: { id: storyId, title, summary, desk_id: deskId || null, priority, status: "new" } }, 201);
   }
   const sm = path.match(/^\/api\/story-ideas\/([^/]+)$/);
+  if (sm && method === "GET") {
+    const storyId=decodeURIComponent(sm[1]);
+    const story=await env.DB.prepare("SELECT s.id,s.title,s.summary,s.desk_id,d.title desk_title,s.status,s.priority,s.source_url,s.created_by,s.assigned_editor_id,s.created_at,s.updated_at FROM story_ideas s LEFT JOIN desks d ON d.id=s.desk_id AND d.is_active=1 WHERE s.id=?").bind(storyId).first();
+    if(!story)return json({error:"سوژه پیدا نشد."},404);
+    const ids=actor.departmentDeskIds||[],global=hasRole(actor,["admin","media_manager","chief_editor","desk_editor"]);
+    if(!global&&!ids.includes(story.desk_id))return json({error:"اجازه مشاهده این سوژه را ندارید."},403);
+    return json({story_idea:story});
+  }
   if (sm && method === "PATCH") {
     const ids=actor.departmentDeskIds||[],global=hasRole(actor,["admin","media_manager","chief_editor","desk_editor"]);
     if(!global&&!ids.length)return json({error:"اجازه تغییر سوژه را ندارید."},403);
