@@ -3,29 +3,41 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const radar = readFileSync(new URL("../src/radar.js", import.meta.url), "utf8");
+const worker = readFileSync(new URL("../src/worker.js", import.meta.url), "utf8");
+const drafts = readFileSync(new URL("../src/drafts.js", import.meta.url), "utf8");
 
-test("selected Telegram radar subjects can be forwarded to the editorial desk", () => {
-  assert.match(radar, /callback_data:"forward:"\+item\.id/);
-  assert.match(radar, /if\(p\[0\]==="forward"/);
-  assert.match(radar, /async function tgForwardSelectedItem/);
+test("selecting a Telegram radar subject starts the automatic drafting pipeline", () => {
+  assert.match(radar, /if\(p\[0\]==="take"\)/);
+  assert.match(radar, /tgStartAutomaticDrafting\(env,cid,p\[1\],ctx\)/);
+  assert.match(radar, /async function tgStartAutomaticDrafting/);
+  assert.match(radar, /runDrafts\(env,\{radarItemId:itemId\}\)/);
+  assert.match(worker, /telegramWebhook\(request, env, ctx\)/);
 });
 
-test("forwarding resolves the AI-assigned active editorial department", () => {
+test("automatic selection promotes the subject to its AI-assigned active editorial desk", () => {
   assert.match(radar, /const deskCodes=\{citizenship:"rights",society:"society",education:"education-public",business:"economy",multimedia:"multimedia",international:"world"\}/);
   assert.match(radar, /o\.unit_type='editorial' AND o\.is_active=1/);
-  assert.match(radar, /دپارتمان مقصد/);
-});
-
-test("forwarding is idempotent and only accepts selected radar subjects", () => {
-  assert.match(radar, /status='reviewing' AND story_idea_id IS NULL/);
+  assert.match(radar, /UPDATE radar_items SET status='promoted',story_idea_id=\?/);
   assert.match(radar, /INSERT INTO story_ideas[\s\S]*WHERE EXISTS \(SELECT 1 FROM radar_items WHERE id=\? AND story_idea_id=\?\)/);
-  assert.match(radar, /status==="promoted"&&item\.story_idea_id/);
 });
 
-test("forwarding does not approve or publish a story", () => {
-  const start = radar.indexOf("async function tgForwardSelectedItem");
-  const end = radar.indexOf("async function tgShowFlow", start);
-  const handler = radar.slice(start, end);
-  assert.doesNotMatch(handler, /runAutoPublication|UPDATE articles|status='published'|decision.*approve/);
-  assert.match(handler, /مرحله بعد: بررسی و تدوین طبق گردش کار تحریریه/);
+test("selection is idempotent and duplicate callbacks resume drafting without duplicate articles", () => {
+  assert.match(radar, /status==="promoted"&&item\.story_idea_id/);
+  assert.match(radar, /if\(!article\)result=await runDrafts/);
+  assert.match(drafts, /NOT EXISTS \(SELECT 1 FROM articles a WHERE a\.story_idea_id=i\.story_idea_id\)/);
+});
+
+test("Telegram no longer requires a separate manual forward button after selecting a subject", () => {
+  const start = radar.indexOf("async function tgShowFlow");
+  const end = radar.indexOf("export async function setupTelegramBot", start);
+  const flow = radar.slice(start, end);
+  assert.doesNotMatch(flow, /callback_data:"forward:"\+item\.id/);
+  assert.match(flow, /در صف تدوین خودکار/);
+});
+
+test("automatic drafting prepares the article but never publishes it", () => {
+  assert.match(drafts, /انتشار نهایی همیشه اقدام انسانی است/);
+  assert.match(drafts, /published: 0/);
+  assert.match(radar, /تأیید نهایی یا اصلاح توسط دبیر دپارتمان/);
+  assert.match(radar, /panel\/articles\//);
 });
