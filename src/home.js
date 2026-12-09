@@ -101,15 +101,15 @@ footer{margin-top:20px;background:#102f45;color:#d5e0e9;padding:30px 0 18px;font
 
 /* هویت بصری الهام‌گرفته از ساختار رسانه‌ای اسکودا؛ با رنگ‌های اختصاصی فصل سوم */
 .masthead{border-bottom:3px solid var(--gold);position:relative;z-index:3}
-.masthead-inner{position:relative;justify-content:center;text-align:center;min-height:150px;padding:22px 0}
-.masthead-center{display:flex;flex-direction:column;align-items:center;gap:4px;max-width:760px;padding:0 20px}
+.masthead-inner{position:relative;justify-content:flex-start;text-align:right;min-height:150px;padding:22px 0}
+.masthead-center{display:flex;flex-direction:column;align-items:flex-start;gap:4px;max-width:760px;padding:0;text-align:right}
 .masthead-overline{font-size:11px;color:#d9c18f;line-height:1.9}
 .masthead .brand{justify-content:center;min-width:0}
 .masthead .brandname{font-size:36px;letter-spacing:0}
-.masthead .brand-text{justify-content:center}.masthead .brandname{font-size:38px;color:#fff;font-weight:900;letter-spacing:0}
+.masthead .brand-text{justify-content:flex-start}.masthead .brandname{font-size:38px;color:#fff;font-weight:900;letter-spacing:0}
 .masthead .brandname small{font-size:13px;color:#e4d4b2;margin-top:3px}
-.masthead .masthead-note{display:block;max-width:none;text-align:center;color:#c5d3df;font-size:12px}
-.masthead .brandmark{display:none!important}
+.masthead .masthead-note{display:block;max-width:none;text-align:right;color:#c5d3df;font-size:12px}
+.masthead .brandmark{display:block;flex:0 0 58px;width:58px;height:58px;object-fit:contain;background:transparent;padding:5px;box-sizing:border-box;border:3px solid var(--gold);border-radius:50%;box-shadow:0 0 0 5px var(--deep),0 5px 16px rgba(0,0,0,.18);margin-right:22px}
 
 
 
@@ -124,8 +124,8 @@ footer{margin-top:20px;background:#102f45;color:#d5e0e9;padding:30px 0 18px;font
 .nav-inner{min-height:78px;padding-top:30px;justify-content:center}
 .nav a{font-size:13px;padding:10px 17px}
 .site-search{margin-right:auto}
-@media(max-width:850px){.masthead-inner{min-height:135px;padding:18px 0}.masthead-center{padding:0 20px}.masthead .brandname{font-size:31px}}
-@media(max-width:600px){.masthead-inner{min-height:125px;padding:17px 0}.masthead-center{padding:0 16px}.masthead-overline{font-size:9px;line-height:1.7}.masthead .brandname{font-size:27px}.masthead .brandname{font-size:30px}.masthead .brandname small{font-size:11px}.masthead .masthead-note{font-size:10px;line-height:1.7}.masthead .brandmark{width:48px;height:48px;font-size:22px}.nav-inner{justify-content:flex-start;min-height:68px;padding-top:26px}.nav a{font-size:11px;padding:9px 10px}.site-search input{width:105px}}
+@media(max-width:850px){.masthead-inner{min-height:135px;padding:18px 0}.masthead-center{padding:0}.masthead .brandmark{width:52px;height:52px;flex-basis:52px;margin-right:15px}.masthead .brandname{font-size:31px}}
+@media(max-width:600px){.masthead-inner{min-height:125px;padding:17px 0}.masthead-center{padding:0}.masthead .brandmark{width:46px;height:46px;flex-basis:46px;margin-right:10px}.masthead-overline{font-size:9px;line-height:1.7}.masthead .brandname{font-size:27px}.masthead .brandname{font-size:30px}.masthead .brandname small{font-size:11px}.masthead .masthead-note{font-size:10px;line-height:1.7}.masthead .brandmark{width:48px;height:48px;font-size:22px}.nav-inner{justify-content:flex-start;min-height:68px;padding-top:26px}.nav a{font-size:11px;padding:9px 10px}.site-search input{width:105px}}
 
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
 .masthead-side,.masthead-flag,.masthead-justice,.flag-stripe,.iran-flag,.union-flag{display:none!important}\n</style>
@@ -133,7 +133,7 @@ ${ld}
 </head>
 <body>
 <div class="utility"><div class="wrap"><span>رسانه‌ای برای حقوق ملت و جامعه</span><span>فصل سوم قانون اساسی؛ حقوق ملت <a href="/desk/rights">بیشتر بخوانید</a></span></div></div>
-<header class="masthead"><div class="wrap masthead-inner"><div class="masthead-center"><a class="brand brand-text" href="/" aria-label="فصل سوم، صفحه اصلی"><span class="brandname">فصل سوم</span></a><div class="masthead-note">روایت حقوق ملت، پیگیری مسائل جامعه</div></div></div></header>
+<header class="masthead"><div class="wrap masthead-inner"><div class="masthead-center"><a class="brand brand-text" href="/" aria-label="فصل سوم، صفحه اصلی"><span class="brandname">فصل سوم</span></a><div class="masthead-note">روایت حقوق ملت، پیگیری مسائل جامعه</div></div><img class="brandmark" src="/medallion-bronze.png" alt="نشان برنزی فصل سوم" width="58" height="58"></div></header>
 <nav class="navbar nav" aria-label="دپارتمان‌های خبری"><div class="wrap nav-inner"><a href="/desk/rights">حقوق شهروندی</a><a href="/desk/society">حقوق و جامعه</a><a href="/desk/education-public">آموزش حقوقی</a><a href="/desk/economy">حقوق کسب‌وکار و اقتصاد</a><a href="/desk/multimedia">چندرسانه‌ای</a><a href="/desk/world">بین‌الملل</a><form class="site-search" action="/" method="get" role="search"><input name="q" type="search" placeholder="جست‌وجو در خبرها" aria-label="جست‌وجو در خبرها"><button type="submit">جست‌وجو</button></form></div></nav>
 <div class="breaking"><div class="wrap breaking-inner"><span class="breaking-label">${esc(breaking.label || "آخرین خبرها")}</span><span class="breaking-text">${esc(breaking.text || "حقوق ملت، قانون اساسی، عدالت و مسائل روز جامعه؛ با تکیه بر سند، روایت و راستی‌آزمایی")}</span></div></div>
 ${featuredSlides}
