@@ -41,7 +41,7 @@ test("radar panel shows all active subjects regardless of age or score", () => {
 
 test("radar automatically registers IBA and reputable international sources", () => {
   const radar = readFileSync(new URL("../src/radar.js", import.meta.url), "utf8");
-  for (const id of ["radar-seed-ibanet","radar-seed-echr-press","radar-seed-un-geneva","radar-seed-bbc-world","radar-seed-dw","radar-seed-france24","radar-seed-guardian","radar-seed-aljazeera","radar-seed-reuters","radar-seed-ap","radar-seed-afp"]) {
+  for (const id of ["radar-seed-ibanet","radar-seed-echr-press","radar-seed-un-geneva","radar-seed-bbc-world","radar-seed-dw","radar-seed-france24","radar-seed-guardian","radar-seed-aljazeera","radar-seed-reuters","radar-seed-ap","radar-seed-afp","radar-seed-bloomberg","radar-seed-economist","radar-seed-ft","radar-seed-nyt","radar-seed-washingtonpost","radar-seed-mee","radar-seed-almonitor","radar-seed-isna","radar-seed-irna","radar-seed-tasnim","radar-seed-fars","radar-seed-mizan","radar-seed-ilna","radar-seed-donyaeqtesad","radar-seed-ecoiran","radar-seed-khabaronline","radar-seed-asriran","radar-seed-dotic","radar-seed-rrk","radar-seed-bbcpersian","radar-seed-euronewspersian","radar-seed-dwpersian"]) {
     assert.match(radar, new RegExp(id));
   }
 });
