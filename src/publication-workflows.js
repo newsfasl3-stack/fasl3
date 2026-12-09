@@ -134,7 +134,7 @@ async function processSmartCandidate(env,policy,primary,related){
   const editorialInstructions=policy.policy_text+"\nنمونه‌های نگارشی مدیر:\n"+JSON.parse(policy.style_examples_json||"[]").join("\n");
   const draft=await generate(env,item,clean(env.GEMINI_MODEL,80)||"gemini-3.5-flash-lite",related.map(x=>({...x,item_url:x.item_url,source_title:x.source_title})),editorialInstructions);
   const compliance=await checkSmartPolicyCompliance(env,policy,draft);
-  if(!compliance.compliant){
+  if(!compliance.compliant||(JSON.parse(policy.style_examples_json||"[]").length>0&&!compliance.styleMatch)){
    await env.DB.prepare("UPDATE smart_publication_items SET classification='blocked',status='blocked',decision_reason=?,processed_at=? WHERE id=?").bind(compliance.reason||"متن با سیاست مدیر منطبق نیست.",stamp(),primary.id).run();
    await env.DB.prepare("UPDATE publication_workflows SET status='blocked',current_step='مغایرت با سیاست مدیر',progress=65,updated_at=? WHERE id=?").bind(stamp(),workflowId).run();
    return {processed:true,status:"blocked"};
