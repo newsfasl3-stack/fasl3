@@ -876,9 +876,17 @@ async function api(req, env) {
       const risk = classifyEditorialRisk({ title, lead, body, deskTitle: deskForRisk?.title || "" });
       if (risk.classification === "manager_review") {
         if (departmentEditor) return json({error:"دستور انتشار خبرهای امنیتی و حساس فقط پس از تصمیم مدیر یا سردبیر و از سوی همان مقام مجاز است."},403);
-        const review = await env.DB.prepare("SELECT status,decision_by FROM editorial_review_queue WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(id).first();
-        if (!review || !review.decision_by || !["approved","awaiting_fact_check"].includes(review.status)) {
-          return json({error:"این موضوع حساس باید ابتدا در پوشه بازبینی مدیر یا سردبیر تأیید شود."},409);
+        let review = await env.DB.prepare("SELECT id,classification,status,decision_by FROM editorial_review_queue WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(id).first();
+        if (!review) {
+          const queueId=uid();
+          await env.DB.prepare("INSERT INTO editorial_review_queue (id,article_id,classification,status,reason) VALUES (?,?,'manager_review','manager_review',?)").bind(queueId,id,risk.reason).run();
+          review={id:queueId,classification:"manager_review",status:"manager_review",decision_by:null};
+        } else if (review.classification!=="manager_review") {
+          await env.DB.prepare("UPDATE editorial_review_queue SET classification='manager_review',status='manager_review',decision_by=NULL,decision_at=NULL,decision_note=NULL,reason=?,updated_at=? WHERE id=?").bind(risk.reason,stamp(),review.id).run();
+          review={...review,classification:"manager_review",status:"manager_review",decision_by:null};
+        }
+        if (!review.decision_by || !["approved","awaiting_fact_check"].includes(review.status)) {
+          return json({error:"این موضوع حساس به صف تصمیم مدیر یا سردبیر منتقل شد؛ پیش از انتشار باید تصمیم آن‌ها ثبت شود."},409);
         }
       }
     }
