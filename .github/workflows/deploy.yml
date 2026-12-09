@@ -121,7 +121,7 @@ jobs:
             if (response) await response.body?.cancel();
           }
           for (const [label, origin, expected] of [
-            ["same-origin CORS", "https://faslesevom.ir", "https://dlf.ir"],
+            ["legacy-domain CORS", "https://dlf.ir", "https://dlf.ir"],
             ["new-domain CORS", "https://faslesevom.ir", "https://faslesevom.ir"],
             ["foreign-origin CORS", "https://untrusted.example", null]
           ]) {
