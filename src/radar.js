@@ -384,7 +384,7 @@ async function tgShowDesks(env,chatId){
 async function tgShowFlow(env,chatId,stage){
  const configs={
   radar_new:{title:"سوژه‌های تازه رادار",sql:"SELECT id,title,summary,ai_score FROM radar_items WHERE status='new' ORDER BY discovered_at DESC LIMIT 8",kind:"radar",empty:"سوژه تازه‌ای در رادار نیست."},
-  radar_reviewing:{title:"سوژه‌های انتخاب‌شده برای پیگیری",sql:"SELECT id,title,summary,ai_score FROM radar_items WHERE status='reviewing' ORDER BY discovered_at DESC LIMIT 8",kind:"radar",empty:"سوژه‌ای در مرحله پیگیری نیست."},
+  radar_reviewing:{title:"سوژه‌های انتخاب‌شده و ارجاع‌شده به تحریریه",sql:"SELECT id,title,summary,ai_score,status FROM radar_items WHERE status IN ('reviewing','promoted') ORDER BY discovered_at DESC LIMIT 8",kind:"radar",empty:"سوژه‌ای در مرحله پیگیری یا ارجاع نیست."},
   drafts:{title:"خبرهای در حال تدوین",sql:"SELECT id,title,status,slug FROM articles WHERE status='draft' ORDER BY created_at DESC LIMIT 8",kind:"article",empty:"پیش‌نویسی در حال تدوین نیست."},
   factcheck:{title:"خبرهای در انتظار بازبینی و راستی‌آزمایی",sql:"SELECT q.id,q.status,q.reason,a.title AS article_title FROM editorial_review_queue q LEFT JOIN articles a ON a.id=q.article_id WHERE q.status='awaiting_fact_check' ORDER BY q.updated_at DESC LIMIT 8",kind:"review",empty:"خبری در این مرحله منتظر نیست."},
   manager:{title:"موارد منتظر تصمیم مدیر",sql:"SELECT q.id,q.status,q.reason,COALESCE(a.title,i.title) AS item_title FROM editorial_review_queue q LEFT JOIN articles a ON a.id=q.article_id LEFT JOIN radar_items i ON i.id=q.radar_item_id WHERE q.status='manager_review' ORDER BY q.updated_at DESC LIMIT 8",kind:"review",empty:"موردی در انتظار تصمیم مدیر نیست."},
