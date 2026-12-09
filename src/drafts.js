@@ -1,7 +1,6 @@
 import { classifyEditorialRisk, countEditorialWords, trustedSourceAssessment } from "./editorial-policy.js";
-import { sendPublishedArticleToTelegram } from "./index.js";
 import { attachRelevantImage } from "./images.js";
-// چرخه خودکار: کشف منبع مکمل، تطبیق ادعا با متن کامل، ثبت شاهد و انتشار فقط پس از عبور از دروازه‌های تحریریه.
+// چرخه خودکار: کشف منبع مکمل، تطبیق ادعا با متن کامل و ثبت شواهد؛ انتشار نهایی فقط با دستور انسانی.
 // موتور پیش‌نویس هوشمند فصل سوم
 // فقط برای سوژه‌هایی اجرا می‌شود که دبیر آن‌ها را به سوژه تحریریه تبدیل کرده است (radar_items.status = 'promoted').
 // خروجی همیشه «پیش‌نویس» است: منتشر نمی‌شود، ادعاها «بررسی‌نشده» ثبت می‌شوند و منبع به مقاله وصل می‌شود.
@@ -392,13 +391,32 @@ async function verifyArticleClaims(env, article, claims, sources, model) {
   return { verified: allVerified, evidence: savedEvidence, reason: allVerified ? "همه ادعاها با شواهد عینی از میزبان‌های مستقل تطبیق داده شدند." : "یک یا چند ادعا شواهد کافی از دو منبع مستقل نداشت؛ مطلب در صف باقی ماند." };
 }
 
-async function retryPendingVerifications(env, model) {
+async function notifyTelegramDraftReady(env, article, reviewStatus) {
+  if (!env.TELEGRAM_BOT_TOKEN || !article?.id) return;
+  const selection = await env.DB.prepare("SELECT chat_id FROM telegram_item_responses WHERE radar_item_id=? AND action='take' ORDER BY created_at DESC LIMIT 1").bind(article.item_id).first();
+  if (!selection?.chat_id) return;
+  const stage = reviewStatus === "manager_review"
+    ? "راستی‌آزمایی خودکار انجام شد؛ خبر حساس در انتظار تصمیم مدیر یا سردبیر است."
+    : "خبر تنظیم و راستی‌آزمایی شد و برای تأیید نهایی یا اصلاح دبیر دپارتمان آماده است.";
+  const message = stage + "\n" + line(article.title, 220) + "\\nپرونده خبر: https://faslesevom.ir/panel/articles/" + encodeURIComponent(article.id);
+  const response = await fetch("https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN + "/sendMessage", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ chat_id: selection.chat_id, text: message, disable_web_page_preview: true }),
+    signal: AbortSignal.timeout(10000)
+  });
+  const result = await response.json();
+  if (!response.ok || !result.ok) throw new Error(line(result.description || ("Telegram " + response.status), 180));
+}
+
+async function retryPendingVerifications(env, model, preferredRadarItemId = null, suppressNotificationRadarItemId = null) {
   const rows = await env.DB.prepare(
-    "SELECT a.id,a.title,a.lead,a.body,q.id AS queue_id,i.id AS item_id,i.title AS item_title,i.summary AS item_summary,i.item_url,i.published_at,s.id AS source_id,s.title AS source_title " +
+    "SELECT a.id,a.title,a.lead,a.body,q.id AS queue_id,q.status AS review_status,i.id AS item_id,i.title AS item_title,i.summary AS item_summary,i.item_url,i.published_at,s.id AS source_id,s.title AS source_title " +
     "FROM articles a JOIN editorial_review_queue q ON q.article_id=a.id JOIN radar_items i ON i.id=q.radar_item_id JOIN radar_sources s ON s.id=i.source_id " +
-    "WHERE a.status='draft' AND q.classification IN ('standard','manager_review') AND q.status IN ('awaiting_fact_check','manager_review') " +
-    "ORDER BY q.updated_at ASC LIMIT 5"
-  ).all();
+    "WHERE a.status IN ('draft','editing') AND q.classification IN ('standard','manager_review') AND q.status IN ('awaiting_fact_check','manager_review') " +
+    "AND EXISTS (SELECT 1 FROM article_claims pending_claim WHERE pending_claim.article_id=a.id AND pending_claim.status='unverified') " +
+    "ORDER BY CASE WHEN i.id=? THEN 0 ELSE 1 END,q.updated_at ASC LIMIT 5"
+  ).bind(preferredRadarItemId || "").all();
   let checked = 0, verified = 0, held = 0, errors = 0;
   for (const row of rows.results || []) {
     checked++;
@@ -412,7 +430,17 @@ async function retryPendingVerifications(env, model) {
       const result = await verifyArticleClaims(env, row, claims, sources, model);
       await env.DB.prepare("UPDATE editorial_review_queue SET reason=?,updated_at=? WHERE id=?")
         .bind(result.reason, stamp(), row.queue_id).run();
-      if (result.verified) verified++; else held++;
+      if (result.verified) {
+        // پس از تکمیل راستی‌آزمایی، خبر برای بازبینی و تأیید نهایی دبیر آماده است.
+        const cleanBody = row.body.startsWith(BANNER) ? row.body.slice(BANNER.length).replace(/^\s+/, "") : row.body;
+        await env.DB.prepare("UPDATE articles SET body=?,status='editing',updated_at=? WHERE id=? AND status IN ('draft','editing')")
+          .bind(cleanBody, stamp(), row.id).run();
+        if (row.item_id !== suppressNotificationRadarItemId) {
+          try { await notifyTelegramDraftReady(env, { id: row.id, title: row.title, item_id: row.item_id }, row.review_status); }
+          catch (notifyError) { console.error("Telegram final-review notification failed", row.id, line(notifyError.message, 180)); }
+        }
+        verified++;
+      } else held++;
     } catch (error) {
       errors++;
       console.error("Automatic claim verification failed", row.id, line(error.message, 220));
@@ -424,78 +452,14 @@ async function retryPendingVerifications(env, model) {
 export async function runAutoPublication(env) { return autoPublishVerifiedArticles(env); }
 
 async function autoPublishVerifiedArticles(env) {
-  const candidates = await env.DB.prepare(
-    "SELECT a.id,a.status AS article_status,a.desk_id,a.title,a.slug,a.lead,a.body,a.image_url,a.image_credit,a.image_license,a.image_source_url,q.id AS queue_id,q.decision_by AS manager_approved_by,d.title AS desk_title " +
-    "FROM articles a JOIN editorial_review_queue q ON q.article_id=a.id JOIN desks d ON d.id=a.desk_id AND d.is_active=1 AND d.code IN ('rights','society','education-public','economy','multimedia','world') " +
-    "WHERE a.status IN ('draft','fact_check','editing','seo_review','approved') " +
-    "AND q.classification IN ('standard','manager_review') AND q.status='awaiting_fact_check' " +
-    "ORDER BY a.updated_at ASC LIMIT 20"
-  ).all();
-  let published = 0, held = 0, errors = 0;
-  for (const article of candidates.results || []) {
-    try {
-      const risk = classifyEditorialRisk({ title: article.title, lead: article.lead, body: article.body, deskTitle: article.desk_title });
-      // خبر عادی هرگز صرفاً با عبور از کنترل‌های ماشینی منتشر نمی‌شود؛
-      // انتشار آن نیازمند دستور دبیر دپارتمان در پنل است.
-      if (risk.classification === "standard") { held++; continue; }
-      // خبر حساس فقط با تصمیم ثبت‌شده مدیر/سردبیر و پس از عبور از تمام کنترل‌های
-      // منبع، ادعا، تصویر و کیفیت قابل انتشار است.
-      if (risk.classification === "manager_review" && !article.manager_approved_by) { held++; continue; }
-      if (risk.classification !== "standard" && risk.classification !== "manager_review") { held++; continue; }
-      const sources = await env.DB.prepare(
-        "SELECT s.source_type,s.url,s.reliability_note FROM article_sources x JOIN sources s ON s.id=x.source_id WHERE x.article_id=?"
-      ).bind(article.id).all();
-      const sourceRows = sources.results || [];
-      const hosts = new Set();
-      const officialRequired = needsOfficialEvidence(article);
-      let sourceQuality = sourceRows.length >= 2 && (!officialRequired || sourceRows.some(x => x.source_type === "official"));
-      for (const source of sourceRows) {
-        try { hosts.add(new URL(source.url).hostname.toLowerCase().replace(/^www\./, "")); } catch { sourceQuality = false; }
-        const reliability = line(source.reliability_note, 300);
-        if (!["official","media"].includes(source.source_type) || !reliability || /بررسی نشده|تأیید نشده|نامشخص|نامعتبر/.test(reliability)) sourceQuality = false;
-      }
-      if (hosts.size < 2) sourceQuality = false;
-      const claims = await env.DB.prepare("SELECT id,status FROM article_claims WHERE article_id=?").bind(article.id).all();
-      const claimRows = claims.results || [];
-      let evidenceQuality = claimRows.length > 0;
-      for (const claim of claimRows) {
-        const evidence = await env.DB.prepare("SELECT evidence_url,relation FROM claim_evidence WHERE claim_id=?").bind(claim.id).all();
-        const evidenceHosts = new Set((evidence.results || []).filter(x => x.relation === "supports").map(x => evidenceHost(x.evidence_url)).filter(Boolean));
-        if (evidenceHosts.size < 2) evidenceQuality = false;
-      }
-      if (!sourceQuality || !evidenceQuality || !claimRows.length || claimRows.some(x => x.status !== "verified")) { held++; continue; }
-      if (!article.title || article.title.length < 10 || !article.lead || article.lead.length < 40 || !article.body || countEditorialWords(article.body) < 250) { held++; continue; }
-      if (/آنچه هنوز تأیید نشده|پیشنهاد پیگیری برای خبرنگار|نیازمند راستی.?آزمایی/i.test(article.body)) { held++; continue; }
-      if (!article.image_url || !article.image_credit || !article.image_license || !article.image_source_url || !/cc|creative commons|public domain|مالکیت عمومی|مجوز کتبی|مجاز/i.test(article.image_license)) { held++; continue; }
-      const cleanBody = article.body.startsWith(BANNER) ? article.body.slice(BANNER.length).replace(/^\s+/, "") : article.body;
-      const now = stamp();
-      const update = await env.DB.prepare(
-        "UPDATE articles SET body=?,status='published',published_at=?,updated_at=? WHERE id=? AND status!='published'"
-      ).bind(cleanBody, now, now, article.id).run();
-      if (!update.meta?.changes) { held++; continue; }
-      await env.DB.batch([
-        env.DB.prepare("UPDATE editorial_review_queue SET status='published',reason=?,updated_at=? WHERE id=?")
-          .bind(risk.classification === "manager_review" ? "انتشار خودکار با تأیید مدیر پس از احراز دو منبع مستقل، وجود منبع رسمی، تکمیل راستی‌آزمایی همه ادعاها و عبور از کنترل‌های محتوایی." : "انتشار خودکار بدون تأیید انسانی (مورد استاندارد) پس از احراز دو منبع مستقل، وجود منبع رسمی، تکمیل راستی‌آزمایی همه ادعاها و عبور از کنترل‌های محتوایی.", now, article.queue_id),
-        env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,NULL,'auto_published','article',?,?)")
-          .bind(uid(), article.id, JSON.stringify({ sources: hosts.size, claims: claimRows.length, policy: "manager_review", mode: "manager-approved", humanApproval: Boolean(article.manager_approved_by) }))
-      ]);
-      const full = await env.DB.prepare("SELECT a.id,a.desk_id,a.title,a.slug,a.lead,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id WHERE a.id=?").bind(article.id).first();
-      if (full) {
-        try { await sendPublishedArticleToTelegram(env, full); }
-        catch (notifyError) { console.error("Auto-publish Telegram notification failed", article.id, line(notifyError.message, 200)); }
-      }
-      published++;
-    } catch (error) {
-      errors++;
-      console.error("Auto-publish gate failed", article.id, line(error.message, 220));
-    }
-  }
-  return { published, held, errors };
+  // انتشار نهایی همیشه اقدام انسانی است؛ این تابع فقط برای سازگاری مسیرهای
+  // قدیمی حفظ شده و هیچ‌گاه خبر را منتشر یا وضعیت انتشار را تغییر نمی‌دهد.
+  return { published: 0, held: 0, errors: 0, disabled: true, reason: "انتشار نهایی فقط پس از تأیید انسانی و دستور انتشار انجام می‌شود." };
 }
 
 export async function runDrafts(env, options = {}) {
   // فراخوانی دستی از پنل (تأیید سوژه) فقط پیش‌نویس همان سوژه را می‌سازد و
-  // بازبینی دوباره پیش‌نویس‌های قبلی و انتشار خودکار را به کرون ساعتی می‌سپارد،
+  // بازبینی دوباره ادعاهای پیش‌نویس‌های قبلی را به چرخه زمان‌بندی‌شده می‌سپارد؛ انتشار خودکار انجام نمی‌شود،
   // تا پاسخ دستی سریع برگردد و در صف انتظار شبکه/هوش مصنوعی گیر نکند.
   const skipBackground = options.skipBackground === true;
   const noBackground = skipBackground ? { checked: 0, verified: 0, held: 0, errors: 0, skipped: true } : null;
@@ -513,7 +477,7 @@ export async function runDrafts(env, options = {}) {
   const room = dailyLimit - Number(today ? today.n : 0);
   if (room <= 0) {
     if (skipBackground) return { enabled: true, created: 0, daily_limit_reached: true, verification: noBackground, autoPublish: noAutoPublish };
-    const verification = await retryPendingVerifications(env, model);
+    const verification = await retryPendingVerifications(env, model, line(options.radarItemId, 100) || null, options.suppressTelegramNotificationForRadarItemId || null);
     return { enabled: true, created: 0, daily_limit_reached: true, verification, autoPublish: await autoPublishVerifiedArticles(env) };
   }
 
@@ -526,9 +490,9 @@ export async function runDrafts(env, options = {}) {
     "FROM articles a JOIN radar_items i ON i.story_idea_id=a.story_idea_id WHERE a.status='published' AND a.published_at>=?"
   ).bind(tehranDayStart).first();
   const rows = await env.DB.prepare(
-    "SELECT i.id AS item_id,i.title,i.summary,i.item_url,i.published_at,i.story_idea_id,i.ai_geography,i.ai_score,s.title AS source_title,s.id AS source_id,si.desk_id,d.title AS desk_title,q.status AS review_status " +
+    "SELECT i.id AS item_id,i.title,i.summary,i.item_url,i.published_at,i.story_idea_id,i.ai_geography,i.ai_score,s.title AS source_title,s.id AS source_id,si.desk_id,d.title AS desk_title,q.status AS review_status,q.classification AS review_classification,q.decision_by AS manager_decision_by,q.reason AS review_reason " +
     "FROM radar_items i JOIN radar_sources s ON s.id=i.source_id JOIN story_ideas si ON si.id=i.story_idea_id LEFT JOIN desks d ON d.id=si.desk_id AND d.is_active=1 LEFT JOIN editorial_review_queue q ON q.radar_item_id=i.id " +
-    "WHERE i.status='promoted' AND s.is_active=1 AND d.id IS NOT NULL AND i.story_idea_id IS NOT NULL AND (? IS NULL OR i.id=?) AND NOT EXISTS (SELECT 1 FROM articles a WHERE a.story_idea_id=i.story_idea_id) " +
+    "WHERE i.status='promoted' AND s.is_active=1 AND d.id IS NOT NULL AND i.story_idea_id IS NOT NULL AND (q.status IS NULL OR (q.status<>'rejected' AND q.classification<>'blocked')) AND (? IS NULL OR i.id=?) AND NOT EXISTS (SELECT 1 FROM articles a WHERE a.story_idea_id=i.story_idea_id) " +
     "ORDER BY CASE WHEN i.id=? THEN 0 ELSE 1 END,i.ai_score DESC,i.discovered_at DESC LIMIT 12"
   ).bind(targetRadarItemId, targetRadarItemId, targetRadarItemId).all();
 
@@ -563,11 +527,19 @@ export async function runDrafts(env, options = {}) {
     }
     const fails = await env.DB.prepare("SELECT COUNT(*) n FROM audit_logs WHERE action='ai_draft_failed' AND entity_id=?").bind(item.story_idea_id).first();
     if (fails && Number(fails.n) >= MAX_FAILURES) { skipped++; continue; }
+    const lockKey = "draft:" + item.item_id, lockOwner = uid(), lockStarted = stamp();
+    const lockExpiry = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+    const lock = await env.DB.prepare("INSERT INTO radar_execution_locks (lock_key,owner_token,acquired_at,expires_at) VALUES (?,?,?,?) ON CONFLICT(lock_key) DO UPDATE SET owner_token=excluded.owner_token,acquired_at=excluded.acquired_at,expires_at=excluded.expires_at WHERE radar_execution_locks.expires_at<=excluded.acquired_at")
+      .bind(lockKey, lockOwner, lockStarted, lockExpiry).run();
+    if (Number(lock.meta?.changes || 0) === 0) { skipped++; continue; }
     try {
       let corroboratingSources = [];
       try { corroboratingSources = await findCorroboratingSources(env, item, model); }
       catch (sourceError) { console.error("مصادر مکمل فعلاً بازیابی نشدند؛ پیش‌نویس با منبع اصلی ساخته می‌شود:", item.item_id, line(sourceError.message, 180)); }
       const draft = await generate(env, item, model, corroboratingSources);
+      // طبقه‌بندی نهایی بر اساس متن کامل تولیدشده انجام می‌شود، نه فقط تیتر خام رادار؛
+      // بنابراین حساسیت پنهان در لید یا بدنه هم وارد صف تصمیم مدیر می‌شود.
+      const finalRisk = classifyEditorialRisk({ title: draft.title, lead: draft.lead, body: draft.body, deskTitle: item.desk_title });
       const articleId = await persist(env, item, draft, model);
       try {
         const article = await env.DB.prepare("SELECT id,title,slug,lead,body,status,seo_title,meta_description,image_url,image_alt,image_credit,image_license,image_source_url FROM articles WHERE id=?").bind(articleId).first();
@@ -577,9 +549,12 @@ export async function runDrafts(env, options = {}) {
         imagesMissing++;
         console.error("تصویر خودکار پیش‌نویس پیدا یا ذخیره نشد:", articleId, line(imageError.message, 180));
       }
-      const queueStatus = risk.classification === "manager_review" ? "manager_review" : "awaiting_fact_check";
-      await env.DB.prepare("INSERT INTO editorial_review_queue (id,radar_item_id,article_id,classification,status,reason) VALUES (?,?,?,?,?,?) ON CONFLICT(radar_item_id) DO UPDATE SET article_id=excluded.article_id,classification=excluded.classification,status=excluded.status,decision_by=CASE WHEN excluded.classification='manager_review' THEN NULL ELSE editorial_review_queue.decision_by END,decision_at=CASE WHEN excluded.classification='manager_review' THEN NULL ELSE editorial_review_queue.decision_at END,decision_note=CASE WHEN excluded.classification='manager_review' THEN NULL ELSE editorial_review_queue.decision_note END,reason=excluded.reason,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')")
-        .bind(uid(), item.item_id, articleId, risk.classification, queueStatus, "پیش‌نویس خودکار ساخته شد؛ ادعاها باید راستی‌آزمایی شوند و خبر حساس پس از آماده‌شدن متن به تأیید مدیر یا سردبیر نیاز دارد.").run();
+      const finalClassification = item.review_status === "manager_review" || item.review_classification === "manager_review" ? "manager_review" : finalRisk.classification;
+      const priorManagerApproved = item.review_classification === "manager_review" && Boolean(item.manager_decision_by);
+      const queueStatus = finalClassification === "manager_review" && !priorManagerApproved ? "manager_review" : "awaiting_fact_check";
+      const queueReason = finalClassification === "manager_review" ? (item.review_reason || finalRisk.reason) : "پیش‌نویس خودکار ساخته شد؛ ادعاها باید راستی‌آزمایی شوند و پس از تکمیل، تأیید نهایی دبیر دپارتمان لازم است.";
+      await env.DB.prepare("INSERT INTO editorial_review_queue (id,radar_item_id,article_id,classification,status,reason) VALUES (?,?,?,?,?,?) ON CONFLICT(radar_item_id) DO UPDATE SET article_id=excluded.article_id,classification=excluded.classification,status=excluded.status,decision_by=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.decision_by END,decision_at=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.decision_at END,decision_note=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.decision_note END,reason=excluded.reason,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')")
+        .bind(uid(), item.item_id, articleId, finalClassification, queueStatus, queueReason).run();
       created++;
     } catch (e) {
       failed++;
@@ -589,9 +564,12 @@ export async function runDrafts(env, options = {}) {
         await env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,NULL,'ai_draft_failed','story_idea',?,?)")
           .bind(uid(), item.story_idea_id, JSON.stringify({ error: message })).run();
       } catch {}
+    } finally {
+      try { await env.DB.prepare("DELETE FROM radar_execution_locks WHERE lock_key=? AND owner_token=?").bind(lockKey, lockOwner).run(); }
+      catch (lockError) { console.error("Draft execution lock release failed", item.item_id, line(lockError.message, 160)); }
     }
   }
-  const verification = skipBackground ? noBackground : await retryPendingVerifications(env, model);
+  const verification = skipBackground ? noBackground : await retryPendingVerifications(env, model, radarItemId, options.suppressTelegramNotificationForRadarItemId || null);
   const autoPublish = skipBackground ? noAutoPublish : await autoPublishVerifiedArticles(env);
   return { enabled: true, eligible: (rows.results || []).length, created, failed, skipped, imagesAttached, imagesMissing, verification, autoPublish, model };
 }

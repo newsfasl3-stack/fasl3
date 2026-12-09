@@ -164,7 +164,7 @@ export default {
       const response = new Response(JSON.stringify({ ok: ready, storage: ready ? "d1" : "unavailable", ...(ready ? { images: stats } : {}) }), {status:ready ? 200 : 503, headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"}});
       return request.method === "HEAD" ? new Response(null, response) : response;
     }
-    if (pathname === "/api/telegram/webhook" && request.method === "POST") return telegramWebhook(request, env);
+    if (pathname === "/api/telegram/webhook" && request.method === "POST") return telegramWebhook(request, env, ctx);
     if (pathname.startsWith("/api/radar/")) return radarFetch(request, env);
     if (pathname === "/api/drafts/run") return draftsFetch(request, env);
     if (pathname === "/robots.txt" && (request.method === "GET" || request.method === "HEAD")) {
