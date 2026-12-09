@@ -41,7 +41,7 @@ test("radar panel shows all active subjects regardless of age or score", () => {
 
 test("radar automatically registers IBA and reputable international sources", () => {
   const radar = readFileSync(new URL("../src/radar.js", import.meta.url), "utf8");
-  for (const id of ["radar-seed-ibanet","radar-seed-echr-press","radar-seed-un-geneva","radar-seed-bbc-world","radar-seed-dw","radar-seed-france24","radar-seed-guardian","radar-seed-aljazeera"]) {
+  for (const id of ["radar-seed-ibanet","radar-seed-echr-press","radar-seed-un-geneva","radar-seed-bbc-world","radar-seed-dw","radar-seed-france24","radar-seed-guardian","radar-seed-aljazeera","radar-seed-reuters","radar-seed-ap","radar-seed-afp"]) {
     assert.match(radar, new RegExp(id));
   }
 });
