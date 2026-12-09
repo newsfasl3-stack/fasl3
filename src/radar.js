@@ -205,7 +205,10 @@ const RECOMMENDED_RADAR_SOURCES = [
  {id:"radar-seed-dw",title:"دویچه‌وله؛ اخبار بین‌المللی",feed_url:"https://rss.dw.com/xml/rss-en-all",desk_id:"desk-world"},
  {id:"radar-seed-france24",title:"فرانس ۲۴؛ اخبار جهان",feed_url:"https://www.france24.com/en/rss",desk_id:"desk-world"},
  {id:"radar-seed-guardian",title:"گاردین؛ اخبار جهان",feed_url:"https://www.theguardian.com/world/rss",desk_id:"desk-world"},
- {id:"radar-seed-aljazeera",title:"الجزیره انگلیسی",feed_url:"https://www.aljazeera.com/xml/rss/all.xml",desk_id:"desk-world"}
+ {id:"radar-seed-aljazeera",title:"الجزیره انگلیسی",feed_url:"https://www.aljazeera.com/xml/rss/all.xml",desk_id:"desk-world"},
+ {id:"radar-seed-reuters",title:"خبرگزاری رویترز",feed_url:"https://news.google.com/rss/search?q=site%3Areuters.com&hl=en-US&gl=US&ceid=US:en",desk_id:"desk-world"},
+ {id:"radar-seed-ap",title:"خبرگزاری آسوشیتدپرس",feed_url:"https://news.google.com/rss/search?q=site%3Aapnews.com&hl=en-US&gl=US&ceid=US:en",desk_id:"desk-world"},
+ {id:"radar-seed-afp",title:"خبرگزاری فرانسه (AFP)",feed_url:"https://news.google.com/rss/search?q=site%3Aafp.com&hl=en-US&gl=US&ceid=US:en",desk_id:"desk-world"}
 ];
 async function ensureRecommendedRadarSources(env){
  const statements=RECOMMENDED_RADAR_SOURCES.map(source=>env.DB.prepare(
