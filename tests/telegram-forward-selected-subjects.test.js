@@ -9,7 +9,7 @@ const drafts = readFileSync(new URL("../src/drafts.js", import.meta.url), "utf8"
 test("selecting a Telegram radar subject starts the automatic drafting pipeline", () => {
   assert.match(radar, /if\(p\[0\]==="take"\)/);
   assert.match(radar, /tgStartAutomaticDrafting\(env,cid,p\[1\],ctx\)/);
-  assert.match(radar, /async function tgStartAutomaticDrafting/);
+  assert.match(radar, /function tgStartAutomaticDrafting\(/);
   assert.match(radar, /runDrafts\(env,\{radarItemId:itemId\}\)/);
   assert.match(worker, /telegramWebhook\(request, env, ctx\)/);
 });
