@@ -505,7 +505,7 @@ async function api(req, env) {
   const sm = path.match(/^\/api\/story-ideas\/([^/]+)$/);
   if (sm && method === "GET") {
     const storyId=decodeURIComponent(sm[1]);
-    const story=await env.DB.prepare("SELECT s.id,s.title,s.summary,s.desk_id,d.title desk_title,s.status,s.priority,s.source_url,s.created_by,s.assigned_editor_id,s.created_at,s.updated_at FROM story_ideas s LEFT JOIN desks d ON d.id=s.desk_id AND d.is_active=1 WHERE s.id=?").bind(storyId).first();
+    const story=await env.DB.prepare("SELECT s.id,s.title,s.summary,s.desk_id,d.title desk_title,s.status,s.priority,s.source_url,s.created_by,s.assigned_editor_id,s.created_at,s.updated_at,(SELECT a.id FROM articles a WHERE a.story_idea_id=s.id ORDER BY a.updated_at DESC LIMIT 1) article_id,(SELECT a.title FROM articles a WHERE a.story_idea_id=s.id ORDER BY a.updated_at DESC LIMIT 1) article_title,(SELECT a.status FROM articles a WHERE a.story_idea_id=s.id ORDER BY a.updated_at DESC LIMIT 1) article_status FROM story_ideas s LEFT JOIN desks d ON d.id=s.desk_id AND d.is_active=1 WHERE s.id=?").bind(storyId).first();
     if(!story)return json({error:"سوژه پیدا نشد."},404);
     const ids=actor.departmentDeskIds||[],global=hasRole(actor,["admin","media_manager","chief_editor","desk_editor"]);
     if(!global&&!ids.includes(story.desk_id)&&story.created_by!==actor.id)return json({error:"اجازه مشاهده این سوژه را ندارید."},403);
@@ -570,11 +570,14 @@ async function api(req, env) {
     return json({ assignments: rows.results || [] });
   }
   if (path === "/api/assignments" && method === "POST") {
-    if (!hasRole(actor, ["admin","media_manager","chief_editor","desk_editor"])) return json({ error: "فقط مدیران تحریریه می‌توانند مأموریت ثبت کنند." }, 403);
     const b = await bodyOf(req), assignedTo = text(b.assigned_to, 80), brief = text(b.brief, 4000), storyId = text(b.story_idea_id, 80), deskId = text(b.desk_id, 80), dueAt = text(b.due_at, 40);
+    const globalAssigner=hasRole(actor, ["admin","media_manager","chief_editor","desk_editor"]), departmentIds=actor.departmentDeskIds||[];
+    if (!globalAssigner && (!deskId || !departmentIds.includes(deskId))) return json({ error: "ارجاع مأموریت فقط در دپارتمان منصوب‌شده شما مجاز است." }, 403);
     if (!assignedTo || !brief) return json({ error: "انتخاب خبرنگار و شرح مأموریت الزامی است." }, 400);
     if (!(await env.DB.prepare("SELECT id FROM users WHERE id=? AND status='active'").bind(assignedTo).first())) return json({ error: "کاربر فعال پیدا نشد." }, 400);
-    if (storyId && !(await env.DB.prepare("SELECT id FROM story_ideas WHERE id=?").bind(storyId).first())) return json({ error: "سوژه پیدا نشد." }, 400);
+    const story = storyId ? await env.DB.prepare("SELECT id,desk_id FROM story_ideas WHERE id=?").bind(storyId).first() : null;
+    if (storyId && !story) return json({ error: "سوژه پیدا نشد." }, 400);
+    if (!globalAssigner && story && story.desk_id !== deskId) return json({ error: "سوژه خارج از دپارتمان منصوب‌شده شماست." }, 403);
     if (deskId && !(await env.DB.prepare("SELECT id FROM desks WHERE id=? AND is_active=1 AND code IN ('rights','society','education-public','economy','multimedia','world')").bind(deskId).first())) return json({ error: "فقط یکی از شش دپارتمان خبری فصل سوم قابل انتخاب است." }, 400);
     const id = uid();
     await env.DB.prepare("INSERT INTO assignments (id,story_idea_id,desk_id,assigned_to,assigned_by,brief,due_at) VALUES (?,?,?,?,?,?,?)").bind(id,storyId || null,deskId || null,assignedTo,actor.id,brief,dueAt || null).run();
@@ -645,8 +648,15 @@ async function api(req, env) {
     if (!title || !slug) return json({error:"عنوان و نشانی یکتای مطلب الزامی است."},400);
     if (departmentEditor && (!deskId || !departmentDeskIds.includes(deskId))) return json({error:"هر دپارتمان فقط می‌تواند مطلب را در میز خبری اختصاصی خود ثبت کند."},403);
     if (deskId && !(await env.DB.prepare("SELECT id FROM desks WHERE id=? AND is_active=1 AND code IN ('rights','society','education-public','economy','multimedia','world')").bind(deskId).first())) return json({error:"فقط یکی از شش دپارتمان خبری فصل سوم قابل انتخاب است."},400);
+    const storyIdeaId=text(b.story_idea_id,80);
+    if(storyIdeaId){
+      const story=await env.DB.prepare("SELECT id,desk_id FROM story_ideas WHERE id=?").bind(storyIdeaId).first();
+      if(!story)return json({error:"سوژه پیوندخورده پیدا نشد."},404);
+      if(story.desk_id&&story.desk_id!==deskId)return json({error:"دپارتمان خبر باید با دپارتمان سوژه یکسان باشد."},409);
+      if(!globalArticleEditor&&departmentEditor&&!(departmentDeskIds||[]).includes(story.desk_id))return json({error:"سوژه خارج از دپارتمان منصوب‌شده شماست."},403);
+    }
     const id=uid();
-    await env.DB.prepare("INSERT INTO articles (id,desk_id,author_id,title,slug,lead,body,seo_title,meta_description,status) VALUES (?,?,?,?,?,?,?,?,?,'fact_check')").bind(id,deskId || null,actor.id,title,slug,lead || null,body,seoTitle || null,metaDescription || null).run();
+    await env.DB.prepare("INSERT INTO articles (id,desk_id,story_idea_id,author_id,title,slug,lead,body,seo_title,meta_description,status) VALUES (?,?,?,?,?,?,?,?,?,?,'fact_check')").bind(id,deskId || null,storyIdeaId || null,actor.id,title,slug,lead || null,body,seoTitle || null,metaDescription || null).run();
     await env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,1,?,?,?)").bind(uid(),id,JSON.stringify({title,slug,lead,body,seo_title:seoTitle || null,meta_description:metaDescription || null,status:"fact_check"}),actor.id,"نسخه نخست").run();
     await audit(env.DB,actor.id,"article_created","article",id,{slug});
     const riskDesk=deskId?await env.DB.prepare("SELECT title FROM desks WHERE id=?").bind(deskId).first():null;
@@ -862,6 +872,9 @@ async function api(req, env) {
     await env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,?,?,?,?)").bind(uid(),id,Number((await env.DB.prepare("SELECT COALESCE(MAX(version_number),0)+1 n FROM article_versions WHERE article_id=?").bind(id).first()).n),JSON.stringify({title:old.title,slug:old.slug,lead:old.lead,body:old.body,status:old.status,seo_title:old.seo_title,meta_description:old.meta_description,image_url:old.image_url,image_alt:old.image_alt,image_credit:old.image_credit,image_license:old.image_license,image_source_url:old.image_source_url}),actor.id,text(b.change_note,300) || "ثبت نسخه پیش از ویرایش").run();
     await env.DB.prepare("UPDATE articles SET title=?,slug=?,lead=?,body=?,desk_id=?,seo_title=?,meta_description=?,image_url=?,image_alt=?,image_credit=?,image_license=?,image_source_url=?,status=?,published_at=?,editor_id=?,updated_at=? WHERE id=?").bind(title,slug,lead || null,body,deskId,seoTitle || null,meta || null,imageUrl,imageAlt||null,imageCredit||null,imageLicense||null,imageSource,status,publishedAt,editor?actor.id:old.editor_id,stamp(),id).run();
     await audit(env.DB,actor.id,"article_updated","article",id,{status});
+    if(status==="published"&&old.story_idea_id){
+      await env.DB.prepare("UPDATE story_ideas SET status='published',updated_at=? WHERE id=?").bind(stamp(),old.story_idea_id).run();
+    }
     let telegram = null;
     if (status === "published") {
       const publishedArticle = await env.DB.prepare("SELECT a.id,a.desk_id,a.title,a.slug,a.lead,d.title desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 WHERE a.id=?").bind(id).first();
