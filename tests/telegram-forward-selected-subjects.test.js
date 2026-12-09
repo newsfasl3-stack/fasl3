@@ -17,7 +17,7 @@ test("forwarding resolves the AI-assigned active editorial department", () => {
 });
 
 test("forwarding is idempotent and only accepts selected radar subjects", () => {
-  assert.match(radar, /status==='reviewing' AND story_idea_id IS NULL/);
+  assert.match(radar, /status='reviewing' AND story_idea_id IS NULL/);
   assert.match(radar, /INSERT INTO story_ideas[\s\S]*WHERE EXISTS \(SELECT 1 FROM radar_items WHERE id=\? AND story_idea_id=\?\)/);
   assert.match(radar, /status==="promoted"&&item\.story_idea_id/);
 });
