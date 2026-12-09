@@ -924,6 +924,31 @@ function telegramView(box){
    if(!(d.channels||[]).length)list.appendChild(h("p",{class:"mut"},["هنوز مقصد تلگرامی ثبت نشده است."]));
   }).catch(fail)
  }
+ var backfillStats=h("div",{class:"meta"},["در حال دریافت وضعیت ارسال خبرهای قبلی…"]);
+ var backfillBtn=h("button",{class:"btn",type:"button"},["ارسال خبرهای منتشرشده قبلی به تلگرام"]);
+ function showBackfill(s){
+  backfillStats.textContent="خبرهای منتشرشده: "+fa(s.published_total||0)+" | دارای مقصد فعال: "+fa(s.eligible_total||0)+" | باقی‌مانده برای ارسال: "+fa(s.pending_total||0)+" | ارسال ناموفق: "+fa(s.failed_deliveries||0)+" | بدون مقصد فعال: "+fa(s.no_destination||0);
+  backfillBtn.disabled=Number(s.pending_total||0)===0;
+  backfillBtn.textContent=backfillBtn.disabled?"همه خبرهای دارای مقصد ارسال شده‌اند":"ارسال خبرهای باقی‌مانده به تلگرام";
+ }
+ function loadBackfill(){api("/api/telegram/published-backfill").then(function(r){showBackfill(r.stats||{})}).catch(function(e){backfillStats.textContent="وضعیت ارسال خبرهای قبلی دریافت نشد: "+(e.message||"خطای نامشخص")})}
+ backfillBtn.addEventListener("click",async function(){
+  if(!confirm("ارسال خبرهای منتشرشده قبلی به کانال رسمی تلگرام آغاز شود؟ خبرهایی که قبلاً با موفقیت ارسال شده‌اند دوباره فرستاده نمی‌شوند."))return;
+  backfillBtn.disabled=true;var totalSent=0,totalErrors=0;
+  try{
+   while(true){
+    backfillBtn.textContent="در حال ارسال خبرهای قبلی…";
+    var result=await api("/api/telegram/published-backfill","POST",{});
+    totalSent+=Number(result.sent||0);totalErrors+=Number(result.errors||0);
+    showBackfill(result.stats||{});
+    if(!Number(result.stats&&result.stats.pending_total||0)||!Number(result.processed||0))break;
+   }
+   toast("ارسال خبرهای قبلی پایان یافت؛ ارسال موفق: "+fa(totalSent)+"، ناموفق: "+fa(totalErrors));
+  }catch(e){fail(e);loadBackfill()}
+  finally{backfillBtn.disabled=false;loadBackfill()}
+ });
+ box.appendChild(h("div",{class:"card"},[h("strong",{},["انتقال آرشیو خبرهای سایت به تلگرام"]),h("p",{class:"mut"},["همه خبرهای منتشرشده‌ای که مقصد رسمی فعال دارند، به‌ترتیب از قدیمی به جدید ارسال می‌شوند. ارسال تکراری خبرهای موفق انجام نمی‌شود؛ خبرهای دارای تصویر همراه تصویر و پیوند سایت فرستاده می‌شوند. این عملیات فقط خبرهای منتشرشده را منتقل می‌کند و وضعیت انتشار سایت را تغییر نمی‌دهد."]),backfillStats,backfillBtn]));
+ loadBackfill();
  box.appendChild(h("div",{class:"card"},[h("strong",{},["عیب‌یابی اتصال ربات"]),h("p",{class:"mut"},["این گزارش نشان می‌دهد تلگرام پیام‌ها را به وب‌هوک تحویل می‌دهد یا خیر؛ بدون نمایش توکن محرمانه."]),diagBtn,diagnostics]));
  box.appendChild(h("div",{class:"card"},[h("strong",{},["راه‌اندازی ربات و منوی تلگرام"]),h("p",{class:"mut"},["ابتدا منوی فارسی و وب‌هوک امن ربات را فعال کنید. سپس در هر گروه خبری دستور /start را بفرستید تا گروه در فهرست شناسایی شود."]),setup]));
  box.appendChild(h("div",{class:"card"},[h("strong",{},["شناسایی خودکار گروه‌ها و کانال‌ها"]),h("p",{class:"mut"},["پس از راه‌اندازی ربات و فرستادن /start در گروه‌ها، گروه‌ها را شناسایی کنید؛ سپس بخش خبری را انتخاب و اتصال را ثبت کنید. هر بخش می‌تواند چند گروه داشته باشد."]),discover,field("گروه‌های شناسایی‌شده",found),h("div",{class:"row"},[desk,useFound])]));
