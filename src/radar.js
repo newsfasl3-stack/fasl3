@@ -441,7 +441,8 @@ function tgStartAutomaticDrafting(env,chatId,itemId,ctx){
     const wfSteps=["انتخاب سوژه","بررسی منابع","راستی‌آزمایی","بررسی تصویر","تدوین خبر","بازبینی نهایی","انتشار"].map((label,index)=>({key:String(index+1),label,status:index<2||index===3||index===4?"completed":index===2?(article.status==="editing"?"completed":queue?.status==="manager_review"?"waiting_manager":"in_progress"):index===5&&article.status==="editing"?"waiting_user":"pending"}));
     await env.DB.prepare("UPDATE publication_workflows SET status=?,current_step=?,progress=?,steps_json=?,article_id=?,updated_at=? WHERE radar_item_id=? AND mode='automatic' AND channel='telegram'")
      .bind(wfStatus,wfStatus==="waiting_manager"?"در انتظار تأیید مدیر یا سردبیر":wfStatus==="waiting_user"?"بازبینی نهایی کاربر":"راستی‌آزمایی ادعاها",wfProgress,JSON.stringify(wfSteps),article.id,stamp(),itemId).run();
-    await tgSend(env,chatId,"خبر در قالب فصل سوم تنظیم شد.\n"+article.title+"\nوضعیت: "+stage+"\nبرای مشاهده پرونده، اصلاح یا تأیید نهایی و سپس دستور انتشار وارد پنل شوید:\nhttps://faslesevom.ir/panel/articles/"+encodeURIComponent(article.id));
+    const bar="█".repeat(Math.round(wfProgress/10))+"░".repeat(10-Math.round(wfProgress/10)),digit=v=>String(v).replace(/[0-9]/g,d=>"۰۱۲۳۴۵۶۷۸۹"[Number(d)]),progressText="پیشرفت: "+digit(wfProgress)+"٪\n"+bar+"\n"+wfSteps.map(x=>(x.status==="completed"?"✓ ":x.status==="in_progress"?"◉ ":x.status==="waiting_manager"?"⌛ ":"○ ")+x.label).join("\n");
+    await tgSend(env,chatId,"خبر در قالب فصل سوم تنظیم شد.\n"+article.title+"\nوضعیت: "+stage+"\n\n"+progressText+"\n\nبرای مشاهده پرونده، اصلاح یا تأیید نهایی و سپس دستور انتشار وارد پنل شوید:\nhttps://faslesevom.ir/panel/articles/"+encodeURIComponent(article.id));
    }else if(result?.enabled===false){
     await tgSend(env,chatId,"سوژه انتخاب شد، اما موتور تدوین خودکار در دسترس نیست؛ کلید هوش مصنوعی در تنظیمات Worker بررسی شود.");
    }else if(result?.daily_limit_reached){
