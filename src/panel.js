@@ -283,7 +283,7 @@ function ideaCreateView(box){
 }
 function ideaDetailView(box,id){
  box.appendChild(h("p",{class:"mut"},["در حال دریافت پرونده سوژه…"]));
- api("/api/story-ideas?limit=100").then(function(d){var item=(d.story_ideas||[]).find(function(x){return String(x.id)===String(id)});box.textContent="";
+ api("/api/story-ideas/"+encodeURIComponent(id)).then(function(d){var item=d.story_idea;box.textContent="";
   if(!item){box.appendChild(h("p",{class:"mut"},["سوژه پیدا نشد یا در دسترس این حساب نیست."]));return}
   var status=h("select",{},Object.keys(ST).map(function(k){return h("option",{value:k},[ST[k]])}));status.value=item.status;
   var priority=h("select",{},[1,2,3,4,5].map(function(n){return h("option",{value:String(n)},[fa(n)])}));priority.value=String(item.priority||3);
