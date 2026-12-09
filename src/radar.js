@@ -548,10 +548,14 @@ export async function telegramWebhook(request,env,ctx){
     await env.DB.prepare("INSERT INTO telegram_item_responses(id,radar_item_id,telegram_user_id,telegram_username,action,chat_id) VALUES(?,?,?,?,?,?) ON CONFLICT(radar_item_id,telegram_user_id) DO UPDATE SET action=excluded.action,chat_id=excluded.chat_id,created_at=?")
      .bind(uid(),p[1],String(q.from.id),clean(q.from.username,80)||null,p[0],cid,stamp()).run();
     if(p[0]==="take"){
-     await env.DB.prepare("UPDATE radar_items SET status='reviewing' WHERE id=? AND status='new'").bind(p[1]).run();
-     await tgForwardSelectedItem(env,cid,p[1],q.from);
-     const promoted=await env.DB.prepare("SELECT status,story_idea_id FROM radar_items WHERE id=?").bind(p[1]).first();
-     if(promoted?.status==="promoted"&&promoted.story_idea_id)tgStartAutomaticDrafting(env,cid,p[1],ctx);
+     const allowedGroup=await env.DB.prepare("SELECT id FROM org_unit_telegram_groups WHERE chat_id=? AND group_purpose='editorial' AND is_active=1 LIMIT 1").bind(cid).first();
+     if(!allowedGroup)await tgSend(env,cid,"این گروه هنوز به‌عنوان گروه تحریریه در ساختار سازمانی فصل سوم ثبت نشده است؛ انتخاب سوژه از گروه ثبت‌نشده مجاز نیست.");
+     else{
+      await env.DB.prepare("UPDATE radar_items SET status='reviewing' WHERE id=? AND status='new'").bind(p[1]).run();
+      await tgForwardSelectedItem(env,cid,p[1],q.from);
+      const promoted=await env.DB.prepare("SELECT status,story_idea_id FROM radar_items WHERE id=?").bind(p[1]).first();
+      if(promoted?.status==="promoted"&&promoted.story_idea_id)tgStartAutomaticDrafting(env,cid,p[1],ctx);
+     }
     }else await tgSend(env,cid,(q.from.first_name||"همکار")+" این سوژه را مناسب ندانست.");
    }
   }
