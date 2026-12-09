@@ -775,36 +775,6 @@ async function api(req, env) {
     return json({ok:true,summary,results});
   }
 
-  const telegramBackfillPath = "/api/telegram/published-backfill";
-  if (path === telegramBackfillPath && (method === "GET" || method === "POST")) {
-    if (!hasRole(actor, ["admin","chief_editor"])) return json({error:"فقط مدیر یا سردبیر ارشد می‌تواند ارسال گروهی خبرهای قبلی را اجرا کند."},403);
-    if (!env.TELEGRAM_BOT_TOKEN) return json({error:"توکن ربات تلگرام در تنظیمات محرمانه سرور ثبت نشده است."},409);
-    const stats = async () => env.DB.prepare(
-      "SELECT " +
-      "(SELECT COUNT(*) FROM articles WHERE status='published') AS published_total," +
-      "(SELECT COUNT(DISTINCT a.id) FROM articles a JOIN desk_telegram_channels ch ON ch.desk_id=a.desk_id AND ch.is_active=1 WHERE a.status='published') AS eligible_total," +
-      "(SELECT COUNT(DISTINCT a.id) FROM articles a WHERE a.status='published' AND EXISTS (SELECT 1 FROM desk_telegram_channels ch WHERE ch.desk_id=a.desk_id AND ch.is_active=1) AND NOT EXISTS (SELECT 1 FROM desk_telegram_channels ch WHERE ch.desk_id=a.desk_id AND ch.is_active=1 AND NOT EXISTS (SELECT 1 FROM article_telegram_deliveries x WHERE x.article_id=a.id AND x.channel_id=ch.id AND x.status='sent'))) AS pending_total," +
-      "(SELECT COUNT(*) FROM article_telegram_deliveries WHERE status='failed') AS failed_deliveries," +
-      "(SELECT COUNT(*) FROM articles a WHERE a.status='published' AND NOT EXISTS (SELECT 1 FROM desk_telegram_channels ch WHERE ch.desk_id=a.desk_id AND ch.is_active=1)) AS no_destination"
-    ).first();
-    if (method === "GET") return json({ok:true,stats:await stats()});
-    const rows = await env.DB.prepare(
-      "SELECT a.id,a.desk_id,a.title,a.slug,a.lead,a.image_url,d.title AS desk_title " +
-      "FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 " +
-      "WHERE a.status='published' AND EXISTS (SELECT 1 FROM desk_telegram_channels ch WHERE ch.desk_id=a.desk_id AND ch.is_active=1) " +
-      "AND EXISTS (SELECT 1 FROM desk_telegram_channels ch WHERE ch.desk_id=a.desk_id AND ch.is_active=1 AND NOT EXISTS (SELECT 1 FROM article_telegram_deliveries x WHERE x.article_id=a.id AND x.channel_id=ch.id AND x.status='sent')) " +
-      "AND NOT EXISTS (SELECT 1 FROM desk_telegram_channels ch JOIN article_telegram_deliveries x ON x.article_id=a.id AND x.channel_id=ch.id WHERE ch.desk_id=a.desk_id AND ch.is_active=1 AND x.status='sending' AND x.updated_at>?) " +
-      "ORDER BY COALESCE(a.published_at,a.created_at) ASC LIMIT 5"
-    ).bind(new Date(Date.now()-10*60*1000).toISOString()).all();
-    let processed=0,sent=0,errors=0;
-    for (const article of rows.results||[]) {
-      const result=await sendPublishedArticleToTelegram(env,article);
-      sent+=Number(result.sent||0);errors+=Number(result.errors||0);
-      if(Number(result.sent||0)+Number(result.errors||0)>0)processed++;
-    }
-    return json({ok:true,processed,sent,errors,stats:await stats()});
-  }
-
   const readinessMatch = path.match(/^\/api\/articles\/([^/]+)\/readiness$/);
   if (readinessMatch && method === "GET") {
     const id=decodeURIComponent(readinessMatch[1]);
