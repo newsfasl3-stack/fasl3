@@ -137,12 +137,13 @@ async function processSmartCandidate(env,policy,primary,related){
   await env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,NULL,?,?,?,?)")
    .bind(uid(),published?"smart_article_published":"smart_article_created","article",articleId,JSON.stringify({policy_id:policy.id,smart_item_id:primary.id,source_count:sources.length,claims_verified:verified.verified,classification:risk.classification,auto_publish:Boolean(policy.auto_publish)})).run();
   const itemStatus=published?"published":queueStatus==="manager_review"?"manager_review":queueStatus==="blocked"?"blocked":queueStatus?"awaiting_verification":"awaiting_final_review";
-  await env.DB.prepare("UPDATE smart_publication_items SET status=?,article_id=?,decision_reason=?,processed_at=? WHERE id=?")
-   .bind(itemStatus,articleId,verified.reason||risk.reason||"خبر برای بازبینی نهایی آماده است.",stamp(),primary.id).run();
+  await env.DB.prepare("UPDATE smart_publication_items SET classification=?,status=?,article_id=?,decision_reason=?,processed_at=? WHERE id=?")
+   .bind(risk.classification,itemStatus,articleId,verified.reason||risk.reason||"خبر برای بازبینی نهایی آماده است.",stamp(),primary.id).run();
   for(const other of related)await env.DB.prepare("UPDATE smart_publication_items SET status='matched',article_id=?,decision_reason='با سوژه اصلی تطبیق داده شد.',processed_at=? WHERE id=? AND status='eligible'").bind(articleId,stamp(),other.id).run();
-  const finished=steps.map((x,i)=>({...x,status:i<4?"completed":i===4?(risk.classification==="standard"?"completed":"waiting_manager"):(published?"completed":queueStatus==="manager_review"?"waiting_manager":"waiting_user")}));
+  const flowStatus=published?"completed":queueStatus==="manager_review"?"waiting_manager":queueStatus==="blocked"?"blocked":!verified.verified?"in_progress":"waiting_user";
+  const finished=steps.map((x,i)=>({...x,status:published?"completed":queueStatus==="blocked"&&i>=4?"blocked":i<4?"completed":queueStatus==="manager_review"&&i>=4&&i<=5?"waiting_manager":flowStatus==="in_progress"&&i===4?"in_progress":flowStatus==="waiting_user"&&i===5?"waiting_user":"pending"}));
   await env.DB.prepare("UPDATE publication_workflows SET status=?,current_step=?,progress=?,steps_json=?,article_id=?,updated_at=? WHERE id=?")
-   .bind(published?"completed":queueStatus==="manager_review"?"waiting_manager":queueStatus==="blocked"?"blocked":"waiting_user",published?"منتشرشده":queueStatus==="manager_review"?"در انتظار تأیید مدیر یا سردبیر":queueStatus==="blocked"?"مسدود بر اساس سیاست تحریریه":"در انتظار بازبینی نهایی",published?100:queueStatus==="manager_review"?80:75,JSON.stringify(finished),articleId,stamp(),workflowId).run();
+   .bind(flowStatus,published?"منتشرشده":queueStatus==="manager_review"?"در انتظار تأیید مدیر یا سردبیر":queueStatus==="blocked"?"مسدود بر اساس سیاست تحریریه":!verified.verified?"راستی‌آزمایی ادعاها":"بازبینی نهایی کاربر",published?100:queueStatus==="manager_review"?75:queueStatus==="blocked"?65:!verified.verified?60:85,JSON.stringify(finished),articleId,stamp(),workflowId).run();
   return {processed:true,articleId,published,status:itemStatus};
  }catch(error){
   await env.DB.prepare("UPDATE smart_publication_items SET status='error',decision_reason=?,processed_at=? WHERE id=?").bind(clean(error.message,500),stamp(),primary.id).run();
