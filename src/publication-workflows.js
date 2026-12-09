@@ -365,7 +365,7 @@ export async function publicationWorkflowFetch(request,env){
   if(method==="GET"){const rows=await env.DB.prepare("SELECT * FROM smart_publication_sources WHERE policy_id=? ORDER BY created_at DESC").bind(policyId).all();return json({sources:rows.results||[]})}
   const b=await request.json().catch(()=>({})),title=clean(b.title,160),feed=clean(b.feed_url,1500),geography=["domestic","international","both"].includes(b.geography)?b.geography:"domestic",isTrusted=b.is_trusted===true?1:0;
   if(!title||!safeFeedUrl(feed))return json({error:"عنوان و نشانی خوراک HTTPS معتبر لازم است."},400);
-  const id=uid();try{await env.DB.prepare("undefined").bind(id,policyId,title,feed,geography,isTrusted).run()}catch{return json({error:"این خوراک قبلاً برای سیاست انتخاب‌شده ثبت شده است."},409)}
+  const id=uid();try{await env.DB.prepare("INSERT INTO smart_publication_sources (id,policy_id,title,feed_url,geography,is_trusted) VALUES (?,?,?,?,?,?)").bind(id,policyId,title,feed,geography,isTrusted).run()}catch{return json({error:"این خوراک قبلاً برای سیاست انتخاب‌شده ثبت شده است."},409)}
   return json({ok:true,id},201);
  }
  const sourceMatch=path.match(/^\/api\/publication-workflows\/smart\/sources\/([^/]+)$/);
