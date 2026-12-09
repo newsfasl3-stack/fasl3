@@ -29,8 +29,8 @@ test("automatic and manual workflows persist actual step progress",()=>{
  assert.ok(migration.includes("CREATE TABLE IF NOT EXISTS publication_workflows"));
  assert.ok(smart.includes("mode,channel,status,current_step,progress,steps_json"));
  assert.ok(panel.includes("workflowRunCard(w)"));
- assert.ok(panel.includes('mode:"automatic",channel:mem("workflowChannel")'));
- assert.ok(panel.includes('mode:"manual",channel:mem("workflowChannel")'));
+ assert.ok(panel.includes('mode:"automatic",channel:mem("workflowChannel")||"site"'));
+ assert.ok(panel.includes('mode:"manual",channel:mem("workflowChannel")||"site"'));
  assert.ok(drafts.includes("UPDATE publication_workflows SET status='waiting_user'"));
 });
 
