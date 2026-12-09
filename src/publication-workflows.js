@@ -82,6 +82,14 @@ async function smartSourceRecord(env,item){
  }
  return row?{source_id:row.id,title:clean(item.source_title,180)||"منبع خبری",url:row.url,host:parsed.hostname.toLowerCase(),source_type:row.source_type,summary:clean(item.summary,1800)}:null;
 }
+async function notifySmartPublication(env,article){
+ if(!env.TELEGRAM_BOT_TOKEN||!article.desk_id)return;
+ const channels=(await env.DB.prepare("SELECT chat_id FROM desk_telegram_channels WHERE desk_id=? AND is_active=1").bind(article.desk_id).all()).results||[];
+ const text=("انتشار هوشمند فصل سوم\n"+article.title+"\n\n"+article.lead+"\n\nhttps://faslesevom.ir/news/"+encodeURIComponent(article.slug)).slice(0,3900);
+ for(const channel of channels){
+  try{const response=await fetch("https://api.telegram.org/bot"+env.TELEGRAM_BOT_TOKEN+"/sendMessage",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({chat_id:channel.chat_id,text,disable_web_page_preview:false}),signal:AbortSignal.timeout(10000)});if(!response.ok)console.error("Smart publication Telegram delivery failed",response.status)}catch(error){console.error("Smart publication Telegram delivery failed",clean(error.message,160))}
+ }
+}
 async function processSmartCandidate(env,policy,primary,related){
  const lock=await env.DB.prepare("UPDATE smart_publication_items SET status='processing' WHERE id=? AND status='eligible'").bind(primary.id).run();
  if(!Number(lock.meta?.changes||0))return {processed:false};
@@ -124,6 +132,7 @@ async function processSmartCandidate(env,policy,primary,related){
   }
   await env.DB.prepare("UPDATE articles SET status=?,published_at=?,updated_at=? WHERE id=?")
    .bind(finalStatus,published?stamp():null,stamp(),articleId).run();
+  if(published)await notifySmartPublication(env,{id:articleId,desk_id:policy.desk_id||null,title:draft.title,slug,lead:draft.lead});
   await env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,NULL,?,?,?,?)")
    .bind(uid(),published?"smart_article_published":"smart_article_created","article",articleId,JSON.stringify({policy_id:policy.id,smart_item_id:primary.id,source_count:sources.length,claims_verified:verified.verified,classification:risk.classification,auto_publish:Boolean(policy.auto_publish)})).run();
   const itemStatus=published?"published":queueStatus==="manager_review"?"manager_review":queueStatus==="blocked"?"blocked":queueStatus?"awaiting_verification":"awaiting_final_review";
