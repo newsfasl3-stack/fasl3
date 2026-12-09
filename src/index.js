@@ -1,5 +1,5 @@
 import { classifyEditorialRisk, countEditorialWords, trustedSourceAssessment } from "./editorial-policy.js";
-import { bytesToArrayBuffer } from "./images.js";
+import { bytesToArrayBuffer, mediaStorageKey } from "./images.js";
 const HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" };
 const json = (data, status = 200, extra = {}) => new Response(JSON.stringify(data), { status, headers: { ...HEADERS, ...extra } });
 const uid = () => crypto.randomUUID();
@@ -84,7 +84,7 @@ export async function sendPublishedArticleToTelegram(env, article) {
   const channels = await env.DB.prepare("SELECT id,chat_id FROM desk_telegram_channels WHERE desk_id=? AND is_active=1").bind(article.desk_id).all();
   let sent = 0, errors = 0;
   const plain = value => String(value || "").replace(/<[^>]*>/g, " ").replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&quot;/gi, '"').replace(/&#39;/gi, "'").replace(/\s+/g, " ").trim();
-  const link = "https://dlf.ir/news/" + encodeURIComponent(article.slug);
+  const link = "https://faslesevom.ir/news/" + encodeURIComponent(article.slug);
   const message = ("خبر منتشرشده | فصل سوم\n" + article.title + "\n\n" + plain(article.lead).slice(0, 1100) + "\n\n" + (article.desk_title || "بخش خبری") + "\n" + link).slice(0, 4000);
   for (const channel of channels.results || []) {
     const prior = await env.DB.prepare("SELECT id,status FROM article_telegram_deliveries WHERE article_id=? AND channel_id=?").bind(article.id, channel.id).first();
@@ -216,7 +216,7 @@ async function issue(a, env) {
 }
 function cors(req) {
   const origin = req.headers.get("Origin") || "";
-  const allowed = new Set(["https://dlf.ir", "https://www.dlf.ir"]);
+  const allowed = new Set(["https://dlf.ir", "https://www.dlf.ir", "https://faslesevom.ir", "https://www.faslesevom.ir"]);
   const headers = {
     "access-control-allow-methods": "GET,POST,PUT,PATCH,OPTIONS",
     "access-control-allow-headers": "Authorization,Content-Type,X-Bootstrap-Token",
@@ -710,12 +710,12 @@ async function api(req, env) {
     if (!data) return json({error:"داده تصویر خالی است."},400);
     await env.DB.prepare("INSERT INTO article_images (storage_key,article_id,mime_type,image_data,byte_size,created_at,created_by) VALUES (?,?,?,?,?,?,?)")
       .bind(key,articleId,mime,data,file.size,stamp(),actor.id).run();
-    const imageUrl = "https://dlf.ir/media/"+key;
+    const imageUrl = "https://faslesevom.ir/media/"+key;
     await env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,?,?,?,?)")
       .bind(uid(),articleId,Number((await env.DB.prepare("SELECT COALESCE(MAX(version_number),0)+1 n FROM article_versions WHERE article_id=?").bind(articleId).first()).n),JSON.stringify({title:article.title,slug:article.slug,lead:article.lead,body:article.body,status:article.status,seo_title:article.seo_title,meta_description:article.meta_description,image_url:article.image_url,image_alt:article.image_alt,image_credit:article.image_credit,image_license:article.image_license,image_source_url:article.image_source_url}),actor.id,"ثبت نسخه پیش از بارگذاری تصویر").run();
     await env.DB.prepare("UPDATE articles SET image_url=?,image_alt=?,image_credit=?,image_license=?,image_source_url=?,editor_id=?,updated_at=? WHERE id=?")
       .bind(imageUrl,alt||null,credit||null,license||null,/^https:\/\//i.test(sourceUrl)?sourceUrl:null,globalEditor||departmentEditor?actor.id:null,stamp(),articleId).run();
-    const previousKey = article.image_url && article.image_url.startsWith("https://dlf.ir/media/") ? article.image_url.slice("https://dlf.ir/media/".length) : null;
+    const previousKey = mediaStorageKey(article.image_url);
     if (previousKey && previousKey !== key) await env.DB.prepare("DELETE FROM article_images WHERE storage_key=?").bind(previousKey).run();
     await audit(env.DB,actor.id,"article_image_uploaded","article",articleId,{mime,size:file.size});
     return json({ok:true,image_url:imageUrl,image_alt:alt});

@@ -109,9 +109,9 @@ test("selectImageTargets: خبر عکس‌دار فقط وقتی پین تازه
     "c": [{ pin: PIN, alt: "x" }],
   });
   const targets = selectImageTargets([
-    row("a", "https://dlf.ir/media/x.jpg", "https://commons.wikimedia.org/wiki/File:Old.jpg"),
-    row("b", "https://dlf.ir/media/x.jpg", PIN),
-    row("c", "https://dlf.ir/media/x.jpg", "https://commons.wikimedia.org/wiki/File:Old.jpg"),
+    row("a", "https://faslesevom.ir/media/x.jpg", "https://commons.wikimedia.org/wiki/File:Old.jpg"),
+    row("b", "https://faslesevom.ir/media/x.jpg", PIN),
+    row("c", "https://faslesevom.ir/media/x.jpg", "https://commons.wikimedia.org/wiki/File:Old.jpg"),
   ], plan);
   assert.deepEqual(targets.map((r) => r.id), ["c"]);
 });
@@ -157,7 +157,7 @@ const baseArticle = {
 test("attach: خبر بی‌عکس بدون DELETE ذخیره می‌شود", async () => {
   const db = fakeDb();
   const result = await attach({ DB: db }, { ...baseArticle }, candidate, file, "تصویر آرشیوی دادگاه");
-  assert.match(result.imageUrl, /^https:\/\/dlf\.ir\/media\/articles\/rights-01\//);
+  assert.match(result.imageUrl, /^https:\/\/faslesevom\.ir\/media\/articles\/rights-01\//);
   assert.equal(result.file, "File:Courthouse building.jpg");
   assert.equal(result.license, "CC BY 4.0");
   assert.ok(!db.stmts.some((s) => s.sql.startsWith("DELETE")));
@@ -168,9 +168,9 @@ test("attach: خبر بی‌عکس بدون DELETE ذخیره می‌شود", as
 
 test("attach: جایگزینی عکس، ردیف قدیمی را حذف می‌کند و replaced را ثبت می‌کند", async () => {
   const db = fakeDb();
-  const article = { ...baseArticle, image_url: "https://dlf.ir/media/articles/rights-01/old.jpg", image_source_url: "https://commons.wikimedia.org/wiki/File:Old.jpg" };
+  const article = { ...baseArticle, image_url: "https://faslesevom.ir/media/articles/rights-01/old.jpg", image_source_url: "https://commons.wikimedia.org/wiki/File:Old.jpg" };
   const result = await attach({ DB: db }, article, candidate, file, "تصویر آرشیوی دادگاه");
-  assert.match(result.imageUrl, /^https:\/\/dlf\.ir\/media\/articles\/rights-01\//);
+  assert.match(result.imageUrl, /^https:\/\/faslesevom\.ir\/media\/articles\/rights-01\//);
   assert.equal(db.stmts[0].sql, "DELETE FROM article_images WHERE article_id=?");
   assert.deepEqual(db.stmts[0].args, ["rights-01"]);
   const audit = db.stmts.find((s) => s.sql.includes("audit_logs"));

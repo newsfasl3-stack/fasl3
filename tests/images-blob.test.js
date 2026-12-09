@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { bytesToArrayBuffer, storedImageToBytes, commonsFileUrl } from "../src/images.js";
+import { bytesToArrayBuffer, storedImageToBytes, commonsFileUrl, mediaStorageKey } from "../src/images.js";
 
 const JPEG_HEAD = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]);
 
@@ -64,6 +64,22 @@ test("commonsFileUrl: صفحه پرونده کامنز را به Special:FilePat
 test("commonsFileUrl: نشانی غیرکامنی یا نامعتبر null می‌دهد", () => {
   assert.equal(commonsFileUrl(null), null);
   assert.equal(commonsFileUrl(""), null);
-  assert.equal(commonsFileUrl("https://dlf.ir/media/articles/x.jpg"), null);
+  assert.equal(commonsFileUrl("https://faslesevom.ir/media/articles/x.jpg"), null);
   assert.equal(commonsFileUrl("https://commons.wikimedia.org/wiki/Main_Page"), null);
+});
+
+test("mediaStorageKey: کلید را از نشانی دامنه تازه برمی‌گرداند", () => {
+  assert.equal(mediaStorageKey("https://faslesevom.ir/media/articles/rights-01/a.jpg"), "articles/rights-01/a.jpg");
+});
+
+test("mediaStorageKey: نشانی دامنه پیشین (dlf.ir) را هم می‌پذیرد", () => {
+  assert.equal(mediaStorageKey("https://dlf.ir/media/articles/rights-01/old.jpg"), "articles/rights-01/old.jpg");
+});
+
+test("mediaStorageKey: نشانی غیررسانه‌ای یا خالی null می‌دهد", () => {
+  assert.equal(mediaStorageKey(null), null);
+  assert.equal(mediaStorageKey(""), null);
+  assert.equal(mediaStorageKey("https://commons.wikimedia.org/wiki/File:X.jpg"), null);
+  assert.equal(mediaStorageKey("https://faslesevom.ir/news/slug"), null);
+  assert.equal(mediaStorageKey("https://faslesevom.ir/media/"), null);
 });
