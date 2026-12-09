@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS smart_publication_sources (
   title TEXT NOT NULL,
   feed_url TEXT NOT NULL,
   geography TEXT NOT NULL DEFAULT 'domestic' CHECK (geography IN ('domestic','international','both')),
+  is_trusted INTEGER NOT NULL DEFAULT 0 CHECK (is_trusted IN (0,1)),
   is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0,1)),
   last_checked_at TEXT,
   last_error TEXT,
@@ -75,3 +76,5 @@ CREATE TABLE IF NOT EXISTS smart_publication_items (
 );
 CREATE INDEX IF NOT EXISTS idx_smart_publication_items_policy_status
   ON smart_publication_items(policy_id,status,discovered_at DESC);
+
+ALTER TABLE article_sources ADD COLUMN smart_source_id TEXT REFERENCES smart_publication_sources(id);
