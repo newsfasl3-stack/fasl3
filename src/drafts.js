@@ -490,9 +490,9 @@ export async function runDrafts(env, options = {}) {
     "FROM articles a JOIN radar_items i ON i.story_idea_id=a.story_idea_id WHERE a.status='published' AND a.published_at>=?"
   ).bind(tehranDayStart).first();
   const rows = await env.DB.prepare(
-    "SELECT i.id AS item_id,i.title,i.summary,i.item_url,i.published_at,i.story_idea_id,i.ai_geography,i.ai_score,s.title AS source_title,s.id AS source_id,si.desk_id,d.title AS desk_title,q.status AS review_status " +
+    "SELECT i.id AS item_id,i.title,i.summary,i.item_url,i.published_at,i.story_idea_id,i.ai_geography,i.ai_score,s.title AS source_title,s.id AS source_id,si.desk_id,d.title AS desk_title,q.status AS review_status,q.classification AS review_classification,q.decision_by AS manager_decision_by,q.reason AS review_reason " +
     "FROM radar_items i JOIN radar_sources s ON s.id=i.source_id JOIN story_ideas si ON si.id=i.story_idea_id LEFT JOIN desks d ON d.id=si.desk_id AND d.is_active=1 LEFT JOIN editorial_review_queue q ON q.radar_item_id=i.id " +
-    "WHERE i.status='promoted' AND s.is_active=1 AND d.id IS NOT NULL AND i.story_idea_id IS NOT NULL AND (? IS NULL OR i.id=?) AND NOT EXISTS (SELECT 1 FROM articles a WHERE a.story_idea_id=i.story_idea_id) " +
+    "WHERE i.status='promoted' AND s.is_active=1 AND d.id IS NOT NULL AND i.story_idea_id IS NOT NULL AND (q.status IS NULL OR (q.status<>'rejected' AND q.classification<>'blocked')) AND (? IS NULL OR i.id=?) AND NOT EXISTS (SELECT 1 FROM articles a WHERE a.story_idea_id=i.story_idea_id) " +
     "ORDER BY CASE WHEN i.id=? THEN 0 ELSE 1 END,i.ai_score DESC,i.discovered_at DESC LIMIT 12"
   ).bind(targetRadarItemId, targetRadarItemId, targetRadarItemId).all();
 
@@ -549,9 +549,11 @@ export async function runDrafts(env, options = {}) {
         imagesMissing++;
         console.error("تصویر خودکار پیش‌نویس پیدا یا ذخیره نشد:", articleId, line(imageError.message, 180));
       }
-      const queueStatus = finalRisk.classification === "manager_review" ? "manager_review" : "awaiting_fact_check";
-      await env.DB.prepare("INSERT INTO editorial_review_queue (id,radar_item_id,article_id,classification,status,reason) VALUES (?,?,?,?,?,?) ON CONFLICT(radar_item_id) DO UPDATE SET article_id=excluded.article_id,classification=excluded.classification,status=excluded.status,decision_by=CASE WHEN excluded.classification='manager_review' THEN NULL ELSE editorial_review_queue.decision_by END,decision_at=CASE WHEN excluded.classification='manager_review' THEN NULL ELSE editorial_review_queue.decision_at END,decision_note=CASE WHEN excluded.classification='manager_review' THEN NULL ELSE editorial_review_queue.decision_note END,reason=excluded.reason,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')")
-        .bind(uid(), item.item_id, articleId, finalRisk.classification, queueStatus, finalRisk.classification === "manager_review" ? finalRisk.reason : "پیش‌نویس خودکار ساخته شد؛ ادعاها باید راستی‌آزمایی شوند و پس از تکمیل، تأیید نهایی دبیر دپارتمان لازم است.").run();
+      const finalClassification = item.review_status === "manager_review" || item.review_classification === "manager_review" ? "manager_review" : finalRisk.classification;
+      const queueStatus = finalClassification === "manager_review" && !item.manager_decision_by ? "manager_review" : "awaiting_fact_check";
+      const queueReason = finalClassification === "manager_review" ? (item.review_reason || finalRisk.reason) : "پیش‌نویس خودکار ساخته شد؛ ادعاها باید راستی‌آزمایی شوند و پس از تکمیل، تأیید نهایی دبیر دپارتمان لازم است.";
+      await env.DB.prepare("INSERT INTO editorial_review_queue (id,radar_item_id,article_id,classification,status,reason) VALUES (?,?,?,?,?,?) ON CONFLICT(radar_item_id) DO UPDATE SET article_id=excluded.article_id,classification=excluded.classification,status=excluded.status,decision_by=editorial_review_queue.decision_by,decision_at=editorial_review_queue.decision_at,decision_note=editorial_review_queue.decision_note,reason=excluded.reason,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')")
+        .bind(uid(), item.item_id, articleId, finalClassification, queueStatus, queueReason).run();
       created++;
     } catch (e) {
       failed++;
