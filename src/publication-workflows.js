@@ -1,3 +1,4 @@
+import { attachRelevantImage } from "./images.js";
 import { generate, verifyArticleClaims, resolveFinalUrl } from "./drafts.js";
 import { classifyEditorialRisk, countEditorialWords } from "./editorial-policy.js";
 const HEADERS={"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"};
@@ -94,13 +95,18 @@ async function processSmartCandidate(env,policy,primary,related){
   const sources=[primarySource,...relatedSources].filter(Boolean);
   if(sources.length<2)throw new Error("دو منبع مستقل برای این رویداد احراز نشد.");
   const item={item_id:primary.id,item_url:primary.item_url,title:primary.title,summary:primary.summary,published_at:primary.published_at||null,source_id:primary.source_id,source_title:primary.source_title,desk_id:policy.desk_id||null,desk_title:primary.desk_title||"گزارش"};
-  const draft=await generate(env,item,clean(env.GEMINI_MODEL,80)||"gemini-3.5-flash-lite",related.map(x=>({...x,item_url:x.item_url,source_title:x.source_title})));
+  const editorialInstructions=policy.policy_text+"\nنمونه‌های نگارشی مدیر:\n"+JSON.parse(policy.style_examples_json||"[]").join("\n");
+  const draft=await generate(env,item,clean(env.GEMINI_MODEL,80)||"gemini-3.5-flash-lite",related.map(x=>({...x,item_url:x.item_url,source_title:x.source_title})),editorialInstructions);
   const risk=classifyEditorialRisk({title:draft.title,lead:draft.lead,body:draft.body,deskTitle:item.desk_title});
   const articleId=uid(),slug="smart-"+primary.id.slice(0,8)+"-"+Date.now().toString(36),body=draft.body;
   if(countEditorialWords(body)<250)throw new Error("حجم متن تولیدشده کمتر از حداقل انتشار است.");
   const snapshot=JSON.stringify({title:draft.title,slug,lead:draft.lead,body,status:"draft",seo_title:draft.seo_title,meta_description:draft.meta_description});
   await env.DB.prepare("INSERT INTO articles (id,desk_id,story_idea_id,author_id,editor_id,title,slug,lead,body,status,seo_title,meta_description) VALUES (?,?,NULL,NULL,NULL,?,?,?,?,'draft',?,?)")
    .bind(articleId,policy.desk_id||null,draft.title,slug,draft.lead,body,draft.seo_title,draft.meta_description).run();
+  try{
+   const imageArticle=await env.DB.prepare("SELECT id,title,slug,lead,body,status,seo_title,meta_description,image_url,image_alt,image_credit,image_license,image_source_url FROM articles WHERE id=?").bind(articleId).first();
+   await attachRelevantImage(env,imageArticle,draft.image_queries,draft.image_alt);
+  }catch(imageError){console.error("Smart publication licensed image search failed",articleId,clean(imageError.message,180))}
   for(const source of sources)await env.DB.prepare("INSERT OR IGNORE INTO article_sources (article_id,source_id,note) VALUES (?,?,?)").bind(articleId,source.source_id,"منبع مستقل رصد هوشمند؛ تطبیق رویداد").run();
   const claims=[];
   for(const claimText of draft.claims){const claimId=uid();await env.DB.prepare("INSERT INTO article_claims (id,article_id,claim_text,status,created_by) VALUES (?,?,?,'unverified',NULL)").bind(claimId,articleId,claimText).run();claims.push({id:claimId,claim_text:claimText,index:claims.length})}
