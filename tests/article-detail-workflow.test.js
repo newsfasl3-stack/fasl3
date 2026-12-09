@@ -7,7 +7,8 @@ const drafts=readFileSync(new URL("../src/drafts.js",import.meta.url),"utf8");
 const index=readFileSync(new URL("../src/index.js",import.meta.url),"utf8");
 
 test("empty linked article exposes a clear automatic drafting action",()=>{
- assert.ok(panel.includes('!String(a.body||"").trim()&&a.story_idea_id'));
+ assert.ok(panel.includes('!String(a.body||"").trim()&&![\"published\",\"corrected\",\"archived\"].includes(a.status)'));
+ assert.ok(panel.includes('if(a.story_idea_id){'));
  assert.ok(panel.includes('["تولید خودکار خبر از این سوژه"]'));
  assert.ok(panel.includes('api("/api/drafts/run","POST",{article_id:a.id})'));
 });
