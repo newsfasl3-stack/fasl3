@@ -296,7 +296,7 @@ export async function publicationWorkflowFetch(request,env){
  }
  const workflow=path.match(/^\/api\/publication-workflows\/([^/]+)$/);
  if(workflow&&method==="PATCH"){
-  const id=decodeURIComponent(workflow[1]),old=await env.DB.prepare("SELECT id,actor_user_id,mode FROM publication_workflows WHERE id=?").bind(id).first();
+  const id=decodeURIComponent(workflow[1]),old=await env.DB.prepare("SELECT id,actor_user_id,mode,article_id FROM publication_workflows WHERE id=?").bind(id).first();
   if(!old)return json({error:"گردش کار پیدا نشد."},404);
   if(old.actor_user_id!==actor.id&&!manager(actor))return json({error:"اجازه تغییر این گردش کار را ندارید."},403);
   const b=await request.json().catch(()=>({})),progress=Number(b.progress);
@@ -306,6 +306,7 @@ export async function publicationWorkflowFetch(request,env){
   if(steps&&steps.some(x=>!x||!["pending","in_progress","completed","waiting_user","waiting_manager","blocked","failed"].includes(x.status)))return json({error:"وضعیت مراحل معتبر نیست."},400);
   await env.DB.prepare("UPDATE publication_workflows SET status=?,current_step=?,progress=?,steps_json=COALESCE(?,steps_json),article_id=COALESCE(?,article_id),radar_item_id=COALESCE(?,radar_item_id),story_idea_id=COALESCE(?,story_idea_id),updated_at=? WHERE id=?")
    .bind(status,current||"در انتظار اقدام",progress,steps?JSON.stringify(steps):null,clean(b.article_id,100)||null,clean(b.radar_item_id,100)||null,clean(b.story_idea_id,100)||null,stamp(),id).run();
+  await notifyWorkflowTelegram(env,clean(b.article_id,100)||old.article_id);
   return json({ok:true});
  }
  if(path==="/api/publication-workflows/smart/policies"&&method==="GET"){
