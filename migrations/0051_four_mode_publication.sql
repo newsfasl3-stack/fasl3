@@ -76,3 +76,5 @@ CREATE TABLE IF NOT EXISTS smart_publication_items (
 );
 CREATE INDEX IF NOT EXISTS idx_smart_publication_items_policy_status
   ON smart_publication_items(policy_id,status,discovered_at DESC);
+
+ALTER TABLE article_sources ADD COLUMN smart_source_id TEXT REFERENCES smart_publication_sources(id);
