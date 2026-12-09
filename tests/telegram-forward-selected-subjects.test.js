@@ -20,7 +20,11 @@ test("selecting a Telegram radar subject starts the automatic drafting pipeline"
 
 test("automatic selection promotes the subject to its AI-assigned active editorial desk", () => {
   assert.match(radar, /const deskCodes=\{citizenship:"rights",society:"society",education:"education-public",business:"economy",multimedia:"multimedia",international:"world",other:"other"\}/);
-  assert.doesNotMatch(radar, /if\(item\.ai_desk_code==="other"\)return/);
+  const telegramForwardStart = radar.indexOf("async function tgForwardSelectedItem");
+  const telegramForwardEnd = radar.indexOf("function tgStartAutomaticDrafting", telegramForwardStart);
+  assert.doesNotMatch(radar.slice(telegramForwardStart, telegramForwardEnd), /ai_desk_code==="other".*قابل ارجاع نیست/);
+  assert.match(radar, /const otherDesk=item\.ai_desk_code==="other"\?await env\.DB\.prepare\("SELECT id FROM desks WHERE code='other' AND is_active=1 LIMIT 1"\)\.first\(\):null/);
+  assert.match(radar, /targetDeskId=otherDesk\?\.id\|\|item\.desk_id/);
   assert.match(otherDeskMigration, /desk-other.*other.*سایر/);
   assert.match(otherDeskMigration, /org-dept-other.*department-other.*دپارتمان سایر/);
   assert.match(radar, /o\.unit_type='editorial' AND o\.is_active=1/);
