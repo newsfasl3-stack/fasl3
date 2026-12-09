@@ -174,6 +174,14 @@ export async function runSmartPublicationMonitor(env){
     errors++;await env.DB.prepare("UPDATE smart_publication_sources SET last_checked_at=?,last_error=?,updated_at=? WHERE id=?").bind(stamp(),clean(error.message,500),stamp(),source.id).run();
    }
   }
+  const candidates=(await env.DB.prepare("SELECT i.*,s.title AS source_title,d.title AS desk_title FROM smart_publication_items i JOIN smart_publication_sources s ON s.id=i.source_id LEFT JOIN desks d ON d.id=? WHERE i.policy_id=? AND i.status='eligible' AND i.discovered_at>=datetime('now','-72 hours') ORDER BY i.discovered_at DESC LIMIT 20").bind(policy.desk_id||"",policy.id).all()).results||[];
+  for(const candidate of candidates){
+   try{
+    const others=(await env.DB.prepare("SELECT i.*,s.title AS source_title FROM smart_publication_items i JOIN smart_publication_sources s ON s.id=i.source_id WHERE i.policy_id=? AND i.id<>? AND i.source_id<>? AND i.status='eligible' AND i.discovered_at>=datetime('now','-72 hours') ORDER BY i.discovered_at DESC LIMIT 30").bind(policy.id,candidate.id,candidate.source_id).all()).results||[];
+    const matched=await matchSmartItems(env,candidate,others);
+    if(matched.length)await processSmartCandidate(env,policy,candidate,matched);
+   }catch(error){errors++;console.error("Smart publication processing failed",candidate.id,clean(error.message,220))}
+  }
   await env.DB.prepare("UPDATE smart_publication_policies SET last_run_at=?,updated_at=? WHERE id=?").bind(stamp(),stamp(),policy.id).run();
  }
  return {policies:policies.length,checked,eligible,rejected,errors};
