@@ -500,7 +500,7 @@ async function tgShowFlow(env,chatId,stage){
   const label=stage==="manager"?"بازکردن پرونده برای تصمیم":stage==="factcheck"?"بازکردن پرونده بازبینی":stage==="radar_reviewing"?"پیگیری پرونده":stage==="drafts"?"بازکردن پیش‌نویس":null;
   return label? [{text:label+" "+(index+1),url}]:[];
  }).filter(row=>row.length);
- return tgSend(env,chatId,config.title+"\\n\\n"+rendered.join("\\n\\n"),[...keyboard,...actionKeyboard].length?{inline_keyboard:[...keyboard,...actionKeyboard].slice(0,20)}:undefined);
+ return tgSend(env,chatId,config.title+"\n\n"+rendered.join("\n\n"),[...keyboard,...actionKeyboard].length?{inline_keyboard:[...keyboard,...actionKeyboard].slice(0,20)}:undefined);
 }
 export async function setupTelegramBot(env){
  if(!env.TELEGRAM_BOT_TOKEN||!env.AUTH_SECRET)throw new Error("توکن ربات یا کلید امن سرور تنظیم نشده است.");
