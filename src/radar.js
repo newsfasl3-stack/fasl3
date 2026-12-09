@@ -426,6 +426,8 @@ export async function radarFetch(request,env){
  const actor=await auth(request,env);if(!actor)return json({error:"برای دسترسی باید وارد شوید."},401);
  if(!canRead(actor))return json({error:"اجازه دسترسی ندارید."},403);
  const url=new URL(request.url),path=url.pathname,method=request.method;
+ // اجرای دستی رادار عمداً غیرفعال است؛ چرخه فقط از زمان‌بندی Worker اجرا می‌شود.
+ if(path==="/api/radar/run"&&method==="POST")return json({error:"اجرای دستی رادار غیرفعال است؛ رادار طبق زمان‌بندی سامانه اجرا می‌شود."},410);
  const queueCommentsMatch=path.match(/^\/api\/editorial-review\/([^/]+)\/comments$/);
  const articleCommentsMatch=path.match(/^\/api\/radar\/editorial-review\/article\/([^/]+)\/comments$/);
  if((queueCommentsMatch||articleCommentsMatch)&&(method==="GET"||method==="POST")){
