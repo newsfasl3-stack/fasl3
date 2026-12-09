@@ -10,7 +10,9 @@ test("selecting a Telegram radar subject starts the automatic drafting pipeline"
   assert.match(radar, /if\(p\[0\]==="take"\)/);
   assert.match(radar, /tgStartAutomaticDrafting\(env,cid,p\[1\],ctx\)/);
   assert.match(radar, /function tgStartAutomaticDrafting\(/);
-  assert.match(radar, /runDrafts\(env,\{radarItemId:itemId\}\)/);
+  assert.match(radar, /runDrafts\(env,\{radarItemId:itemId,notifyTelegram:false\}\)/);
+  assert.match(drafts, /notifyTelegramDraftReady/);
+  assert.match(drafts, /options\.notifyTelegram !== false/);
   assert.match(worker, /telegramWebhook\(request, env, ctx\)/);
 });
 
