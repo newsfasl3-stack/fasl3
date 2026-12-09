@@ -577,9 +577,9 @@ export async function runDrafts(env, options = {}) {
         imagesMissing++;
         console.error("تصویر خودکار پیش‌نویس پیدا یا ذخیره نشد:", articleId, line(imageError.message, 180));
       }
-      const queueStatus = risk.classification === "manager_review" && item.review_status !== "approved" ? "manager_review" : "awaiting_fact_check";
-      await env.DB.prepare("INSERT INTO editorial_review_queue (id,radar_item_id,article_id,classification,status,reason) VALUES (?,?,?,?,?,?) ON CONFLICT(radar_item_id) DO UPDATE SET article_id=excluded.article_id,status=CASE WHEN editorial_review_queue.classification='manager_review' AND editorial_review_queue.decision_by IS NULL THEN 'manager_review' ELSE 'awaiting_fact_check' END,reason=excluded.reason,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')")
-        .bind(uid(), item.item_id, articleId, risk.classification, queueStatus, "پیش‌نویس خودکار ساخته شد؛ ادعاها باید راستی‌آزمایی شوند و خبر حساس تا ثبت تصمیم مدیر یا سردبیر منتشر نخواهد شد.").run();
+      const queueStatus = risk.classification === "manager_review" ? "manager_review" : "awaiting_fact_check";
+      await env.DB.prepare("INSERT INTO editorial_review_queue (id,radar_item_id,article_id,classification,status,reason) VALUES (?,?,?,?,?,?) ON CONFLICT(radar_item_id) DO UPDATE SET article_id=excluded.article_id,classification=excluded.classification,status=excluded.status,decision_by=CASE WHEN excluded.classification='manager_review' THEN NULL ELSE editorial_review_queue.decision_by END,decision_at=CASE WHEN excluded.classification='manager_review' THEN NULL ELSE editorial_review_queue.decision_at END,decision_note=CASE WHEN excluded.classification='manager_review' THEN NULL ELSE editorial_review_queue.decision_note END,reason=excluded.reason,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')")
+        .bind(uid(), item.item_id, articleId, risk.classification, queueStatus, "پیش‌نویس خودکار ساخته شد؛ ادعاها باید راستی‌آزمایی شوند و خبر حساس پس از آماده‌شدن متن به تأیید مدیر یا سردبیر نیاز دارد.").run();
       created++;
     } catch (e) {
       failed++;
