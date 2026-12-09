@@ -24,7 +24,7 @@ test("automatic selection promotes the subject to its AI-assigned active editori
 
 test("selection is idempotent and duplicate callbacks resume drafting without duplicate articles", () => {
   assert.match(radar, /status==="promoted"&&item\.story_idea_id/);
-  assert.match(radar, /if\(!article\)result=await runDrafts/);
+  assert.match(radar, /result=await runDrafts\(env,\{radarItemId:itemId\}\)/);
   assert.match(drafts, /NOT EXISTS \(SELECT 1 FROM articles a WHERE a\.story_idea_id=i\.story_idea_id\)/);
 });
 
