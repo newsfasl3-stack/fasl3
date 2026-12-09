@@ -235,20 +235,17 @@ async function api(req, env) {
     endpoints: ["/api/health/db", "/api/auth/bootstrap", "/api/auth/login", "/api/auth/me", "/api/users", "/api/roles", "/api/desks", "/api/story-ideas"]
   });
   if (path === "/api/health/db" && method === "GET") {
+    // Public uptime probes must never trigger full-table diagnostics.
+    const actor = await actorOf(req, env);
+    if (!hasRole(actor, ["admin", "chief_editor"])) {
+      return json({ ok: true, database: "connected" });
+    }
     const counts = await env.DB.prepare("SELECT (SELECT COUNT(*) FROM users) users, (SELECT COUNT(*) FROM roles) roles, (SELECT COUNT(*) FROM desks) desks, (SELECT COUNT(*) FROM story_ideas) story_ideas, (SELECT COUNT(*) FROM radar_sources) radar_sources, (SELECT COUNT(*) FROM radar_items) radar_items, (SELECT COUNT(*) FROM article_claims) article_claims, (SELECT COUNT(*) FROM claim_evidence) claim_evidence, (SELECT COUNT(*) FROM radar_items WHERE ai_score IS NOT NULL) radar_ai_scored, (SELECT COUNT(*) FROM desk_telegram_channels) telegram_channels, (SELECT COUNT(*) FROM roles WHERE id='role-admin' AND code='admin') admin_role, (SELECT COUNT(*) FROM articles) articles_total, (SELECT COUNT(*) FROM articles WHERE status='draft') articles_draft, (SELECT COUNT(*) FROM articles WHERE status='fact_check') articles_fact_check, (SELECT COUNT(*) FROM articles WHERE status='editing') articles_editing, (SELECT COUNT(*) FROM articles WHERE status='seo_review') articles_seo_review, (SELECT COUNT(*) FROM articles WHERE status='approved') articles_approved, (SELECT COUNT(*) FROM articles WHERE status='published') articles_published, (SELECT COUNT(*) FROM articles WHERE status='archived') articles_archived, (SELECT COUNT(*) FROM articles a WHERE a.status='approved' AND NOT EXISTS (SELECT 1 FROM article_sources s WHERE s.article_id=a.id)) approved_missing_source, (SELECT COUNT(*) FROM articles WHERE status='approved' AND (COALESCE(TRIM(lead),'')='' OR COALESCE(TRIM(body),'')='')) approved_missing_content, (SELECT COUNT(*) FROM articles a WHERE a.status='approved' AND EXISTS (SELECT 1 FROM article_claims c WHERE c.article_id=a.id AND c.status<>'verified')) approved_pending_claims, (SELECT COUNT(*) FROM editorial_review_queue WHERE classification='manager_review' AND status='manager_review') manager_review_pending, (SELECT COUNT(*) FROM site_analytics_events) site_analytics_events").first();
     const adminCount = await env.DB.prepare("SELECT COUNT(*) count FROM user_roles WHERE role_id='role-admin'").first();
-    const approvedRows = await env.DB.prepare("SELECT a.title,a.lead,a.body,d.title desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 WHERE a.status='approved'").all();
-    const riskCounts = { standard: 0, manager_review: 0, blocked: 0 };
-    for (const article of approvedRows.results || []) {
-      const classification = classifyEditorialRisk({ title: article.title, lead: article.lead, body: article.body, deskTitle: article.desk_title || "" }).classification;
-      if (Object.prototype.hasOwnProperty.call(riskCounts, classification)) riskCounts[classification]++;
-    }
     const reviewStatuses = await env.DB.prepare("SELECT status,COUNT(*) count FROM editorial_review_queue WHERE classification='manager_review' GROUP BY status").all();
     return json({
-      ok: true, database: "connected", counts, publication_diagnostics: {
-        approved_risk_classifications: riskCounts,
-        manager_review_queue_statuses: reviewStatuses.results || []
-      },
+      ok: true, database: "connected", counts,
+      publication_diagnostics: { manager_review_queue_statuses: reviewStatuses.results || [] },
       bootstrap: {
         auth_secret_ready: typeof env.AUTH_SECRET === "string" && env.AUTH_SECRET.length >= 32,
         bootstrap_token_ready: typeof env.BOOTSTRAP_TOKEN === "string" && env.BOOTSTRAP_TOKEN.length >= 24,
