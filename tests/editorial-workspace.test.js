@@ -68,18 +68,19 @@ test("manual news enters the same editorial queue and has a permission-checked d
   assert.match(panel, /function articleDetailView\(box,id\)/);
 });
 
-test("sensitive news stays in manager review while ordinary publication can be ordered by its desk editor", () => {
+test("sensitive news requires manager approval and all final publication remains human-directed", () => {
   assert.match(radar, /runAutoPublication\(env\)/);
-  assert.match(drafts, /manager_approved_by/);
-  assert.match(drafts, /risk\.classification === "manager_review" && !article\.manager_approved_by/);
-  assert.match(drafts, /risk\.classification === "standard"\) \{ held\+\+; continue; \}/);
+  assert.match(drafts, /finalRisk\.classification === "manager_review"/);
   assert.match(drafts, /q\.classification IN \('standard','manager_review'\)/);
+  assert.match(drafts, /انتشار نهایی همیشه اقدام انسانی است/);
+  assert.match(drafts, /published: 0/);
   assert.match(index, /!hasRole\(actor,\["admin","chief_editor"\]\) && !departmentEditor/);
-  assert.match(index, /SELECT id,classification,status,decision_by FROM editorial_review_queue WHERE article_id=\? ORDER BY updated_at DESC LIMIT 1/);
-  assert.match(index, /این موضوع حساس به صف تصمیم مدیر یا سردبیر منتقل شد/);
+  assert.match(index, /status==="approved" && departmentEditor && currentRisk\.classification === "manager_review" && !editorialQueue\?\.decision_by/);
+  assert.match(index, /SELECT id,classification,status,decision_by FROM editorial_review_queue WHERE article_id=\? ORDER BY q?\.updated_at DESC LIMIT 1/);
   assert.match(panel, /تأیید بازبینی دپارتمان/);
   assert.match(panel, /دستور انتشار خبر/);
-  assert.match(index, /دبیر دپارتمان اختیار تأیید یا انتشار خبرهای امنیتی و حساس را ندارد/);
+  assert.match(panel, /a\.manager_approved_by/);
+  assert.doesNotMatch(index, /if \(departmentEditor\) return json\(\{error:"دستور انتشار خبرهای امنیتی/);
   assert.match(index, /editorialTextChanged && editorialQueue/);
   assert.match(index, /classification='manager_review',status='manager_review',decision_by=NULL/);
   assert.match(index, /q\.classification editorial_classification/);
