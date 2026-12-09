@@ -396,7 +396,8 @@ async function retryPendingVerifications(env, model) {
   const rows = await env.DB.prepare(
     "SELECT a.id,a.title,a.lead,a.body,q.id AS queue_id,i.id AS item_id,i.title AS item_title,i.summary AS item_summary,i.item_url,i.published_at,s.id AS source_id,s.title AS source_title " +
     "FROM articles a JOIN editorial_review_queue q ON q.article_id=a.id JOIN radar_items i ON i.id=q.radar_item_id JOIN radar_sources s ON s.id=i.source_id " +
-    "WHERE a.status='draft' AND q.classification IN ('standard','manager_review') AND q.status IN ('awaiting_fact_check','manager_review') " +
+    "WHERE a.status IN ('draft','editing') AND q.classification IN ('standard','manager_review') AND q.status IN ('awaiting_fact_check','manager_review') " +
+    "AND EXISTS (SELECT 1 FROM article_claims pending_claim WHERE pending_claim.article_id=a.id AND pending_claim.status<>'verified') " +
     "ORDER BY q.updated_at ASC LIMIT 5"
   ).all();
   let checked = 0, verified = 0, held = 0, errors = 0;
@@ -509,6 +510,9 @@ export async function runDrafts(env, options = {}) {
       try { corroboratingSources = await findCorroboratingSources(env, item, model); }
       catch (sourceError) { console.error("مصادر مکمل فعلاً بازیابی نشدند؛ پیش‌نویس با منبع اصلی ساخته می‌شود:", item.item_id, line(sourceError.message, 180)); }
       const draft = await generate(env, item, model, corroboratingSources);
+      // طبقه‌بندی نهایی بر اساس متن کامل تولیدشده انجام می‌شود، نه فقط تیتر خام رادار؛
+      // بنابراین حساسیت پنهان در لید یا بدنه هم وارد صف تصمیم مدیر می‌شود.
+      const finalRisk = classifyEditorialRisk({ title: draft.title, lead: draft.lead, body: draft.body, deskTitle: item.desk_title });
       const articleId = await persist(env, item, draft, model);
       try {
         const article = await env.DB.prepare("SELECT id,title,slug,lead,body,status,seo_title,meta_description,image_url,image_alt,image_credit,image_license,image_source_url FROM articles WHERE id=?").bind(articleId).first();
@@ -518,9 +522,9 @@ export async function runDrafts(env, options = {}) {
         imagesMissing++;
         console.error("تصویر خودکار پیش‌نویس پیدا یا ذخیره نشد:", articleId, line(imageError.message, 180));
       }
-      const queueStatus = risk.classification === "manager_review" ? "manager_review" : "awaiting_fact_check";
+      const queueStatus = finalRisk.classification === "manager_review" ? "manager_review" : "awaiting_fact_check";
       await env.DB.prepare("INSERT INTO editorial_review_queue (id,radar_item_id,article_id,classification,status,reason) VALUES (?,?,?,?,?,?) ON CONFLICT(radar_item_id) DO UPDATE SET article_id=excluded.article_id,classification=excluded.classification,status=excluded.status,decision_by=CASE WHEN excluded.classification='manager_review' THEN NULL ELSE editorial_review_queue.decision_by END,decision_at=CASE WHEN excluded.classification='manager_review' THEN NULL ELSE editorial_review_queue.decision_at END,decision_note=CASE WHEN excluded.classification='manager_review' THEN NULL ELSE editorial_review_queue.decision_note END,reason=excluded.reason,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')")
-        .bind(uid(), item.item_id, articleId, risk.classification, queueStatus, "پیش‌نویس خودکار ساخته شد؛ ادعاها باید راستی‌آزمایی شوند و خبر حساس پس از آماده‌شدن متن به تأیید مدیر یا سردبیر نیاز دارد.").run();
+        .bind(uid(), item.item_id, articleId, finalRisk.classification, queueStatus, finalRisk.classification === "manager_review" ? finalRisk.reason : "پیش‌نویس خودکار ساخته شد؛ ادعاها باید راستی‌آزمایی شوند و پس از تکمیل، تأیید نهایی دبیر دپارتمان لازم است.").run();
       created++;
     } catch (e) {
       failed++;
