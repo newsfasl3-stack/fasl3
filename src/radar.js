@@ -1,5 +1,5 @@
 // International radar translation deployment trigger.
-import { classifyEditorialRisk, RADAR_MIN_SCORE } from "./editorial-policy.js";
+import { classifyEditorialRisk } from "./editorial-policy.js";
 import { runAutoPublication, resolveFinalUrl, runDrafts } from "./drafts.js";
 // Radar UI and scoring coverage improvements merged in December 2026.
 const HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" };
@@ -180,7 +180,7 @@ async function scoreRadarItems(env) {
 async function sendTelegramAlerts(env) {
  if(!env.TELEGRAM_BOT_TOKEN) return {enabled:false,sent:0};
  const threshold=Math.max(75,Math.min(100,Number(env.TELEGRAM_MIN_SCORE)||85));
- const pending=await env.DB.prepare("SELECT i.id,i.title,i.ai_score,i.ai_summary,i.ai_reason,i.item_url,s.desk_id,d.title desk_title,ch.chat_id FROM radar_items i JOIN radar_sources s ON s.id=i.source_id JOIN desks d ON d.id=s.desk_id JOIN desk_telegram_channels ch ON ch.desk_id=d.id AND ch.is_active=1 WHERE i.status='new' AND COALESCE(i.ai_desk_code,'')!='other' AND i.ai_score>=? AND (s.desk_id!='desk-world' OR i.translated_at IS NOT NULL) AND i.telegram_sent_at IS NULL AND NOT EXISTS (SELECT 1 FROM editorial_review_queue q WHERE q.radar_item_id=i.id AND q.status IN ('manager_review','blocked')) ORDER BY i.ai_score DESC,i.discovered_at DESC LIMIT 10").bind(threshold).all();
+ const pending=await env.DB.prepare("SELECT i.id,i.title,i.ai_score,i.ai_summary,i.ai_reason,i.item_url,s.desk_id,d.title desk_title,ch.chat_id FROM radar_items i JOIN radar_sources s ON s.id=i.source_id JOIN desks d ON d.id=s.desk_id JOIN desk_telegram_channels ch ON ch.desk_id=d.id AND ch.is_active=1 WHERE i.status='new' AND COALESCE(i.ai_desk_code,'') NOT IN ('other','uncertain') AND i.ai_score>=? AND (s.desk_id!='desk-world' OR i.translated_at IS NOT NULL) AND i.telegram_sent_at IS NULL AND NOT EXISTS (SELECT 1 FROM editorial_review_queue q WHERE q.radar_item_id=i.id AND q.status IN ('manager_review','blocked')) ORDER BY i.ai_score DESC,i.discovered_at DESC LIMIT 10").bind(threshold).all();
  let sent=0,errors=0;
  for(const item of pending.results||[]){
   try{
@@ -200,7 +200,7 @@ async function triageRadarItems(env) {
   "SELECT i.id,i.title,i.summary,i.item_url,i.ai_desk_code,i.ai_geography,COALESCE(CASE i.ai_desk_code WHEN 'citizenship' THEN 'desk-rights' WHEN 'society' THEN 'desk-society' WHEN 'education' THEN 'desk-education-public' WHEN 'business' THEN 'desk-economy' WHEN 'multimedia' THEN 'desk-multimedia' WHEN 'international' THEN 'desk-world' END,CASE WHEN s.desk_id IN (SELECT id FROM desks WHERE is_active=1 AND code IN ('rights','society','education-public','economy','multimedia','world')) THEN s.desk_id END) AS desk_id,d.title AS desk_title " +
   "FROM radar_items i JOIN radar_sources s ON s.id=i.source_id LEFT JOIN desks d ON d.id=COALESCE(CASE i.ai_desk_code WHEN 'citizenship' THEN 'desk-rights' WHEN 'society' THEN 'desk-society' WHEN 'education' THEN 'desk-education-public' WHEN 'business' THEN 'desk-economy' WHEN 'multimedia' THEN 'desk-multimedia' WHEN 'international' THEN 'desk-world' END,CASE WHEN s.desk_id IN (SELECT id FROM desks WHERE is_active=1 AND code IN ('rights','society','education-public','economy','multimedia','world')) THEN s.desk_id END) AND d.is_active=1 " +
   "LEFT JOIN editorial_review_queue q ON q.radar_item_id=i.id " +
-  "WHERE i.status='new' AND COALESCE(i.ai_desk_code,'')!='other' AND s.is_active=1 AND d.id IS NOT NULL AND q.id IS NULL AND i.ai_scored_at IS NOT NULL AND i.ai_score>=75" AND (s.desk_id!='desk-world' OR i.translated_at IS NOT NULL) ORDER BY i.discovered_at ASC LIMIT 10"
+  "WHERE i.status='new' AND COALESCE(i.ai_desk_code,'')!='other' AND s.is_active=1 AND d.id IS NOT NULL AND q.id IS NULL AND i.ai_scored_at IS NOT NULL AND i.ai_score>=75 AND i.translated_at IS NOT NULL AND COALESCE(i.ai_desk_code,'') NOT IN ('other','uncertain') AND (s.desk_id!='desk-world' OR i.translated_at IS NOT NULL) ORDER BY i.discovered_at ASC LIMIT 10"
  ).all();
  let standard=0,managerReview=0,blocked=0,errors=0;
  for(const item of rows.results||[]) {
