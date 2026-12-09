@@ -1,5 +1,6 @@
 import { classifyEditorialRisk, countEditorialWords, trustedSourceAssessment } from "./editorial-policy.js";
 import { bytesToArrayBuffer, mediaStorageKey } from "./images.js";
+import { sendPublishedArticleToTelegram } from "./telegram-publication.js";
 const HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" };
 const json = (data, status = 200, extra = {}) => new Response(JSON.stringify(data), { status, headers: { ...HEADERS, ...extra } });
 const uid = () => crypto.randomUUID();
@@ -77,39 +78,6 @@ async function loginLimit(db, key, limit, now, increment = false) {
 async function audit(db, actor, action, type, entity, details = {}) {
   await db.prepare("INSERT INTO audit_logs (id, actor_user_id, action, entity_type, entity_id, details_json) VALUES (?, ?, ?, ?, ?, ?)")
     .bind(uid(), actor || null, action, type, entity || null, JSON.stringify(details)).run();
-}
-export async function sendPublishedArticleToTelegram(env, article) {
-  if (!env.TELEGRAM_BOT_TOKEN) return { enabled: false, sent: 0, errors: 0, reason: "توکن ربات تنظیم نشده است." };
-  if (!article.desk_id) return { enabled: true, sent: 0, errors: 0, reason: "مطلب به بخش خبری متصل نیست." };
-  const channels = await env.DB.prepare("SELECT id,chat_id FROM desk_telegram_channels WHERE desk_id=? AND is_active=1").bind(article.desk_id).all();
-  let sent = 0, errors = 0;
-  const plain = value => String(value || "").replace(/<[^>]*>/g, " ").replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&quot;/gi, '"').replace(/&#39;/gi, "'").replace(/\s+/g, " ").trim();
-  const link = "https://faslesevom.ir/news/" + encodeURIComponent(article.slug);
-  const message = ("خبر منتشرشده | فصل سوم\n" + article.title + "\n\n" + plain(article.lead).slice(0, 1100) + "\n\n" + (article.desk_title || "بخش خبری") + "\n" + link).slice(0, 4000);
-  for (const channel of channels.results || []) {
-    const prior = await env.DB.prepare("SELECT id,status FROM article_telegram_deliveries WHERE article_id=? AND channel_id=?").bind(article.id, channel.id).first();
-    if (prior?.status === "sent") continue;
-    const deliveryId = prior?.id || uid();
-    await env.DB.prepare("INSERT INTO article_telegram_deliveries (id,article_id,channel_id,chat_id,status) VALUES (?,?,?,?,'sending') ON CONFLICT(article_id,channel_id) DO UPDATE SET chat_id=excluded.chat_id,status='sending',error=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(deliveryId, article.id, channel.id, channel.chat_id).run();
-    try {
-      const response = await fetch("https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN + "/sendMessage", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ chat_id: channel.chat_id, text: message, disable_web_page_preview: false }),
-        signal: AbortSignal.timeout(10000)
-      });
-      const result = await response.json();
-      if (!response.ok || !result.ok) throw new Error(text(result.description || ("Telegram " + response.status), 220));
-      await env.DB.prepare("UPDATE article_telegram_deliveries SET status='sent',telegram_message_id=?,sent_at=?,error=NULL,updated_at=? WHERE id=?")
-        .bind(result.result?.message_id || null, stamp(), stamp(), deliveryId).run();
-      sent++;
-    } catch (error) {
-      errors++;
-      await env.DB.prepare("UPDATE article_telegram_deliveries SET status='failed',error=?,updated_at=? WHERE id=?")
-        .bind(text(error?.message, 240) || "ارسال ناموفق بود.", stamp(), deliveryId).run();
-    }
-  }
-  return { enabled: true, sent, errors, channels: (channels.results || []).length };
 }
 async function actorOf(req, env) {
   const auth = req.headers.get("Authorization") || "";
@@ -795,7 +763,7 @@ async function api(req, env) {
         const publishedAt = old.published_at || stamp();
         await env.DB.prepare("UPDATE articles SET status='published',published_at=?,editor_id=?,updated_at=? WHERE id=? AND status='approved'").bind(publishedAt,actor.id,stamp(),id).run();
         await audit(env.DB,actor.id,"article_updated","article",id,{status:"published",bulk:true});
-        const publishedArticle = await env.DB.prepare("SELECT a.id,a.desk_id,a.title,a.slug,a.lead,d.title desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 WHERE a.id=?").bind(id).first();
+        const publishedArticle = await env.DB.prepare("SELECT a.id,a.desk_id,a.title,a.slug,a.lead,a.image_url,d.title desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 WHERE a.id=?").bind(id).first();
         const telegram = await sendPublishedArticleToTelegram(env,publishedArticle);
         results.push({id,title:old.title,status:"published",published_at:publishedAt,telegram});
       } catch (error) {
@@ -805,6 +773,36 @@ async function api(req, env) {
     }
     const summary = results.reduce((out,item)=>{out[item.status]=(out[item.status]||0)+1;return out;},{});
     return json({ok:true,summary,results});
+  }
+
+  const telegramBackfillPath = "/api/telegram/published-backfill";
+  if (path === telegramBackfillPath && (method === "GET" || method === "POST")) {
+    if (!hasRole(actor, ["admin","chief_editor"])) return json({error:"فقط مدیر یا سردبیر ارشد می‌تواند ارسال گروهی خبرهای قبلی را اجرا کند."},403);
+    if (!env.TELEGRAM_BOT_TOKEN) return json({error:"توکن ربات تلگرام در تنظیمات محرمانه سرور ثبت نشده است."},409);
+    const stats = async () => env.DB.prepare(
+      "SELECT " +
+      "(SELECT COUNT(*) FROM articles WHERE status='published') AS published_total," +
+      "(SELECT COUNT(DISTINCT a.id) FROM articles a JOIN desk_telegram_channels ch ON ch.desk_id=a.desk_id AND ch.is_active=1 WHERE a.status='published') AS eligible_total," +
+      "(SELECT COUNT(DISTINCT a.id) FROM articles a WHERE a.status='published' AND EXISTS (SELECT 1 FROM desk_telegram_channels ch WHERE ch.desk_id=a.desk_id AND ch.is_active=1) AND NOT EXISTS (SELECT 1 FROM desk_telegram_channels ch WHERE ch.desk_id=a.desk_id AND ch.is_active=1 AND NOT EXISTS (SELECT 1 FROM article_telegram_deliveries x WHERE x.article_id=a.id AND x.channel_id=ch.id AND x.status='sent'))) AS pending_total," +
+      "(SELECT COUNT(*) FROM article_telegram_deliveries WHERE status='failed') AS failed_deliveries," +
+      "(SELECT COUNT(*) FROM articles a WHERE a.status='published' AND NOT EXISTS (SELECT 1 FROM desk_telegram_channels ch WHERE ch.desk_id=a.desk_id AND ch.is_active=1)) AS no_destination"
+    ).first();
+    if (method === "GET") return json({ok:true,stats:await stats()});
+    const rows = await env.DB.prepare(
+      "SELECT a.id,a.desk_id,a.title,a.slug,a.lead,a.image_url,d.title AS desk_title " +
+      "FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 " +
+      "WHERE a.status='published' AND EXISTS (SELECT 1 FROM desk_telegram_channels ch WHERE ch.desk_id=a.desk_id AND ch.is_active=1) " +
+      "AND EXISTS (SELECT 1 FROM desk_telegram_channels ch WHERE ch.desk_id=a.desk_id AND ch.is_active=1 AND NOT EXISTS (SELECT 1 FROM article_telegram_deliveries x WHERE x.article_id=a.id AND x.channel_id=ch.id AND x.status='sent')) " +
+      "AND NOT EXISTS (SELECT 1 FROM desk_telegram_channels ch JOIN article_telegram_deliveries x ON x.article_id=a.id AND x.channel_id=ch.id WHERE ch.desk_id=a.desk_id AND ch.is_active=1 AND x.status='sending' AND x.updated_at>?) " +
+      "ORDER BY COALESCE(a.published_at,a.created_at) ASC LIMIT 5"
+    ).bind(new Date(Date.now()-10*60*1000).toISOString()).all();
+    let processed=0,sent=0,errors=0;
+    for (const article of rows.results||[]) {
+      const result=await sendPublishedArticleToTelegram(env,article);
+      sent+=Number(result.sent||0);errors+=Number(result.errors||0);
+      if(Number(result.sent||0)+Number(result.errors||0)>0)processed++;
+    }
+    return json({ok:true,processed,sent,errors,stats:await stats()});
   }
 
   const readinessMatch = path.match(/^\/api\/articles\/([^/]+)\/readiness$/);
@@ -940,7 +938,7 @@ async function api(req, env) {
     }
     let telegram = null;
     if (status === "published") {
-      const publishedArticle = await env.DB.prepare("SELECT a.id,a.desk_id,a.title,a.slug,a.lead,d.title desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 WHERE a.id=?").bind(id).first();
+      const publishedArticle = await env.DB.prepare("SELECT a.id,a.desk_id,a.title,a.slug,a.lead,a.image_url,d.title desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 WHERE a.id=?").bind(id).first();
       telegram = await sendPublishedArticleToTelegram(env, publishedArticle);
     }
     return json({ok:true,status,published_at:publishedAt,telegram});
