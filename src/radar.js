@@ -421,7 +421,7 @@ function tgStartAutomaticDrafting(env,chatId,itemId,ctx){
   try{
    let article=await env.DB.prepare("SELECT a.id,a.title,a.status,a.story_idea_id FROM articles a JOIN radar_items i ON i.story_idea_id=a.story_idea_id WHERE i.id=? ORDER BY a.created_at DESC LIMIT 1").bind(itemId).first();
    let result=null;
-   result=await runDrafts(env,{radarItemId:itemId,notifyTelegram:false});
+   result=await runDrafts(env,{radarItemId:itemId,suppressTelegramNotificationForRadarItemId:itemId});
    article=await env.DB.prepare("SELECT a.id,a.title,a.status,a.story_idea_id FROM articles a JOIN radar_items i ON i.story_idea_id=a.story_idea_id WHERE i.id=? ORDER BY a.created_at DESC LIMIT 1").bind(itemId).first();
    if(article){
     const queue=await env.DB.prepare("SELECT status,classification,reason FROM editorial_review_queue WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(article.id).first();
