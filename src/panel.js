@@ -764,6 +764,7 @@ function radarView(box){
    }
   }else{
    if(item.ai_desk_code==="other")detail.appendChild(h("p",{class:"mut"},["این سوژه خارج از حوزه شش دپارتمان فصل سوم است و برای تولید خبر پیشنهاد نمی‌شود."]));
+   else if(item.ai_desk_code==="uncertain")detail.appendChild(h("p",{class:"mut"},["دپارتمان مناسب این سوژه هنوز با اطمینان تعیین نشده است؛ پیش از شروع تدوین باید دسته‌بندی آن بررسی شود."]));
    else{
     var approve=h("button",{class:"btn",type:"button"},["تأیید سوژه و تدوین خبر در قالب فصل سوم"]);
     approve.addEventListener("click",function(){
