@@ -66,8 +66,8 @@ const page = (title, description, body, canonical, jsonLd = null, breaking = {},
     if (String(u).startsWith("/")) return origin + u;
     return u;
   };
-  const ogImage = absImage(image) || (origin ? origin + "/og-image.png" : "");
-  const isDefaultImage = ogImage === origin + "/og-image.png";
+  const ogImage = absImage(image) || (origin ? origin + "/og-image.jpg" : "");
+  const isDefaultImage = ogImage === origin + "/og-image.jpg";
   const ogImageTags = ogImage
     ? `<meta property="og:image" content="${escUrl(ogImage)}">\n${isDefaultImage ? `<meta property="og:image:width" content="800">\n<meta property="og:image:height" content="391">\n` : ""}<meta property="og:image:alt" content="${esc(title)}">\n<meta name="twitter:image" content="${escUrl(ogImage)}">`
     : "";

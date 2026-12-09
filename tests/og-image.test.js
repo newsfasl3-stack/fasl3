@@ -54,7 +54,7 @@ test("صفحه خبر بدون عکس، og:image پیش‌فرض سایت را �
   const response = await renderArticle({ url: "https://faslesevom.ir/news/test-article", method: "GET" }, mockEnv(noImage), "test-article");
   assert.equal(response.status, 200);
   const html = await response.text();
-  assert.match(html, /<meta property="og:image" content="https:\/\/faslesevom\.ir\/og-image\.png">/);
+  assert.match(html, /<meta property="og:image" content="https:\/\/faslesevom\.ir\/og-image\.jpg">/);
   assert.match(html, /<meta property="og:image:width" content="800">/);
   assert.match(html, /<meta property="og:image:height" content="391">/);
 });
@@ -65,12 +65,14 @@ test("تابع page همیشه og:image و og:site_name دارد", () => {
   assert.match(home, /twitter:image/);
 });
 
-test("تصویر پیش‌فرض og-image.png در public هست و ۸۰۰×۳۹۱ است", () => {
-  const path = new URL("../public/og-image.png", import.meta.url);
-  assert.ok(existsSync(path), "public/og-image.png باید وجود داشته باشد");
+test("تصویر پیش‌فرض og-image.jpg در public هست، JPEG است و زیر ۳۰۰ کیلوبایت است", () => {
+  const path = new URL("../public/og-image.jpg", import.meta.url);
+  assert.ok(existsSync(path), "public/og-image.jpg باید وجود داشته باشد");
   const buf = readFileSync(path);
-  // PNG signature + IHDR width/height (big-endian uint32 at bytes 16 and 20)
-  assert.equal(buf.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
-  assert.equal(buf.readUInt32BE(16), 800);
-  assert.equal(buf.readUInt32BE(20), 391);
+  // JPEG starts with FFD8 and ends with FFD9
+  assert.equal(buf[0], 0xff);
+  assert.equal(buf[1], 0xd8);
+  assert.equal(buf[buf.length - 2], 0xff);
+  assert.equal(buf[buf.length - 1], 0xd9);
+  assert.ok(buf.length < 300 * 1024, `og-image.jpg باید زیر ۳۰۰ کیلوبایت باشد (الان ${buf.length} بایت)`);
 });
