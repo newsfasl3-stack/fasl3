@@ -208,7 +208,29 @@ const RECOMMENDED_RADAR_SOURCES = [
  {id:"radar-seed-aljazeera",title:"الجزیره انگلیسی",feed_url:"https://www.aljazeera.com/xml/rss/all.xml",desk_id:"desk-world"},
  {id:"radar-seed-reuters",title:"خبرگزاری رویترز",feed_url:"https://news.google.com/rss/search?q=site%3Areuters.com&hl=en-US&gl=US&ceid=US:en",desk_id:"desk-world"},
  {id:"radar-seed-ap",title:"خبرگزاری آسوشیتدپرس",feed_url:"https://news.google.com/rss/search?q=site%3Aapnews.com&hl=en-US&gl=US&ceid=US:en",desk_id:"desk-world"},
- {id:"radar-seed-afp",title:"خبرگزاری فرانسه (AFP)",feed_url:"https://news.google.com/rss/search?q=site%3Aafp.com&hl=en-US&gl=US&ceid=US:en",desk_id:"desk-world"}
+ {id:"radar-seed-afp",title:"خبرگزاری فرانسه (AFP)",feed_url:"https://news.google.com/rss/search?q=site%3Aafp.com&hl=en-US&gl=US&ceid=US:en",desk_id:"desk-world"},
+ {id:"radar-seed-bloomberg",title:"بلومبرگ",feed_url:"https://news.google.com/rss/search?q=site%3Abloomberg.com&hl=en-US&gl=US&ceid=US:en",desk_id:"desk-economy"},
+ {id:"radar-seed-economist",title:"اکونومیست",feed_url:"https://news.google.com/rss/search?q=site%3Aeconomist.com&hl=en-US&gl=US&ceid=US:en",desk_id:"desk-world"},
+ {id:"radar-seed-ft",title:"فایننشال‌تایمز",feed_url:"https://news.google.com/rss/search?q=site%3Aft.com&hl=en-US&gl=US&ceid=US:en",desk_id:"desk-economy"},
+ {id:"radar-seed-nyt",title:"نیویورک‌تایمز",feed_url:"https://news.google.com/rss/search?q=site%3Anytimes.com&hl=en-US&gl=US&ceid=US:en",desk_id:"desk-world"},
+ {id:"radar-seed-washingtonpost",title:"واشنگتن‌پست",feed_url:"https://news.google.com/rss/search?q=site%3Awashingtonpost.com&hl=en-US&gl=US&ceid=US:en",desk_id:"desk-world"},
+ {id:"radar-seed-mee",title:"میدل‌ایست‌آی",feed_url:"https://news.google.com/rss/search?q=site%3Amiddleeasteye.net&hl=en-US&gl=US&ceid=US:en",desk_id:"desk-world"},
+ {id:"radar-seed-almonitor",title:"المانیتور",feed_url:"https://news.google.com/rss/search?q=site%3Aal-monitor.com&hl=en-US&gl=US&ceid=US:en",desk_id:"desk-world"},
+ {id:"radar-seed-isna",title:"ایسنا",feed_url:"https://news.google.com/rss/search?q=site%3Aisna.ir&hl=fa&gl=IR&ceid=IR:fa",desk_id:"desk-rights"},
+ {id:"radar-seed-irna",title:"ایرنا",feed_url:"https://news.google.com/rss/search?q=site%3Airna.ir&hl=fa&gl=IR&ceid=IR:fa",desk_id:"desk-politics"},
+ {id:"radar-seed-tasnim",title:"تسنیم",feed_url:"https://news.google.com/rss/search?q=site%3Atasnimnews.com&hl=fa&gl=IR&ceid=IR:fa",desk_id:"desk-politics"},
+ {id:"radar-seed-fars",title:"فارس",feed_url:"https://news.google.com/rss/search?q=site%3Afarsnews.ir&hl=fa&gl=IR&ceid=IR:fa",desk_id:"desk-politics"},
+ {id:"radar-seed-mizan",title:"خبرگزاری میزان",feed_url:"https://news.google.com/rss/search?q=site%3Amizanonline.ir&hl=fa&gl=IR&ceid=IR:fa",desk_id:"desk-judiciary"},
+ {id:"radar-seed-ilna",title:"ایلنا",feed_url:"https://news.google.com/rss/search?q=site%3Ailna.ir&hl=fa&gl=IR&ceid=IR:fa",desk_id:"desk-society"},
+ {id:"radar-seed-donyaeqtesad",title:"دنیای اقتصاد",feed_url:"https://news.google.com/rss/search?q=site%3A%20donya-e-eqtesad.com&hl=fa&gl=IR&ceid=IR:fa",desk_id:"desk-economy"},
+ {id:"radar-seed-ecoiran",title:"اکوایران",feed_url:"https://news.google.com/rss/search?q=site%3Aecoiran.com&hl=fa&gl=IR&ceid=IR:fa",desk_id:"desk-economy"},
+ {id:"radar-seed-khabaronline",title:"خبرآنلاین",feed_url:"https://news.google.com/rss/search?q=site%3Akhabaronline.ir&hl=fa&gl=IR&ceid=IR:fa",desk_id:"desk-politics"},
+ {id:"radar-seed-asriran",title:"عصر ایران",feed_url:"https://news.google.com/rss/search?q=site%3Aasriran.com&hl=fa&gl=IR&ceid=IR:fa",desk_id:"desk-society"},
+ {id:"radar-seed-dotic",title:"پایگاه اطلاع‌رسانی قوانین و مقررات کشور",feed_url:"https://news.google.com/rss/search?q=site%3Adotic.ir&hl=fa&gl=IR&ceid=IR:fa",desk_id:"desk-rights"},
+ {id:"radar-seed-rrk",title:"روزنامه رسمی جمهوری اسلامی ایران",feed_url:"https://news.google.com/rss/search?q=site%3Arrk.ir&hl=fa&gl=IR&ceid=IR:fa",desk_id:"desk-rights"},
+ {id:"radar-seed-bbcpersian",title:"بی‌بی‌سی فارسی",feed_url:"https://news.google.com/rss/search?q=site%3Abbc.com%2Fpersian%20OR%20site%3Abbc.com%2Fnews&hl=fa&gl=IR&ceid=IR:fa",desk_id:"desk-world"},
+ {id:"radar-seed-euronewspersian",title:"یورونیوز فارسی",feed_url:"https://news.google.com/rss/search?q=site%3Aper.euronews.com&hl=fa&gl=IR&ceid=IR:fa",desk_id:"desk-world"},
+ {id:"radar-seed-dwpersian",title:"دویچه‌وله فارسی",feed_url:"https://news.google.com/rss/search?q=site%3Adw.com%2Ffa&hl=fa&gl=IR&ceid=IR:fa",desk_id:"desk-world"}
 ];
 async function ensureRecommendedRadarSources(env){
  const statements=RECOMMENDED_RADAR_SOURCES.map(source=>env.DB.prepare(
