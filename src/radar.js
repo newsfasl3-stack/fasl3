@@ -424,7 +424,7 @@ async function tgForwardSelectedItem(env,chatId,itemId,telegramUser){
   await env.DB.prepare("INSERT INTO publication_workflows (id,mode,channel,status,current_step,progress,steps_json,telegram_chat_id,radar_item_id,story_idea_id,input_json) VALUES (?,'automatic','telegram','in_progress','بررسی منابع',20,?,?,?,?,?)")
    .bind(uid(),JSON.stringify(steps),chatId,itemId,storyId,JSON.stringify({telegram_user_id:String(telegramUser?.id||"")})).run();
  }
- return tgSend(env,chatId,"سوژه انتخاب شد و وارد چرخه خودکار تولید خبر شد.\nدپارتمان مقصد: "+desk.title+"\nسیستم اکنون بررسی منابع، راستی‌آزمایی و تنظیم خبر در قالب فصل سوم را انجام می‌دهد. پس از آماده‌شدن متن، برای تأیید یا اصلاح و سپس انتشار به شما اطلاع می‌دهیم.");
+ return tgSend(env,chatId,"سوژه انتخاب شد و وارد چرخه خودکار تولید خبر شد.\nدپارتمان مقصد: "+desk.title+"\nپیشرفت: ۲۰٪\n████░░░░░░\n✓ انتخاب سوژه\n◉ بررسی منابع\n○ راستی‌آزمایی\n○ بررسی تصویر\n○ تدوین خبر\n○ بازبینی نهایی\n○ انتشار\n\nسیستم مراحل را ادامه می‌دهد و پس از آماده‌شدن متن برای بازبینی نهایی به شما اطلاع می‌دهد.");
 }
 
 function tgStartAutomaticDrafting(env,chatId,itemId,ctx){
