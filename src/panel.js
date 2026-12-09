@@ -1060,6 +1060,14 @@ function publicationWorkspaceView(box){
  modes.forEach(function(x){grid.appendChild(h("button",{class:"dashboard-metric",type:"button",style:"min-height:145px;justify-content:center",onclick:function(){openWorkflow(x[0])}},[h("strong",{style:"font-size:16px"},[x[1]]),h("span",{class:"mut"},[x[2]]),h("span",{class:"tag"},["ورود به صفحه اختصاصی"])]))});
  box.appendChild(grid);
 }
+function workflowRunCard(w){
+ var card=h("div",{class:"card"}),percent=Math.max(0,Math.min(100,Number(w.progress)||0)),steps=[];
+ try{steps=JSON.parse(w.steps_json||"[]")}catch{}
+ card.appendChild(h("div",{class:"row"},[h("strong",{},[w.current_step||"در حال پردازش"]),h("span",{class:"tag"},[fa(percent)+"٪ · "+w.status])]));
+ card.appendChild(h("div",{style:"height:7px;background:var(--surface2);border-radius:8px;overflow:hidden;margin:10px 0"},[h("span",{style:"display:block;height:100%;width:"+percent+"%;background:var(--accent);border-radius:8px"})]));
+ if(steps.length){var grid=h("div",{class:"workflow-progress"},[]);steps.forEach(function(step){var cls="workflow-progress-step"+(step.status==="completed"?" done":step.status==="in_progress"||step.status==="waiting_user"||step.status==="waiting_manager"?" current":"");grid.appendChild(h("div",{class:cls,title:step.status},[step.label]))});card.appendChild(grid)}
+ return card;
+}
 function workflowModeView(box,mode){
  mem("workflowChannel",new URLSearchParams(window.location.search).get("channel")==="telegram"?"telegram":"site");
  var names={automatic:"تولید خودکار خبر",manual:"تولید دستی خبر",radar:"رادار زمان‌بندی‌شده",smart:"انتشار هوشمند"};
@@ -1068,14 +1076,14 @@ function workflowModeView(box,mode){
  if(mode==="radar"){radarView(box);return}
  if(mode==="automatic"){
   box.appendChild(h("div",{class:"card"},[h("strong",{},["انتخاب سوژه برای آغاز گردش خودکار"]),h("p",{class:"mut"},["با ورود به فهرست سوژه‌ها، انتخاب سوژه چرخه تدوین خودکار را آغاز می‌کند. انتشار بدون بازبینی نهایی و عبور از کنترل‌های تحریریه انجام نمی‌شود."]),h("button",{class:"btn",type:"button",onclick:function(){openPage("radar","view")}},["مشاهده سوژه‌ها"])]));
-  api("/api/publication-workflows?mode=automatic").then(function(d){var rows=d.workflows||[],card=h("div",{class:"card"},[h("strong",{},["گردش‌های خودکار اخیر"])]);rows.slice(0,12).forEach(function(w){card.appendChild(h("div",{class:"workflow-action-item"},[h("strong",{},[w.current_step]),h("span",{class:"mut"},[fa(w.progress)+"٪ · "+w.status])]))});if(!rows.length)card.appendChild(h("p",{class:"mut"},["هنوز گردش خودکاری ثبت نشده است."]));box.appendChild(card)}).catch(fail);
+  api("/api/publication-workflows?mode=automatic").then(function(d){var rows=d.workflows||[],card=h("div",{class:"card"},[h("strong",{},["گردش‌های خودکار اخیر"])]);rows.slice(0,12).forEach(function(w){card.appendChild(workflowRunCard(w))});if(!rows.length)card.appendChild(h("p",{class:"mut"},["هنوز گردش خودکاری ثبت نشده است."]));box.appendChild(card)}).catch(fail);
   return;
  }
  if(mode==="manual"){
   var startManual=h("button",{class:"btn",type:"button"},["شروع گردش دستی"]);
   startManual.addEventListener("click",function(){startManual.disabled=true;api("/api/publication-workflows","POST",{mode:"manual",channel:mem("workflowChannel")||"site"}).then(function(w){mem("manualWorkflowId",w.id);openPage("articles","new")}).catch(function(e){fail(e);startManual.disabled=false})});
   box.appendChild(h("div",{class:"card"},[h("strong",{},["ثبت و تدوین دستی"]),h("p",{class:"mut"},["مراحل با دستور کاربر پیش می‌رود. پس از ثبت اولیه، پرونده خبر باز می‌شود و کاربر با دکمه‌های هر مرحله منابع، ادعاها، بازبینی و انتشار را تکمیل می‌کند."]),startManual]));
-  api("/api/publication-workflows?mode=manual").then(function(d){var rows=d.workflows||[],card=h("div",{class:"card"},[h("strong",{},["گردش‌های دستی اخیر"])]);rows.slice(0,12).forEach(function(w){card.appendChild(h("div",{class:"workflow-action-item"},[h("strong",{},[w.current_step]),h("span",{class:"mut"},[fa(w.progress)+"٪ · "+w.status])]))});if(!rows.length)card.appendChild(h("p",{class:"mut"},["هنوز گردش دستی ثبت نشده است."]));box.appendChild(card)}).catch(fail);
+  api("/api/publication-workflows?mode=manual").then(function(d){var rows=d.workflows||[],card=h("div",{class:"card"},[h("strong",{},["گردش‌های دستی اخیر"])]);rows.slice(0,12).forEach(function(w){card.appendChild(workflowRunCard(w))});if(!rows.length)card.appendChild(h("p",{class:"mut"},["هنوز گردش دستی ثبت نشده است."]));box.appendChild(card)}).catch(fail);
   return;
  }
  if(mode==="smart"){
