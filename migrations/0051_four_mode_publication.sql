@@ -24,6 +24,7 @@ CREATE INDEX IF NOT EXISTS idx_publication_workflows_article
 CREATE TABLE IF NOT EXISTS smart_publication_policies (
   id TEXT PRIMARY KEY,
   title TEXT NOT NULL,
+  desk_id TEXT,
   topics_json TEXT NOT NULL DEFAULT '[]',
   geographies_json TEXT NOT NULL DEFAULT '["domestic","international"]',
   policy_text TEXT NOT NULL DEFAULT '',
