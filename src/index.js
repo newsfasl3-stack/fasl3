@@ -807,6 +807,24 @@ async function api(req, env) {
     return json({ok:true,summary,results});
   }
 
+  const readinessMatch = path.match(/^\/api\/articles\/([^/]+)\/readiness$/);
+  if (readinessMatch && method === "GET") {
+    const id=decodeURIComponent(readinessMatch[1]);
+    const article=await env.DB.prepare("SELECT a.*,d.title desk_title,q.status editorial_status,q.classification editorial_classification,q.decision_by manager_approved_by FROM articles a LEFT JOIN desks d ON d.id=a.desk_id LEFT JOIN editorial_review_queue q ON q.id=(SELECT q2.id FROM editorial_review_queue q2 WHERE q2.article_id=a.id ORDER BY q2.updated_at DESC LIMIT 1) WHERE a.id=?").bind(id).first();
+    if(!article)return json({error:"مطلب پیدا نشد."},404);
+    const globalReader=hasRole(actor,["admin","media_manager","chief_editor","desk_editor","seo_editor","fact_checker"]);
+    if(!globalReader&&!(actor.departmentDeskIds||[]).includes(article.desk_id)&&article.author_id!==actor.id)return json({error:"اجازه بررسی این مطلب را ندارید."},403);
+    const risk=classifyEditorialRisk({title:article.title,lead:article.lead,body:article.body,deskTitle:article.desk_title||""});
+    let reason=null;
+    if(risk.classification==="blocked")reason=risk.reason||"این محتوا با سیاست تحریریه سازگار نیست و نباید منتشر شود.";
+    else if(risk.classification==="manager_review"&&!article.manager_approved_by)reason="این خبر حساس است و پیش از ادامه، تصمیم مدیر یا سردبیر لازم دارد.";
+    else if(article.status!=="approved")reason=article.status==="fact_check"?"خبر در مرحله راستی‌آزمایی است؛ ادعاها و مستندات باید بررسی شوند.":article.status==="editing"?"راستی‌آزمایی انجام شده یا در جریان است؛ بازبینی نهایی دبیر دپارتمان لازم است.":article.status==="seo_review"?"کنترل سئو هنوز تکمیل نشده است.":article.status==="draft"?"پیش‌نویس باید تکمیل و وارد گردش راستی‌آزمایی شود.":"خبر هنوز به مرحله آماده انتشار نرسیده است.";
+    else if(!article.title?.trim()||!article.slug?.trim()||!article.lead?.trim()||!article.body?.trim())reason="عنوان، نشانی، لید و متن کامل خبر باید تکمیل شوند.";
+    else if(countEditorialWords(article.body)<250)reason="متن خبر باید دست‌کم ۲۵۰ واژه داشته باشد.";
+    else {const readiness=await publicationReadiness(env.DB,id,article);if(!readiness.ok)reason=readiness.reason;}
+    return json({readiness:{ready:!reason,status:article.status,classification:risk.classification,reason:reason||"کنترل‌های انتشار کامل است؛ دستور انتشار باید توسط نقش مجاز صادر شود.",next_action:reason?"رفع مانع اعلام‌شده و تکمیل مرحله مربوط":"صدور دستور انتشار توسط مدیر، سردبیر یا دبیر مجاز"}});
+  }
+
   const articleDetailMatch = path.match(/^\/api\/articles\/([^/]+)$/);
   if (articleDetailMatch && method === "GET") {
     const id=decodeURIComponent(articleDetailMatch[1]);
