@@ -14,6 +14,13 @@ const PANEL_HEADERS = {
   "content-security-policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 };
 const SITE = "https://faslesevom.ir";
+// ربات‌های پیش‌نمایش پیوند (واتساپ، تلگرام، فیسبوک و...)؛ این‌ها تغییرمسیر ۳۰۱ را
+// برای ساخت پیش‌نمایش دنبال نمی‌کنند و بدنه خالی تغییرمسیر برچسب Open Graph ندارد.
+const LINK_PREVIEW_BOTS = ["whatsapp", "telegrambot", "facebookexternalhit", "twitterbot", "linkedinbot", "slackbot", "discordbot", "applebot", "pinterest", "googlebot", "bingbot", "duckduckbot", "yandexbot"];
+const isLinkPreviewBot = (ua) => {
+  const u = String(ua || "").toLowerCase();
+  return LINK_PREVIEW_BOTS.some((b) => u.includes(b));
+};
 async function digestAnalytics(value, secret) {
   const bytes = new TextEncoder().encode(String(secret || "fasl3-analytics") + "|" + value);
   const hash = await crypto.subtle.digest("SHA-256", bytes);
@@ -101,11 +108,15 @@ async function healImageFromSource(env, key, stored) {
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
-    if (url.hostname === "www.faslesevom.ir") {
+    if (isLinkPreviewBot(request.headers.get("user-agent")) && (url.hostname === "www.faslesevom.ir" || url.hostname === "www.dlf.ir")) {
+      // برای ربات پیش‌نمایش پیوند، به‌جای تغییرمسیر خالی، درخواست را به میزبان اصلی
+      // ببر تا صفحه با برچسب‌های Open Graph رندر شود و پیش‌نمایش نام و تصویر را نشان بدهد.
+      url.hostname = url.hostname === "www.faslesevom.ir" ? "faslesevom.ir" : "dlf.ir";
+      request = new Request(url.toString(), request);
+    } else if (url.hostname === "www.faslesevom.ir") {
       url.hostname = "faslesevom.ir";
       return Response.redirect(url.toString(), 301);
-    }
-    if (url.hostname === "www.dlf.ir") {
+    } else if (url.hostname === "www.dlf.ir") {
       url.hostname = "dlf.ir";
       return Response.redirect(url.toString(), 301);
     }
