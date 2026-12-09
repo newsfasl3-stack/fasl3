@@ -110,6 +110,13 @@ export async function notifyWorkflowTelegram(env,articleId){
   }catch(error){console.error("Workflow Telegram progress notification failed",clean(error.message,180))}
  }
 }
+async function notifySmartDesk(env,article,status){
+ if(!env.TELEGRAM_BOT_TOKEN||!article.desk_id)return;
+ const channels=(await env.DB.prepare("SELECT chat_id FROM desk_telegram_channels WHERE desk_id=? AND is_active=1").bind(article.desk_id).all()).results||[];
+ const label=status==="manager"?"نیازمند تأیید مدیر یا سردبیر":status==="review"?"آماده بازبینی نهایی کاربر":"وضعیت گردش هوشمند";
+ const text=("گردش انتشار هوشمند فصل سوم\n"+label+"\n"+article.title+"\n"+(article.lead||"")+"\n\nhttps://faslesevom.ir/panel/articles/"+encodeURIComponent(article.id)).slice(0,3900);
+ for(const channel of channels){try{await fetch("https://api.telegram.org/bot"+env.TELEGRAM_BOT_TOKEN+"/sendMessage",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({chat_id:channel.chat_id,text,disable_web_page_preview:false}),signal:AbortSignal.timeout(10000)})}catch(error){console.error("Smart editorial Telegram notice failed",clean(error.message,160))}}
+}
 async function processSmartCandidate(env,policy,primary,related){
  const lock=await env.DB.prepare("UPDATE smart_publication_items SET status='processing' WHERE id=? AND status='eligible'").bind(primary.id).run();
  if(!Number(lock.meta?.changes||0))return {processed:false};
@@ -170,6 +177,8 @@ async function processSmartCandidate(env,policy,primary,related){
   const finished=steps.map((x,i)=>({...x,status:published?"completed":queueStatus==="blocked"&&i>=4?"blocked":i<4?"completed":queueStatus==="manager_review"&&i>=4&&i<=5?"waiting_manager":flowStatus==="in_progress"&&i===4?"in_progress":flowStatus==="waiting_user"&&i===5?"waiting_user":"pending"}));
   await env.DB.prepare("UPDATE publication_workflows SET status=?,current_step=?,progress=?,steps_json=?,article_id=?,updated_at=? WHERE id=?")
    .bind(flowStatus,published?"منتشرشده":queueStatus==="manager_review"?"در انتظار تأیید مدیر یا سردبیر":queueStatus==="blocked"?"مسدود بر اساس سیاست تحریریه":!verified.verified?"راستی‌آزمایی ادعاها":"بازبینی نهایی کاربر",published?100:queueStatus==="manager_review"?75:queueStatus==="blocked"?65:!verified.verified?60:85,JSON.stringify(finished),articleId,stamp(),workflowId).run();
+  if(queueStatus==="manager_review")await notifySmartDesk(env,{id:articleId,desk_id:policy.desk_id,title:draft.title,slug,lead:draft.lead},"manager");
+  else if(!published&&!queueStatus&&verified.verified)await notifySmartDesk(env,{id:articleId,desk_id:policy.desk_id,title:draft.title,slug,lead:draft.lead},"review");
   return {processed:true,articleId,published,status:itemStatus};
  }catch(error){
   await env.DB.prepare("UPDATE smart_publication_items SET status='error',decision_reason=?,processed_at=? WHERE id=?").bind(clean(error.message,500),stamp(),primary.id).run();
