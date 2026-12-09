@@ -303,7 +303,7 @@ function ideaDetailView(box,id){
   if(item.article_id){
    workflow.appendChild(h("div",{class:"row"},[h("strong",{},[item.article_title||"خبر مرتبط با این سوژه"]),h("span",{class:"tag"},[({draft:"پیش‌نویس",fact_check:"راستی‌آزمایی",editing:"در حال تدوین",seo_review:"بررسی سئو",approved:"آماده تأیید",published:"منتشرشده",corrected:"اصلاح‌شده",archived:"بایگانی"})[item.article_status]||item.article_status||"ثبت‌شده"])]));
    workflow.appendChild(h("button",{class:"btn",type:"button",onclick:function(){openPage("articles","detail",item.article_id)}},["ورود به پرونده خبر"]));
-  }else if(canChange||has(["reporter","researcher"])){
+  }else if(["approved","assigned"].includes(item.status)&&(canChange||has(["reporter","researcher"]))){
    var draft=h("button",{class:"btn",type:"button",onclick:function(){
     if(!confirm("برای این سوژه یک پرونده خبر ایجاد شود؟"))return;
     draft.disabled=true;
@@ -340,7 +340,7 @@ function ideaDetailView(box,id){
   }else{
    actions.appendChild(h("p",{class:"mut"},["برای اقدام روی این سوژه، دسترسی دبیر یا مدیر دپارتمان لازم است."]));
   }
-  if(canAssign&&item.status!=="rejected"&&item.status!=="archived"&&item.status!=="published"){
+  if(canAssign&&["approved","assigned"].includes(item.status)){
    var assignee=h("select",{}),brief=h("textarea",{rows:"3",placeholder:"شرح مأموریت و خروجی مورد انتظار"}),due=inp("text","مهلت به شمسی؛ نمونه: ۱۴۰۵/۰۹/۱۶");
    var assignForm=h("form",{class:"card"},[h("strong",{},["ارجاع سوژه به خبرنگار"]),field("انتخاب خبرنگار",assignee),field("شرح مأموریت",brief),field("مهلت (اختیاری)",due),h("button",{class:"btn",type:"submit"},["ثبت ارجاع و اقدام"])]);
    assignee.appendChild(h("option",{value:""},["انتخاب خبرنگار"]));
