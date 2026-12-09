@@ -1,6 +1,6 @@
 import { attachRelevantImage } from "./images.js";
 import { generate, verifyArticleClaims, resolveFinalUrl } from "./drafts.js";
-import { classifyEditorialRisk, countEditorialWords, trustedSourceAssessment } from "./editorial-policy.js";
+import { classifyEditorialRisk, countEditorialWords, trustedSourceAssessment, canAutoPublish } from "./editorial-policy.js";
 const HEADERS={"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"};
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:HEADERS});
 const enc=new TextEncoder(),uid=()=>crypto.randomUUID(),stamp=()=>new Date().toISOString();
@@ -154,11 +154,14 @@ async function processSmartCandidate(env,policy,primary,related){
   for(const claimText of draft.claims){const claimId=uid();await env.DB.prepare("INSERT INTO article_claims (id,article_id,claim_text,status,created_by) VALUES (?,?,?,'unverified',NULL)").bind(claimId,articleId,claimText).run();claims.push({id:claimId,claim_text:claimText,index:claims.length})}
   await env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,1,?,NULL,?)").bind(uid(),articleId,snapshot,"تدوین خودکار بر اساس سیاست انتشار هوشمند").run();
   const verified=await verifyArticleClaims(env,{id:articleId,title:draft.title,lead:draft.lead,body},claims,sources,clean(env.GEMINI_MODEL,80)||"gemini-3.5-flash-lite");
+  const imageRecord=await env.DB.prepare("SELECT image_url,image_license,image_source_url FROM articles WHERE id=?").bind(articleId).first();
+  const hostSet=new Set(sources.map(x=>x.host));
+  const autoGate=canAutoPublish({contentType:"news",title:draft.title,lead:(draft.lead||"")+" "+body,body,deskTitle:item.desk_title,sources:sources.map(x=>({independent:hostSet.size>=2,trusted:Boolean(trustedSourceAssessment(x.url))})),claims:claims.map(()=>({status:verified.verified?"verified":"unverified"})),imageUrl:imageRecord?.image_url||null,imageLicenseVerified:!imageRecord?.image_url||Boolean(imageRecord.image_license&&imageRecord.image_source_url),editorialQualityPassed:compliance.compliant&&(JSON.parse(policy.style_examples_json||"[]").length===0||compliance.styleMatch)});
   let queueStatus=null,finalStatus="editing",published=false;
   if(risk.classification==="blocked"){queueStatus="blocked";finalStatus="draft"}
   else if(risk.classification==="manager_review"){queueStatus="manager_review";finalStatus="draft"}
   else if(!verified.verified){queueStatus="awaiting_fact_check";finalStatus="draft"}
-  else if(Number(policy.auto_publish)===1){finalStatus="published";published=true}
+  else if(Number(policy.auto_publish)===1&&autoGate.allowed){finalStatus="published";published=true}
   else finalStatus="approved";
   if(queueStatus){
    await env.DB.prepare("INSERT INTO editorial_review_queue (id,article_id,classification,status,reason) VALUES (?,?,?,?,?)")
@@ -171,7 +174,7 @@ async function processSmartCandidate(env,policy,primary,related){
    .bind(uid(),published?"smart_article_published":"smart_article_created","article",articleId,JSON.stringify({policy_id:policy.id,smart_item_id:primary.id,source_count:sources.length,claims_verified:verified.verified,classification:risk.classification,auto_publish:Boolean(policy.auto_publish)})).run();
   const itemStatus=published?"published":queueStatus==="manager_review"?"manager_review":queueStatus==="blocked"?"blocked":queueStatus?"awaiting_verification":"awaiting_final_review";
   await env.DB.prepare("UPDATE smart_publication_items SET classification=?,status=?,article_id=?,decision_reason=?,processed_at=? WHERE id=?")
-   .bind(risk.classification,itemStatus,articleId,verified.reason||risk.reason||"خبر برای بازبینی نهایی آماده است.",stamp(),primary.id).run();
+   .bind(risk.classification,itemStatus,articleId,published?"همه کنترل‌های انتشار خودکار تکمیل شد.":verified.verified&&!autoGate.allowed?autoGate.reason:verified.reason||risk.reason||"خبر برای بازبینی نهایی آماده است.",stamp(),primary.id).run();
   for(const other of related)await env.DB.prepare("UPDATE smart_publication_items SET status='matched',article_id=?,decision_reason='با سوژه اصلی تطبیق داده شد.',processed_at=? WHERE id=? AND status='eligible'").bind(articleId,stamp(),other.id).run();
   const flowStatus=published?"completed":queueStatus==="manager_review"?"waiting_manager":queueStatus==="blocked"?"blocked":!verified.verified?"in_progress":"waiting_user";
   const finished=steps.map((x,i)=>({...x,status:published?"completed":queueStatus==="blocked"&&i>=4?"blocked":i<4?"completed":queueStatus==="manager_review"&&i>=4&&i<=5?"waiting_manager":flowStatus==="in_progress"&&i===4?"in_progress":flowStatus==="waiting_user"&&i===5?"waiting_user":"pending"}));
