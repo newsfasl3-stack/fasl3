@@ -550,9 +550,10 @@ export async function runDrafts(env, options = {}) {
         console.error("تصویر خودکار پیش‌نویس پیدا یا ذخیره نشد:", articleId, line(imageError.message, 180));
       }
       const finalClassification = item.review_status === "manager_review" || item.review_classification === "manager_review" ? "manager_review" : finalRisk.classification;
-      const queueStatus = finalClassification === "manager_review" && !item.manager_decision_by ? "manager_review" : "awaiting_fact_check";
+      const priorManagerApproved = item.review_classification === "manager_review" && Boolean(item.manager_decision_by);
+      const queueStatus = finalClassification === "manager_review" && !priorManagerApproved ? "manager_review" : "awaiting_fact_check";
       const queueReason = finalClassification === "manager_review" ? (item.review_reason || finalRisk.reason) : "پیش‌نویس خودکار ساخته شد؛ ادعاها باید راستی‌آزمایی شوند و پس از تکمیل، تأیید نهایی دبیر دپارتمان لازم است.";
-      await env.DB.prepare("INSERT INTO editorial_review_queue (id,radar_item_id,article_id,classification,status,reason) VALUES (?,?,?,?,?,?) ON CONFLICT(radar_item_id) DO UPDATE SET article_id=excluded.article_id,classification=excluded.classification,status=excluded.status,decision_by=editorial_review_queue.decision_by,decision_at=editorial_review_queue.decision_at,decision_note=editorial_review_queue.decision_note,reason=excluded.reason,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')")
+      await env.DB.prepare("INSERT INTO editorial_review_queue (id,radar_item_id,article_id,classification,status,reason) VALUES (?,?,?,?,?,?) ON CONFLICT(radar_item_id) DO UPDATE SET article_id=excluded.article_id,classification=excluded.classification,status=excluded.status,decision_by=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.decision_by END,decision_at=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.decision_at END,decision_note=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.decision_note END,reason=excluded.reason,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')")
         .bind(uid(), item.item_id, articleId, finalClassification, queueStatus, queueReason).run();
       created++;
     } catch (e) {
