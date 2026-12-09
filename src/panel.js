@@ -933,9 +933,11 @@ function telegramView(box){
  }
  function loadBackfill(){api("/api/telegram/published-backfill").then(function(r){showBackfill(r.stats||{})}).catch(function(e){backfillStats.textContent="وضعیت ارسال خبرهای قبلی دریافت نشد: "+(e.message||"خطای نامشخص")})}
  backfillBtn.addEventListener("click",async function(){
-  if(!confirm("ارسال خبرهای منتشرشده قبلی به کانال رسمی تلگرام آغاز شود؟ خبرهایی که قبلاً با موفقیت ارسال شده‌اند دوباره فرستاده نمی‌شوند."))return;
+  if(!confirm("همه خبرهای منتشرشده فعلی سایت، حتی خبرهایی که قبلاً در سوابق ارسال ثبت شده‌اند، با نشانی جدید faslesevom.ir دوباره به تلگرام فرستاده شوند؟ این کار ممکن است پیام‌های تکراری ایجاد کند اگر نسخه قبلی هنوز در کانال باقی مانده باشد."))return;
   backfillBtn.disabled=true;var totalSent=0,totalErrors=0;
   try{
+   backfillBtn.textContent="در حال آماده‌سازی ارسال مجدد آرشیو…";
+   await api("/api/telegram/published-backfill?reset=1","POST",{});
    while(true){
     backfillBtn.textContent="در حال ارسال خبرهای قبلی…";
     var result=await api("/api/telegram/published-backfill","POST",{});
@@ -947,7 +949,7 @@ function telegramView(box){
   }catch(e){fail(e);loadBackfill()}
   finally{backfillBtn.disabled=false;loadBackfill()}
  });
- box.appendChild(h("div",{class:"card"},[h("strong",{},["انتقال آرشیو خبرهای سایت به تلگرام"]),h("p",{class:"mut"},["همه خبرهای منتشرشده‌ای که مقصد رسمی فعال دارند، به‌ترتیب از قدیمی به جدید ارسال می‌شوند. ارسال تکراری خبرهای موفق انجام نمی‌شود؛ خبرهای دارای تصویر همراه تصویر و پیوند سایت فرستاده می‌شوند. این عملیات فقط خبرهای منتشرشده را منتقل می‌کند و وضعیت انتشار سایت را تغییر نمی‌دهد."]),backfillStats,backfillBtn]));
+ box.appendChild(h("div",{class:"card"},[h("strong",{},["ارسال مجدد آرشیو خبرهای منتشرشده به تلگرام"]),h("p",{class:"mut"},["همه خبرهای منتشرشده فعلی سایت با نشانی faslesevom.ir به‌ترتیب از قدیمی به جدید ارسال می‌شوند. پیش از شروع، سوابق ارسال قبلی بازنشانی می‌شود؛ بنابراین فقط وقتی اجرا کنید که پیام‌های قبلی را از کانال حذف کرده‌اید. خبرهای دارای تصویر همراه تصویر و پیوند سایت فرستاده می‌شوند. وضعیت انتشار سایت تغییر نمی‌کند."]),backfillStats,backfillBtn]));
  loadBackfill();
  box.appendChild(h("div",{class:"card"},[h("strong",{},["عیب‌یابی اتصال ربات"]),h("p",{class:"mut"},["این گزارش نشان می‌دهد تلگرام پیام‌ها را به وب‌هوک تحویل می‌دهد یا خیر؛ بدون نمایش توکن محرمانه."]),diagBtn,diagnostics]));
  box.appendChild(h("div",{class:"card"},[h("strong",{},["راه‌اندازی ربات و منوی تلگرام"]),h("p",{class:"mut"},["ابتدا منوی فارسی و وب‌هوک امن ربات را فعال کنید. سپس در هر گروه خبری دستور /start را بفرستید تا گروه در فهرست شناسایی شود."]),setup]));
