@@ -57,8 +57,9 @@ const dateFa = (v) => {
   try { return new Intl.DateTimeFormat("fa-IR-u-ca-persian-nu-arabext", { dateStyle: "long", calendar: "persian", numberingSystem: "arabext", timeZone: "Asia/Tehran" }).format(new Date(v)); }
   catch { return ""; }
 };
-const page = (title, description, body, canonical, jsonLd = null, breaking = {}, featuredSlides = "") => {
+const page = (title, description, body, canonical, jsonLd = null, breaking = {}, featuredSlides = "", collapsibleNav = false) => {
   const ld = jsonLd ? '<script type="application/ld+json">' + JSON.stringify(jsonLd).replace(/</g, "\\u003c") + "</script>" : "";
+  const nav = collapsibleNav ? `${nav}` : `<nav class="navbar nav" aria-label="دپارتمان‌های خبری"><div class="wrap nav-inner"><a href="/desk/rights">حقوق شهروندی</a><a href="/desk/society">حقوق و جامعه</a><a href="/desk/education-public">آموزش حقوقی</a><a href="/desk/economy">حقوق کسب‌وکار و اقتصاد</a><a href="/desk/multimedia">چندرسانه‌ای</a><a href="/desk/world">بین‌الملل</a><form class="site-search" action="/" method="get" role="search"><input name="q" type="search" placeholder="جست‌وجو در خبرها" aria-label="جست‌وجو در خبرها"><button type="submit">جست‌وجو</button></form></div></nav>`;
   return `<!doctype html>
 <html lang="fa" dir="rtl">
 <head>
@@ -150,7 +151,25 @@ footer{margin-top:20px;background:#102f45;color:#d5e0e9;padding:30px 0 18px;font
 .nav-inner{padding-top:34px!important}
 @media(max-width:850px){.masthead-inner{min-height:145px!important;padding-bottom:36px!important}.masthead .brandmark{width:62px!important;height:62px!important;bottom:-29px!important}}
 @media(max-width:600px){.masthead-inner{min-height:145px!important;padding:17px 0 36px!important}.masthead .brandmark{width:58px!important;height:58px!important;bottom:-28px!important}.nav-inner{padding-top:30px!important}}
-\n/* منوی کشویی صفحه اصلی؛ لینک‌ها تا زمان نیاز فضای نوار را اشغال نمی‌کنند */\n.home-collapsible-nav{position:relative!important;z-index:20!important}\n.home-collapsible-nav .nav-inner{min-height:66px!important;overflow:visible!important;justify-content:flex-start!important}\n.home-nav-dropdown{position:relative;direction:rtl}\n.home-nav-dropdown>summary{list-style:none;display:flex;align-items:center;gap:10px;min-height:38px;padding:7px 13px;border:1px solid rgba(229,199,142,.55);border-radius:4px;color:#f3dfbd;font-size:12px;font-weight:800;cursor:pointer;user-select:none}\n.home-nav-dropdown>summary::-webkit-details-marker{display:none}\n.home-nav-hamburger{width:17px;display:grid;gap:4px}\n.home-nav-hamburger i{display:block;height:2px;border-radius:2px;background:#e5c27e}\n.home-nav-chevron{font-size:16px;line-height:1;margin-right:2px;transition:transform .18s ease}\n.home-nav-dropdown[open] .home-nav-chevron{transform:rotate(180deg)}\n.home-nav-panel{position:absolute;top:calc(100% + 9px);right:0;z-index:30;width:min(340px,calc(100vw - 32px));padding:8px;background:#12384f;border:1px solid rgba(229,199,142,.38);border-top:3px solid #c5a15b;border-radius:5px;box-shadow:0 14px 30px rgba(5,20,31,.28);display:grid;grid-template-columns:1fr 1fr;gap:3px}\n.home-nav-panel>a{display:flex;align-items:center;min-height:39px;padding:8px 10px;border:0!important;border-radius:3px;color:#f0f3f5;font-size:12px;white-space:normal}\n.home-nav-panel>a:hover,.home-nav-panel>a:focus{background:rgba(255,255,255,.09);color:#f0d39a}\n.home-nav-panel .site-search{grid-column:1/-1;margin:5px 0 0;padding:8px 2px 2px;border-top:1px solid rgba(255,255,255,.12);display:flex;gap:6px}\n.home-nav-panel .site-search input{flex:1;width:auto}\n@media(max-width:600px){.home-collapsible-nav .nav-inner{min-height:62px!important;padding-top:30px!important}.home-nav-panel{width:min(320px,calc(100vw - 28px));grid-template-columns:1fr 1fr}.home-nav-panel>a{font-size:11px;padding:8px 7px}}\n@media(prefers-reduced-motion:reduce){.home-nav-chevron{transition:none}}\n</style>
+
+/* منوی کشویی صفحه اصلی؛ لینک‌ها تا زمان نیاز فضای نوار را اشغال نمی‌کنند */
+.home-collapsible-nav{position:relative!important;z-index:20!important}
+.home-collapsible-nav .nav-inner{min-height:66px!important;overflow:visible!important;justify-content:flex-start!important}
+.home-nav-dropdown{position:relative;direction:rtl}
+.home-nav-dropdown>summary{list-style:none;display:flex;align-items:center;gap:10px;min-height:38px;padding:7px 13px;border:1px solid rgba(229,199,142,.55);border-radius:4px;color:#f3dfbd;font-size:12px;font-weight:800;cursor:pointer;user-select:none}
+.home-nav-dropdown>summary::-webkit-details-marker{display:none}
+.home-nav-hamburger{width:17px;display:grid;gap:4px}
+.home-nav-hamburger i{display:block;height:2px;border-radius:2px;background:#e5c27e}
+.home-nav-chevron{font-size:16px;line-height:1;margin-right:2px;transition:transform .18s ease}
+.home-nav-dropdown[open] .home-nav-chevron{transform:rotate(180deg)}
+.home-nav-panel{position:absolute;top:calc(100% + 9px);right:0;z-index:30;width:min(340px,calc(100vw - 32px));padding:8px;background:#12384f;border:1px solid rgba(229,199,142,.38);border-top:3px solid #c5a15b;border-radius:5px;box-shadow:0 14px 30px rgba(5,20,31,.28);display:grid;grid-template-columns:1fr 1fr;gap:3px}
+.home-nav-panel>a{display:flex;align-items:center;min-height:39px;padding:8px 10px;border:0!important;border-radius:3px;color:#f0f3f5;font-size:12px;white-space:normal}
+.home-nav-panel>a:hover,.home-nav-panel>a:focus{background:rgba(255,255,255,.09);color:#f0d39a}
+.home-nav-panel .site-search{grid-column:1/-1;margin:5px 0 0;padding:8px 2px 2px;border-top:1px solid rgba(255,255,255,.12);display:flex;gap:6px}
+.home-nav-panel .site-search input{flex:1;width:auto}
+@media(max-width:600px){.home-collapsible-nav .nav-inner{min-height:62px!important;padding-top:30px!important}.home-nav-panel{width:min(320px,calc(100vw - 28px));grid-template-columns:1fr 1fr}.home-nav-panel>a{font-size:11px;padding:8px 7px}}
+@media(prefers-reduced-motion:reduce){.home-nav-chevron{transition:none}}
+</style>
 ${ld}
 </head>
 <body>
@@ -212,7 +231,7 @@ export async function renderHome(request, env) {
  <section class="section wrap" id="desks"><div class="section-title"><h2>میزهای خبری فصل سوم</h2><span>پوشش تخصصی رویدادها و مسائل عمومی</span></div>${deskCards ? `<div class="desks">${deskCards}</div>` : `<div class="empty">میزهای خبری در دسترس نیستند.</div>`}</section>
 <section class="wrap"><div class="mission"><div><strong>چرا فصل سوم؟</strong><p>تمرکز بر حقوق ملت و فصل سوم قانون اساسی؛ از خبر و گزارش تا تحلیل و راستی‌آزمایی.</p></div><span class="mission-mark">حقوق ملت</span></div></section></main>`;
   const schema = { "@context": "https://schema.org", "@type": "NewsMediaOrganization", name: "فصل سوم", url: canonical, description };
-  return new Response(page("فصل سوم | رسانه حقوق ملت و جامعه", description, body, canonical, schema, { label: searchQuery ? "جست‌وجو" : "آخرین خبرها", text: searchQuery ? "نتایج جست‌وجو برای: " + searchQuery : articles.slice(0,4).map(a => a.title).join("　|　") }, featuredSlides), {
+  return new Response(page("فصل سوم | رسانه حقوق ملت و جامعه", description, body, canonical, schema, { label: searchQuery ? "جست‌وجو" : "آخرین خبرها", text: searchQuery ? "نتایج جست‌وجو برای: " + searchQuery : articles.slice(0,4).map(a => a.title).join("　|　") }, featuredSlides, true), {
     status: 200,
     headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "strict-origin-when-cross-origin" }
   });
