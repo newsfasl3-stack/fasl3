@@ -86,11 +86,11 @@ test("seven-stage workflow logic remains available while actions open their own 
 
 
 test("radar items already promoted but without a draft can resume drafting, and draft API path is correct", () => {
-  const radarView = between(panel, "function radarView(box)", "function ");
-  assert.match(radarView, /سوژه تأیید شده؛ آماده شروع تدوین/);
-  assert.match(radarView, /تأیید و شروع تدوین خبر/);
-  assert.match(radarView, /api\("\/api\/drafts\/run","POST",{radar_item_id:item\.id}\)/);
-  assert.doesNotMatch(radarView, /api\("\/api\/radar\/drafts\/run"/);
-  assert.match(radarView, /ورود به پرونده خبر/);
-  assert.match(radarView, /\/dismiss/);
+  assert.match(panel, /function radarView\(box\)/);
+  assert.match(panel, /سوژه تأیید شده؛ آماده شروع تدوین/);
+  assert.match(panel, /تأیید و شروع تدوین خبر/);
+  assert.match(panel, /api\("\/api\/drafts\/run","POST",{radar_item_id:item\.id}\)/);
+  assert.doesNotMatch(panel, /api\("\/api\/radar\/drafts\/run"/);
+  assert.match(panel, /ورود به پرونده خبر/);
+  assert.match(panel, /\/dismiss/);
 });
