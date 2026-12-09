@@ -793,12 +793,14 @@ async function api(req, env) {
       "FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 " +
       "WHERE a.status='published' AND EXISTS (SELECT 1 FROM desk_telegram_channels ch WHERE ch.desk_id=a.desk_id AND ch.is_active=1) " +
       "AND EXISTS (SELECT 1 FROM desk_telegram_channels ch WHERE ch.desk_id=a.desk_id AND ch.is_active=1 AND NOT EXISTS (SELECT 1 FROM article_telegram_deliveries x WHERE x.article_id=a.id AND x.channel_id=ch.id AND x.status='sent')) " +
+      "AND NOT EXISTS (SELECT 1 FROM desk_telegram_channels ch JOIN article_telegram_deliveries x ON x.article_id=a.id AND x.channel_id=ch.id WHERE ch.desk_id=a.desk_id AND ch.is_active=1 AND x.status='sending' AND x.updated_at>?) " +
       "ORDER BY COALESCE(a.published_at,a.created_at) ASC LIMIT 5"
-    ).all();
+    ).bind(new Date(Date.now()-10*60*1000).toISOString()).all();
     let processed=0,sent=0,errors=0;
     for (const article of rows.results||[]) {
       const result=await sendPublishedArticleToTelegram(env,article);
-      processed++;sent+=Number(result.sent||0);errors+=Number(result.errors||0);
+      sent+=Number(result.sent||0);errors+=Number(result.errors||0);
+      if(Number(result.sent||0)+Number(result.errors||0)>0)processed++;
     }
     return json({ok:true,processed,sent,errors,stats:await stats()});
   }
