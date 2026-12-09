@@ -128,7 +128,17 @@ footer{margin-top:20px;background:#102f45;color:#d5e0e9;padding:30px 0 18px;font
 @media(max-width:600px){.masthead-inner{min-height:125px;padding:17px 0}.masthead-center{padding:0}.masthead .brandmark{width:46px;height:46px;flex-basis:46px;margin-right:10px}.masthead-overline{font-size:9px;line-height:1.7}.masthead .brandname{font-size:27px}.masthead .brandname{font-size:30px}.masthead .brandname small{font-size:11px}.masthead .masthead-note{font-size:10px;line-height:1.7}.masthead .brandmark{width:48px;height:48px;font-size:22px}.nav-inner{justify-content:flex-start;min-height:68px;padding-top:26px}.nav a{font-size:11px;padding:9px 10px}.site-search input{width:105px}}
 
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
-.masthead-side,.masthead-flag,.masthead-justice,.flag-stripe,.iran-flag,.union-flag{display:none!important}\n</style>
+.masthead-side,.masthead-flag,.masthead-justice,.flag-stripe,.iran-flag,.union-flag{display:none!important}\n
+/* هم‌ترازی قطعی سربرگ فارسی: نام و شعار در سمت راست، نشان برنزی در کنار آن */
+.masthead-inner{direction:rtl!important;display:flex!important;flex-direction:row!important;justify-content:flex-start!important;align-items:center!important}
+.masthead-center{direction:rtl!important;display:flex!important;flex:1 1 auto!important;min-width:0!important;align-items:stretch!important;text-align:right!important;margin:0!important}
+.masthead .brand{direction:rtl!important;display:flex!important;width:100%!important;justify-content:flex-start!important;text-align:right!important}
+.masthead .brandname{display:block!important;width:100%!important;text-align:right!important}
+.masthead .masthead-note{display:block!important;width:100%!important;text-align:right!important}
+.masthead .brandmark{order:2!important;flex:0 0 58px!important;margin:0 22px 0 0!important}
+@media(max-width:850px){.masthead .brandmark{margin-right:15px!important}}
+@media(max-width:600px){.masthead .brandmark{margin-right:10px!important}}
+</style>
 ${ld}
 </head>
 <body>
