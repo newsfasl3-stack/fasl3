@@ -88,8 +88,7 @@ async function smartSourceRecord(env,item){
    .bind(sourceId,clean(item.source_title,180)||"منبع خبری",sourceType,url,officialNote||"منبع مستقل رصد هوشمند؛ در انتظار تطبیق ادعاهای خبر.").run();
   row=await env.DB.prepare("SELECT id,source_type,url FROM sources WHERE url=? LIMIT 1").bind(url).first();
  }
- if(row&&item.manager_trusted)await env.DB.prepare("UPDATE sources SET reliability_note=? WHERE id=?").bind("منبع با تصمیم مدیر برای رصد هوشمند تأیید شده است.",row.id).run();
- return row?{source_id:row.id,title:clean(item.source_title,180)||"منبع خبری",url:row.url,host:parsed.hostname.toLowerCase(),source_type:row.source_type,summary:clean(item.summary,1800),manager_trusted:Boolean(item.manager_trusted)}:null;
+ return row?{source_id:row.id,smart_source_id:item.source_id,title:clean(item.source_title,180)||"منبع خبری",url:row.url,host:parsed.hostname.toLowerCase(),source_type:row.source_type,summary:clean(item.summary,1800),manager_trusted:Boolean(item.manager_trusted)}:null;
 }
 async function notifySmartPublication(env,article){
  if(!env.TELEGRAM_BOT_TOKEN||!article.desk_id)return;
@@ -150,7 +149,7 @@ async function processSmartCandidate(env,policy,primary,related){
    const imageArticle=await env.DB.prepare("SELECT id,title,slug,lead,body,status,seo_title,meta_description,image_url,image_alt,image_credit,image_license,image_source_url FROM articles WHERE id=?").bind(articleId).first();
    await attachRelevantImage(env,imageArticle,draft.image_queries,draft.image_alt);
   }catch(imageError){console.error("Smart publication licensed image search failed",articleId,clean(imageError.message,180))}
-  for(const source of sources)await env.DB.prepare("INSERT OR IGNORE INTO article_sources (article_id,source_id,note) VALUES (?,?,?)").bind(articleId,source.source_id,"منبع مستقل رصد هوشمند؛ تطبیق رویداد").run();
+  for(const source of sources)await env.DB.prepare("undefined").bind(articleId,source.source_id,"منبع مستقل رصد هوشمند؛ تطبیق رویداد",source.smart_source_id).run();
   const claims=[];
   for(const claimText of draft.claims){const claimId=uid();await env.DB.prepare("INSERT INTO article_claims (id,article_id,claim_text,status,created_by) VALUES (?,?,?,'unverified',NULL)").bind(claimId,articleId,claimText).run();claims.push({id:claimId,claim_text:claimText,index:claims.length})}
   await env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,1,?,NULL,?)").bind(uid(),articleId,snapshot,"تدوین خودکار بر اساس سیاست انتشار هوشمند").run();
@@ -197,7 +196,7 @@ async function verifySmartPendingItems(env){
   checked++;
   try{
    const claims=(await env.DB.prepare("SELECT id,claim_text FROM article_claims WHERE article_id=? ORDER BY rowid").bind(row.article_id).all()).results||[];
-   const rawSources=(await env.DB.prepare("SELECT s.id source_id,s.title,s.url,s.source_type,s.reliability_note FROM article_sources x JOIN sources s ON s.id=x.source_id WHERE x.article_id=?").bind(row.article_id).all()).results||[];
+   const rawSources=(await env.DB.prepare("SELECT s.id source_id,s.title,s.url,s.source_type,s.reliability_note,ss.is_trusted AS manager_trusted FROM article_sources x JOIN sources s ON s.id=x.source_id LEFT JOIN smart_publication_sources ss ON ss.id=x.smart_source_id WHERE x.article_id=?").bind(row.article_id).all()).results||[];
    const sources=rawSources.map(x=>{let host="";try{host=new URL(x.url).hostname.toLowerCase()}catch{}return {...x,host}});
    const result=await verifyArticleClaims(env,{id:row.article_id,title:row.title,lead:row.lead,body:row.body},claims.map((x,index)=>({...x,index})),sources,clean(env.GEMINI_MODEL,80)||"gemini-3.5-flash-lite");
    if(!result.verified)continue;
@@ -209,7 +208,7 @@ async function verifySmartPendingItems(env){
     continue;
    }
    const hostSet=new Set(sources.map(x=>x.host));
-   const autoGate=canAutoPublish({contentType:"news",title:row.title,lead:(row.lead||"")+" "+(row.body||""),body:row.body,deskTitle:row.desk_title||"",sources:sources.map(x=>({independent:hostSet.size>=2,trusted:Boolean(trustedSourceAssessment(x.url)||String(x.reliability_note||"").includes("منبع با تصمیم مدیر"))})),claims:claims.map(()=>({status:"verified"})),imageUrl:row.image_url||null,imageLicenseVerified:!row.image_url||Boolean(row.image_license&&row.image_source_url),editorialQualityPassed:true});
+   const autoGate=canAutoPublish({contentType:"news",title:row.title,lead:(row.lead||"")+" "+(row.body||""),body:row.body,deskTitle:row.desk_title||"",sources:sources.map(x=>({independent:hostSet.size>=2,trusted:Boolean(trustedSourceAssessment(x.url)||Number(x.manager_trusted)===1)})),claims:claims.map(()=>({status:"verified"})),imageUrl:row.image_url||null,imageLicenseVerified:!row.image_url||Boolean(row.image_license&&row.image_source_url),editorialQualityPassed:true});
    const risk=classifyEditorialRisk({title:row.title,lead:(row.lead||"")+" "+(row.body||""),body:row.body,deskTitle:row.desk_title||""});
    if(risk.classification==="blocked"){
     await env.DB.prepare("UPDATE smart_publication_items SET status='blocked',decision_reason=?,processed_at=? WHERE id=?").bind(risk.reason,stamp(),row.item_id).run();
