@@ -649,6 +649,12 @@ export async function radarFetch(request,env){
   }
   await env.DB.prepare("UPDATE editorial_review_queue SET status=?,decision_by=?,decision_at=?,decision_note=?,updated_at=? WHERE id=? AND status='manager_review'")
    .bind(persistedNext,actor.id,stamp(),note||null,stamp(),id).run();
+  if(item.article_id){
+   const workflowStatus=decision==="approve"?"in_progress":"blocked";
+   const workflowSteps=["انتخاب سوژه","بررسی منابع","راستی‌آزمایی","بررسی تصویر","تدوین خبر","بازبینی نهایی","انتشار"].map((label,index)=>({key:String(index+1),label,status:index<4?"completed":decision==="approve"&&index===4?"in_progress":decision==="reject"&&index>=4?"blocked":"pending"}));
+   await env.DB.prepare("UPDATE publication_workflows SET status=?,current_step=?,progress=?,steps_json=?,updated_at=? WHERE article_id=?")
+    .bind(workflowStatus,decision==="approve"?"تکمیل راستی‌آزمایی و بازبینی نهایی":"ردشده در تصمیم مدیر",decision==="approve"?75:70,JSON.stringify(workflowSteps),stamp(),item.article_id).run();
+  }
   await env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,?,'editorial_manager_decision','editorial_review',?,?)")
    .bind(uid(),actor.id,id,JSON.stringify({decision,note})).run();
   let publication=null;
