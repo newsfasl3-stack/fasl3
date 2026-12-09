@@ -2,18 +2,21 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { classifyEditorialRisk, canAutoPublish, countEditorialWords, validateEditorialLength, RADAR_MIN_SCORE } from "../src/editorial-policy.js";
 
-test("blocks prohibited domestic detention and internal-security coverage", () => {
+test("routes security, detention, imprisonment, riots and protests to mandatory manager review", () => {
   for (const title of [
     "در ایران یک فعال مدنی بازداشت شد",
     "گزارش درباره پرونده امنیتی در تهران",
-    "حبس یک شهروند ایرانی"
+    "حبس یک شهروند ایرانی",
+    "شورش و ناآرامی در شهر",
+    "اعتراض و تجمع شهروندان",
+    "عملیات امنیتی و بازداشت افراد"
   ]) {
-    assert.equal(classifyEditorialRisk({ title }).classification, "blocked");
+    assert.equal(classifyEditorialRisk({ title }).classification, "manager_review");
   }
 });
 
-test("routes political and security-sensitive topics to manager review", () => {
-  assert.equal(classifyEditorialRisk({ title: "تحولات انتخابات و احزاب سیاسی ایران" }).classification, "manager_review");
+test("ordinary political topics use desk authority while national-security topics require manager review", () => {
+  assert.equal(classifyEditorialRisk({ title: "تحولات انتخابات و احزاب سیاسی ایران" }).classification, "standard");
   assert.equal(classifyEditorialRisk({ title: "گزارش درباره امنیت ملی ایران" }).classification, "manager_review");
 });
 
@@ -38,15 +41,10 @@ test("requires independent trusted sources and verified claims", () => {
   assert.equal(canAutoPublish({ ...base, imageUrl: "https://example.test/a.jpg" }).allowed, false);
 });
 
-test("uses domestic desk context when a local story omits the country name", () => {
-  assert.equal(
-    classifyEditorialRisk({ title: "بازداشت یک فعال", deskTitle: "حقوق شهروندی" }).classification,
-    "blocked"
-  );
-  assert.equal(
-    classifyEditorialRisk({ title: "بازداشت یک فعال", deskTitle: "بین‌الملل" }).classification,
-    "standard"
-  );
+test("sensitive subject routing does not depend on desk geography or source", () => {
+  assert.equal(classifyEditorialRisk({ title: "بازداشت یک فعال", deskTitle: "حقوق شهروندی" }).classification, "manager_review");
+  assert.equal(classifyEditorialRisk({ title: "بازداشت یک فعال", deskTitle: "بین‌الملل" }).classification, "manager_review");
+  assert.equal(classifyEditorialRisk({ title: "گزارش اعتراضات", deskTitle: "جامعه" }).requiresManager, true);
 });
 
 test("news must contain at least 250 words while other formats are not forced to", () => {
@@ -99,24 +97,20 @@ test("a penalty word in the body alone does not change the topic", () => {
   }).classification, "blocked");
 });
 
-test("a genuine arrest topic stays blocked even when the body mentions a bill", () => {
+test("a genuine arrest topic still requires manager review when the body mentions a bill", () => {
   assert.equal(classifyEditorialRisk({
     title: "بازداشت یک فعال مدنی در تهران",
     lead: "یک فعال مدنی در تهران بازداشت شد.",
     body: "مجلس در حال بررسی طرحی درباره حقوق شهروندی است."
-  }).classification, "blocked");
+  }).classification, "manager_review");
 });
 
-test("government as actor routes to manager review unless the news is legislative", () => {
+test("ordinary government announcements remain under department-editor publication authority", () => {
   assert.equal(classifyEditorialRisk({
     title: "وام ودیعه مسکن به ۳۰۰ همت رسید",
     lead: "سخنگوی دولت اعلام کرد سقف وام ودیعه مسکن در تهران ۳۶۵ میلیون تومان شد."
-  }).classification, "manager_review");
-  // خبر تقنینی درباره انتخابات: نشانگر حساس موضوعی همچنان به مدیر می‌رود.
-  assert.equal(classifyEditorialRisk({
-    title: "طرح اصلاح قانون انتخابات به مجلس رفت",
-    lead: "طرح اصلاح قانون انتخابات با امضای نمایندگان به مجلس شورای اسلامی رفت."
-  }).classification, "manager_review");
+  }).classification, "standard");
+  assert.equal(classifyEditorialRisk({ title: "طرح اصلاح قانون انتخابات به مجلس رفت" }).classification, "standard");
 });
 
 test("radar requires a high public-impact score", () => {
