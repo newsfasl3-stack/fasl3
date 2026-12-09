@@ -1,6 +1,7 @@
 import base, { runScheduledEditorialCycle } from "./worker.js";
 import { draftsFetch } from "./drafts.js";
 import { runImagePlan, imagesFetch } from "./images.js";
+import { runSmartPublicationMonitor } from "./publication-workflows.js";
 
 export default {
   async fetch(request, env, ctx) {
@@ -10,6 +11,11 @@ export default {
     return base.fetch(request, env, ctx);
   },
   async scheduled(controller, env, ctx) {
+    if (controller.cron === "*/15 * * * *") {
+      try { const result = await runSmartPublicationMonitor(env); console.log("پایش انتشار هوشمند:", JSON.stringify(result)); }
+      catch (error) { console.error("Smart publication monitoring failed", error); }
+      return;
+    }
     // چرخه تحریریه به‌ترتیب و پشت سر هم اجرا می‌شود: رادار → پیش‌نویس → پاک‌سازی،
     // بعد تصویر. فراخوانی مضاعف runDrafts حذف شد؛ پیش‌تر runDrafts هم داخل
     // چرخه پایه و هم جداگانه و هم‌زمان با آن اجرا می‌شد.
