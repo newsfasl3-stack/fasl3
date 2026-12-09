@@ -151,10 +151,51 @@ async function processSmartCandidate(env,policy,primary,related){
   throw error;
  }
 }
+async function verifySmartPendingItems(env){
+ const rows=(await env.DB.prepare("SELECT i.id item_id,i.policy_id,i.article_id,p.auto_publish,a.title,a.lead,a.body,a.slug,a.desk_id,q.id queue_id,q.decision_by,q.status queue_status FROM smart_publication_items i JOIN smart_publication_policies p ON p.id=i.policy_id JOIN articles a ON a.id=i.article_id LEFT JOIN editorial_review_queue q ON q.article_id=a.id WHERE i.status='awaiting_verification' ORDER BY i.discovered_at ASC LIMIT 8").all()).results||[];
+ let checked=0,verifiedCount=0,errors=0;
+ for(const row of rows){
+  checked++;
+  try{
+   const claims=(await env.DB.prepare("SELECT id,claim_text FROM article_claims WHERE article_id=? ORDER BY rowid").bind(row.article_id).all()).results||[];
+   const rawSources=(await env.DB.prepare("SELECT s.id source_id,s.title,s.url,s.source_type FROM article_sources x JOIN sources s ON s.id=x.source_id WHERE x.article_id=?").bind(row.article_id).all()).results||[];
+   const sources=rawSources.map(x=>{let host="";try{host=new URL(x.url).hostname.toLowerCase()}catch{}return {...x,host}});
+   const result=await verifyArticleClaims(env,{id:row.article_id,title:row.title,lead:row.lead,body:row.body},claims.map((x,index)=>({...x,index})),sources,clean(env.GEMINI_MODEL,80)||"gemini-3.5-flash-lite");
+   if(!result.verified)continue;
+   const risk=classifyEditorialRisk({title:row.title,lead:row.lead,body:row.body,deskTitle:""});
+   if(risk.classification==="blocked"){
+    await env.DB.prepare("UPDATE smart_publication_items SET status='blocked',decision_reason=?,processed_at=? WHERE id=?").bind(risk.reason,stamp(),row.item_id).run();
+    await env.DB.prepare("UPDATE publication_workflows SET status='blocked',current_step='مسدود بر اساس سیاست تحریریه',progress=70,updated_at=? WHERE article_id=? AND mode='smart'").bind(stamp(),row.article_id).run();
+    continue;
+   }
+   const managerApproved=Boolean(row.decision_by);
+   if(risk.classification==="manager_review"&&!managerApproved){
+    await env.DB.prepare("UPDATE smart_publication_items SET status='manager_review',decision_reason=?,processed_at=? WHERE id=?").bind(risk.reason,stamp(),row.item_id).run();
+    await env.DB.prepare("UPDATE editorial_review_queue SET classification='manager_review',status='manager_review',reason=?,updated_at=? WHERE article_id=?").bind(risk.reason,stamp(),row.article_id).run();
+    await env.DB.prepare("UPDATE publication_workflows SET status='waiting_manager',current_step='در انتظار تأیید مدیر یا سردبیر',progress=75,updated_at=? WHERE article_id=? AND mode='smart'").bind(stamp(),row.article_id).run();
+    continue;
+   }
+   const publish=risk.classification==="standard"&&Number(row.auto_publish)===1;
+   const finalStatus=publish?"published":risk.classification==="manager_review"?"approved":"editing";
+   await env.DB.prepare("UPDATE articles SET status=?,published_at=?,updated_at=? WHERE id=?").bind(finalStatus,publish?stamp():null,stamp(),row.article_id).run();
+   if(row.queue_id&&managerApproved)await env.DB.prepare("UPDATE editorial_review_queue SET status='approved',updated_at=? WHERE id=?").bind(stamp(),row.queue_id).run();
+   const itemStatus=publish?"published":"awaiting_final_review";
+   await env.DB.prepare("UPDATE smart_publication_items SET status=?,decision_reason=?,processed_at=? WHERE id=?").bind(itemStatus,publish?"راستی‌آزمایی کامل شد و خبر طبق سیاست مدیر منتشر شد.":"راستی‌آزمایی کامل شد؛ در انتظار بازبینی نهایی کاربر.",stamp(),row.item_id).run();
+   const labels=["تطبیق منابع مستقل","دریافت متن منابع","تدوین خبر","راستی‌آزمایی ادعاها","کنترل حساسیت و سیاست","انتشار یا ارجاع مدیریتی"];
+   const steps=labels.map((label,index)=>({key:String(index+1),label,status:publish?"completed":index<5?"completed":index===5?"waiting_user":"pending"}));
+   await env.DB.prepare("UPDATE publication_workflows SET status=?,current_step=?,progress=?,steps_json=?,updated_at=? WHERE article_id=? AND mode='smart'")
+    .bind(publish?"completed":"waiting_user",publish?"منتشرشده":"بازبینی نهایی کاربر",publish?100:85,JSON.stringify(steps),stamp(),row.article_id).run();
+   if(publish)await notifySmartPublication(env,{id:row.article_id,desk_id:row.desk_id,title:row.title,slug:row.slug,lead:row.lead});
+   verifiedCount++;
+  }catch(error){errors++;console.error("Smart pending verification failed",row.article_id,clean(error.message,220))}
+ }
+ return {checked,verified:verifiedCount,errors};
+}
 export async function runSmartPublicationMonitor(env){
  if(!env.DB||!env.GEMINI_API_KEY)return {policies:0,checked:0,eligible:0,rejected:0,errors:0,disabled:true};
  const policies=(await env.DB.prepare("SELECT * FROM smart_publication_policies WHERE is_active=1 ORDER BY updated_at DESC LIMIT 20").all()).results||[];
  let checked=0,eligible=0,rejected=0,errors=0;
+ const verification=await verifySmartPendingItems(env);errors+=verification.errors;
  for(const policy of policies){
   const interval=Math.max(15,Math.min(1440,Number(policy.scan_interval_minutes)||60));
   if(policy.last_run_at&&Date.now()-Date.parse(policy.last_run_at)<interval*60000)continue;
