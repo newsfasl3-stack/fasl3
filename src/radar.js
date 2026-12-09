@@ -590,8 +590,8 @@ export async function radarFetch(request,env){
     await env.DB.prepare("UPDATE radar_items SET status='promoted',story_idea_id=? WHERE id=? AND status='new'").bind(storyId,radar.id).run();
    }
   }
-  await env.DB.prepare("UPDATE editorial_review_queue SET classification=CASE WHEN ?='awaiting_fact_check' THEN 'standard' ELSE classification END,status=?,decision_by=?,decision_at=?,decision_note=?,updated_at=? WHERE id=? AND status='manager_review'")
-   .bind(persistedNext,persistedNext,actor.id,stamp(),note||null,stamp(),id).run();
+  await env.DB.prepare("UPDATE editorial_review_queue SET status=?,decision_by=?,decision_at=?,decision_note=?,updated_at=? WHERE id=? AND status='manager_review'")
+   .bind(persistedNext,actor.id,stamp(),note||null,stamp(),id).run();
   await env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,?,'editorial_manager_decision','editorial_review',?,?)")
    .bind(uid(),actor.id,id,JSON.stringify({decision,note})).run();
   let publication=null;
