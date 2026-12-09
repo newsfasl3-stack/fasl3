@@ -1,6 +1,6 @@
 import { attachRelevantImage } from "./images.js";
 import { generate, verifyArticleClaims, resolveFinalUrl } from "./drafts.js";
-import { classifyEditorialRisk, countEditorialWords } from "./editorial-policy.js";
+import { classifyEditorialRisk, countEditorialWords, trustedSourceAssessment } from "./editorial-policy.js";
 const HEADERS={"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"};
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:HEADERS});
 const enc=new TextEncoder(),uid=()=>crypto.randomUUID(),stamp=()=>new Date().toISOString();
@@ -75,9 +75,9 @@ async function smartSourceRecord(env,item){
  if(parsed.protocol!=="https:"||!parsed.hostname)return null;
  let row=await env.DB.prepare("SELECT id,source_type,url FROM sources WHERE url=? LIMIT 1").bind(url).first();
  if(!row){
-  const sourceId=uid();
-  await env.DB.prepare("INSERT OR IGNORE INTO sources (id,title,source_type,url,reliability_note,created_by) VALUES (?,?, 'media', ?, ?, NULL)")
-   .bind(sourceId,clean(item.source_title,180)||"منبع خبری",url,"منبع مستقل رصد هوشمند؛ در انتظار تطبیق ادعاهای خبر.").run();
+  const sourceId=uid(),officialNote=trustedSourceAssessment(url),sourceType=officialNote?"official":"media";
+  await env.DB.prepare("INSERT OR IGNORE INTO sources (id,title,source_type,url,reliability_note,created_by) VALUES (?,?,?,?,?,NULL)")
+   .bind(sourceId,clean(item.source_title,180)||"منبع خبری",sourceType,url,officialNote||"منبع مستقل رصد هوشمند؛ در انتظار تطبیق ادعاهای خبر.").run();
   row=await env.DB.prepare("SELECT id,source_type,url FROM sources WHERE url=? LIMIT 1").bind(url).first();
  }
  return row?{source_id:row.id,title:clean(item.source_title,180)||"منبع خبری",url:row.url,host:parsed.hostname.toLowerCase(),source_type:row.source_type,summary:clean(item.summary,1800)}:null;
@@ -98,6 +98,7 @@ async function processSmartCandidate(env,policy,primary,related){
   .bind(workflowId,steps[0].label,JSON.stringify(steps),JSON.stringify({policy_id:policy.id,smart_item_id:primary.id})).run();
  try{
   const primarySource=await smartSourceRecord(env,primary);
+  if(!primarySource)throw new Error("منبع اصلی خبر نشانی HTTPS معتبر ندارد.");
   const relatedSources=[];
   for(const item of related){const source=await smartSourceRecord(env,item);if(source&&source.host!==primarySource?.host&&!relatedSources.some(x=>x.host===source.host))relatedSources.push({...source,item_url:item.item_url,id:item.id,published_at:item.published_at})}
   const sources=[primarySource,...relatedSources].filter(Boolean);
@@ -195,6 +196,7 @@ export async function runSmartPublicationMonitor(env){
     const others=(await env.DB.prepare("SELECT i.*,s.title AS source_title FROM smart_publication_items i JOIN smart_publication_sources s ON s.id=i.source_id WHERE i.policy_id=? AND i.id<>? AND i.source_id<>? AND i.status='eligible' AND i.discovered_at>=datetime('now','-72 hours') ORDER BY i.discovered_at DESC LIMIT 30").bind(policy.id,candidate.id,candidate.source_id).all()).results||[];
     const matched=await matchSmartItems(env,candidate,others);
     if(matched.length)await processSmartCandidate(env,policy,candidate,matched);
+    else await env.DB.prepare("UPDATE smart_publication_items SET decision_reason='در انتظار یافتن گزارش مستقل از منبع دیگر.' WHERE id=? AND status='eligible'").bind(candidate.id).run();
    }catch(error){errors++;console.error("Smart publication processing failed",candidate.id,clean(error.message,220))}
   }
   await env.DB.prepare("UPDATE smart_publication_policies SET last_run_at=?,updated_at=? WHERE id=?").bind(stamp(),stamp(),policy.id).run();
