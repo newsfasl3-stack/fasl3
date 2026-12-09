@@ -18,9 +18,11 @@ test("publication home offers exactly four dedicated methods",()=>{
  assert.ok(panel.includes("function workflowModeView(box,mode)"));
 });
 
-test("publication methods stay inside their dedicated site pages, not the persistent Telegram menu",()=>{
+test("Telegram exposes a compact publication center with all four dedicated methods",()=>{
  const menu=radar.slice(radar.indexOf("async function tgMenu"),radar.indexOf("async function tgShowDesk"));
- for(const label of ["🤖 تولید خودکار","✍️ تولید دستی","📡 رادار زمان‌بندی‌شده","🧠 انتشار هوشمند"])assert.ok(!menu.includes(label),label);
+ assert.ok(menu.includes("📰 مرکز تولید و انتشار خبر"));
+ assert.ok(menu.includes("async function tgShowPublicationCenter"));
+ for(const mode of ["automatic","manual","radar","smart"])assert.ok(menu.includes(mode+"?channel=telegram"),mode);
  for(const label of ["تولید خودکار خبر","تولید دستی خبر","رادار زمان‌بندی‌شده","انتشار هوشمند"])assert.ok(panel.includes(label),label);
  assert.ok(worker.includes('pathname.startsWith("/api/publication-workflows")'));
 });
