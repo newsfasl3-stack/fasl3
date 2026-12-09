@@ -90,6 +90,50 @@ export async function runSmartPublicationMonitor(env){
  }
  return {policies:policies.length,checked,eligible,rejected,errors};
 }
+export async function runSmartPublicationMonitor(env){
+ if(!env.DB||!env.GEMINI_API_KEY)return {policies:0,checked:0,eligible:0,rejected:0,errors:0,disabled:true};
+ const policies=(await env.DB.prepare("SELECT * FROM smart_publication_policies WHERE is_active=1 ORDER BY updated_at DESC LIMIT 20").all()).results||[];
+ let checked=0,eligible=0,rejected=0,errors=0;
+ for(const policy of policies){
+  const interval=Math.max(15,Math.min(1440,Number(policy.scan_interval_minutes)||60));
+  if(policy.last_run_at&&Date.now()-Date.parse(policy.last_run_at)<interval*60000)continue;
+  const sources=(await env.DB.prepare("SELECT * FROM smart_publication_sources WHERE policy_id=? AND is_active=1 ORDER BY created_at LIMIT 30").bind(policy.id).all()).results||[];
+  for(const source of sources){
+   try{
+    if(!safeFeedUrl(source.feed_url))throw new Error("نشانی خوراک HTTPS معتبر نیست.");
+    const response=await fetch(source.feed_url,{headers:{accept:"application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9","user-agent":"Fasl3SmartPublisher/1.0"},redirect:"manual",signal:AbortSignal.timeout(12000)});
+    if(response.status>=300&&response.status<400)throw new Error("خوراک به نشانی دیگری تغییرمسیر می‌دهد؛ نشانی نهایی را ثبت کنید.");
+    if(!response.ok)throw new Error("پاسخ منبع: "+response.status);
+    const type=response.headers.get("content-type")||"";
+    if(!/xml|rss|atom|text\\/plain/i.test(type))throw new Error("قالب خوراک XML نیست.");
+    const raw=await response.text();if(raw.length>700000)throw new Error("حجم خوراک بیش از حد مجاز است.");
+    for(const item of feedEntries(raw)){
+     const inserted=await env.DB.prepare("INSERT OR IGNORE INTO smart_publication_items (id,policy_id,source_id,item_url,title,summary,geography,classification,status) VALUES (?,?,?,?,?,?,?,'pending','discovered')")
+      .bind(uid(),policy.id,source.id,item.url,item.title,item.summary.slice(0,2000),source.geography==="international"?"international":"domestic").run();
+     if(!Number(inserted.meta?.changes||0))continue;
+     checked++;
+     try{
+      const result=await classify(env,policy,{title:item.title,summary:item.summary,url:item.url});
+      const allowed=JSON.parse(policy.geographies_json||'["domestic","international"]');
+      const accepted=result.relevant&&result.score>=65&&allowed.includes(result.geography);
+      await env.DB.prepare("UPDATE smart_publication_items SET geography=?,relevance_score=?,classification=?,status=?,decision_reason=?,processed_at=? WHERE policy_id=? AND item_url=?")
+       .bind(result.geography,result.score,accepted?"eligible":"irrelevant",accepted?"eligible":"rejected",result.reason,stamp(),policy.id,item.url).run();
+      if(accepted)eligible++;else rejected++;
+     }catch(error){
+      errors++;await env.DB.prepare("UPDATE smart_publication_items SET classification='error',status='error',decision_reason=?,processed_at=? WHERE policy_id=? AND item_url=?")
+       .bind(clean(error.message,500),stamp(),policy.id,item.url).run();
+     }
+    }
+    await env.DB.prepare("UPDATE smart_publication_sources SET last_checked_at=?,last_error=NULL,updated_at=? WHERE id=?").bind(stamp(),stamp(),source.id).run();
+   }catch(error){
+    errors++;await env.DB.prepare("UPDATE smart_publication_sources SET last_checked_at=?,last_error=?,updated_at=? WHERE id=?").bind(stamp(),clean(error.message,500),stamp(),source.id).run();
+   }
+  }
+  await env.DB.prepare("UPDATE smart_publication_policies SET last_run_at=?,updated_at=? WHERE id=?").bind(stamp(),stamp(),policy.id).run();
+ }
+ return {policies:policies.length,checked,eligible,rejected,errors};
+}
+
 export async function publicationWorkflowFetch(request,env){
  if(!env.DB)return json({error:"پایگاه داده در دسترس نیست."},503);
  const actor=await actorOf(request,env);if(!actor)return json({error:"برای دسترسی باید وارد شوید."},401);
