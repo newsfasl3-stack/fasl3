@@ -74,6 +74,11 @@ test("sensitive news requires manager approval and all final publication remains
   assert.match(drafts, /q\.classification IN \('standard','manager_review'\)/);
   assert.match(drafts, /انتشار نهایی همیشه اقدام انسانی است/);
   assert.match(drafts, /published: 0/);
+  assert.match(drafts, /preferredRadarItemId/);
+  assert.match(drafts, /CASE WHEN i\.id=\? THEN 0 ELSE 1 END/);
+  assert.match(drafts, /cleanBody = row\.body\.startsWith\(BANNER\)/);
+  assert.match(index, /autoDraftBanner/);
+  assert.match(index, /publicationBody/);
   assert.match(index, /!hasRole\(actor,\["admin","chief_editor"\]\) && !departmentEditor/);
   assert.match(index, /status==="approved" && departmentEditor && currentRisk\.classification === "manager_review" && !editorialQueue\?\.decision_by/);
   assert.match(index, /SELECT id,classification,status,decision_by FROM editorial_review_queue WHERE article_id=\? ORDER BY updated_at DESC LIMIT 1/);
