@@ -633,6 +633,18 @@ export async function radarFetch(request,env){
    .bind(uid(),actor.id,id,JSON.stringify({decision,note})).run();
   let publication=null;
   if(decision==="approve"&&item.article_id){try{publication=await runAutoPublication(env)}catch(error){console.error("Manager-approved publication retry failed",clean(error.message,200))}}
+  if(item.article_id&&item.radar_item_id){
+   try{
+    const selected=await env.DB.prepare("SELECT chat_id FROM telegram_item_responses WHERE radar_item_id=? AND action='take' ORDER BY created_at DESC LIMIT 1").bind(item.radar_item_id).first();
+    if(selected?.chat_id){
+     const article=await env.DB.prepare("SELECT id,title FROM articles WHERE id=?").bind(item.article_id).first();
+     const message=decision==="approve"
+      ?"تأیید مدیر یا سردبیر برای خبر ثبت شد. اکنون خبر برای تأیید نهایی یا اصلاح دبیر دپارتمان آماده است؛ انتشار همچنان با دستور انسانی انجام می‌شود."
+      :"خبر در مرحله تصمیم مدیر یا سردبیر رد شد."+(note?"\\nتوضیح: "+note:"");
+     await tgSend(env,selected.chat_id,message+(article?"\\n"+article.title+"\\nhttps://faslesevom.ir/panel/articles/"+encodeURIComponent(article.id):""));
+    }
+   }catch(notifyError){console.error("Telegram manager decision notification failed",item.article_id,clean(notifyError.message,180))}
+  }
   return json({ok:true,status:persistedNext,publication});
  }
  if(path==="/api/radar/organization"&&method==="GET"){
