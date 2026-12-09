@@ -76,7 +76,7 @@ test("sensitive news requires manager approval and all final publication remains
   assert.match(drafts, /published: 0/);
   assert.match(index, /!hasRole\(actor,\["admin","chief_editor"\]\) && !departmentEditor/);
   assert.match(index, /status==="approved" && departmentEditor && currentRisk\.classification === "manager_review" && !editorialQueue\?\.decision_by/);
-  assert.match(index, /SELECT id,classification,status,decision_by FROM editorial_review_queue WHERE article_id=\? ORDER BY q?\.updated_at DESC LIMIT 1/);
+  assert.match(index, /SELECT id,classification,status,decision_by FROM editorial_review_queue WHERE article_id=\? ORDER BY updated_at DESC LIMIT 1/);
   assert.match(panel, /تأیید بازبینی دپارتمان/);
   assert.match(panel, /دستور انتشار خبر/);
   assert.match(panel, /a\.manager_approved_by/);
