@@ -354,11 +354,50 @@ async function tgSend(env,chatId,text,markup){
 }
 async function tgMenu(env,chatId){
  const keyboard=[
-  [{text:"🏠 منوی اصلی"},{text:"📂 بخش‌های خبری"}],
-  [{text:"📰 سوژه‌های تازه"},{text:"🔎 وضعیت اتصال"}],
+  [{text:"🏠 منوی اصلی"},{text:"📚 دپارتمان‌ها"}],
+  [{text:"🆕 سوژه‌های تازه رادار"},{text:"📌 سوژه‌های انتخاب‌شده"}],
+  [{text:"📝 در حال تدوین"},{text:"🔍 در انتظار بازبینی"}],
+  [{text:"⏳ منتظر تأیید مدیر"},{text:"📰 منتشرشده‌ها"}],
+  [{text:"📊 گزارش گردش سوژه"},{text:"🔎 وضعیت اتصال"}],
   [{text:"❔ راهنما"}]
  ];
- return tgSend(env,chatId,"منوی تحریریه فصل سوم\nیکی از گزینه‌های زیر را انتخاب کنید. برای بازگشت به این منو، دکمه «منوی اصلی» را بزنید.",{keyboard,resize_keyboard:true,is_persistent:true});
+ return tgSend(env,chatId,"پنل تحریریه فصل سوم\nدپارتمان، سوژه و مرحله گردش خبر را از این منو انتخاب کنید.",{keyboard,resize_keyboard:true,is_persistent:true});
+}
+async function tgShowDesks(env,chatId){
+ const rows=await env.DB.prepare("SELECT DISTINCT d.code,d.title FROM org_units o JOIN desks d ON d.id=o.linked_desk_id WHERE o.unit_type='editorial' AND o.is_active=1 AND d.is_active=1 ORDER BY o.sort_order").all();
+ const list=rows.results||[];
+ const keyboard=list.map(d=>[{text:d.title,callback_data:"dept:"+d.code}]);
+ if(!list.length)return tgSend(env,chatId,"در حال حاضر دپارتمان فعالی ثبت نشده است.");
+ return tgSend(env,chatId,"دپارتمان موردنظر را انتخاب کنید:",{inline_keyboard:keyboard});
+}
+async function tgShowFlow(env,chatId,stage){
+ const configs={
+  radar_new:{title:"سوژه‌های تازه رادار",sql:"SELECT id,title,summary,ai_score FROM radar_items WHERE status='new' ORDER BY discovered_at DESC LIMIT 8",kind:"radar",empty:"سوژه تازه‌ای در رادار نیست."},
+  radar_reviewing:{title:"سوژه‌های انتخاب‌شده برای پیگیری",sql:"SELECT id,title,summary,ai_score FROM radar_items WHERE status='reviewing' ORDER BY discovered_at DESC LIMIT 8",kind:"radar",empty:"سوژه‌ای در مرحله پیگیری نیست."},
+  drafts:{title:"خبرهای در حال تدوین",sql:"SELECT id,title,status,slug FROM articles WHERE status='draft' ORDER BY created_at DESC LIMIT 8",kind:"article",empty:"پیش‌نویسی در حال تدوین نیست."},
+  factcheck:{title:"خبرهای در انتظار بازبینی و راستی‌آزمایی",sql:"SELECT q.id,q.status,q.reason,a.title AS article_title FROM editorial_review_queue q LEFT JOIN articles a ON a.id=q.article_id WHERE q.status='awaiting_fact_check' ORDER BY q.updated_at DESC LIMIT 8",kind:"review",empty:"خبری در این مرحله منتظر نیست."},
+  manager:{title:"موارد منتظر تصمیم مدیر",sql:"SELECT q.id,q.status,q.reason,COALESCE(a.title,i.title) AS item_title FROM editorial_review_queue q LEFT JOIN articles a ON a.id=q.article_id LEFT JOIN radar_items i ON i.id=q.radar_item_id WHERE q.status='manager_review' ORDER BY q.updated_at DESC LIMIT 8",kind:"review",empty:"موردی در انتظار تصمیم مدیر نیست."},
+  published:{title:"خبرهای منتشرشده",sql:"SELECT id,title,status,slug FROM articles WHERE status IN ('published','corrected') ORDER BY updated_at DESC LIMIT 8",kind:"article",empty:"خبر منتشرشده‌ای ثبت نشده است."}
+ };
+ if(stage==="overview"){
+  const [radar,ideas,drafts,review,published]=await Promise.all([
+   env.DB.prepare("SELECT status,COUNT(*) count FROM radar_items WHERE status IN ('new','reviewing','promoted') GROUP BY status").all(),
+   env.DB.prepare("SELECT status,COUNT(*) count FROM story_ideas WHERE status IN ('new','reviewing','approved','assigned') GROUP BY status").all(),
+   env.DB.prepare("SELECT COUNT(*) count FROM articles WHERE status='draft'").first(),
+   env.DB.prepare("SELECT status,COUNT(*) count FROM editorial_review_queue WHERE status IN ('manager_review','awaiting_fact_check','approved','rejected') GROUP BY status").all(),
+   env.DB.prepare("SELECT COUNT(*) count FROM articles WHERE status IN ('published','corrected')").first()
+  ]);
+  const count=(rows,key)=>Number((rows.results||[]).find(x=>x.status===key)?.count||0);
+  const msg=["گزارش گردش سوژه و خبر","سوژه تازه رادار: "+count(radar,"new"),"در حال پیگیری در رادار: "+count(radar,"reviewing"),"تبدیل‌شده به ایده تحریریه: "+count(radar,"promoted"),"پیش‌نویس‌های تدوین: "+Number(drafts?.count||0),"در انتظار راستی‌آزمایی: "+count(review,"awaiting_fact_check"),"در انتظار تصمیم مدیر: "+count(review,"manager_review"),"منتشرشده یا اصلاح‌شده: "+Number(published?.count||0)].join("\n");
+  return tgSend(env,chatId,msg,{inline_keyboard:[[{text:"سوژه‌های تازه",callback_data:"flow:radar_new"},{text:"سوژه‌های انتخاب‌شده",callback_data:"flow:radar_reviewing"}],[{text:"پیش‌نویس‌ها",callback_data:"flow:drafts"},{text:"بازبینی",callback_data:"flow:factcheck"}],[{text:"تأیید مدیر",callback_data:"flow:manager"},{text:"منتشرشده‌ها",callback_data:"flow:published"}]]});
+ }
+ const config=configs[stage];if(!config)return tgSend(env,chatId,"این بخش از گردش کار شناخته نشد.");
+ const result=await env.DB.prepare(config.sql).all(),items=result.results||[];
+ if(!items.length)return tgSend(env,chatId,config.title+"\n"+config.empty);
+ const lines=items.map((item,index)=>(index+1)+". "+clean(item.title||item.article_title||item.item_title||"بدون عنوان",180)+(item.ai_score!==undefined&&item.ai_score!==null?"\nامتیاز رادار: "+item.ai_score+"/۱۰۰":"")+(item.summary?"\n"+clean(item.summary,180):"")+(item.reason?"\nیادداشت: "+clean(item.reason,180):""));
+ const keyboard=[];
+ if(config.kind==="radar"&&stage==="radar_new")for(const item of items)keyboard.push([{text:"برداشتن سوژه "+(items.indexOf(item)+1),callback_data:"take:"+item.id}]);
+ return tgSend(env,chatId,config.title+"\n\n"+lines.join("\n\n"),keyboard.length?{inline_keyboard:keyboard}:undefined);
 }
 export async function setupTelegramBot(env){
  if(!env.TELEGRAM_BOT_TOKEN||!env.AUTH_SECRET)throw new Error("توکن ربات یا کلید امن سرور تنظیم نشده است.");
@@ -385,8 +424,15 @@ export async function telegramWebhook(request,env){
    const cmd=clean(m.text,500).split(/\s+/)[0].split("@")[0].toLowerCase();
    const menuText=clean(m.text,100);
    if(cmd==="/start"||cmd==="/menu"||menuText==="🏠 منوی اصلی")await tgMenu(env,cid);
-   else if(cmd==="/help"||menuText==="❔ راهنما")await tgSend(env,cid,"راهنمای ربات تحریریه فصل سوم:\n• بخش‌های خبری: مشاهده دپارتمان‌های فعال\n• سوژه‌های تازه: مشاهده ایده‌های ثبت‌شده در بخش متصل\n• وضعیت اتصال: بررسی اتصال گروه به دپارتمان\nبرای نمایش دوباره دکمه‌ها، «منوی اصلی» را انتخاب کنید.");
-   else if(menuText==="📂 بخش‌های خبری")await tgSend(env,cid,"برای مشاهده فهرست بخش‌های خبری، گزینه «فهرست بخش‌ها» را بزنید.",{inline_keyboard:[[{text:"فهرست بخش‌ها",callback_data:"menu:desks"}]]});
+   else if(cmd==="/help"||menuText==="❔ راهنما")await tgSend(env,cid,"راهنمای ربات تحریریه فصل سوم:\n• دپارتمان‌ها: مشاهده مستقیم شش بخش خبری\n• سوژه‌های تازه رادار: مشاهده سوژه و ثبت انتخاب برای پیگیری\n• سوژه‌های انتخاب‌شده: پیگیری موارد برداشته‌شده\n• تدوین، بازبینی و تأیید مدیر: مشاهده مرحله هر خبر\n• گزارش گردش سوژه: شمارش موارد هر مرحله\nاین منو برای پیگیری است؛ تصمیم‌های تحریریه و انتشار طبق سطح دسترسی و قواعد فعلی پنل انجام می‌شود.");
+   else if(menuText==="📚 دپارتمان‌ها"||cmd==="/desks")await tgShowDesks(env,cid);
+   else if(menuText==="🆕 سوژه‌های تازه رادار")await tgShowFlow(env,cid,"radar_new");
+   else if(menuText==="📌 سوژه‌های انتخاب‌شده")await tgShowFlow(env,cid,"radar_reviewing");
+   else if(menuText==="📝 در حال تدوین")await tgShowFlow(env,cid,"drafts");
+   else if(menuText==="🔍 در انتظار بازبینی")await tgShowFlow(env,cid,"factcheck");
+   else if(menuText==="⏳ منتظر تأیید مدیر")await tgShowFlow(env,cid,"manager");
+   else if(menuText==="📰 منتشرشده‌ها")await tgShowFlow(env,cid,"published");
+   else if(menuText==="📊 گزارش گردش سوژه")await tgShowFlow(env,cid,"overview");
    
    else if(cmd==="/desks"){
     const a=await env.DB.prepare("SELECT CASE WHEN o.title LIKE 'دپارتمان %' THEN substr(o.title,10) ELSE o.title END AS title FROM org_units o JOIN desks d ON d.id=o.linked_desk_id WHERE o.unit_type='editorial' AND o.is_active=1 AND d.is_active=1 ORDER BY o.sort_order").all();
@@ -406,7 +452,16 @@ export async function telegramWebhook(request,env){
   if(u.callback_query){
    const q=u.callback_query,p=clean(q.data,100).split(":"),cid=q.message&&String(q.message.chat.id);
    await tgCall(env,"answerCallbackQuery",{callback_query_id:q.id});
-   if(p[0]==="dept"&&cid&&p[1]){const d=await env.DB.prepare("SELECT d.title,d.code FROM org_units o JOIN desks d ON d.id=o.linked_desk_id WHERE d.code=? AND o.unit_type='editorial' AND o.is_active=1 AND d.is_active=1 LIMIT 1").bind(p[1]).first();if(d)await tgSend(env,cid,d.title+"\nمشاهده خبرها و گزارش‌های این دپارتمان:\nhttps://faslesevom.ir/desk/"+encodeURIComponent(d.code));}
+   if(p[0]==="dept"&&cid&&p[1]){
+    const d=await env.DB.prepare("SELECT DISTINCT d.id,d.title,d.code FROM org_units o JOIN desks d ON d.id=o.linked_desk_id WHERE d.code=? AND o.unit_type='editorial' AND o.is_active=1 AND d.is_active=1 LIMIT 1").bind(p[1]).first();
+    if(d){
+     const rows=await env.DB.prepare("SELECT id,title,summary,status FROM story_ideas WHERE desk_id=? AND status IN ('new','reviewing','approved','assigned') ORDER BY created_at DESC LIMIT 8").bind(d.id).all();
+     const items=rows.results||[];
+     const msg=d.title+"\\n"+(items.length?items.map((x,i)=>(i+1)+". "+clean(x.title,180)+" — "+x.status+(x.summary?"\\n"+clean(x.summary,130):"")).join("\\n\\n"):"هنوز سوژه فعالی برای این دپارتمان ثبت نشده است.")+"\\n\\nصفحه دپارتمان: https://faslesevom.ir/desk/"+encodeURIComponent(d.code);
+     await tgSend(env,cid,msg);
+    }
+   }
+   if(p[0]==="flow"&&cid&&p[1])await tgShowFlow(env,cid,p[1]);
    if(p[0]==="menu"&&cid){
     if(p[1]==="desks"){const a=await env.DB.prepare("SELECT CASE WHEN o.title LIKE 'دپارتمان %' THEN substr(o.title,10) ELSE o.title END AS title FROM org_units o JOIN desks d ON d.id=o.linked_desk_id WHERE o.unit_type='editorial' AND o.is_active=1 AND d.is_active=1 ORDER BY o.sort_order").all();await tgSend(env,cid,"دپارتمان‌های خبری:\n"+(a.results||[]).map(x=>x.title).join("\n"));}
     else if(p[1]==="status"){const a=await env.DB.prepare("SELECT d.title,ch.is_active FROM desk_telegram_channels ch JOIN desks d ON d.id=ch.desk_id WHERE ch.chat_id=?").bind(cid).first();await tgSend(env,cid,a?"اتصال: "+a.title+" — "+(a.is_active?"فعال":"متوقف"):"گروه متصل نیست.");}
