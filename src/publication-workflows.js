@@ -310,10 +310,12 @@ export async function publicationWorkflowFetch(request,env){
  if(path==="/api/publication-workflows"&&method==="POST"){
   const b=await request.json().catch(()=>({})),mode=clean(b.mode,20),channel=clean(b.channel,20);
   if(!["automatic","manual"].includes(mode)||!["site","telegram"].includes(channel))return json({error:"روش یا بستر گردش کار معتبر نیست."},400);
+  const telegramChatId=clean(b.telegram_chat_id,80)||null;
+  if(channel==="telegram"&&telegramChatId&&!await env.DB.prepare("SELECT id FROM telegram_chats WHERE id=? LIMIT 1").bind(telegramChatId).first())return json({error:"گفت‌وگوی تلگرام ثبت‌شده نیست."},403);
   const steps=mode==="automatic"?["انتخاب سوژه","بررسی منابع","راستی‌آزمایی","بررسی تصویر","تدوین خبر","بازبینی نهایی","انتشار"]:["ثبت سوژه","تکمیل اطلاعات","بررسی منابع","راستی‌آزمایی","بررسی تصویر","تدوین و بازبینی","تأیید و انتشار"];
   const id=uid(),stepRows=steps.map((label,index)=>({key:String(index+1),label,status:index===0?"in_progress":"pending"}));
   await env.DB.prepare("INSERT INTO publication_workflows (id,mode,channel,status,current_step,progress,steps_json,actor_user_id,telegram_chat_id,input_json) VALUES (?,?,?,'in_progress',?,0,?,?,?,?)")
-   .bind(id,mode,channel,steps[0],JSON.stringify(stepRows),actor.id,clean(b.telegram_chat_id,80)||null,JSON.stringify(b.input||{})).run();
+   .bind(id,mode,channel,steps[0],JSON.stringify(stepRows),actor.id,telegramChatId,JSON.stringify(b.input||{})).run();
   return json({ok:true,id,steps:stepRows,progress:0},201);
  }
  const workflow=path.match(/^\/api\/publication-workflows\/([^/]+)$/);
