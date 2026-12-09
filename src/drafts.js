@@ -477,7 +477,7 @@ async function autoPublishVerifiedArticles(env) {
         env.DB.prepare("UPDATE editorial_review_queue SET status='published',reason=?,updated_at=? WHERE id=?")
           .bind(risk.classification === "manager_review" ? "انتشار خودکار با تأیید مدیر پس از احراز دو منبع مستقل، وجود منبع رسمی، تکمیل راستی‌آزمایی همه ادعاها و عبور از کنترل‌های محتوایی." : "انتشار خودکار بدون تأیید انسانی (مورد استاندارد) پس از احراز دو منبع مستقل، وجود منبع رسمی، تکمیل راستی‌آزمایی همه ادعاها و عبور از کنترل‌های محتوایی.", now, article.queue_id),
         env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,NULL,'auto_published','article',?,?)")
-          .bind(uid(), article.id, JSON.stringify({ sources: hosts.size, claims: claimRows.length, policy: "standard", mode: risk.classification === "manager_review" ? "manager-approved" : "standard-auto", humanApproval: risk.classification === "manager_review" ? Boolean(article.manager_approved_by) : false }))
+          .bind(uid(), article.id, JSON.stringify({ sources: hosts.size, claims: claimRows.length, policy: "manager_review", mode: "manager-approved", humanApproval: Boolean(article.manager_approved_by) }))
       ]);
       const full = await env.DB.prepare("SELECT a.id,a.desk_id,a.title,a.slug,a.lead,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id WHERE a.id=?").bind(article.id).first();
       if (full) {
