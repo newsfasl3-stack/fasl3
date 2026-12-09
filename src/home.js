@@ -225,14 +225,6 @@ export async function renderArticle(request, env, slug) {
   } catch (e) { console.error("Article D1 read failed", e); }
   if (!article) return new Response("مطلب موردنظر پیدا نشد.", { status: 404, headers: { "content-type": "text/plain; charset=utf-8", "x-content-type-options": "nosniff" } });
   const canonical = url.origin + "/news/" + encodeURIComponent(article.slug);
-  let sliderArticles = [];
-  try {
-    const f = article.desk_id
-      ? await env.DB.prepare("SELECT a.title,a.slug,a.lead,a.image_url,a.image_alt,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 WHERE a.status='published' AND a.desk_id=? ORDER BY a.published_at DESC LIMIT 5").bind(article.desk_id).all()
-      : await env.DB.prepare("SELECT a.title,a.slug,a.lead,a.image_url,a.image_alt,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 WHERE a.status='published' ORDER BY a.published_at DESC LIMIT 5").all();
-    sliderArticles = f.results || [];
-  } catch (e) { console.error("Article department slider read failed", e); }
-  const featuredSlides = renderFeaturedSlider(sliderArticles, article.desk_title || "تازه‌ترین خبرها");
    if (request.method !== "HEAD") { try { await env.DB.prepare("INSERT INTO article_views (article_id,view_count,last_viewed_at) VALUES (?,1,?) ON CONFLICT(article_id) DO UPDATE SET view_count=view_count+1,last_viewed_at=excluded.last_viewed_at").bind(article.id,new Date().toISOString()).run(); } catch (e) { console.error("Article view tracking failed",e); } }
    let viewCount=0; try { const vc=await env.DB.prepare("SELECT view_count FROM article_views WHERE article_id=?").bind(article.id).first(); viewCount=Number(vc?.view_count||0); } catch {}
   let articleSources = [];
@@ -278,7 +270,7 @@ export async function renderArticle(request, env, slug) {
   const backNav = `<nav class="article-topline"><a class="back" href="/">← بازگشت به صفحه اصلی</a>${article.desk_code ? `<a class="back" href="/desk/${encodeURIComponent(article.desk_code)}">بازگشت به میز ${esc(article.desk_title || "")}</a>` : ""}</nav>`;
   const body = `<main class="wrap">${backNav}<article class="article"><h1>${esc(article.title)}</h1><div class="meta"><span>انتشار: ${esc(dateFa(article.published_at))}</span><span>بازدید: ${faNum(viewCount)}</span>${eventHtml}</div>${lead ? `<p class="lead">${esc(lead)}</p>` : ""}${article.image_url ? `<figure class="article-cover"><img src="${escUrl(article.image_url)}" alt="${esc(article.image_alt || article.title)}" fetchpriority="high"></figure>` : ""}<div class="article-actions"><button type="button" class="share-article" data-title="${esc(article.title)}">اشتراک‌گذاری گزارش</button><button type="button" class="copy-article-link">کپی پیوند گزارش</button></div><div class="articlebody">${sourceAttributionHtml}${cleanBody}</div></article>${backNav}<script>(function(){var s=document.querySelector(".share-article"),c=document.querySelector(".copy-article-link");if(s)s.addEventListener("click",async function(){var data={title:s.dataset.title,url:location.href};try{if(navigator.share)await navigator.share(data);else{await navigator.clipboard.writeText(data.url);s.textContent="پیوند کپی شد";}}catch(e){}});if(c)c.addEventListener("click",async function(){try{await navigator.clipboard.writeText(location.href);c.textContent="پیوند کپی شد";}catch(e){c.textContent="کپی پیوند ممکن نشد";}});})();</script></main>`;
   const schema = { "@context": "https://schema.org", "@type": "NewsArticle", headline: article.title, datePublished: article.published_at, articleBody: clip(plainBody, 5000), description, mainEntityOfPage: canonical, publisher: { "@type": "Organization", name: "فصل سوم" } };
-  return new Response(page(article.title + " | فصل سوم", description, body, canonical, schema, {}, featuredSlides), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
+  return new Response(page(article.title + " | فصل سوم", description, body, canonical, schema), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
 }
 
 export async function renderDesk(request, env, code) {
