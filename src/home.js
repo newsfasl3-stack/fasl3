@@ -152,6 +152,8 @@ footer{margin-top:20px;background:#102f45;color:#d5e0e9;padding:30px 0 18px;font
 @media(max-width:600px){.masthead-inner{min-height:145px!important;padding:17px 0 36px!important}.masthead .brandmark{width:58px!important;height:58px!important;bottom:-28px!important}.nav-inner{padding-top:30px!important}}
 
 /* سربرگ و پانوشت روشن به سبک سایت مختاری: کرم روشن، نام متنی، جست‌وجو در سربرگ */
+.utility{background:#f7f4eb!important;color:#667783!important;border-bottom:1px solid #e3ddd0!important}
+.utility a{color:#8a6d1b!important}
 .masthead{background:#f7f4eb!important;color:#102f45!important;border-bottom:1px solid #e3ddd0!important}
 .masthead-inner{min-height:0!important;padding:14px 0!important;justify-content:space-between!important;align-items:center!important;flex-wrap:wrap!important;gap:12px!important}
 .masthead .brand{display:flex!important;align-items:center!important;gap:11px!important;min-width:0!important}
