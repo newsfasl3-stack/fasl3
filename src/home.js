@@ -91,6 +91,11 @@ ${ogImageTags}
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#22668d">
 <link rel="icon" type="image/png" href="/favicon.ico">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="فصل سوم">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
@@ -238,7 +243,7 @@ ${ld}
 </head>
 <body>
 <div class="utility"><div class="wrap"><span>رسانه‌ای برای حقوق ملت و جامعه</span><span>فصل سوم قانون اساسی؛ حقوق ملت <a href="/chapter-three">بیشتر بخوانید</a></span></div></div>
-<header class="masthead"><div class="wrap masthead-inner"><a class="brand" href="/" aria-label="فصل سوم، صفحه اصلی"><svg class="brandmark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="3" r="1"/><path d="M12 4.5V19M8 19h8M6.5 21.5h11M3.5 6.5h17M3.5 6.5L1.5 12M3.5 6.5L5.5 12M1.5 12a2 2 0 0 0 4 0zM20.5 6.5L18.5 12M20.5 6.5L22.5 12M18.5 12a2 2 0 0 0 4 0z"/></svg><span class="brand-text"><strong class="brandname">فصل سوم</strong><small>پایگاه خبری حقوق ملت</small></span></a><span class="brand-text-en" dir="ltr"><strong>Chapter Three News Portal</strong><small>Voicing Civil Rights, Tracking Social Issues</small></span><form class="site-search" action="/" method="get" role="search"><input name="q" type="search" placeholder="جست‌وجو در خبرها" aria-label="جست‌وجو در خبرها"><button type="submit">جست‌وجو</button></form></div></header>
+<header class="masthead"><div class="wrap masthead-inner"><a class="brand" href="/" aria-label="فصل سوم، صفحه اصلی"><img class="brandmark" src="/scale-gold.png" alt="ترازوی عدالت — فصل سوم" width="58" height="58"><span class="brand-text"><strong class="brandname">فصل سوم</strong><small>پایگاه خبری حقوق ملت</small></span></a><span class="brand-text-en" dir="ltr"><strong>Chapter Three News Portal</strong><small>Voicing Civil Rights, Tracking Social Issues</small></span><form class="site-search" action="/" method="get" role="search"><input name="q" type="search" placeholder="جست‌وجو در خبرها" aria-label="جست‌وجو در خبرها"><button type="submit">جست‌وجو</button></form></div></header>
 <div class="breaking"><div class="wrap breaking-inner"><span class="breaking-label">${esc(breaking.label || "آخرین خبرها")}</span><span class="breaking-text">${esc(breaking.text || "حقوق ملت، قانون اساسی، عدالت و مسائل روز جامعه؛ با تکیه بر سند، روایت و راستی‌آزمایی")}</span></div></div>
 ${featuredSlides}
 ${body}
