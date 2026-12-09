@@ -355,6 +355,8 @@ async function tgSend(env,chatId,text,markup){
 async function tgMenu(env,chatId){
  const keyboard=[
   [{text:"🏠 منوی اصلی"},{text:"📚 فهرست دپارتمان‌ها"}],
+  [{text:"🤖 تولید خودکار"},{text:"✍️ تولید دستی"}],
+  [{text:"📡 رادار زمان‌بندی‌شده"},{text:"🧠 انتشار هوشمند"}],
   [{text:"🆕 سوژه‌های تازه رادار"},{text:"📌 سوژه‌های انتخاب‌شده"}],
   [{text:"📝 در حال تدوین"},{text:"🔍 در انتظار بازبینی"}],
   [{text:"⏳ منتظر تأیید مدیر"},{text:"📰 منتشرشده‌ها"}],
@@ -415,6 +417,12 @@ async function tgForwardSelectedItem(env,chatId,itemId,telegramUser){
   return tgSend(env,chatId,"وضعیت سوژه تغییر کرده است؛ فهرست سوژه‌های انتخاب‌شده را دوباره باز کنید.");
  }
  if(Number(results?.[1]?.meta?.changes||0)===0)return tgSend(env,chatId,"ثبت ایده تحریریه کامل نشد؛ سوژه را دوباره بررسی کنید و در صورت تکرار خطا به مدیر سامانه اطلاع دهید.");
+ const existingWorkflow=await env.DB.prepare("SELECT id FROM publication_workflows WHERE radar_item_id=? AND mode='automatic' AND channel='telegram' ORDER BY created_at DESC LIMIT 1").bind(itemId).first();
+ if(!existingWorkflow){
+  const steps=["انتخاب سوژه","بررسی منابع","راستی‌آزمایی","بررسی تصویر","تدوین خبر","بازبینی نهایی","انتشار"].map((label,index)=>({key:String(index+1),label,status:index===0?"completed":index===1?"in_progress":"pending"}));
+  await env.DB.prepare("INSERT INTO publication_workflows (id,mode,channel,status,current_step,progress,steps_json,telegram_chat_id,radar_item_id,story_idea_id,input_json) VALUES (?,'automatic','telegram','in_progress','بررسی منابع',20,?,?,?,?,?)")
+   .bind(uid(),JSON.stringify(steps),chatId,itemId,storyId,JSON.stringify({telegram_user_id:String(telegramUser?.id||"")})).run();
+ }
  return tgSend(env,chatId,"سوژه انتخاب شد و وارد چرخه خودکار تولید خبر شد.\nدپارتمان مقصد: "+desk.title+"\nسیستم اکنون بررسی منابع، راستی‌آزمایی و تنظیم خبر در قالب فصل سوم را انجام می‌دهد. پس از آماده‌شدن متن، برای تأیید یا اصلاح و سپس انتشار به شما اطلاع می‌دهیم.");
 }
 
@@ -428,6 +436,11 @@ function tgStartAutomaticDrafting(env,chatId,itemId,ctx){
    if(article){
     const queue=await env.DB.prepare("SELECT status,classification,reason FROM editorial_review_queue WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(article.id).first();
     const stage=queue?.status==="manager_review"?"در انتظار تصمیم مدیر یا سردبیر":article.status==="editing"?"آماده تأیید نهایی یا اصلاح توسط دبیر دپارتمان":"پیش‌نویس تنظیم شده و در انتظار تکمیل راستی‌آزمایی";
+    const wfStatus=queue?.status==="manager_review"?"waiting_manager":article.status==="editing"?"waiting_user":"in_progress";
+    const wfProgress=queue?.status==="manager_review"?70:article.status==="editing"?85:60;
+    const wfSteps=["انتخاب سوژه","بررسی منابع","راستی‌آزمایی","بررسی تصویر","تدوین خبر","بازبینی نهایی","انتشار"].map((label,index)=>({key:String(index+1),label,status:index<2||index===3||index===4?"completed":index===2?(article.status==="editing"?"completed":queue?.status==="manager_review"?"waiting_manager":"in_progress"):index===5&&article.status==="editing"?"waiting_user":"pending"}));
+    await env.DB.prepare("UPDATE publication_workflows SET status=?,current_step=?,progress=?,steps_json=?,article_id=?,updated_at=? WHERE radar_item_id=? AND mode='automatic' AND channel='telegram'")
+     .bind(wfStatus,wfStatus==="waiting_manager"?"در انتظار تأیید مدیر یا سردبیر":wfStatus==="waiting_user"?"بازبینی نهایی کاربر":"راستی‌آزمایی ادعاها",wfProgress,JSON.stringify(wfSteps),article.id,stamp(),itemId).run();
     await tgSend(env,chatId,"خبر در قالب فصل سوم تنظیم شد.\n"+article.title+"\nوضعیت: "+stage+"\nبرای مشاهده پرونده، اصلاح یا تأیید نهایی و سپس دستور انتشار وارد پنل شوید:\nhttps://faslesevom.ir/panel/articles/"+encodeURIComponent(article.id));
    }else if(result?.enabled===false){
     await tgSend(env,chatId,"سوژه انتخاب شد، اما موتور تدوین خودکار در دسترس نیست؛ کلید هوش مصنوعی در تنظیمات Worker بررسی شود.");
@@ -502,6 +515,10 @@ export async function telegramWebhook(request,env,ctx){
    const cmd=clean(m.text,500).split(/\s+/)[0].split("@")[0].toLowerCase();
    const menuText=clean(m.text,100);
    if(cmd==="/start"||cmd==="/menu"||menuText==="🏠 منوی اصلی")await tgMenu(env,cid);
+   else if(menuText==="🤖 تولید خودکار")await tgSend(env,cid,"روش تولید خودکار انتخاب شد. برای انتخاب سوژه و آغاز بررسی، از فهرست سوژه‌های تازه رادار استفاده کنید.\nصفحه اختصاصی: https://faslesevom.ir/panel/workflow/automatic?channel=telegram",{inline_keyboard:[[{text:"ورود به صفحه تولید خودکار",url:"https://faslesevom.ir/panel/workflow/automatic?channel=telegram"}],[{text:"سوژه‌های تازه رادار",callback_data:"flow:radar_new"}]]});
+   else if(menuText==="✍️ تولید دستی")await tgSend(env,cid,"در روش دستی، مراحل با دستور کاربر پیش می‌رود. صفحه اختصاصی ثبت و تدوین دستی را باز کنید:\nhttps://faslesevom.ir/panel/workflow/manual?channel=telegram",{inline_keyboard:[[{text:"ورود به تولید دستی",url:"https://faslesevom.ir/panel/workflow/manual?channel=telegram"}]]});
+   else if(menuText==="📡 رادار زمان‌بندی‌شده")await tgSend(env,cid,"رادار طبق زمان‌بندی مستقل فعلی اجرا می‌شود و در این روش امکان اجرای دستی وجود ندارد.\nصفحه اختصاصی رادار: https://faslesevom.ir/panel/workflow/radar?channel=telegram",{inline_keyboard:[[{text:"مشاهده رادار",url:"https://faslesevom.ir/panel/workflow/radar?channel=telegram"}]]});
+   else if(menuText==="🧠 انتشار هوشمند")await tgSend(env,cid,"سامانه انتشار هوشمند، حوزه‌ها و سیاست‌های تعیین‌شده توسط مدیر را مستقل از رادار رصد می‌کند. مدیریت سیاست‌ها و مشاهده نتایج از صفحه اختصاصی انجام می‌شود.\nhttps://faslesevom.ir/panel/workflow/smart?channel=telegram",{inline_keyboard:[[{text:"ورود به انتشار هوشمند",url:"https://faslesevom.ir/panel/workflow/smart?channel=telegram"}]]});
    else if(cmd==="/help"||menuText==="❔ راهنما")await tgSend(env,cid,"راهنمای ربات تحریریه فصل سوم:\n• دپارتمان‌ها: مشاهده همه دپارتمان‌های خبری، از جمله سایر و سوابق بخش‌های متوقف\n• سوژه‌های تازه رادار: انتخاب سوژه و آغاز خودکار بررسی، راستی‌آزمایی و تدوین خبر\n• سوژه‌های انتخاب‌شده: پیگیری خبرهای در حال تولید تا مرحله تأیید نهایی\n• تدوین، بازبینی و تأیید مدیر: مشاهده مرحله هر خبر\n• گزارش گردش سوژه: شمارش موارد هر مرحله\nاین منو برای پیگیری است؛ تصمیم‌های تحریریه و انتشار طبق سطح دسترسی و قواعد فعلی پنل انجام می‌شود.");
    else if(menuText==="📚 فهرست دپارتمان‌ها"||cmd==="/desks")await tgShowDesks(env,cid);
    else if(menuText.startsWith("📂 ")) {
@@ -632,6 +649,28 @@ export async function radarFetch(request,env){
   }
   await env.DB.prepare("UPDATE editorial_review_queue SET status=?,decision_by=?,decision_at=?,decision_note=?,updated_at=? WHERE id=? AND status='manager_review'")
    .bind(persistedNext,actor.id,stamp(),note||null,stamp(),id).run();
+  if(item.article_id){
+   const smartFlow=await env.DB.prepare("SELECT id FROM publication_workflows WHERE article_id=? AND mode='smart' ORDER BY updated_at DESC LIMIT 1").bind(item.article_id).first();
+   if(smartFlow&&decision==="approve"){
+    const pendingClaims=await env.DB.prepare("SELECT COUNT(*) AS count FROM article_claims WHERE article_id=? AND status<>'verified'").bind(item.article_id).first();
+    if(Number(pendingClaims?.count||0)===0){
+     await env.DB.prepare("UPDATE editorial_review_queue SET status='approved',updated_at=? WHERE id=?").bind(stamp(),id).run();
+     await env.DB.prepare("UPDATE articles SET status='approved',updated_at=? WHERE id=?").bind(stamp(),item.article_id).run();
+     await env.DB.prepare("UPDATE smart_publication_items SET status='awaiting_final_review',decision_reason='تأیید مدیر ثبت شد؛ در انتظار بازبینی نهایی کاربر.' WHERE article_id=?").bind(item.article_id).run();
+     const finalSteps=["تطبیق منابع مستقل","دریافت متن منابع","تدوین خبر","راستی‌آزمایی ادعاها","کنترل حساسیت و سیاست","انتشار یا ارجاع مدیریتی"].map((label,index)=>({key:String(index+1),label,status:index<5?"completed": "waiting_user"}));
+     await env.DB.prepare("UPDATE publication_workflows SET status='waiting_user',current_step='بازبینی نهایی کاربر',progress=85,steps_json=?,updated_at=? WHERE article_id=? AND mode='smart'").bind(JSON.stringify(finalSteps),stamp(),item.article_id).run();
+    }else{
+     await env.DB.prepare("UPDATE smart_publication_items SET status='awaiting_verification',decision_reason='تأیید مدیر ثبت شد؛ تکمیل راستی‌آزمایی ادعاها همچنان الزامی است.' WHERE article_id=?").bind(item.article_id).run();
+     await env.DB.prepare("UPDATE publication_workflows SET status='in_progress',current_step='راستی‌آزمایی ادعاها',progress=65,updated_at=? WHERE article_id=? AND mode='smart'").bind(stamp(),item.article_id).run();
+    }
+   }else{
+    const workflowStatus=decision==="approve"?"in_progress":"blocked";
+    const workflowSteps=["انتخاب سوژه","بررسی منابع","راستی‌آزمایی","بررسی تصویر","تدوین خبر","بازبینی نهایی","انتشار"].map((label,index)=>({key:String(index+1),label,status:index<4?"completed":decision==="approve"&&index===4?"in_progress":decision==="reject"&&index>=4?"blocked":"pending"}));
+    await env.DB.prepare("UPDATE publication_workflows SET status=?,current_step=?,progress=?,steps_json=?,updated_at=? WHERE article_id=?")
+     .bind(workflowStatus,decision==="approve"?"تکمیل راستی‌آزمایی و بازبینی نهایی":"ردشده در تصمیم مدیر",decision==="approve"?75:70,JSON.stringify(workflowSteps),stamp(),item.article_id).run();
+    if(decision==="reject")await env.DB.prepare("UPDATE smart_publication_items SET status='rejected',decision_reason=? WHERE article_id=?").bind(note||"در تصمیم مدیر رد شد.",item.article_id).run();
+   }
+  }
   await env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,?,'editorial_manager_decision','editorial_review',?,?)")
    .bind(uid(),actor.id,id,JSON.stringify({decision,note})).run();
   let publication=null;

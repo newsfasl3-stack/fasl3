@@ -18,8 +18,9 @@ test("editorial workbench is a directory and does not render workflow sections i
   const workspace = panel.slice(start, end);
   assert.doesNotMatch(workspace, /section\("ws-/);
   assert.doesNotMatch(workspace, /radarView\(|articlesView\(|factCheckView\(|finalApprovalView\(|editorialReviewView\(/);
-  assert.match(workspace, /\["radar","view"/);
-  assert.match(workspace, /\["factcheck","view"/);
+  for (const label of ["تولید خودکار خبر","تولید دستی خبر","رادار زمان‌بندی‌شده","انتشار هوشمند"]) assert.ok(workspace.includes(label), label);
+  assert.match(workspace, /openWorkflow\(x\[0\]\)/);
+  assert.doesNotMatch(workspace, /\["radar","view"/);
 });
 
 test("standalone pages support direct navigation and browser history", () => {

@@ -4,6 +4,7 @@ import { renderHome, renderArticle, renderDesk, renderAbout, renderChapterThree,
 import { radarFetch, runRadar, sendTelegramDigest, telegramWebhook } from "./radar.js";
 import { runDrafts, draftsFetch } from "./drafts.js";
 import { downloadImageFile, bytesToArrayBuffer, storedImageToBytes, commonsFileUrl } from "./images.js";
+import { publicationWorkflowFetch } from "./publication-workflows.js";
 
 const PANEL_HEADERS = {
   "content-type": "text/html; charset=utf-8",
@@ -164,6 +165,7 @@ export default {
       const response = new Response(JSON.stringify({ ok: ready, storage: ready ? "d1" : "unavailable", ...(ready ? { images: stats } : {}) }), {status:ready ? 200 : 503, headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"}});
       return request.method === "HEAD" ? new Response(null, response) : response;
     }
+    if (pathname.startsWith("/api/publication-workflows")) return publicationWorkflowFetch(request, env);
     if (pathname === "/api/telegram/webhook" && request.method === "POST") return telegramWebhook(request, env, ctx);
     if (pathname.startsWith("/api/radar/")) return radarFetch(request, env);
     if (pathname === "/api/drafts/run") return draftsFetch(request, env);
