@@ -650,10 +650,26 @@ export async function radarFetch(request,env){
   await env.DB.prepare("UPDATE editorial_review_queue SET status=?,decision_by=?,decision_at=?,decision_note=?,updated_at=? WHERE id=? AND status='manager_review'")
    .bind(persistedNext,actor.id,stamp(),note||null,stamp(),id).run();
   if(item.article_id){
-   const workflowStatus=decision==="approve"?"in_progress":"blocked";
-   const workflowSteps=["انتخاب سوژه","بررسی منابع","راستی‌آزمایی","بررسی تصویر","تدوین خبر","بازبینی نهایی","انتشار"].map((label,index)=>({key:String(index+1),label,status:index<4?"completed":decision==="approve"&&index===4?"in_progress":decision==="reject"&&index>=4?"blocked":"pending"}));
-   await env.DB.prepare("UPDATE publication_workflows SET status=?,current_step=?,progress=?,steps_json=?,updated_at=? WHERE article_id=?")
-    .bind(workflowStatus,decision==="approve"?"تکمیل راستی‌آزمایی و بازبینی نهایی":"ردشده در تصمیم مدیر",decision==="approve"?75:70,JSON.stringify(workflowSteps),stamp(),item.article_id).run();
+   const smartFlow=await env.DB.prepare("SELECT id FROM publication_workflows WHERE article_id=? AND mode='smart' ORDER BY updated_at DESC LIMIT 1").bind(item.article_id).first();
+   if(smartFlow&&decision==="approve"){
+    const pendingClaims=await env.DB.prepare("SELECT COUNT(*) AS count FROM article_claims WHERE article_id=? AND status<>'verified'").bind(item.article_id).first();
+    if(Number(pendingClaims?.count||0)===0){
+     await env.DB.prepare("UPDATE editorial_review_queue SET status='approved',updated_at=? WHERE id=?").bind(stamp(),id).run();
+     await env.DB.prepare("UPDATE articles SET status='approved',updated_at=? WHERE id=?").bind(stamp(),item.article_id).run();
+     await env.DB.prepare("UPDATE smart_publication_items SET status='awaiting_final_review',decision_reason='تأیید مدیر ثبت شد؛ در انتظار بازبینی نهایی کاربر.' WHERE article_id=?").bind(item.article_id).run();
+     const finalSteps=["تطبیق منابع مستقل","دریافت متن منابع","تدوین خبر","راستی‌آزمایی ادعاها","کنترل حساسیت و سیاست","انتشار یا ارجاع مدیریتی"].map((label,index)=>({key:String(index+1),label,status:index<5?"completed": "waiting_user"}));
+     await env.DB.prepare("UPDATE publication_workflows SET status='waiting_user',current_step='بازبینی نهایی کاربر',progress=85,steps_json=?,updated_at=? WHERE article_id=? AND mode='smart'").bind(JSON.stringify(finalSteps),stamp(),item.article_id).run();
+    }else{
+     await env.DB.prepare("UPDATE smart_publication_items SET status='awaiting_verification',decision_reason='تأیید مدیر ثبت شد؛ تکمیل راستی‌آزمایی ادعاها همچنان الزامی است.' WHERE article_id=?").bind(item.article_id).run();
+     await env.DB.prepare("UPDATE publication_workflows SET status='in_progress',current_step='راستی‌آزمایی ادعاها',progress=65,updated_at=? WHERE article_id=? AND mode='smart'").bind(stamp(),item.article_id).run();
+    }
+   }else{
+    const workflowStatus=decision==="approve"?"in_progress":"blocked";
+    const workflowSteps=["انتخاب سوژه","بررسی منابع","راستی‌آزمایی","بررسی تصویر","تدوین خبر","بازبینی نهایی","انتشار"].map((label,index)=>({key:String(index+1),label,status:index<4?"completed":decision==="approve"&&index===4?"in_progress":decision==="reject"&&index>=4?"blocked":"pending"}));
+    await env.DB.prepare("UPDATE publication_workflows SET status=?,current_step=?,progress=?,steps_json=?,updated_at=? WHERE article_id=?")
+     .bind(workflowStatus,decision==="approve"?"تکمیل راستی‌آزمایی و بازبینی نهایی":"ردشده در تصمیم مدیر",decision==="approve"?75:70,JSON.stringify(workflowSteps),stamp(),item.article_id).run();
+    if(decision==="reject")await env.DB.prepare("UPDATE smart_publication_items SET status='rejected',decision_reason=? WHERE article_id=?").bind(note||"در تصمیم مدیر رد شد.",item.article_id).run();
+   }
   }
   await env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,?,'editorial_manager_decision','editorial_review',?,?)")
    .bind(uid(),actor.id,id,JSON.stringify({decision,note})).run();
