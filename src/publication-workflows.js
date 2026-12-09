@@ -98,6 +98,18 @@ async function notifySmartPublication(env,article){
   try{const response=await fetch("https://api.telegram.org/bot"+env.TELEGRAM_BOT_TOKEN+"/sendMessage",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({chat_id:channel.chat_id,text,disable_web_page_preview:false}),signal:AbortSignal.timeout(10000)});if(!response.ok)console.error("Smart publication Telegram delivery failed",response.status)}catch(error){console.error("Smart publication Telegram delivery failed",clean(error.message,160))}
  }
 }
+export async function notifyWorkflowTelegram(env,articleId){
+ if(!env.TELEGRAM_BOT_TOKEN||!articleId)return;
+ const rows=(await env.DB.prepare("SELECT id,telegram_chat_id,progress,current_step,status,steps_json FROM publication_workflows WHERE article_id=? AND channel='telegram' AND telegram_chat_id IS NOT NULL ORDER BY updated_at DESC LIMIT 5").bind(articleId).all()).results||[];
+ for(const row of rows){
+  try{
+   const steps=JSON.parse(row.steps_json||"[]"),percent=Math.max(0,Math.min(100,Number(row.progress)||0)),digits=v=>String(v).replace(/[0-9]/g,d=>"۰۱۲۳۴۵۶۷۸۹"[Number(d)]),bar="█".repeat(Math.round(percent/10))+"░".repeat(10-Math.round(percent/10));
+   const lines=steps.map(x=>(x.status==="completed"?"✓ ":x.status==="in_progress"?"◉ ":x.status==="waiting_user"||x.status==="waiting_manager"?"⌛ ":"○ ")+x.label).join("\n");
+   const message=("پیشرفت گردش خبر: "+digits(percent)+"٪\n"+bar+"\nمرحله جاری: "+row.current_step+"\n\n"+lines).slice(0,3900);
+   await fetch("https://api.telegram.org/bot"+env.TELEGRAM_BOT_TOKEN+"/sendMessage",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({chat_id:row.telegram_chat_id,text:message,disable_web_page_preview:true}),signal:AbortSignal.timeout(10000)});
+  }catch(error){console.error("Workflow Telegram progress notification failed",clean(error.message,180))}
+ }
+}
 async function processSmartCandidate(env,policy,primary,related){
  const lock=await env.DB.prepare("UPDATE smart_publication_items SET status='processing' WHERE id=? AND status='eligible'").bind(primary.id).run();
  if(!Number(lock.meta?.changes||0))return {processed:false};
