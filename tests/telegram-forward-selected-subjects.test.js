@@ -17,6 +17,7 @@ test("selecting a Telegram radar subject starts the automatic drafting pipeline"
 test("automatic selection promotes the subject to its AI-assigned active editorial desk", () => {
   assert.match(radar, /const deskCodes=\{citizenship:"rights",society:"society",education:"education-public",business:"economy",multimedia:"multimedia",international:"world"\}/);
   assert.match(radar, /o\.unit_type='editorial' AND o\.is_active=1/);
+  assert.match(radar, /group_purpose='editorial' AND is_active=1/);
   assert.match(radar, /UPDATE radar_items SET status='promoted',story_idea_id=\?/);
   assert.match(radar, /INSERT INTO story_ideas[\s\S]*WHERE EXISTS \(SELECT 1 FROM radar_items WHERE id=\? AND story_idea_id=\?\)/);
 });
