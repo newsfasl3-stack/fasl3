@@ -165,18 +165,18 @@ footer{margin-top:20px;background:#22668d;color:#d5e0e9;padding:30px 0 18px;font
 @media(max-width:600px){.masthead-inner{min-height:145px!important;padding:17px 0 36px!important}.masthead .brandmark{width:58px!important;height:58px!important;bottom:-28px!important}.nav-inner{padding-top:30px!important}}
 
 /* سربرگ و پانوشت روشن به سبک سایت مختاری: کرم روشن، نام متنی، جست‌وجو در سربرگ */
-.utility{background:#8ecdde!important;color:#22668d!important;border-bottom:1px solid rgba(34,102,141,.25)!important}
-.utility a{color:#22668d!important}
-.masthead{background:#8ecdde!important;color:#22668d!important;border-bottom:1px solid rgba(34,102,141,.25)!important}
+.utility{background:#fffadd!important;color:#667783!important;border-bottom:1px solid #e3ddd0!important}
+.utility a{color:#8a6d1b!important}
+.masthead{background:#fffadd!important;color:#22668d!important;border-bottom:1px solid #e3ddd0!important}
 .masthead-inner{min-height:0!important;padding:14px 0!important;justify-content:space-between!important;align-items:center!important;flex-wrap:wrap!important;gap:12px!important}
 .masthead .brand{display:flex!important;align-items:center!important;gap:11px!important;min-width:0!important;width:auto!important}
 .masthead .brandmark{position:static!important;transform:none!important;left:auto!important;right:auto!important;top:auto!important;bottom:auto!important;width:30px!important;height:30px!important;flex:0 0 30px!important;margin:0!important;background:transparent!important;padding:0!important;border:0!important;border-radius:0!important;box-shadow:none!important;object-fit:contain!important;color:#22668d!important;order:0!important}
 .masthead .brand-text{display:flex!important;flex-direction:column!important;line-height:1.4!important}
 .masthead .brandname{font-size:22px!important;color:#22668d!important;font-weight:900!important;letter-spacing:0!important}
-.masthead .brand-text small{font-size:11px!important;color:#22668d!important;font-weight:500!important;margin-top:2px!important}
+.masthead .brand-text small{font-size:11px!important;color:#667783!important;font-weight:500!important;margin-top:2px!important}
 .masthead .brand-text-en{display:flex!important;flex-direction:column!important;line-height:1.4!important;direction:ltr!important;text-align:left!important;align-self:center!important}
 .masthead .brand-text-en strong{font-size:15px!important;color:#22668d!important;font-weight:800!important;letter-spacing:0!important;white-space:nowrap!important}
-.masthead .brand-text-en small{font-size:10px!important;color:#22668d!important;font-weight:500!important;margin-top:2px!important;white-space:nowrap!important}
+.masthead .brand-text-en small{font-size:10px!important;color:#667783!important;font-weight:500!important;margin-top:2px!important;white-space:nowrap!important}
 .masthead .masthead-note{display:none!important}
 .masthead-center{max-width:none!important;flex:0 0 auto!important}
 .masthead .site-search{display:flex!important;gap:6px!important;align-items:center!important;margin:0!important;padding:0!important;flex:1 1 100%!important}
@@ -186,12 +186,12 @@ footer{margin-top:20px;background:#22668d;color:#d5e0e9;padding:30px 0 18px;font
 .navbar .nav-inner{min-height:46px!important;padding-top:0!important;padding-bottom:0!important;justify-content:center!important}
 .navbar .nav a{color:#22668d!important;font-size:13px!important;padding:10px 15px!important;border-left:1px solid #eef1f3!important}
 .navbar .nav a:hover,.navbar .nav a.active{color:#8a6d1b!important;background:#fffadd!important}
-footer{background:#fffadd!important;color:#172633!important;border-top:1px solid #e3ddd0!important}
+footer{background:#8ecdde!important;color:#172633!important;border-top:1px solid rgba(34,102,141,.25)!important}
 footer .footer-brand{color:#22668d!important}
-footer .footer-grid p{color:#667783!important}
+footer .footer-grid p{color:#22668d!important}
 footer .footer-grid h3{color:#22668d!important}
 footer .footer-links a{color:#40586a!important;display:block!important}
-footer .copyright{border-top:1px solid #e3ddd0!important;color:#8a94a0!important}
+footer .copyright{border-top:1px solid rgba(34,102,141,.25)!important;color:#22668d!important}
 @media(max-width:700px){.masthead .brand-text-en{display:none!important}}
 @media(max-width:600px){.masthead-inner{flex-wrap:wrap!important;gap:10px!important}.masthead .site-search{flex:1 1 100%!important}.masthead .site-search input{flex:1!important;width:auto!important}.masthead .brandname{font-size:20px!important}.masthead .brandmark{width:26px!important;height:26px!important;flex-basis:26px!important}.navbar .nav-inner{justify-content:flex-start!important;min-height:44px!important}.navbar .nav a{font-size:12px!important;padding:9px 11px!important}}
 /* منوی کشویی صفحه اصلی؛ لینک‌ها تا زمان نیاز فضای نوار را اشغال نمی‌کنند */
