@@ -10,11 +10,11 @@ test("active Radar only exposes translated, scored high-quality items",()=>{
  assert.ok(radar.includes('"i.ai_score>=75"'));
  assert.ok(radar.includes('"i.translated_at IS NOT NULL"'));
  assert.ok(radar.includes('model+":radar-v2"'));
- assert.ok(radar.includes('ai_model\',\'\') NOT LIKE \'%:radar-v2\''));
+ assert.ok(radar.includes("COALESCE(i.ai_model,'') NOT LIKE '%:radar-v2'"));
 });
 
 test("English items are translated before they enter the visible Radar",()=>{
- assert.ok(radar.includes("function needsPersianTranslation(title,summary=\"")"));
+ assert.ok(radar.includes('function needsPersianTranslation(title,summary="")'));
  assert.ok(radar.includes("const needsTranslation=selected.filter(item=>international||needsPersianTranslation(item.title,item.summary))"));
  assert.ok(radar.includes("translatePendingInternationalItems(env)"));
  assert.ok(radar.includes("source_language='fa',translated_at=?"));
