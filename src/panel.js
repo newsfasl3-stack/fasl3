@@ -189,7 +189,7 @@ function tabFromPath(){if(pageFromPath())return "publication";var m=window.locat
 function pageFromPathFromUrl(url){var u=new URL(url,window.location.origin),m=u.pathname.match(/^\/panel\/(articles|ideas)(?:\/([^/]+))?(?:\/(edit))?\/?$/);if(m){var id=m[2]||"";return {type:m[1],action:!id?"list":id==="new"?"new":m[3]?"edit":"detail",id:id&&id!=="new"?id:null,deskId:u.searchParams.get("desk_id")||""}}var p=u.pathname.match(/^\/panel\/(radar|factcheck|finalapproval|editorialreview)\/?$/);return p?{type:p[1],action:"view"}:null}
 function openPage(type,action,id){
  action=action||"list";var url="/panel/"+type;if(action==="new")url+="/new";else if(action==="detail"||action==="edit")url+="/"+encodeURIComponent(id)+(action==="edit"?"/edit":"");
- if(S.articleDeskFilter&&type==="articles"&&action==="list")url+="?desk_id="+encodeURIComponent(S.articleDeskFilter);
+ if(type==="articles"&&action==="list"&&id)url+="?desk_id="+encodeURIComponent(id);
  S.page=pageFromPathFromUrl(url);S.tab="publication";window.history.pushState({panelPage:S.page},"",url);render();
 }
 function setTab(tab,replace){S.page=null;if(["ideas","radar","articles","factcheck","finalapproval","editorialreview"].indexOf(tab)>=0)tab="publication";if(PANEL_TABS.indexOf(tab)<0)tab="publication";S.tab=tab;var url="/panel/"+encodeURIComponent(tab);if(window.location.pathname!==url||window.location.search){if(replace)window.history.replaceState({panelTab:tab},"",url);else window.history.pushState({panelTab:tab},"",url)}render()}
@@ -304,7 +304,7 @@ function desksView(box){
    list.appendChild(h("div",{class:"card"},[
     h("div",{class:"row"},[h("strong",{},[d.title]),h("span",{class:"tag"},["تعداد مطالب: "+fa(count?count.article_count:0)]),h("span",{class:"tag"},["فعال"])]),
     h("div",{class:"meta"},[d.code]),
-    h("button",{class:"btn ghost",type:"button",onclick:function(){S.articleDeskFilter=d.id;S.articleDeskFilterTitle=d.title;openPage("articles","list")}},["مشاهده مطالب این دپارتمان"])
+    h("button",{class:"btn ghost",type:"button",onclick:function(){openPage("articles","list",d.id)}},["مشاهده مطالب این دپارتمان"])
    ]));
   });
  }
@@ -588,7 +588,7 @@ function dashboardView(box){
  function load(){wrap.textContent="در حال دریافت آمار تحریریه…";api("/api/dashboard/summary").then(function(d){wrap.textContent="";var s=d.summary||{},data=[["مطالب منتشرشده",s.published,"articles"],["پیش‌نویس‌ها",s.drafts,"articles"],["مطالب در گردش بررسی",s.in_review,"articles"],["سوژه‌های در انتظار بررسی",s.open_ideas,"ideas"],["سوژه‌های تازه رادار",s.radar_new,"radar"],[s.department_only?"ارجاعات باز دپارتمان":"مأموریت‌های باز من",s.my_assignments,"assignments"]],grid=h("div",{class:"dashboard-metrics"});
   data.forEach(function(x){grid.appendChild(h("button",{class:"dashboard-metric",type:"button",onclick:function(){if(x[2]==="articles"||x[2]==="ideas")openPage(x[2],"list");else if(x[2]==="radar")openPage("radar","view");else setTab("assignments")}},[h("span",{class:"mut"},[x[0]]),h("strong",{class:"dashboard-metric-value"},[fa(x[1]||0)])]))});wrap.appendChild(grid);
   var desks=s.by_desk||[],max=Math.max(1,...desks.map(function(x){return Number(x.article_count||0)})),chart=h("section",{class:"dashboard-chart"});chart.appendChild(h("div",{class:"dashboard-chart-head"},[h("strong",{},["مطالب ثبت‌شده به تفکیک دپارتمان"])]));
-  desks.forEach(function(x){var n=Number(x.article_count||0),pct=Math.max(n?2:0,Math.round(n/max*100));chart.appendChild(h("button",{type:"button",class:"dashboard-bar-row",style:"width:100%;border:0;background:transparent;text-align:right;cursor:pointer",onclick:function(){S.articleDeskFilter=x.id;openPage("articles","list")}},[h("span",{class:"dashboard-bar-label"},[x.title]),h("span",{class:"dashboard-bar-track"},[h("span",{style:"width:"+pct+"%"})]),h("strong",{class:"dashboard-bar-value"},[fa(n)])]))});wrap.appendChild(chart);
+  desks.forEach(function(x){var n=Number(x.article_count||0),pct=Math.max(n?2:0,Math.round(n/max*100));chart.appendChild(h("button",{type:"button",class:"dashboard-bar-row",style:"width:100%;border:0;background:transparent;text-align:right;cursor:pointer",onclick:function(){openPage("articles","list",x.id)}},[h("span",{class:"dashboard-bar-label"},[x.title]),h("span",{class:"dashboard-bar-track"},[h("span",{style:"width:"+pct+"%"})]),h("strong",{class:"dashboard-bar-value"},[fa(n)])]))});wrap.appendChild(chart);
   api("/api/assignments?limit=30").then(function(v){var card=h("section",{class:"card"});card.appendChild(h("div",{class:"row"},[h("strong",{},["ارجاعات سردبیر به دپارتمان"]),h("span",{class:"tag"},[fa((v.assignments||[]).length)+" ارجاع"])]));(v.assignments||[]).forEach(function(a){card.appendChild(h("div",{class:"workflow-action-item"},[h("strong",{},[a.story_title||"مأموریت تحریریه"]),h("span",{class:"mut"},[a.assignee_name||"",a.desk_title||""])]))});card.appendChild(h("button",{class:"btn ghost",type:"button",onclick:function(){setTab("assignments")}},["مشاهده همه ارجاعات"]));wrap.appendChild(card)}).catch(fail);
   wrap.appendChild(h("p",{class:"mut"},["آمار متناسب با سطح دسترسی حساب نمایش داده می‌شود."]));
  }).catch(fail)}
