@@ -435,6 +435,9 @@ async function autoPublishVerifiedArticles(env) {
   for (const article of candidates.results || []) {
     try {
       const risk = classifyEditorialRisk({ title: article.title, lead: article.lead, body: article.body, deskTitle: article.desk_title });
+      // خبر عادی هرگز صرفاً با عبور از کنترل‌های ماشینی منتشر نمی‌شود؛
+      // انتشار آن نیازمند دستور دبیر دپارتمان در پنل است.
+      if (risk.classification === "standard") { held++; continue; }
       // خبر حساس فقط با تصمیم ثبت‌شده مدیر/سردبیر و پس از عبور از تمام کنترل‌های
       // منبع، ادعا، تصویر و کیفیت قابل انتشار است.
       if (risk.classification === "manager_review" && !article.manager_approved_by) { held++; continue; }
