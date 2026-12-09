@@ -455,7 +455,7 @@ export async function runDrafts(env, options = {}) {
   const room = dailyLimit - Number(today ? today.n : 0);
   if (room <= 0) {
     if (skipBackground) return { enabled: true, created: 0, daily_limit_reached: true, verification: noBackground, autoPublish: noAutoPublish };
-    const verification = await retryPendingVerifications(env, model);
+    const verification = await retryPendingVerifications(env, model, line(options.radarItemId, 100) || null);
     return { enabled: true, created: 0, daily_limit_reached: true, verification, autoPublish: await autoPublishVerifiedArticles(env) };
   }
 
