@@ -1,0 +1,34 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const panel=readFileSync(new URL("../src/panel.js",import.meta.url),"utf8");
+const drafts=readFileSync(new URL("../src/drafts.js",import.meta.url),"utf8");
+const index=readFileSync(new URL("../src/index.js",import.meta.url),"utf8");
+
+test("empty linked article exposes a clear automatic drafting action",()=>{
+ assert.ok(panel.includes('!String(a.body||"").trim()&&a.story_idea_id'));
+ assert.ok(panel.includes('["تولید خودکار خبر از این سوژه"]'));
+ assert.ok(panel.includes('api("/api/drafts/run","POST",{article_id:a.id})'));
+});
+
+test("automatic drafting fills the existing empty article instead of creating a duplicate",()=>{
+ assert.ok(drafts.includes("const articleId = item.target_article_id || uid()"));
+ assert.ok(drafts.includes("UPDATE articles SET title=?,slug=?,lead=?,body=?,status='draft'"));
+ assert.ok(drafts.includes("target_article.id AS target_article_id"));
+ assert.ok(drafts.includes("COALESCE(TRIM(target_article.body),'')=''"));
+ assert.ok(drafts.includes("const articleId = line(body.article_id,100) || null"));
+ assert.ok(drafts.includes("runDrafts(env, { radarItemId, targetArticleId, skipBackground: true })"));
+});
+
+test("article detail exposes an explicit publication-readiness explanation",()=>{
+ assert.ok(index.includes('path.match(/^\\/api\\/articles\\/([^/]+)\\/readiness$/)'));
+ assert.ok(index.includes("publicationReadiness(env.DB,id,article)"));
+ assert.ok(panel.includes('["بررسی موانع انتشار"]'));
+ assert.ok(panel.includes('api("/api/articles/"+encodeURIComponent(a.id)+"/readiness")'));
+});
+
+test("automatic drafting never publishes the generated article",()=>{
+ assert.ok(drafts.includes("status='draft'"));
+ assert.ok(drafts.includes("انتشار نهایی فقط پس از تأیید انسانی"));
+});
