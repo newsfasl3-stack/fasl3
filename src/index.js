@@ -864,7 +864,7 @@ async function api(req, env) {
     if (status==="published" && currentRisk.classification==="manager_review" && editorialTextChanged) {
       return json({error:"متن خبر حساس تغییر کرده است؛ ابتدا تغییرات را ذخیره کنید تا تصمیم مدیر یا سردبیر برای نسخه جدید ثبت شود."},409);
     }
-    if (status==="approved" && departmentEditor && currentRisk.classification === "manager_review") {
+    if (status==="approved" && departmentEditor && currentRisk.classification === "manager_review" && !editorialQueue?.decision_by) {
       return json({error:"دبیر دپارتمان اختیار تأیید یا انتشار خبرهای امنیتی و حساس را ندارد؛ تصمیم مدیر یا سردبیر الزامی است."},403);
     }
     if (status==="published" && !hasRole(actor,["admin","chief_editor"]) && !departmentEditor) return json({error:"دبیر فقط در دپارتمان منصوب‌شده خود و برای خبرهای عادی مجاز به دستور انتشار است."},403);
@@ -875,7 +875,6 @@ async function api(req, env) {
       const deskForRisk = deskId ? await env.DB.prepare("SELECT title FROM desks WHERE id=?").bind(deskId).first() : null;
       const risk = classifyEditorialRisk({ title, lead, body, deskTitle: deskForRisk?.title || "" });
       if (risk.classification === "manager_review") {
-        if (departmentEditor) return json({error:"دستور انتشار خبرهای امنیتی و حساس فقط پس از تصمیم مدیر یا سردبیر و از سوی همان مقام مجاز است."},403);
         let review = await env.DB.prepare("SELECT id,classification,status,decision_by FROM editorial_review_queue WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(id).first();
         if (!review) {
           const queueId=uid();
