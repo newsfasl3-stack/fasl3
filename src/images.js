@@ -3,7 +3,7 @@
 // ورودی پین‌شده ({pin, alt}) فایل دقیق و از پیش بررسی‌شده را می‌گیرد و اگر عکس فعلی همان پین نباشد، آن را جایگزین می‌کند؛ برای آن‌ها جست‌وجوی جایگزین (FALLBACK) انجام نمی‌شود.
 import { IMAGE_PLAN, FALLBACK } from "./image-plan.js";
 
-const UA = "Fasl3ImageBot/1.0 (https://dlf.ir/)";
+const UA = "Fasl3ImageBot/1.0 (https://faslesevom.ir/)";
 const API = "https://commons.wikimedia.org/w/api.php";
 const NEGATIVE = " -nude -naked -erotic -dead -corpse -victim -killed -fatal -blood";
 const MAX_BYTES = 1024 * 1024;
@@ -50,6 +50,17 @@ export function storedImageToBytes(value) {
   if (value instanceof ArrayBuffer) return value.byteLength ? new Uint8Array(value) : null;
   if (value instanceof Uint8Array) return value.length ? value : null;
   if (Array.isArray(value)) return value.length ? new Uint8Array(value) : null;
+  return null;
+}
+
+// کلید ذخیره‌سازی تصویر را از نشانی /media/ استخراج می‌کند؛ هم دامنه تازه
+// (faslesevom.ir) و هم دامنه پیشین (dlf.ir) پذیرفته می‌شوند تا تصویرهای
+// ذخیره‌شده با نشانی قدیمی هنگام جایگزینی عکس، درست پاک شوند.
+export function mediaStorageKey(imageUrl) {
+  const value = String(imageUrl || "").trim();
+  for (const prefix of ["https://faslesevom.ir/media/", "https://dlf.ir/media/"]) {
+    if (value.startsWith(prefix)) return value.slice(prefix.length) || null;
+  }
   return null;
 }
 
@@ -185,7 +196,7 @@ export async function attach(env, article, candidate, file, alt) {
   const artist = val("Artist") || "دامنه عمومی";
   const credit = ("تصویر آرشیوی؛ عکس: " + artist + " / Wikimedia Commons").slice(0, 300);
   const key = "articles/" + article.id + "/" + uid() + "." + EXT[file.mime];
-  const imageUrl = "https://dlf.ir/media/" + key;
+  const imageUrl = "https://faslesevom.ir/media/" + key;
   const data = bytesToArrayBuffer(file.bytes);
   if (!data) throw new Error("داده تصویر خالی است؛ ذخیره نمی‌شود.");
   const next = await env.DB.prepare("SELECT COALESCE(MAX(version_number),0)+1 n FROM article_versions WHERE article_id=?").bind(article.id).first();

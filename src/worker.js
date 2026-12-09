@@ -13,7 +13,7 @@ const PANEL_HEADERS = {
   "referrer-policy": "no-referrer",
   "content-security-policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 };
-const SITE = "https://dlf.ir";
+const SITE = "https://faslesevom.ir";
 async function digestAnalytics(value, secret) {
   const bytes = new TextEncoder().encode(String(secret || "fasl3-analytics") + "|" + value);
   const hash = await crypto.subtle.digest("SHA-256", bytes);
@@ -37,7 +37,7 @@ async function recordPageView(request, env, pathname) {
   const campaign=String(params.get("utm_source")||"").trim().slice(0,80);
   const searchHosts=["google.","bing.com","search.yahoo.","duckduckgo.com","yandex."];
   const socialHosts=["t.me","telegram.me","instagram.com","facebook.com","x.com","twitter.com","linkedin.com","whatsapp.com"];
-  const traffic=campaign?"campaign":!host?"direct":host==="dlf.ir"||host==="www.dlf.ir"?"internal":searchHosts.some(x=>host.includes(x))?"search":socialHosts.some(x=>host===x||host.endsWith("."+x))?"social":"referral";
+  const traffic=campaign?"campaign":!host?"direct":["dlf.ir","www.dlf.ir","faslesevom.ir","www.faslesevom.ir"].includes(host)?"internal":searchHosts.some(x=>host.includes(x))?"search":socialHosts.some(x=>host===x||host.endsWith("."+x))?"social":"referral";
   const device=/tablet|ipad/i.test(ua)?"tablet":/mobile|android|iphone/i.test(ua)?"mobile":"desktop";
   const country=String(request.cf?.country||"").toUpperCase();
   const validCountry=/^[A-Z]{2}$/.test(country)?country:null;
@@ -101,6 +101,10 @@ async function healImageFromSource(env, key, stored) {
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    if (url.hostname === "www.faslesevom.ir") {
+      url.hostname = "faslesevom.ir";
+      return Response.redirect(url.toString(), 301);
+    }
     if (url.hostname === "www.dlf.ir") {
       url.hostname = "dlf.ir";
       return Response.redirect(url.toString(), 301);
@@ -153,7 +157,7 @@ export default {
     if (pathname.startsWith("/api/radar/")) return radarFetch(request, env);
     if (pathname === "/api/drafts/run") return draftsFetch(request, env);
     if (pathname === "/robots.txt" && (request.method === "GET" || request.method === "HEAD")) {
-      const response = new Response("User-agent: *\nAllow: /\nDisallow: /panel\nDisallow: /api/\nSitemap: https://dlf.ir/sitemap.xml\n", {
+      const response = new Response("User-agent: *\nAllow: /\nDisallow: /panel\nDisallow: /api/\nSitemap: https://faslesevom.ir/sitemap.xml\n", {
         headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "public, max-age=3600", "x-content-type-options": "nosniff" }
       });
       return request.method === "HEAD" ? new Response(null, response) : response;

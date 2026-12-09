@@ -59,6 +59,9 @@ jobs:
       - name: Smoke test production endpoints
         run: |
           node --input-type=module <<'NODE'
+          // در دوره گذار، نشانی‌های پایه هنوز dlf.ir است (دامنه‌ای که اکنون سایت روی آن بالاست)؛
+          // ولی محتوای نقشه سایت و robots.txt باید به دامنه تازه faslesevom.ir اشاره کند.
+          // پس از اتصال DNS دامنه تازه و تأیید آن، نشانی‌های پایه را به faslesevom.ir تغییر بدهید.
           const checks = [
             ["homepage", "https://dlf.ir/", 200],
             ["D1 image storage", "https://dlf.ir/media/__fasl3_smoke_test__.jpg", 404],
@@ -100,7 +103,7 @@ jobs:
             }
             if (name === "sitemap" && response && status === 200) {
               const body = await response.clone().text();
-              ok = ok && body.includes("<urlset") && body.includes("https://dlf.ir/");
+              ok = ok && body.includes("<urlset") && body.includes("https://faslesevom.ir/");
             }
             if (name === "RSS feed" && response && status === 200) {
               const body = await response.clone().text();
@@ -108,7 +111,7 @@ jobs:
             }
             if (name === "robots.txt" && response && status === 200) {
               const body = await response.clone().text();
-              ok = ok && body.includes("Sitemap: https://dlf.ir/sitemap.xml") && body.includes("Disallow: /api/");
+              ok = ok && body.includes("Sitemap: https://faslesevom.ir/sitemap.xml") && body.includes("Disallow: /api/");
             }
             console.log(`${ok ? "PASS" : "FAIL"} ${name}: expected ${expected}, received ${status}`);
             if (name === "www canonical redirect" && response?.headers.get("location")) {
@@ -119,6 +122,7 @@ jobs:
           }
           for (const [label, origin, expected] of [
             ["same-origin CORS", "https://dlf.ir", "https://dlf.ir"],
+            ["new-domain CORS", "https://faslesevom.ir", "https://faslesevom.ir"],
             ["foreign-origin CORS", "https://untrusted.example", null]
           ]) {
             const response = await fetch("https://dlf.ir/api/auth/login", {

@@ -364,7 +364,7 @@ export async function setupTelegramBot(env){
  if(!env.TELEGRAM_BOT_TOKEN||!env.AUTH_SECRET)throw new Error("توکن ربات یا کلید امن سرور تنظیم نشده است.");
  await tgCall(env,"setMyCommands",{commands:TELEGRAM_COMMANDS,scope:{type:"default"},language_code:"fa"});
  await tgCall(env,"setChatMenuButton",{menu_button:{type:"commands"}});
- await tgCall(env,"setWebhook",{url:"https://dlf.ir/api/telegram/webhook",secret_token:await tgSecret(env),allowed_updates:["message","channel_post","callback_query","my_chat_member"],drop_pending_updates:false});
+ await tgCall(env,"setWebhook",{url:"https://faslesevom.ir/api/telegram/webhook",secret_token:await tgSecret(env),allowed_updates:["message","channel_post","callback_query","my_chat_member"],drop_pending_updates:false});
  return {ok:true,webhook:"فعال",commands:TELEGRAM_COMMANDS.length};
 }
 export async function telegramWebhook(request,env){
@@ -403,7 +403,7 @@ export async function telegramWebhook(request,env){
   if(u.callback_query){
    const q=u.callback_query,p=clean(q.data,100).split(":"),cid=q.message&&String(q.message.chat.id);
    await tgCall(env,"answerCallbackQuery",{callback_query_id:q.id});
-   if(p[0]==="dept"&&cid&&p[1]){const d=await env.DB.prepare("SELECT d.title,d.code FROM org_units o JOIN desks d ON d.id=o.linked_desk_id WHERE d.code=? AND o.unit_type='editorial' AND o.is_active=1 AND d.is_active=1 LIMIT 1").bind(p[1]).first();if(d)await tgSend(env,cid,d.title+"\nمشاهده خبرها و گزارش‌های این دپارتمان:\nhttps://dlf.ir/desk/"+encodeURIComponent(d.code));}
+   if(p[0]==="dept"&&cid&&p[1]){const d=await env.DB.prepare("SELECT d.title,d.code FROM org_units o JOIN desks d ON d.id=o.linked_desk_id WHERE d.code=? AND o.unit_type='editorial' AND o.is_active=1 AND d.is_active=1 LIMIT 1").bind(p[1]).first();if(d)await tgSend(env,cid,d.title+"\nمشاهده خبرها و گزارش‌های این دپارتمان:\nhttps://faslesevom.ir/desk/"+encodeURIComponent(d.code));}
    if(p[0]==="menu"&&cid){
     if(p[1]==="desks"){const a=await env.DB.prepare("SELECT CASE WHEN o.title LIKE 'دپارتمان %' THEN substr(o.title,10) ELSE o.title END AS title FROM org_units o JOIN desks d ON d.id=o.linked_desk_id WHERE o.unit_type='editorial' AND o.is_active=1 AND d.is_active=1 ORDER BY o.sort_order").all();await tgSend(env,cid,"دپارتمان‌های خبری:\n"+(a.results||[]).map(x=>x.title).join("\n"));}
     else if(p[1]==="status"){const a=await env.DB.prepare("SELECT d.title,ch.is_active FROM desk_telegram_channels ch JOIN desks d ON d.id=ch.desk_id WHERE ch.chat_id=?").bind(cid).first();await tgSend(env,cid,a?"اتصال: "+a.title+" — "+(a.is_active?"فعال":"متوقف"):"گروه متصل نیست.");}
@@ -585,7 +585,7 @@ export async function radarFetch(request,env){
   const eventCount=await env.DB.prepare("SELECT COUNT(*) count FROM telegram_webhook_events").first();
   return json({ok:!apiError,bot:me,webhook:hook,stored_groups:Number(count?.count||0),webhook_events:Number(eventCount?.count||0),last_webhook_event:latest||null,api_error:apiError});
  }
- if(path==="/api/radar/telegram-discover"&&method==="GET"){if(!canManage(actor))return json({error:"فقط مدیران تحریریه می‌توانند گروه‌ها را شناسایی کنند."},403);if(!env.TELEGRAM_BOT_TOKEN)return json({error:"توکن ربات در تنظیمات محرمانه سرور ثبت نشده است."},409);try{await tgCall(env,"setWebhook",{url:"https://dlf.ir/api/telegram/webhook",secret_token:await tgSecret(env),allowed_updates:["message","channel_post","callback_query","my_chat_member"],drop_pending_updates:false});}catch(e){return json({error:"اتصال وب‌هوک تلگرام برقرار نیست: "+clean(e.message,180)},502);}const rows=await env.DB.prepare("SELECT chat_id id,title,chat_type type,username FROM telegram_discovered_chats ORDER BY last_seen_at DESC LIMIT 50").all();return json({ok:true,chats:rows.results||[],hint:rows.results?.length?null:"ربات هنوز رویدادی از هیچ گروهی دریافت نکرده است. پس از این مرحله، در هر گروه دستور /start@fasl3_bot را ارسال کنید."});}
+ if(path==="/api/radar/telegram-discover"&&method==="GET"){if(!canManage(actor))return json({error:"فقط مدیران تحریریه می‌توانند گروه‌ها را شناسایی کنند."},403);if(!env.TELEGRAM_BOT_TOKEN)return json({error:"توکن ربات در تنظیمات محرمانه سرور ثبت نشده است."},409);try{await tgCall(env,"setWebhook",{url:"https://faslesevom.ir/api/telegram/webhook",secret_token:await tgSecret(env),allowed_updates:["message","channel_post","callback_query","my_chat_member"],drop_pending_updates:false});}catch(e){return json({error:"اتصال وب‌هوک تلگرام برقرار نیست: "+clean(e.message,180)},502);}const rows=await env.DB.prepare("SELECT chat_id id,title,chat_type type,username FROM telegram_discovered_chats ORDER BY last_seen_at DESC LIMIT 50").all();return json({ok:true,chats:rows.results||[],hint:rows.results?.length?null:"ربات هنوز رویدادی از هیچ گروهی دریافت نکرده است. پس از این مرحله، در هر گروه دستور /start@fasl3_bot را ارسال کنید."});}
  const telegramTest=path.match(/^\/api\/radar\/telegram-channels\/([^/]+)\/test$/);
  if(telegramTest&&method==="POST"){
   if(!canManage(actor))return json({error:"فقط مدیران تحریریه می‌توانند پیام آزمایشی بفرستند."},403);
