@@ -149,7 +149,7 @@ async function processSmartCandidate(env,policy,primary,related){
    const imageArticle=await env.DB.prepare("SELECT id,title,slug,lead,body,status,seo_title,meta_description,image_url,image_alt,image_credit,image_license,image_source_url FROM articles WHERE id=?").bind(articleId).first();
    await attachRelevantImage(env,imageArticle,draft.image_queries,draft.image_alt);
   }catch(imageError){console.error("Smart publication licensed image search failed",articleId,clean(imageError.message,180))}
-  for(const source of sources)await env.DB.prepare("undefined").bind(articleId,source.source_id,"منبع مستقل رصد هوشمند؛ تطبیق رویداد",source.smart_source_id).run();
+  for(const source of sources)await env.DB.prepare("INSERT OR IGNORE INTO article_sources (article_id,source_id,note,smart_source_id) VALUES (?,?,?,?)").bind(articleId,source.source_id,"منبع مستقل رصد هوشمند؛ تطبیق رویداد",source.smart_source_id).run();
   const claims=[];
   for(const claimText of draft.claims){const claimId=uid();await env.DB.prepare("INSERT INTO article_claims (id,article_id,claim_text,status,created_by) VALUES (?,?,?,'unverified',NULL)").bind(claimId,articleId,claimText).run();claims.push({id:claimId,claim_text:claimText,index:claims.length})}
   await env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,1,?,NULL,?)").bind(uid(),articleId,snapshot,"تدوین خودکار بر اساس سیاست انتشار هوشمند").run();
