@@ -289,10 +289,36 @@ function ideaDetailView(box,id){
   var priority=h("select",{},[1,2,3,4,5].map(function(n){return h("option",{value:String(n)},[fa(n)])}));priority.value=String(item.priority||3);
   var desk=deskSel("بدون دپارتمان",true);desk.value=item.desk_id||"";
   var canChange=has(["admin","media_manager","chief_editor","desk_editor"])||(S.user.departmentDeskIds||[]).includes(item.desk_id);
-  var canAssign=has(["admin","media_manager","chief_editor","desk_editor"]);
+  var canAssign=has(["admin","media_manager","chief_editor","desk_editor"])||(S.user.departmentDeskIds||[]).includes(item.desk_id);
   var endpoint="/api/story-ideas/"+encodeURIComponent(item.id);
   var save=h("button",{class:"btn",type:"button",disabled:!canChange,onclick:function(){save.disabled=true;api(endpoint,"PATCH",{status:status.value,priority:Number(priority.value),desk_id:desk.value}).then(function(){toast("تغییرات پرونده سوژه ذخیره شد.");openPage("ideas","detail",item.id)}).catch(fail).finally(function(){save.disabled=false})}},["ذخیره تغییرات"]);
   box.appendChild(h("div",{class:"card"},[h("strong",{},[item.title]),h("div",{class:"meta"},[item.desk_title||"بدون دپارتمان","ثبت: "+fdate(item.created_at)]),h("p",{style:"white-space:pre-wrap;line-height:2"},[item.summary||"شرحی برای این سوژه ثبت نشده است."]),item.source_url?h("a",{href:item.source_url,target:"_blank",rel:"noopener"},["مشاهده منبع اصلی"]):null,field("وضعیت سوژه",status),field("اولویت",priority),field("دپارتمان",desk),save]));
+  var workflow=h("section",{class:"card"});
+  workflow.appendChild(h("strong",{},["مسیر سوژه تا انتشار"]));
+  var stages=[["ثبت سوژه",true],["بررسی و تأیید",["reviewing","approved","assigned","published"].includes(item.status)],["ارجاع به خبرنگار",["assigned","published"].includes(item.status)],["تدوین خبر",!!item.article_id],["راستی‌آزمایی",!!item.article_id&&["editing","seo_review","approved","published"].includes(item.article_status)],["تأیید و انتشار",item.article_status==="published"||item.status==="published"]];
+  var progress=h("div",{class:"workflow-progress"});
+  stages.forEach(function(step,n){var done=step[1],current=!done&&(n===0||stages[n-1][1]);progress.appendChild(h("div",{class:"workflow-progress-step"+(done?" done":current?" current":"")},[fa(n+1)+" · "+step[0]]))});
+  workflow.appendChild(progress);
+  workflow.appendChild(h("p",{class:"mut"},["هر مرحله پس از انجام اقدام مربوط، در همین پرونده قابل پیگیری است. انتشار نهایی خبر همچنان تابع راستی‌آزمایی و تأیید سردبیر کل است."]));
+  if(item.article_id){
+   workflow.appendChild(h("div",{class:"row"},[h("strong",{},[item.article_title||"خبر مرتبط با این سوژه"]),h("span",{class:"tag"},[({draft:"پیش‌نویس",fact_check:"راستی‌آزمایی",editing:"در حال تدوین",seo_review:"بررسی سئو",approved:"آماده تأیید",published:"منتشرشده",corrected:"اصلاح‌شده",archived:"بایگانی"})[item.article_status]||item.article_status||"ثبت‌شده"])]));
+   workflow.appendChild(h("button",{class:"btn",type:"button",onclick:function(){openPage("articles","detail",item.article_id)}},["ورود به پرونده خبر"]));
+  }else if(canChange||has(["reporter","researcher"])){
+   var draft=h("button",{class:"btn",type:"button",onclick:function(){
+    if(!confirm("برای این سوژه یک پرونده خبر ایجاد شود؟"))return;
+    draft.disabled=true;
+    api("/api/articles","POST",{title:item.title,slug:makeArticleSlug(item.title),lead:item.summary||"",body:"",desk_id:item.desk_id||"",story_idea_id:item.id}).then(function(d){
+     var aid=d.article&&d.article.id;
+     if(!aid)throw new Error("پرونده خبر ایجاد شد اما شناسه آن دریافت نشد.");
+     toast("پرونده خبر به این سوژه پیوند خورد.");
+     openPage("articles","detail",aid);
+    }).catch(function(e){fail(e);draft.disabled=false});
+   }},["ایجاد پرونده تدوین خبر"]});
+   workflow.appendChild(draft);
+  }else{
+   workflow.appendChild(h("p",{class:"mut"},["پس از ارجاع سوژه یا دریافت دسترسی خبرنگار، پرونده تدوین خبر از همین بخش ایجاد می‌شود."]));
+  }
+  box.appendChild(workflow);
   var actions=h("section",{class:"card"});
   actions.appendChild(h("strong",{},["اقدامات پرونده سوژه"]));
   if(canChange){
