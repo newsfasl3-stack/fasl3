@@ -1,3 +1,4 @@
+import { notifyWorkflowTelegram } from "./publication-workflows.js";
 import { classifyEditorialRisk, countEditorialWords, trustedSourceAssessment } from "./editorial-policy.js";
 import { bytesToArrayBuffer, mediaStorageKey } from "./images.js";
 const HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" };
@@ -906,6 +907,7 @@ async function api(req, env) {
       const finalSteps=["ثبت خبر","تدوین","راستی‌آزمایی","کنترل تحریریه","تصمیم مدیر","آماده انتشار","منتشرشده"].map((label,index)=>({key:String(index+1),label,status:"completed"}));
       await env.DB.prepare("UPDATE publication_workflows SET status='completed',current_step='منتشرشده',progress=100,steps_json=?,updated_at=? WHERE article_id=?")
         .bind(JSON.stringify(finalSteps),stamp(),id).run();
+      await notifyWorkflowTelegram(env,id);
     }
     if (editorialTextChanged && editorialQueue) {
       if (currentRisk.classification === "manager_review") {
@@ -945,6 +947,7 @@ async function api(req, env) {
     if (!(await env.DB.prepare("SELECT id FROM sources WHERE id=?").bind(sourceId).first())) return json({error:"منبع پیدا نشد."},404);
     await env.DB.prepare("INSERT OR REPLACE INTO article_sources (article_id,source_id,note) VALUES (?,?,?)").bind(articleId,sourceId,note || null).run();
     await env.DB.prepare("UPDATE publication_workflows SET status='in_progress',current_step='راستی‌آزمایی ادعاها',progress=55,updated_at=? WHERE article_id=? AND mode='manual'").bind(stamp(),articleId).run();
+    await notifyWorkflowTelegram(env,articleId);
     await env.DB.prepare("UPDATE article_claims SET status='unverified',assessment=NULL,checked_by=NULL,checked_at=NULL,updated_at=? WHERE article_id=?").bind(stamp(),articleId).run();
     await audit(env.DB,actor.id,"article_source_linked","article",articleId,{source_id:sourceId});
     return json({ok:true});
@@ -965,6 +968,7 @@ async function api(req, env) {
     const claimId = uid();
     await env.DB.prepare("INSERT INTO article_claims (id,article_id,claim_text,created_by) VALUES (?,?,?,?)").bind(claimId,articleId,claim,actor.id).run();
     await env.DB.prepare("UPDATE publication_workflows SET status='in_progress',current_step='ثبت و بررسی ادعاها',progress=65,updated_at=? WHERE article_id=? AND mode='manual'").bind(stamp(),articleId).run();
+    await notifyWorkflowTelegram(env,articleId);
     await audit(env.DB,actor.id,"claim_created","article_claim",claimId,{article_id:articleId});
     return json({ ok:true, claim:{id:claimId,article_id:articleId,claim_text:claim,status:"unverified"} },201);
   }
@@ -989,6 +993,7 @@ async function api(req, env) {
     if(Number(pendingClaims?.count||0)===0){
       const manualSteps=["ثبت سوژه","تکمیل اطلاعات","بررسی منابع","راستی‌آزمایی","بررسی تصویر","تدوین و بازبینی","تأیید و انتشار"].map((label,index)=>({key:String(index+1),label,status:index<6?"completed": "waiting_user"}));
       await env.DB.prepare("UPDATE publication_workflows SET status='waiting_user',current_step='بازبینی نهایی کاربر',progress=85,steps_json=?,updated_at=? WHERE article_id=? AND mode='manual'").bind(JSON.stringify(manualSteps),stamp(),claim.article_id).run();
+      await notifyWorkflowTelegram(env,claim.article_id);
     }
     return json({ok:true,status,checked_at:checkedAt});
   }
