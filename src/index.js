@@ -912,7 +912,7 @@ async function api(req, env) {
         }
       }
     }
-    if (status==="published" && old.status!=="published" && old.status!=="approved") return json({error:"فقط مطلبی که از مرحله بررسی دپارتمان عبور کرده و آماده تأیید نهایی است منتشر می‌شود."},409);
+    const directWorkflowPublish=old.status==="editing"&&(hasRole(actor,["admin","chief_editor"])||departmentEditor)&&(currentRisk.classification==="standard"||(currentRisk.classification==="manager_review"&&hasRole(actor,["admin","chief_editor"])&&editorialQueue?.decision_by&&["approved","awaiting_fact_check"].includes(editorialQueue.status)));\n    if (status==="published" && old.status!=="published" && old.status!=="approved" && !directWorkflowPublish) return json({error:"این خبر هنوز از مراحل الزامی تحریریه عبور نکرده یا مجوز انتشار مستقیم ندارد."},409);
     if (status==="published" && (!body.trim() || !lead.trim())) return json({error:"برای انتشار، متن و لید مطلب باید تکمیل باشد."},400);
     const autoDraftBanner = "[پیش‌نویس تولیدشده خودکار؛ تا تکمیل راستی‌آزمایی و کنترل‌های انتشار عمومی نیست.]";
     const publicationBody = status==="published" && body.startsWith(autoDraftBanner) ? body.slice(autoDraftBanner.length).replace(/^\s+/, "") : body;
