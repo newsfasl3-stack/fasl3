@@ -82,6 +82,20 @@ test("smart monitoring has its own schedule and does not replace the radar sched
  assert.ok(main.includes("runSmartPublicationMonitor(env)"));
 });
 
+test("scheduled draft processing continues when the hourly radar fails",()=>{
+ const cycle=worker.slice(worker.indexOf("export async function runScheduledEditorialCycle"));
+ assert.ok(cycle.includes("try {\\n    result = await runRadar(env);"));
+ assert.ok(cycle.includes("try {\\n    drafts = await runDrafts(env);"));
+ assert.ok(cycle.includes("پردازش سوژه‌های انتخاب‌شده ادامه می‌یابد"));
+});
+
+test("automatic workflows blocked only by the daily draft cap resume on the next scheduled run",()=>{
+ const runDrafts=drafts.slice(drafts.indexOf("export async function runDrafts"),drafts.indexOf("export async function draftsFetch"));
+ assert.ok(runDrafts.includes("status='blocked' AND current_step='سقف روزانه تولید خبر تکمیل شده است'"));
+ assert.ok(runDrafts.includes("SET status='in_progress',current_step='بررسی منابع مکمل',progress=10"));
+ assert.ok(runDrafts.includes("AND NOT EXISTS (SELECT 1 FROM articles a JOIN radar_items i ON i.story_idea_id=a.story_idea_id"));
+});
+
 test("smart publishing uses independent sources, manager policy and claim verification",()=>{
  for(const table of ["smart_publication_policies","smart_publication_sources","smart_publication_items"])assert.ok(migration.includes("CREATE TABLE IF NOT EXISTS "+table));
  assert.ok(smart.includes("matchSmartItems"));
