@@ -447,7 +447,10 @@ async function retryPendingVerifications(env, model, preferredRadarItemId = null
           catch (notifyError) { console.error("Telegram final-review notification failed", row.id, line(notifyError.message, 180)); }
         }
         verified++;
-      } else held++;
+      } else {
+        held++;
+        await env.DB.prepare("UPDATE publication_workflows SET status='in_progress',current_step='راستی‌آزمایی نیازمند شواهد بیشتر',progress=60,updated_at=? WHERE article_id=? AND mode='automatic'").bind(stamp(),row.id).run();
+      }
     } catch (error) {
       errors++;
       console.error("Automatic claim verification failed", row.id, line(error.message, 220));
@@ -598,11 +601,18 @@ export async function draftsFetch(request, env, ctx) {
   let radarItemId = line(body.radar_item_id, 100) || null;
   const articleId = line(body.article_id,100) || null;
   if(body.action==="reverify_article"&&articleId){
-    const article=await env.DB.prepare("SELECT id,desk_id,author_id,story_idea_id,status FROM articles WHERE id=?").bind(articleId).first();
+    const article=await env.DB.prepare("SELECT a.id,a.desk_id,a.author_id,a.story_idea_id,a.status,a.title,a.lead,a.body,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id WHERE a.id=?").bind(articleId).first();
     const ownArticle=article&&(deptIds.includes(article.desk_id)||article.author_id===actor.id);
     if(!article)return json({error:"پرونده خبر پیدا نشد."},404);
     if(!manager&&!ownArticle)return json({error:"این پرونده خارج از دپارتمان یا دسترسی شماست."},403);
     if(!article.story_idea_id||!["editing","fact_check"].includes(article.status))return json({error:"این پرونده در وضعیت بازراستی‌آزمایی خودکار نیست."},409);
+    const risk=classifyEditorialRisk({title:article.title,lead:article.lead,body:article.body,deskTitle:article.desk_title||""});
+    if(risk.classification==="blocked"){
+      await env.DB.prepare("UPDATE publication_workflows SET status='blocked',current_step='مسدود بر اساس خط‌مشی تحریریه',progress=60,updated_at=? WHERE article_id=? AND mode='automatic'").bind(stamp(),articleId).run();
+      return json({error:"محتوای ویرایش‌شده با خط‌مشی تحریریه سازگار نیست و از مسیر انتشار خارج شد."},409);
+    }
+    const queueStatus=risk.classification==="manager_review"?"manager_review":"awaiting_fact_check";
+    await env.DB.prepare("UPDATE editorial_review_queue SET classification=?,status=?,decision_by=NULL,decision_at=NULL,decision_note=NULL,reason=?,updated_at=? WHERE article_id=?").bind(risk.classification,queueStatus,risk.reason||"متن پس از ویرایش باید دوباره راستی‌آزمایی شود.",stamp(),articleId).run();
     const model=line(env.GEMINI_MODEL,80)||"gemini-3.8-flash";
     await env.DB.prepare("UPDATE publication_workflows SET status='in_progress',current_step='بازراستی‌آزمایی پس از ویرایش',progress=60,updated_at=? WHERE article_id=? AND mode='automatic'").bind(stamp(),articleId).run();
     const task=retryPendingVerifications(env,model,null,null,articleId).catch(error=>console.error("بازراستی‌آزمایی خبر ویرایش‌شده ناموفق:",articleId,line(error&&error.message,220)));
