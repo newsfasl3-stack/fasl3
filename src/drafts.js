@@ -584,7 +584,7 @@ export async function runDrafts(env, options = {}) {
   return { enabled: true, eligible: (rows.results || []).length, created, failed, skipped, imagesAttached, imagesMissing, verification, autoPublish, model };
 }
 
-export async function draftsFetch(request, env) {
+export async function draftsFetch(request, env, ctx) {
   if (!env.DB) return json({ error: "پایگاه داده در دسترس نیست." }, 503);
   const actor = await auth(request, env);
   if (!actor) return json({ error: "برای دسترسی باید وارد شوید." }, 401);
@@ -616,7 +616,26 @@ export async function draftsFetch(request, env) {
     if (!item || item.status !== "promoted" || !item.story_idea_id || (!manager&&!own)) return json({ error: "سوژه تأییدشده برای تدوین پیدا نشد یا خارج از دپارتمان شماست." }, 404);
   }
   try {
-    return json({ ok: true, ...(await runDrafts(env, { radarItemId, targetArticleId, skipBackground: true })) });
+    const options = { radarItemId, targetArticleId };
+    if (ctx && typeof ctx.waitUntil === "function") {
+      // تولید، راستی‌آزمایی و تکمیل گردش کار در پس‌زمینه ادامه پیدا می‌کند؛
+      // پاسخ پنل سریع برمی‌گردد، اما مرحله راستی‌آزمایی دیگر حذف نمی‌شود.
+      const task = runDrafts(env, options).catch(async (error) => {
+        console.error("اجرای پس‌زمینه تدوین و راستی‌آزمایی ناموفق:", radarItemId, line(error && error.message, 240));
+        if (radarItemId) {
+          try {
+            const steps = ["انتخاب سوژه","بررسی منابع","راستی‌آزمایی","بررسی تصویر","تدوین خبر","بازبینی نهایی","انتشار"].map((label,index)=>({key:String(index+1),label,status:index===0?"completed":index===1?"in_progress":index===2?"failed":"pending"}));
+            await env.DB.prepare("UPDATE publication_workflows SET status='failed',current_step='تدوین یا راستی‌آزمایی ناموفق',progress=20,steps_json=?,updated_at=? WHERE radar_item_id=? AND mode='automatic' AND status<>'completed'")
+              .bind(JSON.stringify(steps),stamp(),radarItemId).run();
+          } catch (saveError) {
+            console.error("ثبت شکست گردش کار ناموفق:", radarItemId, line(saveError && saveError.message, 180));
+          }
+        }
+      });
+      ctx.waitUntil(task);
+      return json({ ok: true, queued: true, radar_item_id: radarItemId, message: "تدوین و راستی‌آزمایی خودکار آغاز شد؛ نتیجه در پرونده خبر ثبت می‌شود." }, 202);
+    }
+    return json({ ok: true, ...(await runDrafts(env, options)) });
   } catch (e) {
     console.error("تدوین دستی پیش‌نویس ناموفق:", radarItemId, line(e && e.message, 240));
     return json({ error: "تدوین خودکار انجام نشد: " + line(e && e.message, 240) }, 500);
