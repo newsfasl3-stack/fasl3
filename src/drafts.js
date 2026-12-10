@@ -438,9 +438,10 @@ async function retryPendingVerifications(env, model, preferredRadarItemId = null
         const cleanBody = row.body.startsWith(BANNER) ? row.body.slice(BANNER.length).replace(/^\s+/, "") : row.body;
         await env.DB.prepare("UPDATE articles SET body=?,status='editing',updated_at=? WHERE id=? AND status IN ('draft','editing')")
           .bind(cleanBody, stamp(), row.id).run();
-        const completedSteps=["انتخاب سوژه","بررسی منابع","راستی‌آزمایی","بررسی تصویر","تدوین خبر","بازبینی نهایی","انتشار"].map((label,index)=>({key:String(index+1),label,status:index<5?"completed":index===5?"waiting_user":"pending"}));
-        await env.DB.prepare("UPDATE publication_workflows SET status='waiting_user',current_step='بازبینی نهایی کاربر',progress=85,steps_json=?,article_id=?,updated_at=? WHERE radar_item_id=? AND mode='automatic'")
-          .bind(JSON.stringify(completedSteps),row.id,stamp(),row.item_id).run();
+        const managerApprovalRequired = row.review_status === "manager_review";
+        const completedSteps=["انتخاب سوژه","بررسی منابع","راستی‌آزمایی","بررسی تصویر","تدوین خبر","بازبینی نهایی","انتشار"].map((label,index)=>({key:String(index+1),label,status:index<5?"completed":index===5?(managerApprovalRequired?"waiting_manager":"waiting_user"):"pending"}));
+        await env.DB.prepare("UPDATE publication_workflows SET status=?,current_step=?,progress=?,steps_json=?,article_id=?,updated_at=? WHERE radar_item_id=? AND mode='automatic'")
+          .bind(managerApprovalRequired?"waiting_manager":"waiting_user",managerApprovalRequired?"در انتظار تأیید مدیر یا سردبیر":"بازبینی نهایی کاربر",managerApprovalRequired?75:85,JSON.stringify(completedSteps),row.id,stamp(),row.item_id).run();
         if (row.item_id !== suppressNotificationRadarItemId) {
           try { await notifyTelegramDraftReady(env, { id: row.id, title: row.title, item_id: row.item_id }, row.review_status); }
           catch (notifyError) { console.error("Telegram final-review notification failed", row.id, line(notifyError.message, 180)); }
