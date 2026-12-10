@@ -580,7 +580,7 @@ export async function runDrafts(env, options = {}) {
       catch (lockError) { console.error("Draft execution lock release failed", item.item_id, line(lockError.message, 160)); }
     }
   }
-  const verification = skipBackground ? noBackground : await retryPendingVerifications(env, model, radarItemId, options.suppressTelegramNotificationForRadarItemId || null);
+  const verification = skipBackground ? noBackground : await retryPendingVerifications(env, model, targetRadarItemId, options.suppressTelegramNotificationForRadarItemId || null);
   const autoPublish = skipBackground ? noAutoPublish : await autoPublishVerifiedArticles(env);
   return { enabled: true, eligible: (rows.results || []).length, created, failed, skipped, imagesAttached, imagesMissing, verification, autoPublish, model };
 }
