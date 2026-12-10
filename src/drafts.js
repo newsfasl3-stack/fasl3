@@ -500,6 +500,18 @@ export async function runDrafts(env, options = {}) {
     return { enabled: true, created: 0, daily_limit_reached: true, verification, autoPublish: await autoPublishVerifiedArticles(env) };
   }
 
+  // وقتی سقف روزانه آزاد شد، گردش‌هایی که دقیقاً به همین علت متوقف شده‌اند
+  // دوباره وارد صف پردازش شوند. چرخه ساعتی runDrafts را بدون workflowId صدا
+  // می‌زند؛ بنابراین همه سوژه‌های انتخاب‌شده و واجد شرایط بازیابی می‌شوند.
+  const resumedSteps = JSON.stringify(automaticWorkflowStepRows(1));
+  await env.DB.prepare(
+    "UPDATE publication_workflows SET status='in_progress',current_step='بررسی منابع مکمل',progress=10,steps_json=?,updated_at=? " +
+    "WHERE mode='automatic' AND status='blocked' AND current_step='سقف روزانه تولید خبر تکمیل شده است' " +
+    "AND (? IS NULL OR id=?) " +
+    "AND EXISTS (SELECT 1 FROM radar_items i WHERE i.id=publication_workflows.radar_item_id AND i.status='promoted' AND i.story_idea_id IS NOT NULL) " +
+    "AND NOT EXISTS (SELECT 1 FROM articles a JOIN radar_items i ON i.story_idea_id=a.story_idea_id WHERE i.id=publication_workflows.radar_item_id)"
+  ).bind(resumedSteps,stamp(),workflowId,workflowId).run();
+
   const targetRadarItemId = line(options.radarItemId, 100) || null;
   const workflowActive = async () => !workflowId || !!(await env.DB.prepare("SELECT id FROM publication_workflows WHERE id=? AND status='in_progress'").bind(workflowId).first());
   const targetArticleId = line(options.targetArticleId, 100) || null;
