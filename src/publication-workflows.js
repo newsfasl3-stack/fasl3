@@ -301,7 +301,7 @@ export async function publicationWorkflowFetch(request,env){
  }
  const workflow=path.match(/^\/api\/publication-workflows\/([^/]+)$/);
  if(workflow&&method==="PATCH"){
-  const id=decodeURIComponent(workflow[1]),old=await env.DB.prepare("SELECT id,actor_user_id,mode FROM publication_workflows WHERE id=?").bind(id).first();
+  const id=decodeURIComponent(workflow[1]),old=await env.DB.prepare("SELECT id,actor_user_id,mode,status FROM publication_workflows WHERE id=?").bind(id).first();
   if(!old)return json({error:"گردش کار پیدا نشد."},404);
   if(old.actor_user_id!==actor.id&&!manager(actor))return json({error:"اجازه تغییر این گردش کار را ندارید."},403);
   const b=await request.json().catch(()=>({})),progress=Number(b.progress);
