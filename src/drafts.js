@@ -495,7 +495,7 @@ export async function runDrafts(env, options = {}) {
   const room = dailyLimit - Number(today ? today.n : 0);
   if (room <= 0) {
     if (options.radarItemId) await env.DB.prepare("UPDATE publication_workflows SET status='blocked',current_step='سقف روزانه تولید خبر تکمیل شده است',progress=10,steps_json=?,updated_at=? WHERE radar_item_id=? AND mode='automatic' AND status='in_progress' AND (? IS NULL OR id=?)").bind(JSON.stringify(automaticWorkflowStepRows(1,"blocked")),stamp(),line(options.radarItemId,100),workflowId,workflowId).run();
-    if (skipBackground) return { enabled: true, created: 0, daily_limit_reached: true, verification: noBackground, autoPublish: noAutoPublish };
+    if (skipBackground || workflowId) return { enabled: true, created: 0, daily_limit_reached: true, verification: noBackground || { skipped:true }, autoPublish: noAutoPublish || { skipped:true } };
     const verification = await retryPendingVerifications(env, model, line(options.radarItemId, 100) || null, options.suppressTelegramNotificationForRadarItemId || null);
     return { enabled: true, created: 0, daily_limit_reached: true, verification, autoPublish: await autoPublishVerifiedArticles(env) };
   }
@@ -670,7 +670,7 @@ export async function draftsFetch(request, env, ctx) {
         if (!radarItemId) return;
         try {
           const steps = automaticWorkflowStepRows(1,"failed");
-          await env.DB.prepare("UPDATE publication_workflows SET status='failed',current_step=?,progress=20,steps_json=?,updated_at=? WHERE radar_item_id=? AND mode='automatic' AND status NOT IN ('completed','blocked','failed','waiting_user','waiting_manager')")
+          await env.DB.prepare("UPDATE publication_workflows SET status='failed',current_step=?,progress=20,steps_json=?,updated_at=? WHERE radar_item_id=? AND mode='automatic' AND status NOT IN ('completed','blocked','failed','cancelled','waiting_user','waiting_manager')")
             .bind(line(message,120)||"تدوین یا راستی‌آزمایی ناموفق",JSON.stringify(steps),stamp(),radarItemId).run();
         } catch (saveError) {
           console.error("ثبت شکست گردش کار ناموفق:", radarItemId, line(saveError && saveError.message, 180));
@@ -679,7 +679,7 @@ export async function draftsFetch(request, env, ctx) {
       const task = runDrafts(env, options).then(async (result) => {
         if (Number(result?.created||0)===0) {
           const state=Number(result?.skipped||0)>0?"blocked":"failed";
-          const reason=Number(result?.eligible||0)===0?"سوژه واجد شرایط تدوین پیدا نشد":Number(result?.skipped||0)>0?"سوژه از کنترل‌های اولیه عبور نکرد یا اجرای دیگری آن را در اختیار دارد":"تولید خودکار خبر ناموفق بود";
+          const reason=result?.daily_limit_reached?"سقف روزانه تولید خبر تکمیل شده است":Number(result?.eligible||0)===0?"سوژه واجد شرایط تدوین پیدا نشد":Number(result?.skipped||0)>0?"سوژه از کنترل‌های اولیه عبور نکرد یا اجرای دیگری آن را در اختیار دارد":"تولید خودکار خبر ناموفق بود";
           if(radarItemId) await env.DB.prepare("UPDATE publication_workflows SET status=?,current_step=?,progress=10,steps_json=?,updated_at=? WHERE radar_item_id=? AND mode='automatic' AND status='in_progress'").bind(state,reason,JSON.stringify(automaticWorkflowStepRows(1,state)),stamp(),radarItemId).run();
         }
         return result;
