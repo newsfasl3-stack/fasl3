@@ -412,14 +412,14 @@ async function notifyTelegramDraftReady(env, article, reviewStatus) {
   if (!response.ok || !result.ok) throw new Error(line(result.description || ("Telegram " + response.status), 180));
 }
 
-async function retryPendingVerifications(env, model, preferredRadarItemId = null, suppressNotificationRadarItemId = null) {
+async function retryPendingVerifications(env, model, preferredRadarItemId = null, suppressNotificationRadarItemId = null, targetArticleId = null) {
   const rows = await env.DB.prepare(
     "SELECT a.id,a.title,a.lead,a.body,q.id AS queue_id,q.status AS review_status,i.id AS item_id,i.title AS item_title,i.summary AS item_summary,i.item_url,i.published_at,s.id AS source_id,s.title AS source_title " +
     "FROM articles a JOIN editorial_review_queue q ON q.article_id=a.id JOIN radar_items i ON i.id=q.radar_item_id JOIN radar_sources s ON s.id=i.source_id " +
     "WHERE a.status IN ('draft','editing') AND q.classification IN ('standard','manager_review') AND q.status IN ('awaiting_fact_check','manager_review') " +
-    "AND EXISTS (SELECT 1 FROM article_claims pending_claim WHERE pending_claim.article_id=a.id AND pending_claim.status='unverified') " +
+    "AND EXISTS (SELECT 1 FROM article_claims pending_claim WHERE pending_claim.article_id=a.id AND pending_claim.status='unverified') AND (? IS NULL OR a.id=?) " +
     "ORDER BY CASE WHEN i.id=? THEN 0 ELSE 1 END,q.updated_at ASC LIMIT 5"
-  ).bind(preferredRadarItemId || "").all();
+  ).bind(preferredRadarItemId || "",targetArticleId,targetArticleId).all();
   let checked = 0, verified = 0, held = 0, errors = 0;
   for (const row of rows.results || []) {
     checked++;
@@ -597,6 +597,18 @@ export async function draftsFetch(request, env, ctx) {
   try { body = await request.json(); } catch {}
   let radarItemId = line(body.radar_item_id, 100) || null;
   const articleId = line(body.article_id,100) || null;
+  if(body.action==="reverify_article"&&articleId){
+    const article=await env.DB.prepare("SELECT id,desk_id,author_id,story_idea_id,status FROM articles WHERE id=?").bind(articleId).first();
+    const ownArticle=article&&(deptIds.includes(article.desk_id)||article.author_id===actor.id);
+    if(!article)return json({error:"پرونده خبر پیدا نشد."},404);
+    if(!manager&&!ownArticle)return json({error:"این پرونده خارج از دپارتمان یا دسترسی شماست."},403);
+    if(!article.story_idea_id||!["editing","fact_check"].includes(article.status))return json({error:"این پرونده در وضعیت بازراستی‌آزمایی خودکار نیست."},409);
+    const model=line(env.GEMINI_MODEL,80)||"gemini-3.8-flash";
+    await env.DB.prepare("UPDATE publication_workflows SET status='in_progress',current_step='بازراستی‌آزمایی پس از ویرایش',progress=60,updated_at=? WHERE article_id=? AND mode='automatic'").bind(stamp(),articleId).run();
+    const task=retryPendingVerifications(env,model,null,null,articleId).catch(error=>console.error("بازراستی‌آزمایی خبر ویرایش‌شده ناموفق:",articleId,line(error&&error.message,220)));
+    if(ctx&&typeof ctx.waitUntil==="function"){ctx.waitUntil(task);return json({ok:true,queued:true,message:"ویرایش ذخیره شد؛ راستی‌آزمایی دوباره در پس‌زمینه آغاز شد."},202)}
+    const result=await task;return json({ok:true,...result});
+  }
   let targetArticleId = null;
   if(articleId){
     const article=await env.DB.prepare("SELECT id,story_idea_id,desk_id,author_id,status,body FROM articles WHERE id=?").bind(articleId).first();
