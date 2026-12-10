@@ -783,12 +783,12 @@ async function api(req, env) {
       "SELECT " +
       "(SELECT COUNT(*) FROM articles WHERE status='published') AS published_total," +
       "(SELECT COUNT(DISTINCT a.id) FROM articles a JOIN desk_telegram_channels ch ON ch.desk_id=a.desk_id AND ch.is_active=1 WHERE a.status='published') AS eligible_total," +
-      "(SELECT COUNT(DISTINCT a.id) FROM articles a WHERE a.status='published' AND EXISTS (SELECT 1 FROM desk_telegram_channels ch WHERE ch.desk_id=a.desk_id AND ch.is_active=1) AND NOT EXISTS (SELECT 1 FROM desk_telegram_channels ch WHERE ch.desk_id=a.desk_id AND ch.is_active=1 AND NOT EXISTS (SELECT 1 FROM article_telegram_deliveries x WHERE x.article_id=a.id AND x.channel_id=ch.id AND x.status='sent'))) AS pending_total," +
+      "(SELECT COUNT(DISTINCT a.id) FROM articles a WHERE a.status='published' AND EXISTS (SELECT 1 FROM desk_telegram_channels ch WHERE ch.desk_id=a.desk_id AND ch.is_active=1) AND EXISTS (SELECT 1 FROM desk_telegram_channels ch WHERE ch.desk_id=a.desk_id AND ch.is_active=1 AND NOT EXISTS (SELECT 1 FROM article_telegram_deliveries x WHERE x.article_id=a.id AND x.channel_id=ch.id AND x.status='sent'))) AS pending_total," +
       "(SELECT COUNT(*) FROM article_telegram_deliveries WHERE status='failed') AS failed_deliveries," +
       "(SELECT COUNT(*) FROM articles a WHERE a.status='published' AND NOT EXISTS (SELECT 1 FROM desk_telegram_channels ch WHERE ch.desk_id=a.desk_id AND ch.is_active=1)) AS no_destination"
     ).first();
     if (method === "GET") return json({ok:true,stats:await stats()});
-    const resetRequested = new URL(request.url).searchParams.get("reset") === "1";
+    const resetRequested = url.searchParams.get("reset") === "1";
     if (resetRequested) {
       await env.DB.prepare(
         "UPDATE article_telegram_deliveries SET status='pending',telegram_message_id=NULL,sent_at=NULL,error=NULL,updated_at=? " +

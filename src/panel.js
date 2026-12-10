@@ -943,7 +943,7 @@ function telegramView(box){
  function loadBackfill(){api("/api/telegram/published-backfill").then(function(r){showBackfill(r.stats||{})}).catch(function(e){backfillStats.textContent="وضعیت ارسال خبرهای قبلی دریافت نشد: "+(e.message||"خطای نامشخص")})}
  backfillBtn.addEventListener("click",async function(){
   if(!confirm("همه خبرهای منتشرشده فعلی سایت، حتی خبرهایی که قبلاً در سوابق ارسال ثبت شده‌اند، با نشانی جدید faslesevom.ir دوباره به تلگرام فرستاده شوند؟ این کار ممکن است پیام‌های تکراری ایجاد کند اگر نسخه قبلی هنوز در کانال باقی مانده باشد."))return;
-  backfillBtn.disabled=true;var totalSent=0,totalErrors=0;
+  backfillBtn.disabled=true;var totalSent=0,totalErrors=0,lastPending=null;
   try{
    backfillBtn.textContent="در حال آماده‌سازی ارسال مجدد آرشیو…";
    await api("/api/telegram/published-backfill?reset=1","POST",{});
@@ -952,7 +952,10 @@ function telegramView(box){
     var result=await api("/api/telegram/published-backfill","POST",{});
     totalSent+=Number(result.sent||0);totalErrors+=Number(result.errors||0);
     showBackfill(result.stats||{});
-    if(!Number(result.stats&&result.stats.pending_total||0)||!Number(result.processed||0))break;
+    var pending=Number(result.stats&&result.stats.pending_total||0);
+    if(!pending||!Number(result.processed||0))break;
+    if(lastPending!==null&&pending>=lastPending&&!Number(result.sent||0))break;
+    lastPending=pending;
    }
    toast("ارسال خبرهای قبلی پایان یافت؛ ارسال موفق: "+fa(totalSent)+"، ناموفق: "+fa(totalErrors));
   }catch(e){fail(e);loadBackfill()}

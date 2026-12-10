@@ -37,9 +37,18 @@ test("historical backfill is manager-only, resumable, oldest-first, and only pro
  assert.ok(index.includes("article_telegram_deliveries"));
 });
 
-test("Telegram settings panel exposes archive backfill progress and prevents duplicate resend",()=>{
+test("Telegram settings panel exposes archive backfill progress and re-sends only after an explicit reset confirmation",()=>{
  assert.ok(panel.includes('"/api/telegram/published-backfill"'));
  assert.ok(panel.includes("ارسال مجدد آرشیو خبرهای منتشرشده به تلگرام"));
  assert.ok(panel.includes("/api/telegram/published-backfill?reset=1"));
  assert.ok(panel.includes("ورود به ارسال مجدد آرشیو"));
+ assert.ok(panel.includes("ارسال خبرهای منتشرشده قبلی به تلگرام"));
+ assert.ok(panel.includes("حتی خبرهایی که قبلاً در سوابق ارسال ثبت شده‌اند"));
+ assert.ok(panel.includes("پیام‌های تکراری ایجاد کند"));
+ assert.ok(panel.includes("lastPending"));
+});
+
+test("Telegram backfill POST reads the reset flag from the request URL and counts remaining articles",()=>{
+ assert.ok(index.includes('const resetRequested = url.searchParams.get("reset") === "1";'));
+ assert.ok(index.includes("AND EXISTS (SELECT 1 FROM desk_telegram_channels ch WHERE ch.desk_id=a.desk_id AND ch.is_active=1 AND NOT EXISTS (SELECT 1 FROM article_telegram_deliveries x WHERE x.article_id=a.id AND x.channel_id=ch.id AND x.status='sent'))) AS pending_total"));
 });
