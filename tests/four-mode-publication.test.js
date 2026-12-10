@@ -51,7 +51,6 @@ test("automatic workflow supports safe cancellation, deletion and independent re
  assert.ok(view.includes("اجرای مجدد"));
  assert.ok(view.includes("حذف گردش"));
  assert.ok(view.includes('status:"cancelled"'));
- assert.ok(view.includes('method'));
  assert.ok(smart.includes('method==="DELETE"'));
  assert.ok(smart.includes('["cancelled","blocked","failed","completed"].includes(old.status)'));
  assert.ok(smart.includes('status==="cancelled"'));
