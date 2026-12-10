@@ -39,6 +39,7 @@ test("historical backfill is manager-only, resumable, oldest-first, and only pro
 
 test("Telegram settings panel exposes archive backfill progress and prevents duplicate resend",()=>{
  assert.ok(panel.includes('"/api/telegram/published-backfill"'));
- assert.ok(panel.includes("ارسال خبرهای منتشرشده قبلی به تلگرام"));
- assert.ok(panel.includes("خبرهایی که قبلاً با موفقیت ارسال شده‌اند دوباره فرستاده نمی‌شوند"));
+ assert.ok(panel.includes("ارسال مجدد آرشیو خبرهای منتشرشده به تلگرام"));
+ assert.ok(panel.includes("/api/telegram/published-backfill?reset=1"));
+ assert.ok(panel.includes("ورود به ارسال مجدد آرشیو"));
 });
