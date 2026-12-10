@@ -271,7 +271,7 @@ export async function renderHome(request, env) {
   try {
     if (!env.DB) throw new Error("D1 binding unavailable");
     const [a, d, p] = await Promise.all([
-      env.DB.prepare("SELECT a.id,a.title,a.slug,a.lead,a.seo_title,a.image_url,a.image_alt,a.published_at,a.importance_score,d.title AS desk_title,COALESCE(v.view_count,0) AS view_count FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 LEFT JOIN article_views v ON v.article_id=a.id WHERE a.status='published' AND (?='' OR a.title LIKE ? OR a.lead LIKE ? OR a.body LIKE ?) ORDER BY COALESCE(a.importance_score,50) DESC,COALESCE(v.view_count,0) DESC,a.published_at DESC,a.id DESC LIMIT 13").bind(searchQuery,searchLike,searchLike,searchLike).all(),
+      env.DB.prepare("SELECT a.id,a.title,a.slug,a.lead,a.seo_title,a.image_url,a.image_alt,a.published_at,a.importance_score,d.title AS desk_title,COALESCE(v.view_count,0) AS view_count FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 LEFT JOIN article_views v ON v.article_id=a.id WHERE a.status='published' AND (?='' OR a.title LIKE ? OR a.lead LIKE ? OR a.body LIKE ?) ORDER BY a.published_at DESC,a.id DESC LIMIT 13").bind(searchQuery,searchLike,searchLike,searchLike).all(),
       env.DB.prepare("SELECT d.code,d.title,d.description,(SELECT COUNT(*) FROM articles a WHERE a.desk_id=d.id AND a.status='published') AS article_count FROM desks d WHERE d.is_active=1 AND d.code IN ('rights','society','education-public','economy','multimedia','world') ORDER BY CASE d.code WHEN 'rights' THEN 1 WHEN 'society' THEN 2 WHEN 'education-public' THEN 3 WHEN 'economy' THEN 4 WHEN 'multimedia' THEN 5 WHEN 'world' THEN 6 ELSE 7 END").all(),env.DB.prepare("SELECT a.title,a.slug,a.published_at,d.title AS desk_title,v.view_count FROM article_views v JOIN articles a ON a.id=v.article_id LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 WHERE a.status='published' ORDER BY v.view_count DESC,v.last_viewed_at DESC LIMIT 5").all()
     ]);
     articles = a.results || [];
@@ -418,7 +418,7 @@ export async function renderDesk(request, env, code) {
   try {
     desk = await env.DB.prepare("SELECT id,code,title,description FROM desks WHERE code=? AND is_active=1 LIMIT 1").bind(code).first();
     if (desk) {
-      const rows = await env.DB.prepare("SELECT a.title,a.slug,a.lead,a.body,a.image_url,a.image_alt,a.published_at,a.importance_score,d.title AS desk_title,COALESCE(v.view_count,0) AS view_count FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 LEFT JOIN article_views v ON v.article_id=a.id WHERE a.desk_id=? AND a.status='published' ORDER BY COALESCE(a.importance_score,50) DESC,COALESCE(v.view_count,0) DESC,a.published_at DESC,a.id DESC LIMIT 50").bind(desk.id).all();
+      const rows = await env.DB.prepare("SELECT a.title,a.slug,a.lead,a.body,a.image_url,a.image_alt,a.published_at,a.importance_score,d.title AS desk_title,COALESCE(v.view_count,0) AS view_count FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 LEFT JOIN article_views v ON v.article_id=a.id WHERE a.desk_id=? AND a.status='published' ORDER BY a.published_at DESC,a.id DESC LIMIT 50").bind(desk.id).all();
       articles = rows.results || [];
     }
   } catch (e) { console.error("Desk page D1 read failed", e); }
