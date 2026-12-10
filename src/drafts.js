@@ -475,6 +475,7 @@ async function autoPublishVerifiedArticles(env) {
 }
 
 export async function runDrafts(env, options = {}) {
+  const workflowId = line(options.workflowId,100) || null;
   // فراخوانی دستی از پنل (تأیید سوژه) فقط پیش‌نویس همان سوژه را می‌سازد و
   // بازبینی دوباره ادعاهای پیش‌نویس‌های قبلی را به چرخه زمان‌بندی‌شده می‌سپارد؛ انتشار خودکار انجام نمی‌شود،
   // تا پاسخ دستی سریع برگردد و در صف انتظار شبکه/هوش مصنوعی گیر نکند.
@@ -500,7 +501,6 @@ export async function runDrafts(env, options = {}) {
   }
 
   const targetRadarItemId = line(options.radarItemId, 100) || null;
-  const workflowId = line(options.workflowId,100) || null;
   const workflowActive = async () => !workflowId || !!(await env.DB.prepare("SELECT id FROM publication_workflows WHERE id=? AND status='in_progress'").bind(workflowId).first());
   const targetArticleId = line(options.targetArticleId, 100) || null;
   const tehranNow = new Date(Date.now() + 210 * 60 * 1000);
