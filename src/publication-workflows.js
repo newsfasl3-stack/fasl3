@@ -289,6 +289,16 @@ export async function publicationWorkflowFetch(request,env){
    .bind(id,mode,channel,steps[0],JSON.stringify(stepRows),actor.id,clean(b.telegram_chat_id,80)||null,JSON.stringify(b.input||{})).run();
   return json({ok:true,id,steps:stepRows,progress:0},201);
  }
+ const deleteWorkflow=path.match(/^\/api\/publication-workflows\/([^/]+)$/);
+ if(deleteWorkflow&&method==="DELETE"){
+  const id=decodeURIComponent(deleteWorkflow[1]),old=await env.DB.prepare("SELECT id,actor_user_id,mode,status,article_id FROM publication_workflows WHERE id=?").bind(id).first();
+  if(!old)return json({error:"گردش کار پیدا نشد."},404);
+  if(old.actor_user_id!==actor.id&&!manager(actor))return json({error:"اجازه حذف این گردش کار را ندارید."},403);
+  if(!["cancelled","blocked","failed","completed"].includes(old.status))return json({error:"فقط گردش متوقف، ناموفق یا تکمیل‌شده قابل حذف است؛ ابتدا آن را لغو کنید."},409);
+  if(old.article_id){const article=await env.DB.prepare("SELECT status FROM articles WHERE id=?").bind(old.article_id).first();if(article&&["published","corrected","archived"].includes(article.status))return json({error:"گردش مرتبط با خبر نهایی یا منتشرشده حذف نمی‌شود."},409);}
+  await env.DB.prepare("DELETE FROM publication_workflows WHERE id=?").bind(id).run();
+  return json({ok:true,deleted:true});
+ }
  const workflow=path.match(/^\/api\/publication-workflows\/([^/]+)$/);
  if(workflow&&method==="PATCH"){
   const id=decodeURIComponent(workflow[1]),old=await env.DB.prepare("SELECT id,actor_user_id,mode FROM publication_workflows WHERE id=?").bind(id).first();
@@ -296,7 +306,9 @@ export async function publicationWorkflowFetch(request,env){
   if(old.actor_user_id!==actor.id&&!manager(actor))return json({error:"اجازه تغییر این گردش کار را ندارید."},403);
   const b=await request.json().catch(()=>({})),progress=Number(b.progress);
   if(!Number.isInteger(progress)||progress<0||progress>100)return json({error:"درصد پیشرفت معتبر نیست."},400);
-  const status=["in_progress","waiting_user","waiting_manager","completed","blocked","failed"].includes(b.status)?b.status:"in_progress";
+  const status=["in_progress","waiting_user","waiting_manager","completed","blocked","failed","cancelled"].includes(b.status)?b.status:"in_progress";
+  if(status==="cancelled"&&old.status!=="in_progress")return json({error:"فقط گردش در حال اجرا قابل لغو است."},409);
+  if(status==="cancelled"&&old.mode!=="automatic")return json({error:"لغو از این مسیر فقط برای گردش خودکار فعال است."},409);
   const current=clean(b.current_step,120),steps=Array.isArray(b.steps)?b.steps.slice(0,12):null;
   if(steps&&steps.some(x=>!x||!["pending","in_progress","completed","waiting_user","waiting_manager","blocked","failed"].includes(x.status)))return json({error:"وضعیت مراحل معتبر نیست."},400);
   await env.DB.prepare("UPDATE publication_workflows SET status=?,current_step=?,progress=?,steps_json=COALESCE(?,steps_json),article_id=COALESCE(?,article_id),radar_item_id=COALESCE(?,radar_item_id),story_idea_id=COALESCE(?,story_idea_id),updated_at=? WHERE id=?")
