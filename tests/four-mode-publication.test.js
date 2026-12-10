@@ -33,7 +33,7 @@ test("automatic and manual workflows persist actual step progress",()=>{
  assert.ok(panel.includes("workflowRunCard(w)"));
  assert.ok(panel.includes('mode:"automatic",channel:mem("workflowChannel")||"site"'));
  assert.ok(panel.includes('mode:"manual",channel:mem("workflowChannel")||"site"'));
- assert.ok(drafts.includes("UPDATE publication_workflows SET status='waiting_user'"));
+ assert.ok(drafts.includes('managerApprovalRequired?"waiting_manager":"waiting_user"'));
 });
 
 test("automatic publication starts from the searchable paginated radar bank",()=>{
@@ -54,7 +54,7 @@ test("automatic workflow supports safe cancellation, deletion and independent re
  assert.ok(smart.includes('method==="DELETE"'));
  assert.ok(smart.includes('["cancelled","blocked","failed","completed"].includes(old.status)'));
  assert.ok(smart.includes('status==="cancelled"'));
- assert.ok(smart.includes("SELECT id,actor_user_id,mode,status FROM publication_workflows"));
+ assert.ok(drafts.includes("SELECT id,actor_user_id,mode,status,radar_item_id FROM publication_workflows"));
  assert.ok(drafts.includes("workflow_id"));
  assert.ok(drafts.includes("workflowActive"));
  assert.ok(drafts.includes("suppressTelegramNotificationForRadarItemId:body.retry_of?radarItemId:null"));
@@ -62,13 +62,13 @@ test("automatic workflow supports safe cancellation, deletion and independent re
 });
 
 test("automatic draft workflow records real stages and never leaves empty runs at the initial progress",()=>{
- assert.ok(drafts.includes("جست‌وجوی منابع مکمل"));
- assert.ok(drafts.includes("تدوین متن خبر"));
- assert.ok(drafts.includes("کنترل و ثبت تصویر"));
+ assert.ok(drafts.includes("بررسی منابع مکمل"));
+ assert.ok(drafts.includes("تدوین خبر"));
+ assert.ok(drafts.includes("کنترل تصویر"));
  assert.ok(drafts.includes("سوژه برای تدوین آماده نیست یا پرونده آن قبلاً ایجاد شده است"));
  assert.ok(drafts.includes("سقف روزانه تولید خبر تکمیل شده است"));
  assert.ok(drafts.includes("Number(result?.created||0)===0"));
- assert.ok(drafts.includes("steps_json=?,updated_at=? WHERE radar_item_id=? AND mode='automatic' AND status='in_progress'"));
+ assert.ok(drafts.includes("steps_json=?,updated_at=? WHERE radar_item_id=? AND mode='automatic' AND status='in_progress' AND (? IS NULL OR id=?)"));
  assert.ok(drafts.includes('automaticWorkflowStepRows(1,"blocked")'));
  assert.ok(drafts.includes('automaticWorkflowStepRows(1,state)'));
  assert.ok(panel.includes('statusLabels[w.status]||"نامشخص"'));
