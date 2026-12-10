@@ -36,6 +36,25 @@ test("automatic and manual workflows persist actual step progress",()=>{
  assert.ok(drafts.includes("UPDATE publication_workflows SET status='waiting_user'"));
 });
 
+test("automatic publication starts from the searchable paginated radar bank",()=>{
+ const view=panel.slice(panel.indexOf("function automaticWorkflowView(box)"),panel.indexOf("function workflowModeView"));
+ assert.ok(view.includes("بانک سوژه‌ها و رادار خبری"));
+ assert.ok(view.includes("/api/radar/items?active=1&limit=100&offset="));
+ assert.ok(view.includes("جست‌وجو در عنوان و خلاصه سوژه‌ها"));
+ assert.ok(view.includes("بارگذاری سوژه‌های بیشتر"));
+ assert.ok(view.includes("انتخاب سوژه"));
+});
+
+test("automatic draft workflow records real stages and never leaves empty runs at the initial progress",()=>{
+ assert.ok(drafts.includes("جست‌وجوی منابع مکمل"));
+ assert.ok(drafts.includes("تدوین متن خبر"));
+ assert.ok(drafts.includes("کنترل و ثبت تصویر"));
+ assert.ok(drafts.includes("سوژه برای تدوین آماده نیست یا پرونده آن قبلاً ایجاد شده است"));
+ assert.ok(drafts.includes("سقف روزانه تولید خبر تکمیل شده است"));
+ assert.ok(drafts.includes("Number(result?.created||0)===0"));
+ assert.ok(smart.includes("a.title AS article_title,si.title AS story_title"));
+});
+
 test("smart monitoring has its own schedule and does not replace the radar schedule",()=>{
  assert.ok(wrangler.includes('crons = ["0 * * * *", "0 5 * * *", "*/15 * * * *"]'));
  assert.ok(main.includes('controller.cron === "*/15 * * * *"'));
