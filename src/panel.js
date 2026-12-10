@@ -214,8 +214,17 @@ function api(path,method,body,hdr){
  if(S.token)o.headers.Authorization="Bearer "+S.token;
  if(body){o.headers["Content-Type"]="application/json";o.body=JSON.stringify(body)}
  return fetch(path,o).then(function(r){return r.json().catch(function(){return {}}).then(function(d){
-  if(!r.ok){if(r.status===401&&S.token&&path.indexOf("/api/auth/")!==0)logout();throw new Error(d.error||("خطا ("+fa(r.status)+")"))}
-  return d})})}
+  if(!r.ok){
+   if(r.status===401&&S.token&&path.indexOf("/api/auth/")!==0)logout();
+   var error=new Error(d.error||("خطا ("+fa(r.status)+")"));
+   error.status=r.status;error.endpoint=path;error.response=d;
+   throw error;
+  }
+  return d})}).catch(function(error){
+   if(!error.endpoint)error.endpoint=path;
+   console.error("[Fasl3 API request failed]",{endpoint:error.endpoint,status:error.status||0,message:error.message||"unknown",response:error.response||null,stack:error.stack||null});
+   throw error;
+  })}
 function uploadImage(path,file,meta){
  var fd=new FormData();fd.append("image",file);fd.append("image_alt",meta.alt||"");fd.append("image_credit",meta.credit||"");fd.append("image_license",meta.license||"");fd.append("image_source_url",meta.source||"");
  var headers={};if(S.token)headers.Authorization="Bearer "+S.token;
