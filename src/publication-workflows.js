@@ -265,6 +265,15 @@ export async function publicationWorkflowFetch(request,env){
  const canUse=actor.roles.some(x=>["admin","media_manager","chief_editor","desk_editor","reporter","researcher","fact_checker"].includes(x));
  if(!canUse)return json({error:"اجازه استفاده از گردش‌های تولید و انتشار را ندارید."},403);
  if(path==="/api/publication-workflows"&&method==="GET"){
+  // بازیابی گردش‌هایی که پس از قطع پردازش پس‌زمینه برای مدت طولانی فعال مانده‌اند.
+  // ۲۰ دقیقه از بیشترین مهلت عادی هر مرحله بیشتر است؛ گردش‌های منتظر تأیید دست‌نخورده می‌مانند.
+  const stale=await env.DB.prepare("SELECT id,steps_json FROM publication_workflows WHERE mode='automatic' AND status='in_progress' AND julianday(updated_at)<julianday('now','-20 minutes') ORDER BY updated_at ASC LIMIT 50").all();
+  for(const row of stale.results||[]){
+   let steps=[];try{steps=JSON.parse(row.steps_json||"[]")}catch{}
+   if(!Array.isArray(steps)||!steps.length)steps=["انتخاب سوژه","بررسی منابع مکمل","تدوین خبر","کنترل تصویر","راستی‌آزمایی ادعاها","بازبینی نهایی","انتشار"].map((label,i)=>({key:String(i+1),label,status:i===0?"completed":"pending"}));
+   steps=steps.map(step=>({...step,status:step.status==="completed"?"completed":step.status==="in_progress"?"failed":"blocked"}));
+   await env.DB.prepare("UPDATE publication_workflows SET status='failed',current_step='مهلت اجرای خودکار پایان یافت؛ گردش برای بررسی متوقف شد',steps_json=?,updated_at=? WHERE id=? AND status='in_progress'").bind(JSON.stringify(steps),stamp(),row.id).run();
+  }
   const mode=clean(url.searchParams.get("mode"),20),where=[],values=[];
   if(mode){where.push("mode=?");values.push(mode)}
   if(!manager(actor)){where.push("actor_user_id=?");values.push(actor.id)}
