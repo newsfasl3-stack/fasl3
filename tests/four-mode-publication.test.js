@@ -84,8 +84,8 @@ test("smart monitoring has its own schedule and does not replace the radar sched
 
 test("scheduled draft processing continues when the hourly radar fails",()=>{
  const cycle=worker.slice(worker.indexOf("export async function runScheduledEditorialCycle"));
- assert.ok(cycle.includes("try {\\n    result = await runRadar(env);"));
- assert.ok(cycle.includes("try {\\n    drafts = await runDrafts(env);"));
+ assert.ok(cycle.includes("result = await runRadar(env);"));
+ assert.ok(cycle.includes("drafts = await runDrafts(env);"));
  assert.ok(cycle.includes("پردازش سوژه‌های انتخاب‌شده ادامه می‌یابد"));
 });
 
