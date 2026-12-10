@@ -620,17 +620,24 @@ export async function draftsFetch(request, env, ctx) {
     if (ctx && typeof ctx.waitUntil === "function") {
       // تولید، راستی‌آزمایی و تکمیل گردش کار در پس‌زمینه ادامه پیدا می‌کند؛
       // پاسخ پنل سریع برمی‌گردد، اما مرحله راستی‌آزمایی دیگر حذف نمی‌شود.
-      const task = runDrafts(env, options).catch(async (error) => {
-        console.error("اجرای پس‌زمینه تدوین و راستی‌آزمایی ناموفق:", radarItemId, line(error && error.message, 240));
-        if (radarItemId) {
-          try {
-            const steps = ["انتخاب سوژه","بررسی منابع","راستی‌آزمایی","بررسی تصویر","تدوین خبر","بازبینی نهایی","انتشار"].map((label,index)=>({key:String(index+1),label,status:index===0?"completed":index===1?"in_progress":index===2?"failed":"pending"}));
-            await env.DB.prepare("UPDATE publication_workflows SET status='failed',current_step='تدوین یا راستی‌آزمایی ناموفق',progress=20,steps_json=?,updated_at=? WHERE radar_item_id=? AND mode='automatic' AND status<>'completed'")
-              .bind(JSON.stringify(steps),stamp(),radarItemId).run();
-          } catch (saveError) {
-            console.error("ثبت شکست گردش کار ناموفق:", radarItemId, line(saveError && saveError.message, 180));
-          }
+      const markWorkflowFailed = async (message) => {
+        if (!radarItemId) return;
+        try {
+          const steps = ["انتخاب سوژه","بررسی منابع","راستی‌آزمایی","بررسی تصویر","تدوین خبر","بازبینی نهایی","انتشار"].map((label,index)=>({key:String(index+1),label,status:index===0?"completed":index===1?"in_progress":index===2?"failed":"pending"}));
+          await env.DB.prepare("UPDATE publication_workflows SET status='failed',current_step=?,progress=20,steps_json=?,updated_at=? WHERE radar_item_id=? AND mode='automatic' AND status<>'completed'")
+            .bind(line(message,120)||"تدوین یا راستی‌آزمایی ناموفق",JSON.stringify(steps),stamp(),radarItemId).run();
+        } catch (saveError) {
+          console.error("ثبت شکست گردش کار ناموفق:", radarItemId, line(saveError && saveError.message, 180));
         }
+      };
+      const task = runDrafts(env, options).then(async (result) => {
+        if (Number(result?.failed||0)>0 && Number(result?.created||0)===0 && !result?.daily_limit_reached) {
+          await markWorkflowFailed("تولید خودکار خبر ناموفق بود");
+        }
+        return result;
+      }).catch(async (error) => {
+        console.error("اجرای پس‌زمینه تدوین و راستی‌آزمایی ناموفق:", radarItemId, line(error && error.message, 240));
+        await markWorkflowFailed("تدوین یا راستی‌آزمایی ناموفق");
       });
       ctx.waitUntil(task);
       return json({ ok: true, queued: true, radar_item_id: radarItemId, message: "تدوین و راستی‌آزمایی خودکار آغاز شد؛ نتیجه در پرونده خبر ثبت می‌شود." }, 202);
