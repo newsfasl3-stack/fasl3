@@ -45,6 +45,22 @@ test("automatic publication starts from the searchable paginated radar bank",()=
  assert.ok(view.includes("انتخاب سوژه"));
 });
 
+test("automatic workflow supports safe cancellation, deletion and independent retry",()=>{
+ const view=panel.slice(panel.indexOf("function automaticWorkflowView(box)"),panel.indexOf("function workflowModeView"));
+ assert.ok(view.includes("لغو گردش"));
+ assert.ok(view.includes("اجرای مجدد"));
+ assert.ok(view.includes("حذف گردش"));
+ assert.ok(view.includes('status:"cancelled"'));
+ assert.ok(smart.includes('method==="DELETE"'));
+ assert.ok(smart.includes('["cancelled","blocked","failed","completed"].includes(old.status)'));
+ assert.ok(smart.includes('status==="cancelled"'));
+ assert.ok(smart.includes("SELECT id,actor_user_id,mode,status FROM publication_workflows"));
+ assert.ok(drafts.includes("workflow_id"));
+ assert.ok(drafts.includes("workflowActive"));
+ assert.ok(drafts.includes("suppressTelegramNotificationForRadarItemId:body.retry_of?radarItemId:null"));
+ assert.ok(panel.includes('cancelled:"لغوشده"'));
+});
+
 test("automatic draft workflow records real stages and never leaves empty runs at the initial progress",()=>{
  assert.ok(drafts.includes("جست‌وجوی منابع مکمل"));
  assert.ok(drafts.includes("تدوین متن خبر"));
