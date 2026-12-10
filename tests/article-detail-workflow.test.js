@@ -48,3 +48,12 @@ test("article detail converts stored HTML paragraphs to readable plain text",()=
  assert.ok(panel.includes("function articleBodyPlainText(value)"));
  assert.ok(panel.includes("articleBodyPlainText(a.body)"));
 });
+
+test("automatic publishing workspace exposes only subject selection, article editing, and publication actions",()=>{
+ assert.ok(panel.includes("function automaticWorkflowView(box)"));
+ assert.ok(panel.includes('["انتخاب سوژه"]'));
+ assert.ok(panel.includes('["ویرایش خبر"]'));
+ assert.ok(panel.includes('["انتشار"]'));
+ assert.ok(panel.includes('if(mode==="automatic"){automaticWorkflowView(box);return;}'));
+ assert.ok(panel.includes("بررسی منابع، راستی‌آزمایی، تصویر، نگارش و کنترل کیفیت به‌صورت سیستمی انجام می‌شود"));
+});
