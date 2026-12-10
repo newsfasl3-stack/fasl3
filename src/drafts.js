@@ -573,6 +573,7 @@ export async function runDrafts(env, options = {}) {
       // بنابراین حساسیت پنهان در لید یا بدنه هم وارد صف تصمیم مدیر می‌شود.
       const finalRisk = classifyEditorialRisk({ title: draft.title, lead: draft.lead, body: draft.body, deskTitle: item.desk_title });
       const articleId = await persist(env, item, draft, model);
+      if (!(await workflowActive())) return { enabled:true, created, cancelled:true, daily_limit_reached:false };
       await env.DB.prepare("UPDATE publication_workflows SET current_step='کنترل تصویر',progress=50,steps_json=?,article_id=?,updated_at=? WHERE radar_item_id=? AND mode='automatic' AND status='in_progress' AND (? IS NULL OR id=?)").bind(JSON.stringify(automaticWorkflowStepRows(3)),articleId,stamp(),item.item_id,workflowId,workflowId).run();
       try {
         const article = await env.DB.prepare("SELECT id,title,slug,lead,body,status,seo_title,meta_description,image_url,image_alt,image_credit,image_license,image_source_url FROM articles WHERE id=?").bind(articleId).first();
