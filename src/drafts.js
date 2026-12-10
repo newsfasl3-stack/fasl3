@@ -419,7 +419,7 @@ async function retryPendingVerifications(env, model, preferredRadarItemId = null
     "WHERE a.status IN ('draft','editing') AND q.classification IN ('standard','manager_review') AND q.status IN ('awaiting_fact_check','manager_review') " +
     "AND EXISTS (SELECT 1 FROM article_claims pending_claim WHERE pending_claim.article_id=a.id AND pending_claim.status='unverified') AND (? IS NULL OR a.id=?) " +
     "ORDER BY CASE WHEN i.id=? THEN 0 ELSE 1 END,q.updated_at ASC LIMIT 5"
-  ).bind(preferredRadarItemId || "",targetArticleId,targetArticleId).all();
+  ).bind(targetArticleId,targetArticleId,preferredRadarItemId || "").all();
   let checked = 0, verified = 0, held = 0, errors = 0;
   for (const row of rows.results || []) {
     checked++;
