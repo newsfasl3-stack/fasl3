@@ -54,7 +54,7 @@ test("automatic workflow supports safe cancellation, deletion and independent re
  assert.ok(smart.includes('method==="DELETE"'));
  assert.ok(smart.includes('["cancelled","blocked","failed","completed"].includes(old.status)'));
  assert.ok(smart.includes('status==="cancelled"'));
- assert.ok(smart.includes("SELECT id,actor_user_id,mode,status FROM publication_workflows"));
+ assert.ok(smart.includes("SELECT id,actor_user_id,mode,status,radar_item_id FROM publication_workflows"));
  assert.ok(drafts.includes("workflow_id"));
  assert.ok(drafts.includes("workflowActive"));
  assert.ok(drafts.includes("suppressTelegramNotificationForRadarItemId:body.retry_of?radarItemId:null"));
@@ -68,7 +68,7 @@ test("automatic draft workflow records real stages and never leaves empty runs a
  assert.ok(drafts.includes("سوژه برای تدوین آماده نیست یا پرونده آن قبلاً ایجاد شده است"));
  assert.ok(drafts.includes("سقف روزانه تولید خبر تکمیل شده است"));
  assert.ok(drafts.includes("Number(result?.created||0)===0"));
- assert.ok(drafts.includes("steps_json=?,updated_at=? WHERE radar_item_id=? AND mode='automatic' AND status='in_progress'"));
+ assert.ok(drafts.includes("steps_json=?,updated_at=? WHERE radar_item_id=? AND mode='automatic' AND status='in_progress' AND (? IS NULL OR id=?)"));
  assert.ok(drafts.includes('automaticWorkflowStepRows(1,"blocked")'));
  assert.ok(drafts.includes('automaticWorkflowStepRows(1,state)'));
  assert.ok(panel.includes('statusLabels[w.status]||"نامشخص"'));
