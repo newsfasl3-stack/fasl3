@@ -45,15 +45,15 @@ test("automatic publication starts from the searchable paginated radar bank",()=
  assert.ok(view.includes("انتخاب سوژه"));
 });
 
-test("automatic workflow supports safe cancellation, deletion and independent retry",()=>{
+test("automatic mode exposes only subject selection, news editing and publication actions",()=>{
  const view=panel.slice(panel.indexOf("function automaticWorkflowView(box)"),panel.indexOf("function workflowModeView"));
- assert.ok(view.includes("لغو گردش"));
- assert.ok(view.includes("اجرای مجدد"));
- assert.ok(view.includes("حذف گردش"));
- assert.ok(view.includes('status:"cancelled"'));
+ assert.ok(view.includes("انتخاب سوژه"));
+ assert.ok(view.includes("ویرایش خبر"));
+ assert.ok(view.includes("انتشار"));
+ for(const label of ["لغو گردش","اجرای مجدد","حذف گردش"])assert.ok(!view.includes(label),label);
+ assert.ok(view.includes('radar_item_id:item.id,workflow_id:workflowId'),"the selected workflow ID must be attached to draft generation");
  assert.ok(smart.includes('method==="DELETE"'));
  assert.ok(smart.includes('["cancelled","blocked","failed","completed"].includes(old.status)'));
- assert.ok(smart.includes('status==="cancelled"'));
  assert.ok(drafts.includes("SELECT id,actor_user_id,mode,status,radar_item_id FROM publication_workflows"));
  assert.ok(drafts.includes("workflow_id"));
  assert.ok(drafts.includes("workflowActive"));
