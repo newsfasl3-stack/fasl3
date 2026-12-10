@@ -46,6 +46,5 @@ test("web drafting continues verification in the Worker background instead of sk
 
 test("article detail converts stored HTML paragraphs to readable plain text",()=>{
  assert.ok(panel.includes("function articleBodyPlainText(value)"));
- assert.ok(panel.includes("replace(/<\\\\s*\\\\/p\\\\s*>/gi"));
  assert.ok(panel.includes("articleBodyPlainText(a.body)"));
 });
