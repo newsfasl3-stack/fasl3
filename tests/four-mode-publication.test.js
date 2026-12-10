@@ -52,6 +52,11 @@ test("automatic draft workflow records real stages and never leaves empty runs a
  assert.ok(drafts.includes("سوژه برای تدوین آماده نیست یا پرونده آن قبلاً ایجاد شده است"));
  assert.ok(drafts.includes("سقف روزانه تولید خبر تکمیل شده است"));
  assert.ok(drafts.includes("Number(result?.created||0)===0"));
+ assert.ok(drafts.includes("steps_json=?,updated_at=? WHERE radar_item_id=? AND mode='automatic' AND status='in_progress'"));
+ assert.ok(drafts.includes('automaticWorkflowStepRows(1,"blocked")'));
+ assert.ok(drafts.includes('automaticWorkflowStepRows(1,state)'));
+ assert.ok(panel.includes('statusLabels[w.status]||"نامشخص"'));
+ assert.ok(!panel.includes('[(w.current_step||"در حال پردازش")+" · "+fa(w.progress||0)+"٪"]));
  assert.ok(smart.includes("a.title AS article_title,si.title AS story_title"));
 });
 
