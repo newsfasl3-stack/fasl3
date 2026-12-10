@@ -1100,6 +1100,14 @@ function publicationWorkspaceView(box){
  ],grid=h("div",{class:"dashboard-metrics"});
  modes.forEach(function(x){grid.appendChild(h("button",{class:"dashboard-metric",type:"button",style:"min-height:145px;justify-content:center",onclick:function(){openWorkflow(x[0])}},[h("strong",{style:"font-size:16px"},[x[1]]),h("span",{class:"mut"},[x[2]]),h("span",{class:"tag"},["ورود به صفحه اختصاصی"])]))});
  box.appendChild(grid);
+ if(has(["admin","chief_editor"])){
+  var archiveCard=h("div",{class:"card"},[
+   h("strong",{},["ارسال مجدد آرشیو خبرهای منتشرشده به تلگرام"]),
+   h("p",{class:"mut"},["تمام خبرهای منتشرشده سایت را با نشانی فعلی faslesevom.ir دوباره به کانال رسمی می‌فرستد. این عملیات فقط پس از حذف پیام‌های قبلی کانال اجرا شود."]),
+   h("button",{class:"btn",type:"button",onclick:function(){setTab("telegram")}},["ورود به ارسال مجدد آرشیو"])
+  ]);
+  box.appendChild(archiveCard);
+ }
 }
 function appView(){
  var page=S.page||pageFromPath();S.page=page;
