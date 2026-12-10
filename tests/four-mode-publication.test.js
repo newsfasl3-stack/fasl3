@@ -54,6 +54,7 @@ test("automatic workflow supports safe cancellation, deletion and independent re
  assert.ok(smart.includes('method==="DELETE"'));
  assert.ok(smart.includes('["cancelled","blocked","failed","completed"].includes(old.status)'));
  assert.ok(smart.includes('status==="cancelled"'));
+ assert.ok(smart.includes("SELECT id,actor_user_id,mode,status FROM publication_workflows"));
  assert.ok(drafts.includes("workflow_id"));
  assert.ok(drafts.includes("workflowActive"));
  assert.ok(drafts.includes("suppressTelegramNotificationForRadarItemId:body.retry_of?radarItemId:null"));
