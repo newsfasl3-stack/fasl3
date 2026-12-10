@@ -19,9 +19,9 @@ test("draft creation copies the radar item ai_score into the article", () => {
   assert.match(drafts, /importanceScore/);
 });
 
-test("homepage and desk archive sort by importance, then views, then recency", () => {
-  const order = "ORDER BY COALESCE(a.importance_score,50) DESC,COALESCE(v.view_count,0) DESC,a.published_at DESC";
-  assert.ok(home.split(order).length - 1 >= 2, "expected the importance/views sort on both homepage and desk archive");
+test("homepage and desk archive sort by publication date descending", () => {
+  const order = "ORDER BY a.published_at DESC,a.id DESC";
+  assert.ok(home.split(order).length - 1 >= 2, "expected publication-date ordering on both homepage and desk archive");
   assert.match(home, /LEFT JOIN article_views v ON v\.article_id=a\.id/);
 });
 
