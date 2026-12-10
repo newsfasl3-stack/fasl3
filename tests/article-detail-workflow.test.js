@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 const panel=readFileSync(new URL("../src/panel.js",import.meta.url),"utf8");
 const drafts=readFileSync(new URL("../src/drafts.js",import.meta.url),"utf8");
 const index=readFileSync(new URL("../src/index.js",import.meta.url),"utf8");
+const worker=readFileSync(new URL("../src/worker.js",import.meta.url),"utf8");
 
 test("empty linked article exposes a clear automatic drafting action",()=>{
  assert.ok(panel.includes('!String(a.body||"").trim()&&![\"published\",\"corrected\",\"archived\"].includes(a.status)'));
@@ -19,7 +20,10 @@ test("automatic drafting fills the existing empty article instead of creating a 
  assert.ok(drafts.includes("target_article.id AS target_article_id"));
  assert.ok(drafts.includes("COALESCE(TRIM(target_article.body),'')=''"));
  assert.ok(drafts.includes("const articleId = line(body.article_id,100) || null"));
- assert.ok(drafts.includes("runDrafts(env, { radarItemId, targetArticleId, skipBackground: true })"));
+ assert.ok(drafts.includes("runDrafts(env, options)"));
+ assert.ok(drafts.includes("ctx.waitUntil(task)"));
+ assert.ok(worker.includes('draftsFetch(request, env, ctx)'));
+ assert.ok(panel.includes("articleBodyPlainText(a.body)"));
 });
 
 test("article detail exposes an explicit publication-readiness explanation",()=>{
@@ -32,4 +36,16 @@ test("article detail exposes an explicit publication-readiness explanation",()=>
 test("automatic drafting never publishes the generated article",()=>{
  assert.ok(drafts.includes("status='draft'"));
  assert.ok(drafts.includes("انتشار نهایی فقط پس از تأیید انسانی"));
+});
+
+test("web drafting continues verification in the Worker background instead of skipping it",()=>{
+ assert.ok(drafts.includes("const task = runDrafts(env, options)"));
+ assert.ok(drafts.includes("const verification = skipBackground ? noBackground : await retryPendingVerifications"));
+ assert.ok(drafts.includes("status='failed',current_step=?"));
+});
+
+test("article detail converts stored HTML paragraphs to readable plain text",()=>{
+ assert.ok(panel.includes("function articleBodyPlainText(value)"));
+ assert.ok(panel.includes("replace(/<\\\\s*\\\\/p\\\\s*>/gi"));
+ assert.ok(panel.includes("articleBodyPlainText(a.body)"));
 });
