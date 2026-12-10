@@ -311,7 +311,7 @@ export async function renderArticle(request, env, slug) {
   const url = new URL(request.url);
   let article = null;
   try {
-    article = await env.DB.prepare("SELECT a.id,a.desk_id,a.title,a.slug,a.lead,a.body,a.image_url,a.image_alt,a.image_credit,a.image_license,a.image_source_url,a.published_at,d.code AS desk_code,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 WHERE a.slug=? AND a.status='published' LIMIT 1").bind(slug).first();
+    article = await env.DB.prepare("SELECT a.id,a.desk_id,a.title,a.slug,a.lead,a.seo_title,a.meta_description,a.body,a.image_url,a.image_alt,a.image_credit,a.image_license,a.image_source_url,a.published_at,d.code AS desk_code,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 WHERE a.slug=? AND a.status='published' LIMIT 1").bind(slug).first();
   } catch (e) { console.error("Article D1 read failed", e); }
   if (!article) return new Response("مطلب موردنظر پیدا نشد.", { status: 404, headers: { "content-type": "text/plain; charset=utf-8", "x-content-type-options": "nosniff" } });
   const canonical = url.origin + "/news/" + encodeURIComponent(article.slug);
@@ -355,12 +355,12 @@ export async function renderArticle(request, env, slug) {
     : "";
   const cleanBody = cleanArticleHtml(article.body);
   const plainBody = articlePlainText(article.body);
-  const description = clip(lead || plainBody, 180);
+  const description = (article.meta_description || "").trim() || clip(lead || plainBody, 180);
   const eventHtml = rawEventDate ? `<span class="event-date">تاریخ رویداد: ${esc(rawEventDate)}</span>` : "";
   const backNav = `<nav class="article-topline"><a class="back" href="/">← بازگشت به صفحه اصلی</a>${article.desk_code ? `<a class="back" href="/desk/${encodeURIComponent(article.desk_code)}">بازگشت به بخش ${esc(article.desk_title || "")}</a>` : ""}</nav>`;
   const body = `<main class="wrap">${backNav}<article class="article"><h1>${esc(article.title)}</h1><div class="meta"><span>انتشار: ${esc(dateFa(article.published_at))}</span><span>بازدید: ${faNum(viewCount)}</span>${eventHtml}</div>${lead ? `<p class="lead">${esc(lead)}</p>` : ""}${article.image_url ? `<figure class="article-cover"><img src="${escUrl(article.image_url)}" alt="${esc(article.image_alt || article.title)}" fetchpriority="high"></figure>` : ""}<div class="article-actions"><button type="button" class="share-article" data-title="${esc(article.title)}">اشتراک‌گذاری گزارش</button><button type="button" class="copy-article-link">کپی پیوند گزارش</button></div><div class="articlebody">${cleanBody}</div>${sourcesHtml}</article>${backNav}<script>(function(){var s=document.querySelector(".share-article"),c=document.querySelector(".copy-article-link");if(s)s.addEventListener("click",async function(){var data={title:s.dataset.title,url:location.href};try{if(navigator.share)await navigator.share(data);else{await navigator.clipboard.writeText(data.url);s.textContent="پیوند کپی شد";}}catch(e){}});if(c)c.addEventListener("click",async function(){try{await navigator.clipboard.writeText(location.href);c.textContent="پیوند کپی شد";}catch(e){c.textContent="کپی پیوند ممکن نشد";}});})();</script></main>`;
   const schema = { "@context": "https://schema.org", "@type": "NewsArticle", headline: article.title, datePublished: article.published_at, articleBody: clip(plainBody, 5000), description, mainEntityOfPage: canonical, publisher: { "@type": "Organization", name: "فصل سوم" } };
-  return new Response(page(article.title + " | فصل سوم", description, body, canonical, schema, {}, "", false, article.image_url || null), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
+  return new Response(page(((article.seo_title || "").trim() || article.title) + " | فصل سوم", description, body, canonical, schema, {}, "", false, article.image_url || null), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
 }
 
 export function renderAbout(request) {
