@@ -486,7 +486,7 @@ export async function runDrafts(env, options = {}) {
   const today = await env.DB.prepare("SELECT COUNT(*) n FROM audit_logs WHERE action='ai_draft_created' AND created_at>=?").bind(dayStart).first();
   const room = dailyLimit - Number(today ? today.n : 0);
   if (room <= 0) {
-    if (targetRadarItemId) await env.DB.prepare("UPDATE publication_workflows SET status='blocked',current_step='سقف روزانه تولید خبر تکمیل شده است',progress=10,updated_at=? WHERE radar_item_id=? AND mode='automatic' AND status='in_progress'").bind(stamp(),targetRadarItemId).run();
+    if (options.radarItemId) await env.DB.prepare("UPDATE publication_workflows SET status='blocked',current_step='سقف روزانه تولید خبر تکمیل شده است',progress=10,updated_at=? WHERE radar_item_id=? AND mode='automatic' AND status='in_progress'").bind(stamp(),line(options.radarItemId,100)).run();
     if (skipBackground) return { enabled: true, created: 0, daily_limit_reached: true, verification: noBackground, autoPublish: noAutoPublish };
     const verification = await retryPendingVerifications(env, model, line(options.radarItemId, 100) || null, options.suppressTelegramNotificationForRadarItemId || null);
     return { enabled: true, created: 0, daily_limit_reached: true, verification, autoPublish: await autoPublishVerifiedArticles(env) };
