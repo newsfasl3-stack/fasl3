@@ -190,7 +190,7 @@ export function evaluateArticleWorkflowState(input = {}) {
   const image = imageState(article, workflow);
   const hasDraft = hasText(article.title) || hasText(article.lead) || hasText(article.body);
   const selected = Boolean(
-    article.story_idea_id || article.storyIdeaId ||
+    article.id || article.story_idea_id || article.storyIdeaId ||
     article.radar_item_id || article.radarItemId ||
     subject.id || ["promoted", "selected", "approved", "in_progress"].includes(subjectStatus) ||
     workflow.radar_item_id || workflow.radarItemId || workflow.story_idea_id || workflow.storyIdeaId
@@ -251,13 +251,30 @@ export function evaluateArticleWorkflowState(input = {}) {
     };
   }
 
+  const readiness = own(data.publicationReadiness) ? data.publicationReadiness :
+    own(data.publication_readiness) ? data.publication_readiness : null;
+  const readinessOK = readiness?.ok === true || readiness?.ready === true;
+  const readinessReason = clean(first(readiness?.reason, readiness?.message));
+
+  if (readinessOK && ["editing", "approved"].includes(articleStatus)) {
+    return {
+      status: ARTICLE_WORKFLOW_STATUS.READY_TO_PUBLISH,
+      stage: ARTICLE_WORKFLOW_STAGES.PUBLISH,
+      canPublish: true,
+      requiresManagerApproval: false,
+      blockers: []
+    };
+  }
+
   if (articleStatus === "editing" && image.attached) {
     return {
       status: ARTICLE_WORKFLOW_STATUS.EDITING,
       stage: ARTICLE_WORKFLOW_STAGES.EDIT_ARTICLE,
       canPublish: false,
       requiresManagerApproval: false,
-      blockers: []
+      blockers: readiness && !readinessOK
+        ? [blocker("PUBLICATION_PREFLIGHT_FAILED", readinessReason || "یک یا چند شرط انتشار هنوز احراز نشده است.")]
+        : []
     };
   }
 
@@ -280,21 +297,6 @@ export function evaluateArticleWorkflowState(input = {}) {
       blockers: workflowStatus === "failed"
         ? [blocker("DRAFT_GENERATION_FAILED", clean(first(workflow.stop_reason, workflow.reason)) || "تولید پیش‌نویس با خطا متوقف شده است.")]
         : []
-    };
-  }
-
-  const readiness = own(data.publicationReadiness) ? data.publicationReadiness :
-    own(data.publication_readiness) ? data.publication_readiness : null;
-  const readinessOK = readiness?.ok === true || readiness?.ready === true;
-  const readinessReason = clean(first(readiness?.reason, readiness?.message));
-
-  if (articleStatus === "approved" && readinessOK) {
-    return {
-      status: ARTICLE_WORKFLOW_STATUS.READY_TO_PUBLISH,
-      stage: ARTICLE_WORKFLOW_STAGES.PUBLISH,
-      canPublish: true,
-      requiresManagerApproval: false,
-      blockers: []
     };
   }
 

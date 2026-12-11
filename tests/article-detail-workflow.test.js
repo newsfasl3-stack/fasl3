@@ -53,7 +53,7 @@ test("automatic publishing workspace exposes only subject selection, article edi
  assert.ok(panel.includes("function automaticWorkflowView(box)"));
  assert.ok(panel.includes('["انتخاب سوژه"]'));
  assert.ok(panel.includes('["ویرایش خبر"]'));
- assert.ok(panel.includes('["انتشار"]'));
+ assert.ok(panel.includes('["انتشار خبر"]'));
  assert.ok(panel.includes('if(mode==="automatic"){automaticWorkflowView(box);return;}'));
  assert.ok(panel.includes("بررسی منابع، تدوین، راستی‌آزمایی و کنترل تصویر خودکار انجام می‌شود. فقط ویرایش خبر و دستور انتشار اقدام انسانی هستند."));
 });
@@ -93,7 +93,7 @@ test("editor has an explicit bottom publish action gated by persisted text, appr
  assert.ok(editor.includes('["انتشار خبر"]'));
  assert.ok(editor.includes('a.image_url&&a.image_source_url&&a.image_license'));
  assert.ok(editor.includes('["editing","approved"].includes(a.status)'));
- assert.ok(editor.includes('{status:"published",change_note:"دستور انتشار از انتهای صفحه ویرایش خبر"}'));
+ assert.ok(editor.includes('{status:"published",explicit_publish:true,change_note:"دستور انتشار صریح از انتهای صفحه ویرایش خبر"}'));
 });
 
 test("editor waits for the automatic image attachment before marking an automatic draft ready",()=>{

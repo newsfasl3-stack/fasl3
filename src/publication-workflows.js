@@ -1,5 +1,4 @@
 import { attachRelevantImage } from "./images.js";
-import { sendPublishedArticleToTelegram } from "./telegram-publication.js";
 import { generate, verifyArticleClaims, resolveFinalUrl } from "./drafts.js";
 import { classifyEditorialRisk, countEditorialWords, trustedSourceAssessment } from "./editorial-policy.js";
 const HEADERS={"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"};
@@ -103,17 +102,12 @@ async function smartSourceRecord(env,item){
  }
  return row?{source_id:row.id,title:clean(item.source_title,180)||"منبع خبری",url:row.url,host:parsed.hostname.toLowerCase(),source_type:row.source_type,summary:clean(item.summary,1800)}:null;
 }
-async function notifySmartPublication(env,article){
- const result=await sendPublishedArticleToTelegram(env,article);
- if(result.errors)console.error("Smart publication Telegram delivery failed",article.id,result.errors);
- return result;
-}
 async function processSmartCandidate(env,policy,primary,related){
  const lock=await env.DB.prepare("UPDATE smart_publication_items SET status='processing' WHERE id=? AND status='eligible'").bind(primary.id).run();
  if(!Number(lock.meta?.changes||0))return {processed:false};
  const workflowId=uid(),steps=["تطبیق منابع مستقل","دریافت متن منابع","تدوین خبر","راستی‌آزمایی ادعاها","کنترل حساسیت و سیاست","انتشار یا ارجاع مدیریتی"].map((label,i)=>({key:String(i+1),label,status:i===0?"in_progress":"pending"}));
  await env.DB.prepare("INSERT INTO publication_workflows (id,mode,channel,status,current_step,progress,steps_json,article_id,input_json) VALUES (?,'smart','system','in_progress',?,5,?,NULL,?)")
-  .bind(workflowId,steps[0].label,JSON.stringify(steps),JSON.stringify({policy_id:policy.id,smart_item_id:primary.id,auto_publish:Number(policy.auto_publish)===1,publication_mode:"after_verification"})).run();
+  .bind(workflowId,steps[0].label,JSON.stringify(steps),JSON.stringify({policy_id:policy.id,smart_item_id:primary.id,auto_publish:false,publication_mode:"after_verification"})).run();
  try{
   const primarySource=await smartSourceRecord(env,primary);
   if(!primarySource)throw new Error("منبع اصلی خبر نشانی HTTPS معتبر ندارد.");
@@ -145,31 +139,28 @@ async function processSmartCandidate(env,policy,primary,related){
   for(const claimText of draft.claims){const claimId=uid();await env.DB.prepare("INSERT INTO article_claims (id,article_id,claim_text,status,created_by) VALUES (?,?,?,'unverified',NULL)").bind(claimId,articleId,claimText).run();claims.push({id:claimId,claim_text:claimText,index:claims.length})}
   await env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,1,?,NULL,?)").bind(uid(),articleId,snapshot,"تدوین خودکار بر اساس سیاست انتشار هوشمند").run();
   const verified=await verifyArticleClaims(env,{id:articleId,title:draft.title,lead:draft.lead,body},claims,sources,clean(env.GEMINI_MODEL,80)||"gemini-3.5-flash-lite");
-  let queueStatus=null,finalStatus="editing",published=false;
+  let queueStatus=null,finalStatus="editing";
   if(risk.classification==="blocked"){queueStatus="blocked";finalStatus="draft"}
   else if(risk.classification==="manager_review"){queueStatus="manager_review";finalStatus="draft"}
   else if(!verified.verified){queueStatus="awaiting_fact_check";finalStatus="draft"}
-  else if(Number(policy.auto_publish)===1){finalStatus="published";published=true}
   else finalStatus="approved";
   if(queueStatus){
    await env.DB.prepare("INSERT INTO editorial_review_queue (id,article_id,classification,status,reason) VALUES (?,?,?,?,?)")
     .bind(uid(),articleId,risk.classification==="blocked"?"blocked":risk.classification==="manager_review"?"manager_review":"standard",queueStatus,risk.reason||verified.reason).run();
   }
   await env.DB.prepare("UPDATE articles SET status=?,published_at=?,updated_at=? WHERE id=?")
-   .bind(finalStatus,published?stamp():null,stamp(),articleId).run();
-  if(published)await notifySmartPublication(env,{id:articleId,desk_id:policy.desk_id||null,title:draft.title,slug,lead:draft.lead});
+   .bind(finalStatus,null,stamp(),articleId).run();
   await env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,NULL,?,?,?,?)")
-   .bind(uid(),published?"smart_article_published":"smart_article_created","article",articleId,JSON.stringify({policy_id:policy.id,smart_item_id:primary.id,source_count:sources.length,claims_verified:verified.verified,classification:risk.classification,auto_publish:Boolean(policy.auto_publish)})).run();
-  const itemStatus=published?"published":queueStatus==="manager_review"?"manager_review":queueStatus==="blocked"?"blocked":queueStatus?"awaiting_verification":"awaiting_final_review";
+   .bind(uid(),"smart_article_created","article",articleId,JSON.stringify({policy_id:policy.id,smart_item_id:primary.id,source_count:sources.length,claims_verified:verified.verified,classification:risk.classification,auto_publish:false})).run();
+  const itemStatus=queueStatus==="manager_review"?"manager_review":queueStatus==="blocked"?"blocked":queueStatus?"awaiting_verification":"awaiting_final_review";
   await env.DB.prepare("UPDATE smart_publication_items SET classification=?,status=?,article_id=?,decision_reason=?,processed_at=? WHERE id=?")
    .bind(risk.classification,itemStatus,articleId,verified.reason||risk.reason||"خبر برای بازبینی نهایی آماده است.",stamp(),primary.id).run();
   for(const other of related)await env.DB.prepare("UPDATE smart_publication_items SET status='matched',article_id=?,decision_reason='با سوژه اصلی تطبیق داده شد.',processed_at=? WHERE id=? AND status='eligible'").bind(articleId,stamp(),other.id).run();
-  const flowStatus=published?"completed":queueStatus==="manager_review"?"waiting_manager":queueStatus==="blocked"?"blocked":!verified.verified?"in_progress":"waiting_user";
-  const finished=steps.map((x,i)=>({...x,status:published?"completed":queueStatus==="blocked"&&i>=4?"blocked":i<4?"completed":queueStatus==="manager_review"&&i>=4&&i<=5?"waiting_manager":flowStatus==="in_progress"&&i===4?"in_progress":flowStatus==="waiting_user"&&i===5?"waiting_user":"pending"}));
+  const flowStatus=queueStatus==="manager_review"?"waiting_manager":queueStatus==="blocked"?"blocked":!verified.verified?"in_progress":"waiting_user";
+  const finished=steps.map((x,i)=>({...x,status:queueStatus==="blocked"&&i>=4?"blocked":i<4?"completed":queueStatus==="manager_review"&&i>=4&&i<=5?"waiting_manager":flowStatus==="in_progress"&&i===4?"in_progress":flowStatus==="waiting_user"&&i===5?"waiting_user":"pending"}));
   await env.DB.prepare("UPDATE publication_workflows SET status=?,current_step=?,progress=?,steps_json=?,article_id=?,updated_at=? WHERE id=?")
-   .bind(flowStatus,published?"منتشرشده":queueStatus==="manager_review"?"در انتظار تأیید مدیر یا سردبیر":queueStatus==="blocked"?"مسدود بر اساس سیاست تحریریه":!verified.verified?"راستی‌آزمایی ادعاها":"بازبینی نهایی کاربر",published?100:queueStatus==="manager_review"?75:queueStatus==="blocked"?65:!verified.verified?60:85,JSON.stringify(finished),articleId,stamp(),workflowId).run();
-  if(published)await env.DB.prepare("UPDATE publication_workflows SET input_json=json_set(COALESCE(input_json,'{}'),'$.published_at',?) WHERE id=?").bind(stamp(),workflowId).run();
-  return {processed:true,articleId,published,status:itemStatus};
+   .bind(flowStatus,queueStatus==="manager_review"?"در انتظار تأیید مدیر یا سردبیر":queueStatus==="blocked"?"مسدود بر اساس سیاست تحریریه":!verified.verified?"راستی‌آزمایی ادعاها":"بازبینی نهایی کاربر",queueStatus==="manager_review"?75:queueStatus==="blocked"?65:!verified.verified?60:85,JSON.stringify(finished),articleId,stamp(),workflowId).run();
+  return {processed:true,articleId,published:false,status:itemStatus};
  }catch(error){
   await env.DB.prepare("UPDATE smart_publication_items SET status='error',decision_reason=?,processed_at=? WHERE id=?").bind(clean(error.message,500),stamp(),primary.id).run();
   await env.DB.prepare("UPDATE publication_workflows SET status='failed',current_step=?,progress=0,updated_at=? WHERE id=?").bind(clean(error.message,160),stamp(),workflowId).run();
@@ -200,18 +191,15 @@ async function verifySmartPendingItems(env){
     await env.DB.prepare("UPDATE publication_workflows SET status='waiting_manager',current_step='در انتظار تأیید مدیر یا سردبیر',progress=75,updated_at=? WHERE article_id=? AND mode='smart'").bind(stamp(),row.article_id).run();
     continue;
    }
-   const publish=risk.classification==="standard"&&Number(row.auto_publish)===1;
-   const finalStatus=publish?"published":"approved";
-   await env.DB.prepare("UPDATE articles SET status=?,published_at=?,updated_at=? WHERE id=?").bind(finalStatus,publish?stamp():null,stamp(),row.article_id).run();
+   const finalStatus="approved";
+   await env.DB.prepare("UPDATE articles SET status=?,published_at=NULL,updated_at=? WHERE id=?").bind(finalStatus,stamp(),row.article_id).run();
    if(row.queue_id)await env.DB.prepare("UPDATE editorial_review_queue SET status='approved',updated_at=? WHERE id=?").bind(stamp(),row.queue_id).run();
-   const itemStatus=publish?"published":"awaiting_final_review";
-   await env.DB.prepare("UPDATE smart_publication_items SET status=?,decision_reason=?,processed_at=? WHERE id=?").bind(itemStatus,publish?"راستی‌آزمایی کامل شد و خبر طبق سیاست مدیر منتشر شد.":"راستی‌آزمایی کامل شد؛ در انتظار بازبینی نهایی کاربر.",stamp(),row.item_id).run();
+   const itemStatus="awaiting_final_review";
+   await env.DB.prepare("UPDATE smart_publication_items SET status=?,decision_reason=?,processed_at=? WHERE id=?").bind(itemStatus,"راستی‌آزمایی کامل شد؛ در انتظار بازبینی نهایی کاربر.",stamp(),row.item_id).run();
    const labels=["تطبیق منابع مستقل","دریافت متن منابع","تدوین خبر","راستی‌آزمایی ادعاها","کنترل حساسیت و سیاست","انتشار یا ارجاع مدیریتی"];
-   const steps=labels.map((label,index)=>({key:String(index+1),label,status:publish?"completed":index<5?"completed":index===5?"waiting_user":"pending"}));
+   const steps=labels.map((label,index)=>({key:String(index+1),label,status:index<5?"completed":index===5?"waiting_user":"pending"}));
    await env.DB.prepare("UPDATE publication_workflows SET status=?,current_step=?,progress=?,steps_json=?,updated_at=? WHERE article_id=? AND mode='smart'")
-    .bind(publish?"completed":"waiting_user",publish?"منتشرشده":"بازبینی نهایی کاربر",publish?100:85,JSON.stringify(steps),stamp(),row.article_id).run();
-   if(publish)await env.DB.prepare("UPDATE publication_workflows SET input_json=json_set(COALESCE(input_json,'{}'),'$.published_at',?) WHERE article_id=? AND mode='smart'").bind(stamp(),row.article_id).run();
-   if(publish)await notifySmartPublication(env,{id:row.article_id,desk_id:row.desk_id,title:row.title,slug:row.slug,lead:row.lead});
+    .bind("waiting_user","بازبینی نهایی کاربر",85,JSON.stringify(steps),stamp(),row.article_id).run();
    verifiedCount++;
   }catch(error){errors++;console.error("Smart pending verification failed",row.article_id,clean(error.message,220))}
  }
@@ -365,14 +353,14 @@ export async function publicationWorkflowFetch(request,env){
   if(!await env.DB.prepare("SELECT id FROM desks WHERE id=? AND is_active=1").bind(deskId).first())return json({error:"دپارتمان مقصد فعال نیست."},400);
   if(geographies.some(x=>!["domestic","international"].includes(x)))return json({error:"محدوده جغرافیایی معتبر نیست."},400);
   const id=uid();await env.DB.prepare("INSERT INTO smart_publication_policies (id,title,desk_id,topics_json,geographies_json,policy_text,style_examples_json,auto_publish,is_active,scan_interval_minutes,created_by) VALUES (?,?,?,?,?,?,?,?,?,?,?)")
-   .bind(id,title,deskId,JSON.stringify(topics),JSON.stringify(geographies.length?geographies:["domestic","international"]),policy,JSON.stringify(examples),b.auto_publish===true?1:0,b.is_active===true?1:0,interval,actor.id).run();
+   .bind(id,title,deskId,JSON.stringify(topics),JSON.stringify(geographies.length?geographies:["domestic","international"]),policy,JSON.stringify(examples),0,b.is_active===true?1:0,interval,actor.id).run();
   return json({ok:true,id},201);
  }
  const policyMatch=path.match(/^\/api\/publication-workflows\/smart\/policies\/([^/]+)$/);
  if(policyMatch&&method==="PATCH"){
   if(!manager(actor))return json({error:"فقط مدیران می‌توانند سیاست انتشار هوشمند را تغییر دهند."},403);
   const id=decodeURIComponent(policyMatch[1]),old=await env.DB.prepare("SELECT * FROM smart_publication_policies WHERE id=?").bind(id).first();if(!old)return json({error:"سیاست پیدا نشد."},404);
-  const b=await request.json().catch(()=>({})),title=b.title===undefined?old.title:clean(b.title,160),deskId=b.desk_id===undefined?old.desk_id:clean(b.desk_id,80),topics=b.topics===undefined?JSON.parse(old.topics_json):jsonArray(b.topics,30),geos=b.geographies===undefined?JSON.parse(old.geographies_json):jsonArray(b.geographies,2),policy=b.policy_text===undefined?old.policy_text:clean(b.policy_text,5000),examples=b.style_examples===undefined?JSON.parse(old.style_examples_json):jsonArray(b.style_examples,8),autoPublish=b.auto_publish===undefined?old.auto_publish:(b.auto_publish===true?1:0),active=b.is_active===undefined?old.is_active:(b.is_active===true?1:0),interval=b.scan_interval_minutes===undefined?old.scan_interval_minutes:Math.max(15,Math.min(1440,Number(b.scan_interval_minutes)||60));
+  const b=await request.json().catch(()=>({})),title=b.title===undefined?old.title:clean(b.title,160),deskId=b.desk_id===undefined?old.desk_id:clean(b.desk_id,80),topics=b.topics===undefined?JSON.parse(old.topics_json):jsonArray(b.topics,30),geos=b.geographies===undefined?JSON.parse(old.geographies_json):jsonArray(b.geographies,2),policy=b.policy_text===undefined?old.policy_text:clean(b.policy_text,5000),examples=b.style_examples===undefined?JSON.parse(old.style_examples_json):jsonArray(b.style_examples,8),autoPublish=0,active=b.is_active===undefined?old.is_active:(b.is_active===true?1:0),interval=b.scan_interval_minutes===undefined?old.scan_interval_minutes:Math.max(15,Math.min(1440,Number(b.scan_interval_minutes)||60));
   if(!title||!deskId||!topics.length||!policy||geos.some(x=>!["domestic","international"].includes(x)))return json({error:"عنوان، دپارتمان، حوزه‌ها، محدوده جغرافیایی یا سیاست معتبر نیست."},400);
   if(!await env.DB.prepare("SELECT id FROM desks WHERE id=? AND is_active=1").bind(deskId).first())return json({error:"دپارتمان مقصد فعال نیست."},400);
   await env.DB.prepare("UPDATE smart_publication_policies SET title=?,desk_id=?,topics_json=?,geographies_json=?,policy_text=?,style_examples_json=?,auto_publish=?,is_active=?,scan_interval_minutes=?,updated_at=? WHERE id=?")
