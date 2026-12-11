@@ -967,7 +967,7 @@ function radarView(box){
      }
      toast("ثبت مرحله اول و درخواست تدوین: "+fa(ok)+"، از قبل انتخاب‌شده: "+fa(existing)+"، ناموفق: "+fa(bad.length),bad.length>0);
      S.articleWorkflowFocus=true;openPage("articles","list");
-    })});items.appendChild(h("div",{class:"bar"},[selectVisible,batchButton]));
+    });items.appendChild(h("div",{class:"bar"},[selectVisible,batchButton]));
     if(!selected.length)items.appendChild(h("p",{class:"mut"},["در حال حاضر سوژه فعالی برای این دپارتمان ثبت نشده است."]));
     selected.forEach(function(x,i){items.appendChild(headline(x,i))});
     var uncategorized=recent.filter(function(x){return !deskFor(x)});if(uncategorized.length){var pending=h("details",{class:"card"},[h("summary",{},["سوژه‌های نیازمند تعیین دپارتمان ("+fa(Number(radarCounts.uncertain||0))+"؛ بارگذاری‌شده: "+fa(uncategorized.length)+")"])]);uncategorized.forEach(function(x,i){pending.appendChild(headline(x,i))});items.appendChild(pending)}
