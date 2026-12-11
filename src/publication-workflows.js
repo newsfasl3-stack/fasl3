@@ -272,7 +272,7 @@ export async function publicationWorkflowFetch(request,env){
    let steps=[];try{steps=JSON.parse(row.steps_json||"[]")}catch{}
    if(!Array.isArray(steps)||!steps.length)steps=["انتخاب سوژه","بررسی منابع مکمل","تدوین خبر","کنترل تصویر","راستی‌آزمایی ادعاها","بازبینی نهایی","انتشار"].map((label,i)=>({key:String(i+1),label,status:i===0?"completed":"pending"}));
    steps=steps.map(step=>({...step,status:step.status==="completed"?"completed":step.status==="in_progress"?"failed":"blocked"}));
-   await env.DB.prepare("UPDATE publication_workflows SET status='failed',current_step='مهلت اجرای خودکار پایان یافت؛ گردش برای بررسی متوقف شد',steps_json=?,updated_at=? WHERE id=? AND status='in_progress'").bind(JSON.stringify(steps),stamp(),row.id).run();
+   await env.DB.prepare("UPDATE publication_workflows SET status='failed',input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason','گردش بیش از ۲۰ دقیقه بدون به‌روزرسانی مانده است؛ برای جلوگیری از نمایش وضعیت فعالِ نادرست متوقف شد.','$.stop_code','STALE_TIMEOUT'),steps_json=?,updated_at=? WHERE id=? AND status='in_progress'").bind(JSON.stringify(steps),stamp(),row.id).run();
   }
   const mode=clean(url.searchParams.get("mode"),20),where=[],values=[];
   if(mode){where.push("mode=?");values.push(mode)}
@@ -281,13 +281,24 @@ export async function publicationWorkflowFetch(request,env){
   return json({workflows:rows.results||[]});
  }
  if(path==="/api/publication-workflows"&&method==="POST"){
-  const b=await request.json().catch(()=>({})),mode=clean(b.mode,20),channel=clean(b.channel,20);
+  const b=await request.json().catch(()=>({})),mode=clean(b.mode,20),channel=clean(b.channel,20),radarItemId=clean(b.radar_item_id,100);
   if(!["automatic","manual"].includes(mode)||!["site","telegram"].includes(channel))return json({error:"روش یا بستر گردش کار معتبر نیست."},400);
   const steps=mode==="automatic"?["انتخاب سوژه","بررسی منابع مکمل","تدوین خبر","کنترل تصویر","راستی‌آزمایی ادعاها","بازبینی نهایی","انتشار"]:["ثبت سوژه","تکمیل اطلاعات","بررسی منابع","راستی‌آزمایی","بررسی تصویر","تدوین و بازبینی","تأیید و انتشار"];
-  const id=uid(),stepRows=steps.map((label,index)=>({key:String(index+1),label,status:index===0?"in_progress":"pending"}));
-  await env.DB.prepare("INSERT INTO publication_workflows (id,mode,channel,status,current_step,progress,steps_json,actor_user_id,telegram_chat_id,input_json) VALUES (?,?,?,'in_progress',?,0,?,?,?,?)")
-   .bind(id,mode,channel,steps[0],JSON.stringify(stepRows),actor.id,clean(b.telegram_chat_id,80)||null,JSON.stringify(b.input||{})).run();
-  return json({ok:true,id,steps:stepRows,progress:0},201);
+  if(mode==="automatic"){
+   if(!radarItemId)return json({error:"برای گردش خودکار باید سوژه مشخصی انتخاب شود."},400);
+   const dailyLimit=Math.max(1,Math.min(50,Math.floor(Number(env.DRAFT_DAILY_LIMIT)||10)));
+   const dayStart=new Date().toISOString().slice(0,10)+"T00:00:00.000Z";
+   const usage=await env.DB.prepare("SELECT COUNT(*) n FROM audit_logs WHERE action='ai_draft_created' AND created_at>=?").bind(dayStart).first();
+   const used=Number(usage?.n||0);
+   if(used>=dailyLimit)return json({error:"سقف روزانه تولید خبر تکمیل شده است.",code:"DAILY_DRAFT_LIMIT_REACHED",daily_limit_reached:true,limit:dailyLimit,used},429);
+   const existing=await env.DB.prepare("SELECT id,status,current_step,progress,article_id FROM publication_workflows WHERE mode='automatic' AND radar_item_id=? ORDER BY created_at DESC LIMIT 1").bind(radarItemId).first();
+   if(existing)return json({ok:true,id:existing.id,existing:true,status:existing.status,current_step:existing.current_step,progress:Number(existing.progress||0),article_id:existing.article_id||null},200);
+  }
+  const id=uid(),activeIndex=mode==="automatic"?1:0,stepRows=steps.map((label,index)=>({key:String(index+1),label,status:index===0?"completed":index===activeIndex?"in_progress":"pending"}));
+  const progress=mode==="automatic"?14:0,currentStep=steps[activeIndex];
+  await env.DB.prepare("INSERT INTO publication_workflows (id,mode,channel,status,current_step,progress,steps_json,actor_user_id,telegram_chat_id,radar_item_id,input_json) VALUES (?,?,?,'in_progress',?,?,?,?,?,?,?,?)")
+   .bind(id,mode,channel,currentStep,progress,JSON.stringify(stepRows),actor.id,clean(b.telegram_chat_id,80)||null,radarItemId||null,JSON.stringify(b.input||{})).run();
+  return json({ok:true,id,steps:stepRows,progress,radar_item_id:radarItemId||null},201);
  }
  const deleteWorkflow=path.match(/^\/api\/publication-workflows\/([^/]+)$/);
  if(deleteWorkflow&&method==="DELETE"){
@@ -309,10 +320,10 @@ export async function publicationWorkflowFetch(request,env){
   const status=["in_progress","waiting_user","waiting_manager","completed","blocked","failed","cancelled"].includes(b.status)?b.status:"in_progress";
   if(status==="cancelled"&&old.status!=="in_progress")return json({error:"فقط گردش در حال اجرا قابل لغو است."},409);
   if(status==="cancelled"&&old.mode!=="automatic")return json({error:"لغو از این مسیر فقط برای گردش خودکار فعال است."},409);
-  const current=clean(b.current_step,120),steps=Array.isArray(b.steps)?b.steps.slice(0,12):null;
+  const current=clean(b.current_step,120),steps=Array.isArray(b.steps)?b.steps.slice(0,12):null,stopReason=clean(b.stop_reason,500),stopCode=clean(b.stop_code,80);
   if(steps&&steps.some(x=>!x||!["pending","in_progress","completed","waiting_user","waiting_manager","blocked","failed"].includes(x.status)))return json({error:"وضعیت مراحل معتبر نیست."},400);
-  await env.DB.prepare("UPDATE publication_workflows SET status=?,current_step=?,progress=?,steps_json=COALESCE(?,steps_json),article_id=COALESCE(?,article_id),radar_item_id=COALESCE(?,radar_item_id),story_idea_id=COALESCE(?,story_idea_id),updated_at=? WHERE id=?")
-   .bind(status,current||"در انتظار اقدام",progress,steps?JSON.stringify(steps):null,clean(b.article_id,100)||null,clean(b.radar_item_id,100)||null,clean(b.story_idea_id,100)||null,stamp(),id).run();
+  await env.DB.prepare("UPDATE publication_workflows SET status=?,current_step=?,progress=?,steps_json=COALESCE(?,steps_json),article_id=COALESCE(?,article_id),radar_item_id=COALESCE(?,radar_item_id),story_idea_id=COALESCE(?,story_idea_id),input_json=CASE WHEN ?<>'' THEN json_set(COALESCE(input_json,'{}'),'$.stop_reason',?,'$.stop_code',?) ELSE input_json END,updated_at=? WHERE id=?")
+   .bind(status,current||"در انتظار اقدام",progress,steps?JSON.stringify(steps):null,clean(b.article_id,100)||null,clean(b.radar_item_id,100)||null,clean(b.story_idea_id,100)||null,stopReason,stopReason,stopCode||"WORKFLOW_STOPPED",stamp(),id).run();
   return json({ok:true});
  }
  if(path==="/api/publication-workflows/smart/policies"&&method==="GET"){
