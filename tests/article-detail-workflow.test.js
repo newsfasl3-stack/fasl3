@@ -122,10 +122,10 @@ test("manual and bulk publish both use the same gate; Telegram failure cannot un
  assert.ok(index.includes("Published article Telegram delivery failed"));
 });
 test("only the article editor retains the individual publish action",()=>{
- const detail=panel.slice(panel.indexOf("function articleDetailView(box,id)"),panel.indexOf("function "));
  const editor=panel.slice(panel.indexOf("function articleEditorView(box,id)"),panel.indexOf("function articleBodyPlainText(value)"));
  assert.ok(editor.includes('["انتشار خبر"]'));
  assert.ok(editor.includes('result.status==="waiting_manager"'));
- assert.ok(!detail.includes('status:"published"'));
+ assert.ok(!panel.includes('change_note:"دستور انتشار از صفحه اختصاصی خبر"'));
+ assert.ok(!panel.includes('change_note:"تأیید نهایی و انتشار توسط سردبیر کل"'));
  assert.ok(!panel.includes("publishWorkflow(w,publish)"));
 });
