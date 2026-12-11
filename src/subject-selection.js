@@ -122,6 +122,7 @@ export async function startRadarSubjectSelection(env, options = {}) {
       const input = (() => { try { return JSON.parse(existingWorkflow.input_json || "{}"); } catch { return {}; } })();
       return {
         ok: true, created: false, alreadySelected: true,
+        shouldStartDraft: existingWorkflow.status === ARTICLE_WORKFLOW_STATUS.SELECTED,
         status: existingWorkflow.status || ARTICLE_WORKFLOW_STATUS.SELECTED,
         stage: Number(input.selection_stage || ARTICLE_WORKFLOW_STAGES.SELECT_SUBJECT),
         radarItemId, storyIdeaId: item.story_idea_id, workflowId: existingWorkflow.id,
@@ -212,6 +213,7 @@ export async function startRadarSubjectSelection(env, options = {}) {
   return {
     ok: true,
     created: workflowCreated,
+    shouldStartDraft: workflowCreated,
     alreadySelected: !workflowCreated,
     status: workflow.status || ARTICLE_WORKFLOW_STATUS.SELECTED,
     stage: Number(savedInput.selection_stage || ARTICLE_WORKFLOW_STAGES.SELECT_SUBJECT),
