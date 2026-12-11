@@ -457,12 +457,10 @@ function tgStartAutomaticDrafting(env,chatId,itemId,ctx){
    if(article){
     const queue=await env.DB.prepare("SELECT status,classification,reason FROM editorial_review_queue WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(article.id).first();
     const stage=queue?.status==="manager_review"?"در انتظار تصمیم مدیر یا سردبیر":article.status==="editing"?"آماده تأیید نهایی یا اصلاح توسط دبیر دپارتمان":"پیش‌نویس تنظیم شده و در انتظار تکمیل راستی‌آزمایی";
-    const wfStatus=queue?.status==="manager_review"?"waiting_manager":article.status==="editing"?"waiting_user":"in_progress";
-    const wfProgress=queue?.status==="manager_review"?70:article.status==="editing"?85:60;
-    const wfSteps=["انتخاب سوژه","بررسی منابع","راستی‌آزمایی","بررسی تصویر","تدوین خبر","بازبینی نهایی","انتشار"].map((label,index)=>({key:String(index+1),label,status:index<2||index===3||index===4?"completed":index===2?(article.status==="editing"?"completed":queue?.status==="manager_review"?"waiting_manager":"in_progress"):index===5&&article.status==="editing"?"waiting_user":"pending"}));
-    await env.DB.prepare("UPDATE publication_workflows SET status=?,current_step=?,progress=?,steps_json=?,article_id=?,updated_at=? WHERE radar_item_id=? AND mode='automatic' AND id=?")
-     .bind(wfStatus,wfStatus==="waiting_manager"?"در انتظار تأیید مدیر یا سردبیر":wfStatus==="waiting_user"?"بازبینی نهایی کاربر":"راستی‌آزمایی ادعاها",wfProgress,JSON.stringify(wfSteps),article.id,stamp(),itemId,workflow.id).run();
-    await tgSend(env,chatId,"خبر در قالب فصل سوم تنظیم شد.\n"+article.title+"\nوضعیت: "+stage+"\nبرای مشاهده پرونده، اصلاح یا تأیید نهایی و سپس دستور انتشار وارد پنل شوید:\nhttps://faslesevom.ir/panel/articles/"+encodeURIComponent(article.id));
+    // وضعیت گردش را فقط مسیر مشترک تدوین (drafts.js) تعیین می‌کند؛ این مسیر فقط پرونده را به گردش پیوند می‌دهد.
+    await env.DB.prepare("UPDATE publication_workflows SET article_id=COALESCE(article_id,?),updated_at=? WHERE radar_item_id=? AND mode='automatic' AND id=?")
+     .bind(article.id,stamp(),itemId,workflow.id).run();
+    await tgSend(env,chatId,"خبر در قالب فصل سوم تنظیم شد.\n"+article.title+"\nوضعیت: "+stage+"\nبرای مشاهده پرونده، اصلاح یا تأیید نهایی و سپس دستور انتشار وارد پنل شوید:\nhttps://faslesevom.ir/panel/articles/"+encodeURIComponent(article.id)+(article.status==="editing"&&queue?.status!=="manager_review"?"/edit":""));
    }else if(result?.enabled===false){
     await tgSend(env,chatId,"سوژه انتخاب شد، اما موتور تدوین خودکار در دسترس نیست؛ کلید هوش مصنوعی در تنظیمات Worker بررسی شود.");
    }else if(result?.daily_limit_reached){
