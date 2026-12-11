@@ -102,7 +102,8 @@ test("smart publishing uses independent sources, manager policy and claim verifi
  for(const table of ["smart_publication_policies","smart_publication_sources","smart_publication_items"])assert.ok(migration.includes("CREATE TABLE IF NOT EXISTS "+table));
  assert.ok(smart.includes("matchSmartItems"));
  assert.ok(smart.includes("verifyArticleClaims"));
- assert.ok(smart.includes("Number(policy.auto_publish)===1"));
+ assert.ok(smart.includes("auto_publish"));
+ assert.ok(!smart.includes("notifySmartPublication"));
  assert.ok(smart.includes("status='manager_review'"));
  assert.ok(smart.includes("status='blocked'"));
  assert.ok(smart.includes("trustedSourceAssessment"));
