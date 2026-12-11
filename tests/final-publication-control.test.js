@@ -35,7 +35,7 @@ test("blocked workflow and invalid image expose explicit blockers",()=>{
 });
 
 test("the server requires an explicit user publication request and calls the shared evaluator",()=>{
- assert.ok(index.includes('import { evaluateArticleWorkflowState } from "./workflow-core.js"'));
+ assert.ok(index.includes('import { evaluateArticleWorkflowState, evaluateAutomaticPublication } from "./workflow-core.js"'));
  assert.ok(index.includes('b.explicit_publish!==true'));
  assert.ok(index.includes("evaluateArticleWorkflowState({"));
  assert.ok(index.includes("savedWorkflowState=evaluateArticleWorkflowState({"));
