@@ -113,7 +113,7 @@ async function processSmartCandidate(env,policy,primary,related){
  if(!Number(lock.meta?.changes||0))return {processed:false};
  const workflowId=uid(),steps=["تطبیق منابع مستقل","دریافت متن منابع","تدوین خبر","راستی‌آزمایی ادعاها","کنترل حساسیت و سیاست","انتشار یا ارجاع مدیریتی"].map((label,i)=>({key:String(i+1),label,status:i===0?"in_progress":"pending"}));
  await env.DB.prepare("INSERT INTO publication_workflows (id,mode,channel,status,current_step,progress,steps_json,article_id,input_json) VALUES (?,'smart','system','in_progress',?,5,?,NULL,?)")
-  .bind(workflowId,steps[0].label,JSON.stringify(steps),JSON.stringify({policy_id:policy.id,smart_item_id:primary.id})).run();
+  .bind(workflowId,steps[0].label,JSON.stringify(steps),JSON.stringify({policy_id:policy.id,smart_item_id:primary.id,auto_publish:Number(policy.auto_publish)===1,publication_mode:"after_verification"})).run();
  try{
   const primarySource=await smartSourceRecord(env,primary);
   if(!primarySource)throw new Error("منبع اصلی خبر نشانی HTTPS معتبر ندارد.");
@@ -168,6 +168,7 @@ async function processSmartCandidate(env,policy,primary,related){
   const finished=steps.map((x,i)=>({...x,status:published?"completed":queueStatus==="blocked"&&i>=4?"blocked":i<4?"completed":queueStatus==="manager_review"&&i>=4&&i<=5?"waiting_manager":flowStatus==="in_progress"&&i===4?"in_progress":flowStatus==="waiting_user"&&i===5?"waiting_user":"pending"}));
   await env.DB.prepare("UPDATE publication_workflows SET status=?,current_step=?,progress=?,steps_json=?,article_id=?,updated_at=? WHERE id=?")
    .bind(flowStatus,published?"منتشرشده":queueStatus==="manager_review"?"در انتظار تأیید مدیر یا سردبیر":queueStatus==="blocked"?"مسدود بر اساس سیاست تحریریه":!verified.verified?"راستی‌آزمایی ادعاها":"بازبینی نهایی کاربر",published?100:queueStatus==="manager_review"?75:queueStatus==="blocked"?65:!verified.verified?60:85,JSON.stringify(finished),articleId,stamp(),workflowId).run();
+  if(published)await env.DB.prepare("UPDATE publication_workflows SET input_json=json_set(COALESCE(input_json,'{}'),'$.published_at',?) WHERE id=?").bind(stamp(),workflowId).run();
   return {processed:true,articleId,published,status:itemStatus};
  }catch(error){
   await env.DB.prepare("UPDATE smart_publication_items SET status='error',decision_reason=?,processed_at=? WHERE id=?").bind(clean(error.message,500),stamp(),primary.id).run();
@@ -209,6 +210,7 @@ async function verifySmartPendingItems(env){
    const steps=labels.map((label,index)=>({key:String(index+1),label,status:publish?"completed":index<5?"completed":index===5?"waiting_user":"pending"}));
    await env.DB.prepare("UPDATE publication_workflows SET status=?,current_step=?,progress=?,steps_json=?,updated_at=? WHERE article_id=? AND mode='smart'")
     .bind(publish?"completed":"waiting_user",publish?"منتشرشده":"بازبینی نهایی کاربر",publish?100:85,JSON.stringify(steps),stamp(),row.article_id).run();
+   if(publish)await env.DB.prepare("UPDATE publication_workflows SET input_json=json_set(COALESCE(input_json,'{}'),'$.published_at',?) WHERE article_id=? AND mode='smart'").bind(stamp(),row.article_id).run();
    if(publish)await notifySmartPublication(env,{id:row.article_id,desk_id:row.desk_id,title:row.title,slug:row.slug,lead:row.lead});
    verifiedCount++;
   }catch(error){errors++;console.error("Smart pending verification failed",row.article_id,clean(error.message,220))}
