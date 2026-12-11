@@ -78,3 +78,8 @@ test("opening an empty linked article editor starts drafting and waits for persi
  assert.ok(editor.includes("submit.disabled=false"));
  assert.ok(editor.includes("تولید متن در مهلت انتظار تکمیل نشد"));
 });
+
+test("empty article body never exposes the edit action in list or detail views",()=>{
+ assert.ok(panel.includes('if(canEdit&&String(a.body||"").trim()&&a.status!=="published"'));
+ assert.ok(panel.includes('if(mayEdit){if(String(a.body||"").trim())card.appendChild'));
+});
