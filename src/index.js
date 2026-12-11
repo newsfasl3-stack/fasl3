@@ -1045,7 +1045,7 @@ async function api(req, env) {
 export async function runScheduledArticlePublication(env) {
   if (!env.DB) return { checked: 0, published: 0, held: 0, errors: 0 };
   const due = await env.DB.prepare(
-    "SELECT w.id workflow_id,w.article_id,w.story_idea_id,w.input_json,a.id,a.title,a.slug,a.lead,a.body,a.status,a.desk_id,a.image_url,a.image_source_url,a.image_license,d.title desk_title " +
+    "SELECT w.id workflow_id,w.article_id,a.story_idea_id AS story_idea_id,w.input_json,a.id,a.title,a.slug,a.lead,a.body,a.status,a.desk_id,a.image_url,a.image_source_url,a.image_license,d.title desk_title " +
     "FROM publication_workflows w JOIN articles a ON a.id=w.article_id LEFT JOIN desks d ON d.id=a.desk_id " +
     "WHERE w.mode IN ('automatic','manual') AND w.status='waiting_user' AND a.published_at IS NULL " +
     "AND json_extract(w.input_json,'$.publish_mode') IN ('immediate','scheduled') " +
