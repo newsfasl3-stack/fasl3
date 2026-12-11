@@ -107,7 +107,7 @@ async function processSmartCandidate(env,policy,primary,related){
  if(!Number(lock.meta?.changes||0))return {processed:false};
  const workflowId=uid(),steps=["تطبیق منابع مستقل","دریافت متن منابع","تدوین خبر","راستی‌آزمایی ادعاها","کنترل حساسیت و سیاست","انتشار یا ارجاع مدیریتی"].map((label,i)=>({key:String(i+1),label,status:i===0?"in_progress":"pending"}));
  await env.DB.prepare("INSERT INTO publication_workflows (id,mode,channel,status,current_step,progress,steps_json,article_id,input_json) VALUES (?,'smart','system','in_progress',?,5,?,NULL,?)")
-  .bind(workflowId,steps[0].label,JSON.stringify(steps),JSON.stringify({policy_id:policy.id,smart_item_id:primary.id,auto_publish:Number(policy.auto_publish)===1,publication_mode:"after_verification"})).run();
+  .bind(workflowId,steps[0].label,JSON.stringify(steps),JSON.stringify({policy_id:policy.id,smart_item_id:primary.id,auto_publish:false,publication_mode:"after_verification"})).run();
  try{
   const primarySource=await smartSourceRecord(env,primary);
   if(!primarySource)throw new Error("منبع اصلی خبر نشانی HTTPS معتبر ندارد.");
