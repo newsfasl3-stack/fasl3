@@ -125,3 +125,31 @@ test("Telegram editorial queues expose direct links to the corresponding case fi
  assert.ok(flow.includes('https://faslesevom.ir/panel/articles/'));
  assert.ok(flow.includes('اقدام لازم: مدیر یا سردبیر باید پرونده را باز کند'));
 });
+
+test("automatic workflow checks the daily cap before creating a workflow and prevents duplicate subjects",()=>{
+ const create=smart.slice(smart.indexOf('if(path==="/api/publication-workflows"&&method==="POST")'),smart.indexOf('const deleteWorkflow='));
+ assert.ok(create.indexOf("DAILY_DRAFT_LIMIT_REACHED")<create.indexOf("INSERT INTO publication_workflows"),"daily cap must be checked before workflow insertion");
+ assert.ok(create.includes("WHERE (?='' OR NOT EXISTS (SELECT 1 FROM publication_workflows WHERE mode='automatic' AND radar_item_id=?))"),"workflow insertion must be idempotent per radar subject");
+ assert.ok(create.includes("existing:true"),"duplicate selections must reuse the existing workflow instead of creating another");
+ assert.ok(create.includes("radar_item_id"),"automatic workflow must be bound to its selected radar subject");
+});
+
+test("automatic workflow stage progress has one canonical seven-stage calculation and separate stop reason",()=>{
+ assert.ok(smart.includes("function automaticWorkflowState(activeIndex,status="));
+ assert.ok(smart.includes("Math.round((Math.max(0,Math.min(activeIndex,AUTOMATIC_WORKFLOW_STEPS.length))/AUTOMATIC_WORKFLOW_STEPS.length)*100)"));
+ assert.ok(drafts.includes("function automaticWorkflowProgress(activeIndex)"));
+ assert.ok(drafts.includes("'$.stop_reason'"));
+ assert.ok(drafts.includes("'$.stop_code','DAILY_DRAFT_LIMIT'"));
+ assert.ok(drafts.includes("current_step='بررسی منابع مکمل',progress=?"),"daily-limit status must retain the actual stage instead of replacing it with the reason");
+});
+
+test("automatic subject selection preflights the cap, then promotes and advances through canonical server state",()=>{
+ const view=panel.slice(panel.indexOf("function automaticWorkflowView(box)"),panel.indexOf("function workflowModeView"));
+ const start=view.slice(view.indexOf("function startWorkflow(item,button)"),view.indexOf("search.addEventListener"));
+ assert.ok(start.indexOf('"/api/publication-workflows","POST"')<start.indexOf('"/api/radar/items/"+encodeURIComponent(item.id)+"/promote"'));
+ assert.ok(start.indexOf('"/api/radar/items/"+encodeURIComponent(item.id)+"/promote"')<start.indexOf('"/api/publication-workflows/"+encodeURIComponent(workflowId),"PATCH"'));
+ assert.ok(start.includes("radar_item_id:item.id"));
+ assert.ok(start.includes('current_step:"بررسی منابع مکمل",progress:14'));
+ assert.ok(start.includes("workflowCreated=!w.existing"));
+ assert.ok(start.includes("stop_reason:"));
+});
