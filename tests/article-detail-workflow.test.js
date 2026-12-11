@@ -72,7 +72,7 @@ test("opening an empty linked article editor starts drafting and waits for persi
  assert.ok(editor.includes('if(!String(a.body||"").trim()&&a.story_idea_id'));
  assert.ok(editor.includes('api("/api/drafts/run","POST",{article_id:id})'));
  assert.ok(editor.includes('if(result.queued||Number(result.created||0)>0){pollDraft(0);return}'));
- assert.ok(editor.includes('if(String(a.body||"").trim())'));
+ assert.ok(editor.includes('if(String(a.body||"").trim()&&a.image_url&&a.image_source_url&&a.image_license)'));
  assert.ok(editor.includes('setTimeout(function(){pollDraft(attempt+1)},5000)'));
  assert.ok(editor.includes("submit.disabled=true"));
  assert.ok(editor.includes("submit.disabled=false"));
@@ -82,4 +82,26 @@ test("opening an empty linked article editor starts drafting and waits for persi
 test("empty article body never exposes the edit action in list or detail views",()=>{
  assert.ok(panel.includes('if(canEdit&&String(a.body||"").trim()&&a.status!=="published"'));
  assert.ok(panel.includes('if(mayEdit){if(String(a.body||"").trim())card.appendChild'));
+});
+
+
+test("editor has an explicit bottom publish action gated by persisted text, approved stage and licensed image",()=>{
+ const editor=panel.slice(panel.indexOf("function articleEditorView(box,id)"),panel.indexOf("function articleBodyPlainText(value)"));
+ assert.ok(editor.includes('["انتشار خبر"]'));
+ assert.ok(editor.includes('a.image_url&&a.image_source_url&&a.image_license'));
+ assert.ok(editor.includes('["editing","approved"].includes(a.status)'));
+ assert.ok(editor.includes('{status:"published",change_note:"دستور انتشار از انتهای صفحه ویرایش خبر"}'));
+});
+
+test("editor waits for the automatic image attachment before marking an automatic draft ready",()=>{
+ const editor=panel.slice(panel.indexOf("function articleEditorView(box,id)"),panel.indexOf("function articleBodyPlainText(value)"));
+ assert.ok(editor.includes('if(String(a.body||"").trim()&&a.image_url&&a.image_source_url&&a.image_license)'));
+ assert.ok(editor.includes('action:"attach_image"'));
+ assert.ok(editor.includes("startImageAttach(a)"));
+});
+
+test("automatic image retry is available without requiring a Gemini generation key",()=>{
+ const handler=drafts.slice(drafts.lastIndexOf("export async function draftsFetch"));
+ assert.ok(handler.indexOf('if(body.action==="attach_image"&&articleId)') < handler.indexOf('if (!env.GEMINI_API_KEY)'));
+ assert.ok(handler.includes("attachRelevantImage(env,article"));
 });
