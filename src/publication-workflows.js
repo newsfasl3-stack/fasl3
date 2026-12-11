@@ -102,11 +102,6 @@ async function smartSourceRecord(env,item){
  }
  return row?{source_id:row.id,title:clean(item.source_title,180)||"منبع خبری",url:row.url,host:parsed.hostname.toLowerCase(),source_type:row.source_type,summary:clean(item.summary,1800)}:null;
 }
-async function notifySmartPublication(env,article){
- const result=await sendPublishedArticleToTelegram(env,article);
- if(result.errors)console.error("Smart publication Telegram delivery failed",article.id,result.errors);
- return result;
-}
 async function processSmartCandidate(env,policy,primary,related){
  const lock=await env.DB.prepare("UPDATE smart_publication_items SET status='processing' WHERE id=? AND status='eligible'").bind(primary.id).run();
  if(!Number(lock.meta?.changes||0))return {processed:false};
