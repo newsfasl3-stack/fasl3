@@ -190,7 +190,7 @@ export function evaluateArticleWorkflowState(input = {}) {
   const image = imageState(article, workflow);
   const hasDraft = hasText(article.title) || hasText(article.lead) || hasText(article.body);
   const selected = Boolean(
-    article.story_idea_id || article.storyIdeaId ||
+    article.id || article.story_idea_id || article.storyIdeaId ||
     article.radar_item_id || article.radarItemId ||
     subject.id || ["promoted", "selected", "approved", "in_progress"].includes(subjectStatus) ||
     workflow.radar_item_id || workflow.radarItemId || workflow.story_idea_id || workflow.storyIdeaId
