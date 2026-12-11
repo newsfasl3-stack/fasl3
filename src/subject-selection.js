@@ -124,15 +124,18 @@ export async function startRadarSubjectSelection(env, options = {}) {
         "'$.selected_at',COALESCE(json_extract(input_json,'$.selected_at'),?), " +
         "'$.selected_by',COALESCE(json_extract(input_json,'$.selected_by'),?)) WHERE id=?"
       ).bind(item.story_idea_id, actor?.id || null, JSON.stringify(stepsForSelection()), selectedFrom, selectionTime, actor?.id || null, existingWorkflow.id).run();
-      const input = (() => { try { return JSON.parse(existingWorkflow.input_json || "{}"); } catch { return {}; } })();
+      const refreshed = await env.DB.prepare(
+        "SELECT id,status,input_json,created_at FROM publication_workflows WHERE id=?"
+      ).bind(existingWorkflow.id).first();
+      const input = (() => { try { return JSON.parse(refreshed?.input_json || "{}"); } catch { return {}; } })();
       return {
         ok: true, created: false, alreadySelected: true,
-        shouldStartDraft: existingWorkflow.status === ARTICLE_WORKFLOW_STATUS.SELECTED,
-        status: existingWorkflow.status || ARTICLE_WORKFLOW_STATUS.SELECTED,
+        shouldStartDraft: refreshed?.status === ARTICLE_WORKFLOW_STATUS.SELECTED,
+        status: refreshed?.status || ARTICLE_WORKFLOW_STATUS.SELECTED,
         stage: Number(input.selection_stage || ARTICLE_WORKFLOW_STAGES.SELECT_SUBJECT),
         radarItemId, storyIdeaId: item.story_idea_id, workflowId: existingWorkflow.id,
         deskId: desk.id, deskTitle: desk.title,
-        selectedAt: input.selected_at || existingWorkflow.created_at || selectionTime
+        selectedAt: input.selected_at || refreshed?.created_at || selectionTime
       };
     }
   }
@@ -163,9 +166,10 @@ export async function startRadarSubjectSelection(env, options = {}) {
     env.DB.prepare(
       "INSERT INTO story_ideas (id,title,summary,desk_id,priority,source_url,created_by,status) " +
       "SELECT ?,?,?,?,?,?,?, 'reviewing' WHERE EXISTS " +
-      "(SELECT 1 FROM radar_items WHERE id=? AND story_idea_id=?)"
+      "(SELECT 1 FROM radar_items WHERE id=? AND story_idea_id=?) " +
+      "AND NOT EXISTS (SELECT 1 FROM story_ideas WHERE id=?)"
     ).bind(storyIdeaId, item.title, item.summary || null, desk.id, 3, item.item_url || null,
-      actor?.id || null, radarItemId, storyIdeaId),
+      actor?.id || null, radarItemId, storyIdeaId, storyIdeaId),
     env.DB.prepare(
       "INSERT INTO publication_workflows " +
       "(id,mode,channel,status,current_step,progress,steps_json,actor_user_id,telegram_chat_id,radar_item_id,story_idea_id,input_json) " +
@@ -288,9 +292,10 @@ export async function beginRadarSubjectDrafting(env, options = {}) {
   }));
 
   const result = await env.DB.prepare(
-    "UPDATE publication_workflows SET status='in_progress',current_step='بررسی منابع مکمل',progress=10,steps_json=?,updated_at=? " +
+    "UPDATE publication_workflows SET status='in_progress',current_step='بررسی منابع مکمل',progress=10,steps_json=?, " +
+    "input_json=json_set(COALESCE(input_json,'{}'),'$.selection_status','drafting','$.drafting_started_at',?),updated_at=? " +
     "WHERE id=? AND radar_item_id=? AND mode='automatic' AND status='selected'"
-  ).bind(JSON.stringify(steps), stamp(), workflowId, radarItemId).run();
+  ).bind(JSON.stringify(steps), stamp(), stamp(), workflowId, radarItemId).run();
 
   const started = Number(result?.meta?.changes || 0) === 1;
   return {
