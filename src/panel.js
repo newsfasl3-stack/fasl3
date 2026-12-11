@@ -1305,7 +1305,7 @@ function publicationAutomationControls(){
   h("strong",{},["تنظیم انتشار خودکار"]),
   h("label",{class:"row"},[enabled,h("span",{},["پس از تکمیل تدوین، تصویر، منابع و راستی‌آزمایی، انتشار به‌صورت خودکار انجام شود"])]),
   field("زمان‌بندی",timing),dateField,
-  h("p",{class:"mut"},["در صورت خاموش بودن این گزینه، خبر برای ویرایش و انتشار دستی باقی می‌ماند. زمان‌بندی فقط پس از عبور از کنترل‌های انتشار اجرا می‌شود؛ خبر حساس تا تصمیم مدیر یا سردبیر منتشر نخواهد شد. زمان‌ها بر اساس ساعت تهران هستند."])
+  h("p",{class:"mut"},["در صورت خاموش بودن این گزینه، خبر برای ویرایش و انتشار دستی باقی می‌ماند. زمان‌بندی فقط پس از عبور از کنترل‌های انتشار اجرا می‌شود؛ صف هر ۱۵ دقیقه بررسی می‌شود و انتشار ممکن است تا ۱۵ دقیقه پس از زمان هدف انجام شود. خبر حساس تا تصمیم مدیر یا سردبیر منتشر نخواهد شد. زمان‌ها بر اساس ساعت تهران هستند."])
  ]);
  function payload(){
   if(!enabled.checked)return {};
@@ -1323,7 +1323,7 @@ function workflowPublicationNote(workflow){
  if(input.published_at)return h("p",{class:"mut"},["انتشار خودکار انجام شد: "+fdateTime(input.published_at)]);
  if(input.last_publish_error)return h("p",{class:"mut"},["انتشار خودکار متوقف شد: "+input.last_publish_error]);
  if(input.publish_mode==="immediate")return h("p",{class:"mut"},["انتشار خودکار: بلافاصله پس از تکمیل کنترل‌ها (بررسی زمان‌بندی هر ۱۵ دقیقه)"]);
- if(input.publish_mode==="scheduled"&&input.scheduled_publish_at)return h("p",{class:"mut"},["زمان برنامه‌ریزی‌شده انتشار: "+fdateTime(input.scheduled_publish_at)+" · ساعت تهران"]);
+ if(input.publish_mode==="scheduled"&&input.scheduled_publish_at)return h("p",{class:"mut"},["زمان هدف انتشار: "+fdateTime(input.scheduled_publish_at)+" · ساعت تهران؛ اجرای صف هر ۱۵ دقیقه است و ممکن است تا ۱۵ دقیقه پس از زمان هدف انجام شود"]);
  if(input.publication_mode==="after_verification"&&input.auto_publish)return h("p",{class:"mut"},["انتشار خودکار این سیاست: پس از تکمیل راستی‌آزمایی و کنترل‌ها؛ زمان واقعی انتشار پس از انجام در همین پرونده ثبت می‌شود."]);
  if(input.publication_mode==="after_verification"&&!input.auto_publish)return h("p",{class:"mut"},["پس از تکمیل راستی‌آزمایی، خبر برای بازبینی نهایی و دستور انتشار دستی ارائه می‌شود."]);
  return null;
