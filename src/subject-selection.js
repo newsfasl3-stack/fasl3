@@ -128,7 +128,7 @@ export async function startRadarSubjectSelection(env, options = {}) {
       const input = (() => { try { return JSON.parse(refreshed?.input_json || "{}"); } catch { return {}; } })();
       return {
         ok: true, created: false, alreadySelected: true,
-        shouldStartDraft: refreshed?.status === ARTICLE_WORKFLOW_STATUS.SELECTED,
+        shouldStartDraft: refreshed?.status === ARTICLE_WORKFLOW_STATUS.SELECTED && existingWorkflow.channel === channel,
         status: refreshed?.status || ARTICLE_WORKFLOW_STATUS.SELECTED,
         stage: Number(input.selection_stage || ARTICLE_WORKFLOW_STAGES.SELECT_SUBJECT),
         radarItemId, storyIdeaId: item.story_idea_id, workflowId: existingWorkflow.id,
@@ -192,7 +192,7 @@ export async function startRadarSubjectSelection(env, options = {}) {
   }
 
   const workflow = await env.DB.prepare(
-    "SELECT id,status,current_step,progress,article_id,story_idea_id,input_json,created_at FROM publication_workflows " +
+    "SELECT id,channel,status,current_step,progress,article_id,story_idea_id,input_json,created_at FROM publication_workflows " +
     "WHERE radar_item_id=? AND mode='automatic' ORDER BY created_at DESC LIMIT 1"
   ).bind(radarItemId).first();
 
@@ -247,7 +247,7 @@ export async function startRadarSubjectSelection(env, options = {}) {
   return {
     ok: true,
     created: workflowCreated,
-    shouldStartDraft: workflowCreated || (refreshedWorkflow.status === ARTICLE_WORKFLOW_STATUS.SELECTED),
+    shouldStartDraft: workflowCreated || (refreshedWorkflow.status === ARTICLE_WORKFLOW_STATUS.SELECTED && refreshedWorkflow.channel === channel),
     alreadySelected: !workflowCreated,
     status: refreshedWorkflow.status || ARTICLE_WORKFLOW_STATUS.SELECTED,
     stage: Number(savedInput.selection_stage || ARTICLE_WORKFLOW_STAGES.SELECT_SUBJECT),
