@@ -3,6 +3,9 @@ const stamp=()=>new Date().toISOString();
 const clean=(value,max=220)=>String(value||"").replace(/<[^>]*>/g," ").replace(/&nbsp;/gi," ").replace(/&amp;/gi,"&").replace(/&lt;/gi,"<").replace(/&gt;/gi,">").replace(/&quot;/gi,'"').replace(/&#39;/gi,"'").replace(/\s+/g," ").trim().slice(0,max);
 
 export async function sendPublishedArticleToTelegram(env,article){
+ if(!article?.id||!env.DB)return {enabled:false,sent:0,errors:0,reason:"پرونده معتبر برای ارسال تلگرامی در دسترس نیست."};
+ const publication=await env.DB.prepare("SELECT status,published_at FROM articles WHERE id=?").bind(article.id).first();
+ if(publication?.status!=="published"||!publication?.published_at)return {enabled:true,sent:0,errors:0,skipped:1,reason:"ارسال تلگرامی فقط برای خبری مجاز است که از مسیر نهایی کاربر منتشر شده باشد."};
  if(!env.TELEGRAM_BOT_TOKEN)return {enabled:false,sent:0,errors:0,reason:"توکن ربات تنظیم نشده است."};
  if(!article?.desk_id||!article?.slug)return {enabled:true,sent:0,errors:0,reason:"مطلب به دپارتمان یا نشانی معتبر متصل نیست."};
  if(!article.image_url||!article.desk_title){
