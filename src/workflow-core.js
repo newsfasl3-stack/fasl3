@@ -251,6 +251,18 @@ export function evaluateArticleWorkflowState(input = {}) {
     };
   }
 
+  if (articleStatus === "editing" && image.attached) {
+    return {
+      status: ARTICLE_WORKFLOW_STATUS.EDITING,
+      stage: ARTICLE_WORKFLOW_STAGES.EDIT_ARTICLE,
+      canPublish: false,
+      requiresManagerApproval: false,
+      blockers: readiness && !readinessOK
+        ? [blocker("PUBLICATION_PREFLIGHT_FAILED", readinessReason || "یک یا چند شرط انتشار هنوز احراز نشده است.")]
+        : []
+    };
+  }
+
   const workflowRunning = ["queued", "in_progress", "processing", "running", "drafting"].includes(workflowStatus);
   if (!hasDraft || workflowRunning) {
     if (!selected) {
