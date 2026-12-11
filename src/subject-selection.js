@@ -1,0 +1,215 @@
+/**
+ * شروع‌کننده واحد مرحله اول گردش خبر.
+ *
+ * ثبت سوژه، ایده تحریریه و گردش خودکار را به‌صورت idempotent انجام می‌دهد.
+ * این ماژول فقط از جداول و ستون‌های موجود استفاده می‌کند؛ هیچ migration،
+ * تولید متن، پیوست تصویر یا انتشار در این مرحله انجام نمی‌شود.
+ */
+import { ARTICLE_WORKFLOW_STATUS, ARTICLE_WORKFLOW_STAGES } from "./workflow-core.js";
+
+const uid = () => crypto.randomUUID();
+const stamp = () => new Date().toISOString();
+const clean = (value, limit = 300) =>
+  typeof value === "string" ? value.replace(/<[^>]*>/g, "").trim().slice(0, limit) : "";
+
+const DESK_CODES = Object.freeze({
+  citizenship: "rights",
+  society: "society",
+  education: "education-public",
+  business: "economy",
+  multimedia: "multimedia",
+  international: "world",
+  other: "other"
+});
+
+const INITIAL_STEPS = Object.freeze([
+  "انتخاب سوژه",
+  "بررسی منابع مکمل",
+  "تدوین خبر",
+  "کنترل تصویر",
+  "راستی‌آزمایی ادعاها",
+  "بازبینی نهایی",
+  "انتشار"
+]);
+
+function stepsForSelection() {
+  return INITIAL_STEPS.map((label, index) => ({
+    key: String(index + 1),
+    label,
+    status: index === 0 ? "completed" : "pending"
+  }));
+}
+
+function isManager(actor) {
+  return (actor?.roles || []).some((role) =>
+    ["admin", "media_manager", "chief_editor", "desk_editor"].includes(role)
+  );
+}
+
+/**
+ * @param {object} env Worker environment containing DB.
+ * @param {object} options
+ * @param {string} options.radarItemId Selected radar_items.id.
+ * @param {"panel"|"telegram"} options.selectedFrom Selection origin.
+ * @param {"site"|"telegram"} [options.channel] Workflow channel.
+ * @param {object|null} [options.actor] Authenticated panel actor; null for Telegram.
+ * @param {string|number} [options.telegramChatId]
+ * @param {object} [options.telegramUser]
+ * @returns {Promise<{ok:boolean,created:boolean,alreadySelected:boolean,stage:number,status:string,radarItemId:string,storyIdeaId:string,workflowId:string,deskId:string,deskTitle:string,selectedAt:string}>}
+ */
+export async function startRadarSubjectSelection(env, options = {}) {
+  if (!env?.DB) throw new Error("پایگاه داده در دسترس نیست.");
+
+  const radarItemId = clean(options.radarItemId, 100);
+  const selectedFrom = options.selectedFrom === "telegram" ? "telegram" : "panel";
+  const channel = options.channel === "telegram" ? "telegram" : "site";
+  if (!radarItemId) throw new Error("شناسه سوژه رادار معتبر نیست.");
+
+  const item = await env.DB.prepare(
+    "SELECT i.id,i.title,i.summary,i.item_url,i.status,i.story_idea_id,i.ai_desk_code,i.translated_at," +
+    "s.desk_id AS source_desk_id FROM radar_items i LEFT JOIN radar_sources s ON s.id=i.source_id WHERE i.id=?"
+  ).bind(radarItemId).first();
+
+  if (!item) throw new Error("سوژه موردنظر در رادار پیدا نشد.");
+  if (item.status === "dismissed") throw new Error("این سوژه قبلاً از رادار خارج شده است.");
+  if ((item.ai_desk_code === "international" || item.source_desk_id === "desk-world") && !item.translated_at) {
+    throw new Error("این سوژه بین‌المللی هنوز به فارسی ترجمه نشده است.");
+  }
+
+  const priorReview = await env.DB.prepare(
+    "SELECT classification,status FROM editorial_review_queue WHERE radar_item_id=? ORDER BY updated_at DESC LIMIT 1"
+  ).bind(radarItemId).first();
+  if (priorReview?.classification === "blocked" || priorReview?.status === "rejected") {
+    throw new Error("این سوژه قبلاً رد یا مسدود شده و امکان ورود آن به گردش خبر وجود ندارد.");
+  }
+
+  const deskCode = DESK_CODES[item.ai_desk_code] || null;
+  let desk;
+  if (deskCode) {
+    desk = await env.DB.prepare(
+      "SELECT d.id,d.title,d.code FROM desks d WHERE d.code=? AND d.is_active=1 LIMIT 1"
+    ).bind(deskCode).first();
+  } else if (item.source_desk_id) {
+    desk = await env.DB.prepare(
+      "SELECT id,title,code FROM desks WHERE id=? AND is_active=1 LIMIT 1"
+    ).bind(item.source_desk_id).first();
+  }
+  if (!desk) throw new Error("دپارتمان مقصد فعال برای این سوژه مشخص نیست.");
+
+  const actor = options.actor || null;
+  if (actor && !isManager(actor) &&
+      !(actor.departmentDeskIds || []).includes(desk.id) &&
+      !(actor.departmentDeskCodes || []).includes(desk.code)) {
+    throw new Error("این سوژه خارج از دپارتمان منصوب‌شده شماست.");
+  }
+
+  // انتخاب قبلی را بازمی‌گردانیم؛ وضعیت گردش فعال را هرگز به selected برنمی‌گردانیم.
+  if (item.story_idea_id) {
+    const existingWorkflow = await env.DB.prepare(
+      "SELECT id,mode,channel,status,input_json,created_at FROM publication_workflows " +
+      "WHERE radar_item_id=? AND mode='automatic' ORDER BY created_at DESC LIMIT 1"
+    ).bind(radarItemId).first();
+    if (existingWorkflow) {
+      const input = (() => { try { return JSON.parse(existingWorkflow.input_json || "{}"); } catch { return {}; } })();
+      return {
+        ok: true, created: false, alreadySelected: true,
+        status: existingWorkflow.status || ARTICLE_WORKFLOW_STATUS.SELECTED,
+        stage: Number(input.selection_stage || ARTICLE_WORKFLOW_STAGES.SELECT_SUBJECT),
+        radarItemId, storyIdeaId: item.story_idea_id, workflowId: existingWorkflow.id,
+        deskId: desk.id, deskTitle: desk.title,
+        selectedAt: input.selected_at || existingWorkflow.created_at || null
+      };
+    }
+  }
+
+  const storyIdeaId = item.story_idea_id || uid();
+  const workflowId = uid();
+  const selectedAt = stamp();
+  const telegramUser = options.telegramUser || {};
+  const input = {
+    selection_stage: ARTICLE_WORKFLOW_STAGES.SELECT_SUBJECT,
+    selection_status: ARTICLE_WORKFLOW_STATUS.SELECTED,
+    selected_at: selectedAt,
+    selected_from: selectedFrom,
+    selected_by: actor?.id || null,
+    telegram_user_id: selectedFrom === "telegram" ? String(telegramUser.id || "") : null,
+    telegram_username: selectedFrom === "telegram" ? clean(telegramUser.username, 80) || null : null
+  };
+  const steps = JSON.stringify(stepsForSelection());
+
+  // UPDATE شرطی، مالکیت انتخاب را در برابر کلیک هم‌زمان مشخص می‌کند.
+  // هر INSERT فقط وقتی اجرا می‌شود که همان شناسه سوژه به ایده متصل شده باشد.
+  const results = await env.DB.batch([
+    env.DB.prepare(
+      "UPDATE radar_items SET status='promoted',story_idea_id=? WHERE id=? " +
+      "AND story_idea_id IS NULL AND status IN ('new','reviewing')"
+    ).bind(storyIdeaId, radarItemId),
+    env.DB.prepare(
+      "INSERT INTO story_ideas (id,title,summary,desk_id,priority,source_url,created_by,status) " +
+      "SELECT ?,?,?,?,?,?,?, 'reviewing' WHERE EXISTS " +
+      "(SELECT 1 FROM radar_items WHERE id=? AND story_idea_id=?)"
+    ).bind(storyIdeaId, item.title, item.summary || null, desk.id, 3, item.item_url || null,
+      actor?.id || null, radarItemId, storyIdeaId),
+    env.DB.prepare(
+      "INSERT INTO publication_workflows " +
+      "(id,mode,channel,status,current_step,progress,steps_json,telegram_chat_id,radar_item_id,story_idea_id,input_json) " +
+      "SELECT ?,'automatic',?,'selected','انتخاب سوژه',0,?,?,?,?,? " +
+      "WHERE EXISTS (SELECT 1 FROM story_ideas WHERE id=?) " +
+      "AND NOT EXISTS (SELECT 1 FROM publication_workflows WHERE radar_item_id=? AND mode='automatic')"
+    ).bind(workflowId, channel, steps, selectedFrom === "telegram" ? String(options.telegramChatId || "") : null,
+      radarItemId, storyIdeaId, JSON.stringify(input), storyIdeaId, radarItemId)
+  ]);
+
+  const storyCreated = Number(results?.[1]?.meta?.changes || 0) > 0;
+  const workflowCreated = Number(results?.[2]?.meta?.changes || 0) > 0;
+
+  const current = await env.DB.prepare(
+    "SELECT i.status,i.story_idea_id,si.desk_id FROM radar_items i " +
+    "LEFT JOIN story_ideas si ON si.id=i.story_idea_id WHERE i.id=?"
+  ).bind(radarItemId).first();
+
+  if (!current?.story_idea_id) {
+    throw new Error("ثبت انتخاب سوژه کامل نشد؛ وضعیت سوژه تغییر کرده است. فهرست را دوباره بارگذاری کنید.");
+  }
+
+  const workflow = await env.DB.prepare(
+    "SELECT id,status,input_json,created_at FROM publication_workflows " +
+    "WHERE radar_item_id=? AND mode='automatic' ORDER BY created_at DESC LIMIT 1"
+  ).bind(radarItemId).first();
+
+  if (!workflow) throw new Error("سوژه ثبت شد، اما گردش خودکار آن ایجاد نشد؛ مورد برای بررسی حفظ شده است.");
+
+  if (storyCreated || workflowCreated) {
+    await env.DB.prepare(
+      "INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) " +
+      "VALUES (?,?, 'workflow_subject_selected','radar_item',?,?)"
+    ).bind(
+      uid(), actor?.id || null, radarItemId,
+      JSON.stringify({
+        story_idea_id: current.story_idea_id,
+        workflow_id: workflow.id,
+        desk_id: desk.id,
+        selected_from: selectedFrom,
+        selected_at: selectedAt,
+        stage: ARTICLE_WORKFLOW_STAGES.SELECT_SUBJECT,
+        telegram_chat_id: selectedFrom === "telegram" ? String(options.telegramChatId || "") : null,
+        telegram_user_id: selectedFrom === "telegram" ? String(telegramUser.id || "") : null
+      })
+    ).run();
+  }
+
+  const savedInput = (() => { try { return JSON.parse(workflow.input_json || "{}"); } catch { return {}; } })();
+  return {
+    ok: true,
+    created: workflowCreated,
+    alreadySelected: !workflowCreated,
+    status: workflow.status || ARTICLE_WORKFLOW_STATUS.SELECTED,
+    stage: Number(savedInput.selection_stage || ARTICLE_WORKFLOW_STAGES.SELECT_SUBJECT),
+    radarItemId,
+    storyIdeaId: current.story_idea_id,
+    workflowId: workflow.id,
+    deskId: desk.id,
+    deskTitle: desk.title,
+    selectedAt: savedInput.selected_at || selectedAt
+  };
+}
