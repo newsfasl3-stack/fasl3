@@ -918,9 +918,9 @@ function radarView(box){
       .then(function(){return api("/api/publication-workflows/"+encodeURIComponent(workflowId),"PATCH",{status:"in_progress",current_step:"بررسی منابع و آماده‌سازی تدوین",progress:20,radar_item_id:item.id,steps:workflowSteps})})
       .then(function(){return api("/api/drafts/run","POST",{radar_item_id:item.id,workflow_id:workflowId})})
       .then(function(result){
-       var made=Number(result.created||0);
-       if(made){workflowSteps=workflowSteps.map(function(x,i){return {key:x.key,label:x.label,status:i===2?"in_progress":i===0||i===1||i===3||i===4?"completed":"pending"}});return api("/api/radar/items?limit=100").then(function(d){var row=(d.items||[]).find(function(x){return x.id===item.id});return api("/api/publication-workflows/"+encodeURIComponent(workflowId),"PATCH",{status:"in_progress",current_step:"راستی‌آزمایی ادعاها",progress:60,article_id:row&&row.article_id||null,steps:workflowSteps})}).then(function(){toast("پیش‌نویس ساخته شد؛ راستی‌آزمایی ادعاها در صف پردازش است و پس از تکمیل، برای بازبینی نهایی شما نمایش داده می‌شود.")})}
-       return api("/api/publication-workflows/"+encodeURIComponent(workflowId),"PATCH",{status:"in_progress",current_step:"در انتظار تکمیل تدوین",progress:25,steps:workflowSteps}).then(function(){toast("سوژه تأیید شد؛ تدوین در صف پردازش قرار گرفت.")});
+       if(result.queued){toast("سوژه انتخاب شد؛ تدوین، کنترل تصویر و راستی‌آزمایی در پس‌زمینه ادامه دارد. وضعیت پرونده به‌صورت خودکار به‌روزرسانی می‌شود.");return}
+       if(Number(result.created||0)>0){toast("پیش‌نویس ساخته شد؛ بررسی ادعاها ادامه دارد.");return}
+       throw new Error(result.daily_limit_reached?"سقف روزانه تولید خبر تکمیل شده است.":result.error||result.message||"تدوین برای این سوژه انجام نشد.");
       }).then(function(){approve.textContent="سوژه تأیید شد";load()}).catch(function(e){fail(e);approve.disabled=false;approve.textContent="تأیید سوژه و تدوین خبر در قالب فصل سوم"});
     });
     detail.appendChild(approve);
