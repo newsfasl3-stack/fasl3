@@ -1,5 +1,6 @@
 import { classifyEditorialRisk, countEditorialWords, trustedSourceAssessment } from "./editorial-policy.js";
 import { attachRelevantImage } from "./images.js";
+import { beginRadarSubjectDrafting } from "./subject-selection.js";
 // چرخه خودکار: کشف منبع مکمل، تطبیق ادعا با متن کامل و ثبت شواهد؛ انتشار نهایی فقط با دستور انسانی.
 // موتور پیش‌نویس هوشمند فصل سوم
 // فقط برای سوژه‌هایی اجرا می‌شود که دبیر آن‌ها را به سوژه تحریریه تبدیل کرده است (radar_items.status = 'promoted').
@@ -705,7 +706,16 @@ export async function draftsFetch(request, env, ctx) {
   }
   try {
     const workflowId=line(body.workflow_id,100)||null;
-    if(workflowId){const w=await env.DB.prepare("SELECT id,actor_user_id,mode,status,radar_item_id FROM publication_workflows WHERE id=?").bind(workflowId).first();if(!w||w.mode!=="automatic"||w.status!=="in_progress"||w.radar_item_id!==radarItemId||(w.actor_user_id!==actor.id&&!manager))return json({error:"گردش تازه معتبر یا فعال نیست."},409);}
+    if(workflowId){
+      const w=await env.DB.prepare("SELECT id,actor_user_id,mode,status,radar_item_id FROM publication_workflows WHERE id=?").bind(workflowId).first();
+      if(!w||w.mode!=="automatic"||!["selected","in_progress"].includes(w.status)||w.radar_item_id!==radarItemId||(w.actor_user_id!==actor.id&&!manager))return json({error:"گردش انتخاب سوژه معتبر یا متعلق به شما نیست."},409);
+      if(w.status==="selected"){
+        const handoff=await beginRadarSubjectDrafting(env,{workflowId,radarItemId});
+        if(!handoff.started)return json({error:handoff.reason||"این گردش قبلاً آغاز شده یا توسط درخواست دیگری دریافت شده است.",status:handoff.status},409);
+      }else{
+        return json({error:"این گردش قبلاً وارد مرحله تدوین شده است؛ درخواست تکراری پذیرفته نشد.",status:w.status},409);
+      }
+    }
     const options = { radarItemId, targetArticleId, workflowId, suppressTelegramNotificationForRadarItemId:body.retry_of?radarItemId:null };
     if (ctx && typeof ctx.waitUntil === "function") {
       // تولید، راستی‌آزمایی و تکمیل گردش کار در پس‌زمینه ادامه پیدا می‌کند؛

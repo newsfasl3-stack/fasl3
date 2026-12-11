@@ -59,11 +59,14 @@ test("automatic publishing workspace exposes only subject selection, article edi
 });
 
 
-test("legacy subject-selection path creates a workflow linked to its radar item and passes its id to drafting",()=>{
+test("radarView records selection through the shared starter and passes its workflow id to drafting",()=>{
  const legacy=panel.slice(panel.indexOf("function radarView(box)"),panel.indexOf("function automaticWorkflowView(box)"));
- assert.ok(legacy.includes('mode:"automatic",channel:mem("workflowChannel")||"site",radar_item_id:item.id'));
- assert.ok(legacy.includes('api("/api/drafts/run","POST",{radar_item_id:item.id,workflow_id:workflowId})'));
- assert.ok(legacy.includes("if(w.existing)throw new Error"));
+ assert.ok(legacy.includes('"/select","POST"'));
+ assert.ok(legacy.includes("workflow_id:selection.workflowId"));
+ assert.ok(!legacy.includes('"/api/publication-workflows","POST"'));
+ assert.ok(!legacy.includes('"/promote"'));
+ assert.ok(legacy.includes('api("/api/drafts/run","POST",{radar_item_id:item.id,workflow_id:selection.workflowId})'));
+ assert.ok(legacy.includes("selection.shouldStartDraft"));
 });
 
 

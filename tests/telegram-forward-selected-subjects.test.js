@@ -1,61 +1,84 @@
-import test from "node:test";
+// Covers the shared stage-one starter and its atomic handoff to the existing draft runner.
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const radar = readFileSync(new URL("../src/radar.js", import.meta.url), "utf8");
+const panel = readFileSync(new URL("../src/panel.js", import.meta.url), "utf8");
 const worker = readFileSync(new URL("../src/worker.js", import.meta.url), "utf8");
 const drafts = readFileSync(new URL("../src/drafts.js", import.meta.url), "utf8");
+const selection = readFileSync(new URL("../src/subject-selection.js", import.meta.url), "utf8");
 const otherDeskMigration = readFileSync(new URL("../migrations/0050_other_editorial_desk.sql", import.meta.url), "utf8");
 
-test("selecting a Telegram radar subject starts the automatic drafting pipeline", () => {
-  assert.match(radar, /if\(p\[0\]==="take"\)/);
+test("panel and Telegram use the same subject-selection entry point", () => {
+  assert.match(panel, /function radarView\(/);
+  assert.match(panel, /function automaticWorkflowView\(/);
+  assert.equal((panel.match(/\/api\/radar\/items\//g) || []).length > 0, true);
+  assert.match(panel, /\/select",\"POST\"/);
+  assert.match(radar, /import \{ startRadarSubjectSelection, beginRadarSubjectDrafting \} from "\.\/subject-selection\.js"/);
+  assert.match(radar, /startRadarSubjectSelection\(env,\{/);
+  assert.match(radar, /selectedFrom:"panel"/);
+  assert.match(radar, /selectedFrom:"telegram"/);
   assert.match(radar, /tgStartAutomaticDrafting\(env,cid,p\[1\],ctx\)/);
-  assert.match(radar, /function tgStartAutomaticDrafting\(/);
-  assert.match(radar, /runDrafts\(env,\{radarItemId:itemId,suppressTelegramNotificationForRadarItemId:itemId\}\)/);
-  assert.match(drafts, /row\.item_id !== suppressNotificationRadarItemId/);
-  assert.match(drafts, /notifyTelegramDraftReady/);
-  assert.match(drafts, /row\.item_id !== suppressNotificationRadarItemId/);
   assert.match(worker, /telegramWebhook\(request, env, ctx\)/);
 });
 
-test("automatic selection promotes the subject to its AI-assigned active editorial desk", () => {
-  assert.match(radar, /const deskCodes=\{citizenship:"rights",society:"society",education:"education-public",business:"economy",multimedia:"multimedia",international:"world",other:"other"\}/);
-  const telegramForwardStart = radar.indexOf("async function tgForwardSelectedItem");
-  const telegramForwardEnd = radar.indexOf("function tgStartAutomaticDrafting", telegramForwardStart);
-  assert.doesNotMatch(radar.slice(telegramForwardStart, telegramForwardEnd), /ai_desk_code==="other".*قابل ارجاع نیست/);
-  assert.match(radar, /const otherDesk=item\.ai_desk_code==="other"\?await env\.DB\.prepare\("SELECT id FROM desks WHERE code='other' AND is_active=1 LIMIT 1"\)\.first\(\):null/);
-  assert.match(radar, /targetDeskId=otherDesk\?\.id\|\|item\.desk_id/);
+test("shared starter records stage one, origin, timestamp, and active editorial desk", () => {
+  assert.match(selection, /export async function startRadarSubjectSelection/);
+  assert.match(selection, /selection_stage:\s*ARTICLE_WORKFLOW_STAGES\.SELECT_SUBJECT/);
+  assert.match(selection, /selection_status:\s*ARTICLE_WORKFLOW_STATUS\.SELECTED/);
+  assert.match(selection, /selected_from:\s*selectedFrom/);
+  assert.match(selection, /selected_at:\s*selectedAt/);
+  assert.match(selection, /'selected','انتخاب سوژه'/);
+  assert.match(selection, /const DESK_CODES = Object\.freeze/);
+  assert.match(selection, /other:\s*"other"/);
+  assert.match(radar, /group_purpose='editorial' AND is_active=1/);
+  assert.match(selection, /priorReview\?\.classification === "blocked" \|\| priorReview\?\.status === "rejected"/);
+  assert.match(selection, /item\.ai_desk_code === "international"/);
   assert.match(otherDeskMigration, /desk-other.*other.*سایر/);
   assert.match(otherDeskMigration, /org-dept-other.*department-other.*دپارتمان سایر/);
-  assert.match(radar, /o\.unit_type='editorial' AND o\.is_active=1/);
-  assert.match(radar, /group_purpose='editorial' AND is_active=1/);
-  assert.match(radar, /priorReview\?\.classification==="blocked"\|\|priorReview\?\.status==="rejected"/);
-  assert.match(radar, /item\.ai_desk_code==="international"/);
   assert.match(drafts, /item\.review_status === "manager_review" \|\| item\.review_classification === "manager_review"/);
-  assert.match(drafts, /q\.status<>'rejected' AND q\.classification<>'blocked'/);
-  assert.match(radar, /UPDATE radar_items SET status='promoted',story_idea_id=\?/);
-  assert.match(radar, /INSERT INTO story_ideas[\s\S]*WHERE EXISTS \(SELECT 1 FROM radar_items WHERE id=\? AND story_idea_id=\?\)/);
 });
 
-test("selection is idempotent and duplicate callbacks resume drafting without duplicate articles", () => {
-  assert.match(radar, /status==="promoted"&&item\.story_idea_id/);
-  assert.match(radar, /result=await runDrafts\(env,\{radarItemId:itemId,suppressTelegramNotificationForRadarItemId:itemId\}\)/);
+test("selection and stage handoff are idempotent under repeated callbacks", () => {
+  assert.match(selection, /AND NOT EXISTS \(SELECT 1 FROM story_ideas WHERE id=\?\)/);
+  assert.match(selection, /AND NOT EXISTS \(SELECT 1 FROM publication_workflows WHERE radar_item_id=\? AND mode='automatic'\)/);
+  assert.match(selection, /export async function beginRadarSubjectDrafting/);
+  assert.match(selection, /AND status='selected'/);
+  assert.match(selection, /selection_status','drafting'/);
+  assert.match(selection, /existingWorkflow\.channel === channel/);
+  assert.match(selection, /refreshedWorkflow\.channel === channel/);
+  assert.match(radar, /beginRadarSubjectDrafting\(env,\{workflowId:workflow\.id,radarItemId:itemId\}\)/);
+  assert.match(radar, /runDrafts\(env,\{radarItemId:itemId,workflowId:workflow\.id,suppressTelegramNotificationForRadarItemId:itemId\}\)/);
+  assert.match(drafts, /beginRadarSubjectDrafting\(env,\{workflowId,radarItemId\}\)/);
   assert.match(drafts, /NOT EXISTS \(SELECT 1 FROM articles a WHERE a\.story_idea_id=i\.story_idea_id\)/);
 });
 
-test("Telegram no longer requires a separate manual forward button after selecting a subject", () => {
-  const start = radar.indexOf("async function tgShowFlow");
-  const end = radar.indexOf("export async function setupTelegramBot", start);
-  const flow = radar.slice(start, end);
-  assert.doesNotMatch(flow, /callback_data:"forward:"\+item\.id/);
-  assert.match(flow, /در صف تدوین خودکار/);
+test("Telegram starts drafting only after the shared selection has succeeded", () => {
+  const start = radar.indexOf("async function tgForwardSelectedItem");
+  const end = radar.indexOf("function tgStartAutomaticDrafting", start);
+  const forward = radar.slice(start, end);
+  assert.match(forward, /startRadarSubjectSelection\(env,/);
+  assert.match(forward, /shouldStartDraft:result\.shouldStartDraft === true \|\| result\.created === true/);
+  assert.match(radar, /if\(selection\?\.shouldStartDraft\)tgStartAutomaticDrafting/);
+  const takeStart = radar.indexOf('if(p[0]==="take")');
+  const takeEnd = radar.indexOf('}else await tgSend', takeStart);
+  assert.ok(takeStart >= 0 && takeEnd > takeStart);
+  assert.doesNotMatch(radar.slice(takeStart, takeEnd), /UPDATE radar_items SET status='reviewing'/);
+  assert.doesNotMatch(radar.slice(radar.indexOf("async function tgShowFlow"), radar.indexOf("export async function setupTelegramBot")), /callback_data:"forward:"\+item\.id/);
 });
 
-test("automatic drafting prepares the article but never publishes it", () => {
+test("automatic drafting remains a draft-only operation", () => {
   assert.match(drafts, /انتشار نهایی همیشه اقدام انسانی است/);
   assert.match(drafts, /published: 0/);
   assert.match(radar, /تأیید نهایی یا اصلاح توسط دبیر دپارتمان/);
   assert.match(radar, /panel\/articles\//);
-  assert.match(radar, /Telegram manager decision notification failed/);
 });
 
+test("the shared starter uses the four editorial stages and advances only once to stage two", () => {
+  assert.match(selection, /const INITIAL_STEPS = Object\.freeze\(\[\s*"انتخاب سوژه",\s*"تولید متن و پیوست تصویر",\s*"ویرایش خبر",\s*"انتشار"/);
+  assert.match(selection, /'selected','انتخاب سوژه',25/);
+  assert.match(selection, /current_step='تولید متن و پیوست تصویر',progress=50/);
+  assert.match(selection, /WHERE id=\? AND radar_item_id=\? AND mode='automatic' AND status='selected'/);
+  assert.doesNotMatch(selection, /"desk_editor"/);
+});
