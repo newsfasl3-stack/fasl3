@@ -166,27 +166,63 @@ export async function downloadImageFile(url) {
   return { mime, bytes };
 }
 
-export async function attachRelevantImage(env, article, queries, alt) {
+export async function attachRelevantImageWithResult(env, article, queries, alt) {
   const candidates = (Array.isArray(queries) ? queries : [queries]).map((q) => strip(q).slice(0, 120)).filter(Boolean).slice(0, 3);
-  if (!candidates.length) return null;
-  const usedRows = await env.DB.prepare("SELECT image_source_url FROM articles WHERE image_source_url IS NOT NULL").all();
-  const used = new Set((usedRows.results || []).map((r) => r.image_source_url));
+  if (!candidates.length) return { ok: false, code: "IMAGE_QUERY_MISSING", reason: "برای خبر عبارت جست‌وجوی تصویر تولید نشده است؛ بدون عبارت معتبر تصویر جایگزین انتخاب نشد." };
+  let used;
+  try {
+    const usedRows = await env.DB.prepare("SELECT image_source_url FROM articles WHERE image_source_url IS NOT NULL").all();
+    used = new Set((usedRows.results || []).map((r) => r.image_source_url));
+  } catch {
+    return { ok: false, code: "IMAGE_LOOKUP_FAILED", reason: "فهرست تصاویر استفاده‌شده قابل بررسی نبود؛ برای جلوگیری از پیوست نامطمئن، تصویر ذخیره نشد." };
+  }
+  const rejected = {};
+  let foundPages = 0, eligibleFiles = 0, searchError = "", lastFileError = "";
   for (const query of candidates) {
     const terms = query.split(/\s+/).filter((x) => x.length > 2).slice(0, 8);
     if (!terms.length) continue;
     const re = termsRe(terms);
-    const pages = await searchCommons(query);
+    let pages;
+    try { pages = await searchCommons(query); }
+    catch (error) { searchError = String(error && error.message || error).slice(0, 180); continue; }
+    foundPages += pages.length;
     for (const page of pages) {
-      if (evaluate(page, re, used)) continue;
+      const reason = evaluate(page, re, used);
+      if (reason) { rejected[reason] = (rejected[reason] || 0) + 1; continue; }
+      eligibleFiles++;
       try {
         const file = await downloadImageFile(page.imageinfo[0].thumburl);
-        return await attach(env, article, page, file, strip(alt).slice(0, 240) || ("تصویر آرشیوی مرتبط با " + article.title).slice(0, 240));
+        const image = await attach(env, article, page, file,
+          strip(alt).slice(0, 240) || ("تصویر آرشیوی مرتبط با " + article.title).slice(0, 240));
+        return { ok: true, image };
       } catch (error) {
-        console.error("دریافت تصویر مرتبط ناموفق:", article.id, String(error && error.message).slice(0, 160));
+        lastFileError = String(error && error.message || error).slice(0, 180);
+        rejected.download_or_save_failed = (rejected.download_or_save_failed || 0) + 1;
+        console.error("دریافت یا ذخیره تصویر مرتبط ناموفق:", article.id, lastFileError);
       }
     }
   }
-  return null;
+  if (!foundPages && searchError) return { ok: false, code: "IMAGE_SEARCH_FAILED", reason: "جست‌وجوی تصویر در Wikimedia Commons با خطا روبه‌رو شد: " + searchError };
+  if (!foundPages) return { ok: false, code: "IMAGE_NOT_FOUND", reason: "برای عبارت‌های جست‌وجوی این خبر تصویری در Wikimedia Commons پیدا نشد؛ تصویر عمومی یا نامرتبط جایگزین نشد." };
+  if (eligibleFiles && lastFileError) return { ok: false, code: "IMAGE_DOWNLOAD_OR_SAVE_FAILED", reason: "تصویر مرتبط با مجوز قابل قبول پیدا شد، اما دریافت یا ذخیره آن ناموفق بود: " + lastFileError };
+  const reasons = [];
+  if (rejected.license) reasons.push("مجوز آزاد قابل قبول احراز نشد");
+  if (rejected.restrictions) reasons.push("محدودیت استفاده ثبت شده بود");
+  if (rejected.no_artist) reasons.push("اطلاعات پدیدآورنده برای انتساب مجوز کافی نبود");
+  if (rejected.irrelevant) reasons.push("تطبیق موضوعی کافی نبود");
+  if (rejected.small || rejected.ratio || rejected.mime || rejected.no_info || rejected.no_thumb) reasons.push("مشخصات فنی تصویر با معیارهای آرشیو سازگار نبود");
+  if (rejected.sensitive || rejected.title) reasons.push("محتوا یا عنوان فایل برای استفاده خبری مناسب نبود");
+  if (rejected.used) reasons.push("تصویر قبلاً در پرونده دیگری استفاده شده بود");
+  return {
+    ok: false,
+    code: rejected.license || rejected.restrictions ? "IMAGE_LICENSE_NOT_VALID" : rejected.irrelevant ? "IMAGE_NOT_RELEVANT" : "IMAGE_CANDIDATES_REJECTED",
+    reason: "تصاویر یافت‌شده پس از کنترل رد شدند: " + (reasons.join("؛ ") || "هیچ نامزد واجد شرایطی باقی نماند") + "؛ تصویر پیوست نشد."
+  };
+}
+
+export async function attachRelevantImage(env, article, queries, alt) {
+  const result = await attachRelevantImageWithResult(env, article, queries, alt);
+  return result.ok ? result.image : null;
 }
 
 export async function attach(env, article, candidate, file, alt) {
