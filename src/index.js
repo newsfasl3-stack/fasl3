@@ -767,14 +767,17 @@ async function api(req, env) {
     const globalReader=hasRole(actor,["admin","media_manager","chief_editor","desk_editor","seo_editor","fact_checker"]);
     if(!globalReader&&!(actor.departmentDeskIds||[]).includes(article.desk_id)&&article.author_id!==actor.id)return json({error:"اجازه بررسی این مطلب را ندارید."},403);
     const risk=classifyEditorialRisk({title:article.title,lead:article.lead,body:article.body,deskTitle:article.desk_title||""});
-    let reason=null;
-    if(risk.classification==="blocked")reason=risk.reason||"این محتوا با سیاست تحریریه سازگار نیست و نباید منتشر شود.";
-    else if(risk.classification==="manager_review"&&!article.manager_approved_by)reason="این خبر حساس است و پیش از ادامه، تصمیم مدیر یا سردبیر لازم دارد.";
-    else if(article.status!=="approved")reason=article.status==="fact_check"?"خبر در مرحله راستی‌آزمایی است؛ ادعاها و مستندات باید بررسی شوند.":article.status==="editing"?"راستی‌آزمایی انجام شده یا در جریان است؛ بازبینی نهایی دبیر دپارتمان لازم است.":article.status==="seo_review"?"کنترل سئو هنوز تکمیل نشده است.":article.status==="draft"?"پیش‌نویس باید تکمیل و وارد گردش راستی‌آزمایی شود.":"خبر هنوز به مرحله آماده انتشار نرسیده است.";
-    else if(!article.title?.trim()||!article.slug?.trim()||!article.lead?.trim()||!article.body?.trim())reason="عنوان، نشانی، لید و متن کامل خبر باید تکمیل شوند.";
-    else if(countEditorialWords(article.body)<250)reason="متن خبر باید دست‌کم ۲۵۰ واژه داشته باشد.";
-    else {const readiness=await publicationReadiness(env.DB,id,article);if(!readiness.ok)reason=readiness.reason;}
-    return json({readiness:{ready:!reason,status:article.status,classification:risk.classification,reason:reason||"کنترل‌های انتشار کامل است؛ دستور انتشار باید توسط نقش مجاز صادر شود.",next_action:reason?"رفع مانع اعلام‌شده و تکمیل مرحله مربوط":"صدور دستور انتشار توسط مدیر، سردبیر یا دبیر مجاز"}});
+    const readiness=await publicationReadiness(env.DB,id,article);
+    const workflow=await env.DB.prepare("SELECT status,stop_reason,image_error,requires_manager_approval FROM publication_workflows WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(id).first()||{};
+    const state=evaluateArticleWorkflowState({
+      article,
+      workflow:{...workflow,status:["blocked","failed","image_blocked"].includes(workflow.status)&&article.status==="editing"&&risk.classification==="standard"&&article.image_url&&article.image_source_url&&article.image_license&&!["blocked","rejected"].includes(article.editorial_status)?"waiting_user":workflow.status},
+      managerReview:{status:article.editorial_status,classification:article.editorial_classification,decision_by:article.manager_approved_by},
+      risk:{classification:risk.classification,reason:risk.reason,blocked:risk.classification==="blocked"},
+      publicationReadiness:readiness
+    });
+    const reason=state.blockers.map(item=>item.message).filter(Boolean).join("؛ ")||(!state.canPublish&&state.status==="editing"?"کنترل نهایی انتشار هنوز تکمیل نشده است.":"");
+    return json({readiness:{ready:state.canPublish,status:state.status,classification:risk.classification,reason:reason||"کنترل‌های انتشار کامل است؛ انتشار فقط با کلیک صریح کاربر انجام می‌شود.",next_action:state.canPublish?"انتشار از انتهای صفحه ویرایش خبر":state.status==="waiting_manager"?"انتظار تصمیم مدیر یا سردبیر":"رفع مانع اعلام‌شده و تکمیل مرحله مربوط",blockers:state.blockers}});
   }
 
   const articleDetailMatch = path.match(/^\/api\/articles\/([^/]+)$/);
