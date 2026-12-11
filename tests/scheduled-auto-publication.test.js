@@ -6,19 +6,19 @@ const panel=readFileSync(new URL("../src/panel.js",import.meta.url),"utf8");
 const main=readFileSync(new URL("../src/main.js",import.meta.url),"utf8");
 const index=readFileSync(new URL("../src/index.js",import.meta.url),"utf8");
 
-test("scheduled cron may monitor workflows but cannot publish articles",()=>{
+test("scheduled cron sends eligible workflows through the shared publication gate",()=>{
   assert.ok(main.includes('controller.cron === "*/15 * * * *"'));
   assert.ok(main.includes("runSmartPublicationMonitor(env)"));
   assert.ok(main.includes("runScheduledArticlePublication(env)"));
   const runner=index.slice(index.indexOf("export async function runScheduledArticlePublication"),index.indexOf("export default {"));
-  assert.ok(runner.includes("disabled: true"));
+  assert.ok(runner.includes("publishAutomaticArticle(env"));
+  assert.ok(runner.includes("json_extract(w.input_json,'$.auto_publish')=1"));
   assert.ok(!runner.includes("UPDATE articles SET status='published'"));
-  assert.ok(!runner.includes("sendPublishedArticleToTelegram"));
 });
 
-test("scheduled workflow preferences cannot grant autonomous publication permission",()=>{
-  assert.ok(panel.includes("انتشار زمان‌بندی‌شده و خودکار غیرفعال است"));
-  assert.ok(!panel.includes("زمان هدف انتشار"));
+test("automatic and scheduled permission are explicitly recorded",()=>{
+  assert.ok(panel.includes("اجازه انتشار خودکار پس از عبور از کنترل نهایی"));
+  assert.ok(panel.includes("scheduled_publish_at"));
   assert.ok(index.includes('b.explicit_publish!==true'));
-  assert.ok(index.includes("انتشار فقط از مسیر نهایی صفحه ویرایش"));
+  assert.ok(index.includes("publishAutomaticArticle"));
 });

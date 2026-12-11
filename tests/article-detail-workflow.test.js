@@ -156,7 +156,8 @@ test("all final publication entry points converge on the editor and backend expl
  assert.ok(automatic.includes('["ویرایش خبر"]'));
  assert.ok(finalApproval.includes('openPage("articles","edit",a.id)'));
  assert.ok(!finalApproval.includes('status:"published"'));
- assert.ok(workflows.includes("autoPublish=0"));
+ assert.ok(workflows.includes("autoPublish=b.auto_publish===undefined?Number(old.auto_publish||0)"));
+ assert.ok(workflows.includes("b.auto_publish===true?1:0"));
  assert.ok(!workflows.includes("UPDATE articles SET status='published'"));
 });
 

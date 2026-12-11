@@ -20,12 +20,10 @@ export async function sendPublishedArticleToTelegram(env,article){
  const caption=("خبر منتشرشده | فصل سوم\n"+title+"\n\n"+lead+"\n\n"+desk+"\n"+link).slice(0,1000);
  for(const channel of channels.results||[]){
   const prior=await env.DB.prepare("SELECT id,status,updated_at FROM article_telegram_deliveries WHERE article_id=? AND channel_id=?").bind(article.id,channel.id).first();
-  if(prior?.status==="sent"){skipped++;continue}
-  const cutoff=new Date(Date.now()-10*60*1000).toISOString();
-  if(prior?.status==="sending"&&prior.updated_at&&prior.updated_at>cutoff){skipped++;continue}
+  if(prior&&prior.status!=="pending"){skipped++;continue}
   const deliveryId=prior?.id||uid(),now=stamp();
   await env.DB.prepare("INSERT OR IGNORE INTO article_telegram_deliveries (id,article_id,channel_id,chat_id,status) VALUES (?,?,?,?,'pending')").bind(deliveryId,article.id,channel.id,channel.chat_id).run();
-  const claim=await env.DB.prepare("UPDATE article_telegram_deliveries SET chat_id=?,status='sending',error=NULL,updated_at=? WHERE id=? AND status IN ('pending','failed') OR id=? AND status='sending' AND updated_at<?").bind(channel.chat_id,now,deliveryId,deliveryId,cutoff).run();
+  const claim=await env.DB.prepare("UPDATE article_telegram_deliveries SET chat_id=?,status='sending',error=NULL,updated_at=? WHERE id=? AND status='pending'").bind(channel.chat_id,now,deliveryId).run();
   if(!Number(claim.meta?.changes||0)){skipped++;continue}
   try{
    let response,result;

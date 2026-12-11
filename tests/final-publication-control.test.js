@@ -35,7 +35,7 @@ test("blocked workflow and invalid image expose explicit blockers",()=>{
 });
 
 test("the server requires an explicit user publication request and calls the shared evaluator",()=>{
- assert.ok(index.includes('import { evaluateArticleWorkflowState } from "./workflow-core.js"'));
+ assert.ok(index.includes('import { evaluateArticleWorkflowState, evaluateAutomaticPublication } from "./workflow-core.js"'));
  assert.ok(index.includes('b.explicit_publish!==true'));
  assert.ok(index.includes("evaluateArticleWorkflowState({"));
  assert.ok(index.includes("savedWorkflowState=evaluateArticleWorkflowState({"));
@@ -52,30 +52,30 @@ test("saving edits returns to the editor and moves changed drafts to editing",()
  assert.ok(panel.includes('["انتشار خبر"]'));
 });
 
-test("scheduled Worker publication cannot publish or send Telegram automatically",()=>{
+test("scheduled Worker publication delegates all candidates to the shared gate",()=>{
  const runner=index.slice(index.indexOf("export async function runScheduledArticlePublication"),index.indexOf("export default {"));
- assert.ok(runner.includes("disabled: true"));
+ assert.ok(runner.includes("publishAutomaticArticle(env"));
+ assert.ok(runner.includes("json_extract(w.input_json,'$.auto_publish')=1"));
  assert.ok(!runner.includes("UPDATE articles SET status='published'"));
- assert.ok(!runner.includes("sendPublishedArticleToTelegram"));
 });
 
-test("smart workflows stop at final human review even when an old policy has auto_publish enabled",()=>{
+test("smart workflows require recorded policy permission and use the shared gate",()=>{
  const candidate=smart.slice(smart.indexOf("async function processSmartCandidate"),smart.indexOf("async function verifySmartPendingItems"));
- const verify=smart.slice(smart.indexOf("async function verifySmartPendingItems"),smart.indexOf("export async function runSmartPublicationMonitor"));
+ const verify=smart.slice(smart.indexOf("async function verifySmartPendingItems"),smart.indexOf("async function resumeSmartAuthorizedPublications"));
  assert.ok(candidate.includes('else finalStatus="approved"'));
- assert.ok(!candidate.includes("smart_article_published"));
- assert.ok(!candidate.includes("published?stamp()"));
- assert.ok(!candidate.includes("notifySmartPublication"));
- assert.ok(verify.includes('const finalStatus="approved"'));
- assert.ok(verify.includes('"waiting_user"'));
- assert.ok(!verify.includes("notifySmartPublication"));
+ assert.ok(candidate.includes("Number(policy.auto_publish||0)===1"));
+ assert.ok(candidate.includes("publishAutomaticArticle(env"));
+ assert.ok(verify.includes("publishAutomaticArticle(env"));
+ assert.ok(smart.includes("p.auto_publish=1"));
+ assert.ok(!candidate.includes("UPDATE articles SET status='published'"));
+ assert.ok(!verify.includes("UPDATE articles SET status='published'"));
 });
 
 test("panel has no separate publish action in article details, final approval or automatic workflow cards",()=>{
  assert.ok(!panel.includes("function publishWorkflow(w,button)"));
  assert.ok(!panel.includes('api("/api/articles/bulk-publish"'));
  assert.ok(panel.includes('["بازکردن ویرایش خبر برای انتشار"]'));
- assert.ok(panel.includes('["ویرایش و انتشار"]'));
+ assert.ok(!panel.includes("[\"ویرایش و انتشار\"]"));
 });
 
 test("Telegram delivery refuses any article not already published in the database",()=>{

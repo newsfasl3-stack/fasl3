@@ -330,3 +330,18 @@ export function evaluateArticleWorkflowState(input = {}) {
 export function isArticleWorkflowStatus(value) {
   return ARTICLE_WORKFLOW_STATUSES.includes(value);
 }
+
+export function evaluateAutomaticPublication(input = {}) {
+  const state = evaluateArticleWorkflowState(input);
+  if (state.status !== ARTICLE_WORKFLOW_STATUS.READY_TO_PUBLISH) return { ...state, authorized: false, shouldPublish: false, authorizationReason: null };
+  const authorization = own(input.authorization) ? input.authorization : {};
+  const mode = lower(authorization.mode);
+  if (authorization.approved !== true || !["automatic","scheduled","smart","telegram"].includes(mode)) return { ...state, authorized: false, shouldPublish: false, authorizationReason: "مجوز صریح انتشار خودکار برای این پرونده ثبت نشده است." };
+  if (mode === "scheduled") {
+    const scheduledAt = Date.parse(clean(authorization.scheduledAt));
+    const now = Date.parse(clean(input.now)) || Date.now();
+    if (!Number.isFinite(scheduledAt)) return { ...state, authorized: false, shouldPublish: false, authorizationReason: "زمان هدف انتشار زمان‌بندی‌شده معتبر نیست." };
+    if (scheduledAt > now) return { ...state, authorized: false, shouldPublish: false, authorizationReason: "زمان هدف انتشار هنوز فرا نرسیده است." };
+  }
+  return { ...state, authorized: true, shouldPublish: true, authorizationReason: null };
+}
