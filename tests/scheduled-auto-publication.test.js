@@ -12,7 +12,7 @@ test("automatic and manual workflow pages allow immediate or Tehran-time schedul
   assert.ok(panel.includes("در تاریخ و ساعت مشخص"));
   assert.ok(panel.includes('new Date(at.value+"+03:30")'));
   assert.ok(panel.includes("input:workflowInput"));
-  assert.ok(panel.includes("زمان برنامه‌ریزی‌شده انتشار"));
+  assert.ok(panel.includes("زمان هدف انتشار"));
   assert.ok(panel.includes("fdateTime(input.scheduled_publish_at)"));
 });
 
