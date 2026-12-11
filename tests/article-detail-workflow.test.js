@@ -53,7 +53,7 @@ test("automatic publishing workspace exposes only subject selection, article edi
  assert.ok(panel.includes("function automaticWorkflowView(box)"));
  assert.ok(panel.includes('["انتخاب سوژه"]'));
  assert.ok(panel.includes('["ویرایش خبر"]'));
- assert.ok(panel.includes('["انتشار"]'));
+ assert.ok(panel.includes('["انتشار خبر"]'));
  assert.ok(panel.includes('if(mode==="automatic"){automaticWorkflowView(box);return;}'));
  assert.ok(panel.includes("بررسی منابع، تدوین، راستی‌آزمایی و کنترل تصویر خودکار انجام می‌شود. فقط ویرایش خبر و دستور انتشار اقدام انسانی هستند."));
 });
