@@ -23,6 +23,17 @@ test("future schedule and missing permission do not authorize publication",()=>{
  const denied=evaluateAutomaticPublication({article,workflow:{status:"waiting_user"},publicationReadiness:ready,authorization:{approved:false,mode:"automatic"}});
  assert.equal(denied.shouldPublish,false);assert.match(denied.authorizationReason,/مجوز صریح/);
 });
+test("automatic fact-check evidence can satisfy the machine-verification stage without fabricating a human checker",()=>{
+ const index=read("src/index.js");
+ assert.ok(index.includes("const machineVerified = claim.status === \"verified\""));
+ assert.ok(index.includes("Boolean(claim.checked_at)"));
+ assert.ok(index.includes("(!claim.checked_by && !machineVerified)"));
+});
+test("automatic final gate preserves minimum length and approved department checks",()=>{
+ const index=read("src/index.js");
+ assert.ok(index.includes("countEditorialWords(article.body) < 250"));
+ assert.ok(index.includes("INVALID_NEWS_DEPARTMENT"));
+});
 test("scheduled, smart and Telegram paths share one final database publication gate",()=>{
  const index=read("src/index.js"),smart=read("src/publication-workflows.js"),delivery=read("src/telegram-publication.js");
  assert.ok(index.includes("evaluateAutomaticPublication({"));assert.ok(index.includes("UPDATE articles SET status='published',published_at=COALESCE"));

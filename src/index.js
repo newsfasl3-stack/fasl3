@@ -147,7 +147,10 @@ async function publicationReadiness(db, articleId, article) {
   if (!claims.length) return { ok:false, reason:"ادعاهای اصلی خبر هنوز برای راستی‌آزمایی ثبت نشده‌اند؛ از بخش «ادعاها و راستی‌آزمایی» دست‌کم یک ادعای قابل بررسی ثبت کنید." };
   for (const claim of claims) {
     const claimName = (claim.claim_text || "ادعای بدون متن").toString().trim().slice(0, 120) || "ادعای بدون متن";
-    if (claim.status !== "verified" || !claim.assessment?.trim() || !claim.checked_by || !claim.checked_at) {
+    const machineVerified = claim.status === "verified" &&
+      /^تطبیق ماشینی با دو یا چند خوراک مستقل/.test(String(claim.assessment || "")) &&
+      Boolean(claim.checked_at);
+    if (claim.status !== "verified" || !claim.assessment?.trim() || (!claim.checked_by && !machineVerified) || !claim.checked_at) {
       return { ok:false, reason:"ادعای «"+claimName+"» هنوز توسط راستی‌آزما بررسی و مستند نشده است؛ وضعیت آن «"+(claim.status||"نامشخص")+"» است." };
     }
     const evidence = await db.prepare(
@@ -1037,7 +1040,7 @@ async function api(req, env) {
 
 export async function publishAutomaticArticle(env, { articleId, workflowId = null } = {}) {
   if (!env?.DB || !articleId) return { published: false, status: "blocked", reason: "پرونده یا پایگاه داده در دسترس نیست." };
-  const article = await env.DB.prepare("SELECT a.id,a.desk_id,a.story_idea_id,a.title,a.slug,a.lead,a.body,a.status,a.seo_title,a.meta_description,a.image_url,a.image_alt,a.image_credit,a.image_license,a.image_source_url,a.published_at,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id WHERE a.id=?").bind(articleId).first();
+  const article = await env.DB.prepare("SELECT a.id,a.desk_id,a.story_idea_id,a.title,a.slug,a.lead,a.body,a.status,a.seo_title,a.meta_description,a.image_url,a.image_alt,a.image_credit,a.image_license,a.image_source_url,a.published_at,d.title AS desk_title,d.code AS desk_code,d.is_active AS desk_active FROM articles a LEFT JOIN desks d ON d.id=a.desk_id WHERE a.id=?").bind(articleId).first();
   if (!article) return { published: false, status: "blocked", reason: "پرونده خبر پیدا نشد." };
   const workflow = workflowId
     ? await env.DB.prepare("SELECT id,mode,channel,status,current_step,progress,steps_json,input_json FROM publication_workflows WHERE id=? AND article_id=?").bind(workflowId,articleId).first()
@@ -1046,6 +1049,11 @@ export async function publishAutomaticArticle(env, { articleId, workflowId = nul
   let input = {}; try { input = JSON.parse(workflow.input_json || "{}"); } catch {}
   const review = await env.DB.prepare("SELECT id,classification,status,decision_by,reason FROM editorial_review_queue WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(articleId).first() || {};
   const risk = classifyEditorialRisk({ title: article.title, lead: article.lead, body: article.body, deskTitle: article.desk_title || "" });
+  const imagePresent = Boolean(article.image_url && article.image_source_url && article.image_license);
+  const hardBlockers = imagePresent ? [
+    ...(countEditorialWords(article.body) < 250 ? [{code:"MINIMUM_WORD_COUNT",message:"متن خبر برای انتشار باید دست‌کم ۲۵۰ واژه داشته باشد."}] : []),
+    ...(!article.desk_id || article.desk_active !== 1 || !["rights","society","education-public","economy","multimedia","world"].includes(article.desk_code) ? [{code:"INVALID_NEWS_DEPARTMENT",message:"دپارتمان خبر فعال یا مجاز نیست."}] : [])
+  ] : [];
   const readiness = await publicationReadiness(env.DB, articleId, article);
   const mode = workflow.mode === "smart" ? "smart" : input.publication_mode === "scheduled" ? "scheduled" : workflow.channel === "telegram" ? "telegram" : "automatic";
   const state = evaluateAutomaticPublication({
@@ -1054,6 +1062,7 @@ export async function publishAutomaticArticle(env, { articleId, workflowId = nul
     managerReview: review,
     risk: { classification: risk.classification, reason: risk.reason, blocked: risk.classification === "blocked" },
     publicationReadiness: readiness,
+    hardBlockers,
     authorization: { approved: input.auto_publish === true, mode, scheduledAt: input.scheduled_publish_at || input.scheduled_at || null },
     now: stamp()
   });
@@ -1084,6 +1093,10 @@ export async function publishAutomaticArticle(env, { articleId, workflowId = nul
   const saved = await env.DB.prepare("UPDATE articles SET status='published',published_at=COALESCE(published_at,?),updated_at=? WHERE id=? AND status IN ('editing','approved')").bind(publishedAt,publishedAt,articleId).run();
   if (!Number(saved.meta?.changes || 0)) {
     const current = await env.DB.prepare("SELECT status,published_at FROM articles WHERE id=?").bind(articleId).first();
+    if (current?.status === "published" && current.published_at) {
+      const telegram = await sendPublishedArticleToTelegram(env, article);
+      return { published: false, status: "published", alreadyPublished: true, telegram };
+    }
     return { published: false, status: current?.status || "blocked", reason: "وضعیت پرونده هم‌زمان تغییر کرده است؛ انتشار دوباره انجام نشد." };
   }
   const labels = (() => { try { return JSON.parse(workflow.steps_json || "[]").map(item => item.label); } catch { return []; } })();

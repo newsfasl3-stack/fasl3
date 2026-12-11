@@ -161,8 +161,9 @@ async function processSmartCandidate(env,policy,primary,related){
   const finished=steps.map((x,i)=>({...x,status:queueStatus==="blocked"&&i>=4?"blocked":i<4?"completed":queueStatus==="manager_review"&&i>=4&&i<=5?"waiting_manager":flowStatus==="in_progress"&&i===4?"in_progress":flowStatus==="waiting_user"&&i===5?"waiting_user":"pending"}));
   await env.DB.prepare("UPDATE publication_workflows SET status=?,current_step=?,progress=?,steps_json=?,article_id=?,updated_at=? WHERE id=?")
    .bind(flowStatus,queueStatus==="manager_review"?"در انتظار تأیید مدیر یا سردبیر":queueStatus==="blocked"?"مسدود بر اساس سیاست تحریریه":!verified.verified?"راستی‌آزمایی ادعاها":"بازبینی نهایی کاربر",queueStatus==="manager_review"?75:queueStatus==="blocked"?65:!verified.verified?60:85,JSON.stringify(finished),articleId,stamp(),workflowId).run();
-  if(Number(policy.auto_publish||0)===1){try{await publishAutomaticArticle(env,{articleId,workflowId})}catch(error){console.error("Smart publication gate failed",articleId,clean(error.message,220))}}
-  return {processed:true,articleId,published:false,status:itemStatus};
+  let automaticResult=null;
+  if(Number(policy.auto_publish||0)===1){try{automaticResult=await publishAutomaticArticle(env,{articleId,workflowId})}catch(error){console.error("Smart publication gate failed",articleId,clean(error.message,220))}}
+  return {processed:true,articleId,published:automaticResult?.published===true,status:automaticResult?.status||itemStatus};
  }catch(error){
   await env.DB.prepare("UPDATE smart_publication_items SET status='error',decision_reason=?,processed_at=? WHERE id=?").bind(clean(error.message,500),stamp(),primary.id).run();
   await env.DB.prepare("UPDATE publication_workflows SET status='failed',current_step=?,progress=0,updated_at=? WHERE id=?").bind(clean(error.message,160),stamp(),workflowId).run();
