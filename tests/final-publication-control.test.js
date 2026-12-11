@@ -75,7 +75,7 @@ test("panel has no separate publish action in article details, final approval or
  assert.ok(!panel.includes("function publishWorkflow(w,button)"));
  assert.ok(!panel.includes('api("/api/articles/bulk-publish"'));
  assert.ok(panel.includes('["بازکردن ویرایش خبر برای انتشار"]'));
- assert.ok(panel.includes('["ویرایش و انتشار"]'));
+ assert.ok(!panel.includes("[\"ویرایش و انتشار\"]"));
 });
 
 test("Telegram delivery refuses any article not already published in the database",()=>{

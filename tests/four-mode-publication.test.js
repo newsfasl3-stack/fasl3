@@ -172,6 +172,6 @@ test("automatic verification and final review retain their actual stage and show
  assert.ok(drafts.includes("automaticWorkflowProgress(5)"));
  assert.ok(drafts.includes("automaticWorkflowProgress(4)"));
  assert.ok(smart.includes("w.input_json"));
- assert.ok(panel.includes("stopReason=String(JSON.parse(w.input_json||\"{}\").stop_reason||\"\")"));
- assert.ok(panel.includes('"علت توقف: "+stopReason'));
+ assert.ok(panel.includes("function workflowStopReason(w)"));
+ assert.ok(panel.includes("\"علت توقف: \"+workflowStopReason(w)"));
 });

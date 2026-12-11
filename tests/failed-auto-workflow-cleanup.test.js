@@ -27,7 +27,7 @@ test("stopped article-list cards show status and one stop reason without edit or
  const list=panel.slice(panel.indexOf("function articlesView(box)"),panel.indexOf("function articleEditorView(box,id)"));
  assert.ok(list.includes("stopped=workflowIsStopped(w)"));
  assert.ok(list.includes('if(stopped)card.appendChild(h("p",{class:"mut"},["علت توقف: "+workflowStopReason(w)]))'));
- assert.ok(list.includes("if(canEdit&&String(a.body||"").trim()"));
+ assert.ok(list.includes("if(canEdit&&String(a.body||\"\").trim()"));
  assert.ok(!list.includes('["انتشار"]'));
 });
 
