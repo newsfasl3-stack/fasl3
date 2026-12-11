@@ -52,7 +52,7 @@ const canManage=a=>a&&a.roles.some(x=>["admin","media_manager","chief_editor","d
 const canRead=a=>a&&a.roles.some(x=>["admin","media_manager","chief_editor","desk_editor","reporter","researcher","fact_checker","auditor","managing_director","development_manager","finance_support_manager","research_evaluation_manager","provincial_coordinator","dept_citizenship_editor","dept_society_editor","dept_education_editor","dept_business_editor","dept_multimedia_editor","dept_international_editor","provincial_reporter","volunteer_writer","scientific_collaborator","finance_officer","technical_support","multimedia_producer"].includes(x));
 const xmlText=s=>String(s||"").replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g,"$1").replace(/<[^>]*>/g," ").replace(/&amp;/g,"&").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&quot;/g,'"').replace(/&#39;|&apos;/g,"'").replace(/&#(\d+);/g,(_,n)=>String.fromCodePoint(Number(n))).replace(/&#x([\da-f]+);/gi,(_,n)=>String.fromCodePoint(parseInt(n,16))).replace(/\s+/g," ").trim();
 function tags(block,names){
- for(const n of names){const re=new RegExp("<"+n+"(?:\\s[^>]*)?>([\\s\\S]*?)<\\/"+n+"\\s*>","i");const m=block.match(re);if(m)return xmlText(m[1]);}
+ for(const n of names){const re=new RegExp("<"+n+"(?:\\s[^>]*)?>([\\s\\S]*?)<\/"+n+"\\s*>","i");const m=block.match(re);if(m)return xmlText(m[1]);}
  return "";
 }
 function entries(xml){
@@ -928,7 +928,7 @@ export async function radarFetch(request,env){
     return json({ok:true,configured:true,model,candidateCount:0,providerStatus:null,elapsedMs:Date.now()-startedAt,error:timedOut?"مهلت ۵۵ ثانیه‌ای درخواست به Gemini تمام شد؛ سرویس هنوز پاسخی نداده است.":clean(e.message,500)});
    }
   }
- const promote=path.match(/^\/api\\/radar\\/items\\/([^/]+)\\/(?:promote|select)$/);
+ const promote=path.match(/^\/api\/radar\/items\/([^/]+)\/(?:promote|select)$/);
  if(promote&&method==="POST"){
   let body={};try{body=await request.json()}catch{}
   try{
