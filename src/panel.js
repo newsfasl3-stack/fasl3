@@ -912,7 +912,7 @@ function radarView(box){
     var approve=h("button",{class:"btn",type:"button"},["تأیید سوژه و تدوین خبر در قالب فصل سوم"]);
     approve.addEventListener("click",function(){
      if(!confirm("این سوژه برای ورود به گردش خبر فصل سوم انتخاب شود؟ پس از ثبت مرحله اول، تدوین خودکار طبق تنظیمات آغاز می‌شود و انتشار همچنان نیازمند اقدام مجاز انسانی است."))return;
-     var workflowInput;try{workflowInput=automation.payload()}catch(e){fail(e);return}
+     var workflowInput={};
      approve.disabled=true;approve.textContent="در حال ثبت انتخاب سوژه…";
      api("/api/radar/items/"+encodeURIComponent(item.id)+"/select","POST",{channel:mem("workflowChannel")||"site",input:workflowInput})
       .then(function(selection){
