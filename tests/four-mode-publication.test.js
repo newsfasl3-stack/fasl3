@@ -6,6 +6,7 @@ const panel=readFileSync(new URL("../src/panel.js",import.meta.url),"utf8");
 const worker=readFileSync(new URL("../src/worker.js",import.meta.url),"utf8");
 const main=readFileSync(new URL("../src/main.js",import.meta.url),"utf8");
 const radar=readFileSync(new URL("../src/radar.js",import.meta.url),"utf8");
+const selection=readFileSync(new URL("../src/subject-selection.js",import.meta.url),"utf8");
 const drafts=readFileSync(new URL("../src/drafts.js",import.meta.url),"utf8");
 const smart=readFileSync(new URL("../src/publication-workflows.js",import.meta.url),"utf8");
 const migration=readFileSync(new URL("../migrations/0051_four_mode_publication.sql",import.meta.url),"utf8");
@@ -31,7 +32,8 @@ test("automatic and manual workflows persist actual step progress",()=>{
  assert.ok(migration.includes("CREATE TABLE IF NOT EXISTS publication_workflows"));
  assert.ok(smart.includes("mode,channel,status,current_step,progress,steps_json"));
  assert.ok(panel.includes("workflowRunCard(w)"));
- assert.ok(panel.includes('mode:"automatic",channel:mem("workflowChannel")||"site"'));
+ assert.ok(panel.includes('"/select","POST"'));
+ assert.ok(selection.includes("status='selected'"));
  assert.ok(panel.includes('mode:"manual",channel:mem("workflowChannel")||"site"'));
  assert.ok(drafts.includes('managerApprovalRequired?"waiting_manager":"waiting_user"'));
 });
@@ -51,7 +53,7 @@ test("automatic mode exposes only subject selection, news editing and publicatio
  assert.ok(view.includes("ویرایش خبر"));
  assert.ok(view.includes("انتشار"));
  for(const label of ["لغو گردش","اجرای مجدد","حذف گردش"])assert.ok(!view.includes(label),label);
- assert.ok(view.includes('radar_item_id:item.id,workflow_id:workflowId'),"the selected workflow ID must be attached to draft generation");
+ assert.ok(view.includes("workflow_id:selection.workflowId"),"the shared selection response ID must be attached to draft generation");
  assert.ok(smart.includes('method==="DELETE"'));
  assert.ok(smart.includes('["cancelled","blocked","failed","completed"].includes(old.status)'));
  assert.ok(drafts.includes("SELECT id,actor_user_id,mode,status,radar_item_id FROM publication_workflows"));
@@ -144,17 +146,20 @@ test("automatic workflow stage progress has one canonical seven-stage calculatio
  assert.ok(drafts.includes("current_step='بررسی منابع مکمل',progress=?"),"daily-limit status must retain the actual stage instead of replacing it with the reason");
 });
 
-test("automatic subject selection preflights the cap, then promotes and advances through canonical server state",()=>{
+test("automatic subject selection records stage one once and hands its workflow ID to drafting",()=>{
  const view=panel.slice(panel.indexOf("function automaticWorkflowView(box)"),panel.indexOf("function workflowModeView"));
  const start=view.slice(view.indexOf("function startWorkflow(item,button)"),view.indexOf("search.addEventListener"));
- assert.ok(start.indexOf('"/api/publication-workflows","POST"')<start.indexOf('"/api/radar/items/"+encodeURIComponent(item.id)+"/promote"'));
- assert.ok(start.indexOf('"/api/radar/items/"+encodeURIComponent(item.id)+"/promote"')<start.indexOf('"/api/publication-workflows/"+encodeURIComponent(workflowId),"PATCH"'));
- assert.ok(start.includes("radar_item_id:item.id"));
- assert.ok(start.includes('current_step:"بررسی منابع مکمل",progress:14'));
- assert.ok(start.includes("workflowCreated=!w.existing"));
- assert.ok(start.includes("draftResultReceived=true"));
- assert.ok(start.includes("workflowCreated&&!draftResultReceived"),"the panel must not overwrite a terminal state already recorded by the draft processor");
- assert.ok(start.includes("stop_reason:"));
+ assert.ok(start.includes('"/api/radar/items/"+encodeURIComponent(item.id)+"/select"'));
+ assert.ok(start.includes("workflow_id:selection.workflowId"));
+ assert.ok(start.includes("selection.shouldStartDraft"));
+ assert.ok(!start.includes('"/api/publication-workflows","POST"'));
+ assert.ok(!start.includes('"/promote"'));
+ assert.ok(!start.includes('"PATCH"'));
+ assert.ok(selection.includes("selection_stage: ARTICLE_WORKFLOW_STAGES.SELECT_SUBJECT"));
+ assert.ok(selection.includes("selection_status: ARTICLE_WORKFLOW_STATUS.SELECTED"));
+ assert.ok(selection.includes("selected_from: selectedFrom"));
+ assert.ok(selection.includes("selected_at: selectedAt"));
+ assert.ok(selection.includes("beginRadarSubjectDrafting"));
 });
 
 test("automatic verification and final review retain their actual stage and show a separate stop reason",()=>{
