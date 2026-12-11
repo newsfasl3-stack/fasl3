@@ -1,14 +1,31 @@
 name: Validate Worker
 
+# Single CI gate for the Worker: syntax check of every source file plus the full
+# test suite (editorial policy and publication-gate tests included).
+# Runs once per pull request update. Superseded runs on the same ref are cancelled.
+# Pushes to main do not re-run it: the code was already validated on its PR.
+# Docs/editorial-content-only changes do not touch executable code, so they skip it.
 on:
   pull_request:
     branches: [main]
-  push:
-    branches: [main, "feat/**", "feature/**"]
+    paths-ignore:
+      - "editorial/**"
+      - "docs/**"
+      - "**/*.md"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validate-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   syntax-and-policy:
+    name: Syntax, editorial policy and publication gate tests
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -19,5 +36,5 @@ jobs:
           for file in src/*.js; do
             node --input-type=module --check < "$file"
           done
-      - name: Run editorial safety policy tests
+      - name: Run editorial safety policy and publication gate tests
         run: node --experimental-default-type=module --test tests/*.test.js
