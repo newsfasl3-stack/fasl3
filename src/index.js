@@ -967,6 +967,8 @@ async function api(req, env) {
     const currentRisk = classifyEditorialRisk({ title, lead, body, deskTitle: riskDesk?.title || "" });
     const editorialQueue = await env.DB.prepare("SELECT id,classification,status,decision_by FROM editorial_review_queue WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(id).first();
     const editorialTextChanged = title!==old.title || lead!==old.lead || body!==old.body;
+    const autoDraftBanner = "[پیش‌نویس تولیدشده خودکار؛ تا تکمیل راستی‌آزمایی و کنترل‌های انتشار عمومی نیست.]";
+    const publicationBody = status==="published" && body.startsWith(autoDraftBanner) ? body.slice(autoDraftBanner.length).replace(/^\\s+/, "") : body;
     if (status==="published" && currentRisk.classification==="manager_review" && editorialTextChanged) {
       return json({error:"متن خبر حساس تغییر کرده است؛ ابتدا تغییرات را ذخیره کنید تا تصمیم مدیر یا سردبیر برای نسخه جدید ثبت شود."},409);
     }
@@ -984,13 +986,11 @@ async function api(req, env) {
       if (!hasRole(actor,["admin","chief_editor"]) && !departmentEditor) {
         return json({error:"دبیر فقط در دپارتمان منصوب‌شده خود و برای خبرهای عادی مجاز به دستور انتشار است."},403);
       }
-      const directWorkflowPublish=old.status==="editing"&&(hasRole(actor,["admin","chief_editor"])||departmentEditor)&&(currentRisk.classification==="standard"||(currentRisk.classification==="manager_review"&&hasRole(actor,["admin","chief_editor"])&&editorialQueue?.decision_by&&["approved","awaiting_fact_check"].includes(editorialQueue.status)));
+      const directWorkflowPublish=old.status==="editing"&&(hasRole(actor,["admin","chief_editor"])||departmentEditor);
       if (old.status!=="published" && old.status!=="approved" && !directWorkflowPublish) {
         return json({error:"این خبر هنوز از مراحل الزامی تحریریه عبور نکرده یا مجوز انتشار مستقیم ندارد."},409);
       }
       if (!body.trim() || !lead.trim()) return json({error:"برای انتشار، متن و لید مطلب باید تکمیل باشد."},400);
-      const autoDraftBanner = "[پیش‌نویس تولیدشده خودکار؛ تا تکمیل راستی‌آزمایی و کنترل‌های انتشار عمومی نیست.]";
-      const publicationBody = body.startsWith(autoDraftBanner) ? body.slice(autoDraftBanner.length).replace(/^\\s+/, "") : body;
       if (countEditorialWords(publicationBody) < 250) return json({error:"متن برای انتشار باید دست‌کم ۲۵۰ واژه داشته باشد."},409);
       const gate = await evaluatePublicationCommand(env.DB,id,{...old,title,slug,lead,body:publicationBody,desk_id:deskId,image_url:imageUrl,image_source_url:imageSource,image_license:imageLicense});
       if (!gate.ok) {
