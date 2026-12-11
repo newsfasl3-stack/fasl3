@@ -7,7 +7,7 @@ const images=readFileSync(new URL("../src/images.js",import.meta.url),"utf8");
 const drafts=readFileSync(new URL("../src/drafts.js",import.meta.url),"utf8");
 const core=readFileSync(new URL("../src/workflow-core.js",import.meta.url),"utf8");
 const panel=readFileSync(new URL("../src/panel.js",import.meta.url),"utf8");
-function fakeDb(){return{prepare(){return{bind(){return{all:async()=>({results:[]})}}}}}}
+function fakeDb(){return{prepare(){return{all:async()=>({results:[]}),bind(){return{all:async()=>({results:[]})}}}}}}
 test("missing image queries produce an explicit block reason without a fallback",async()=>{
  const result=await attachRelevantImageWithResult({DB:fakeDb()},{id:"a",title:"خبر"},[],"");
  assert.equal(result.ok,false);assert.equal(result.code,"IMAGE_QUERY_MISSING");assert.match(result.reason,/عبارت جست‌وجوی تصویر/);
