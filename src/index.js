@@ -849,7 +849,9 @@ async function api(req, env) {
         await env.DB.prepare("UPDATE editorial_review_queue SET status='published',updated_at=? WHERE article_id=? AND status IN ('approved','awaiting_fact_check')").bind(publishedAt,id).run();
         await audit(env.DB,actor.id,"article_updated","article",id,{status:"published",bulk:true});
         const publishedArticle = await env.DB.prepare("SELECT a.id,a.desk_id,a.title,a.slug,a.lead,a.image_url,d.title desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 WHERE a.id=?").bind(id).first();
-        const telegram = await sendPublishedArticleToTelegram(env,publishedArticle);
+        let telegram=null;
+        try { telegram=await sendPublishedArticleToTelegram(env,publishedArticle); }
+        catch(error) { console.error("Bulk published article Telegram delivery failed",id,String(error?.message||error).slice(0,220)); telegram={enabled:true,sent:0,errors:1,reason:"انتشار سایت انجام شد؛ ارسال تلگرام برای تلاش مجدد ثبت خواهد شد."}; }
         results.push({id,title:old.title,status:"published",published_at:publishedAt,telegram});
       } catch (error) {
         console.error("Bulk article publication failed",id,error);
@@ -908,7 +910,7 @@ async function api(req, env) {
     let reason=null;
     if(risk.classification==="blocked")reason=risk.reason||"این محتوا با سیاست تحریریه سازگار نیست و نباید منتشر شود.";
     else if(risk.classification==="manager_review"&&!article.manager_approved_by)reason="این خبر حساس است و پیش از ادامه، تصمیم مدیر یا سردبیر لازم دارد.";
-    else if(article.status!=="approved")reason=article.status==="fact_check"?"خبر در مرحله راستی‌آزمایی است؛ ادعاها و مستندات باید بررسی شوند.":article.status==="editing"?"راستی‌آزمایی انجام شده یا در جریان است؛ بازبینی نهایی دبیر دپارتمان لازم است.":article.status==="seo_review"?"کنترل سئو هنوز تکمیل نشده است.":article.status==="draft"?"پیش‌نویس باید تکمیل و وارد گردش راستی‌آزمایی شود.":"خبر هنوز به مرحله آماده انتشار نرسیده است.";
+    else if(!["editing","approved"].includes(article.status))reason=article.status==="fact_check"?"خبر در مرحله راستی‌آزمایی است؛ ادعاها و مستندات باید بررسی شوند.":article.status==="editing"?"راستی‌آزمایی انجام شده یا در جریان است؛ بازبینی نهایی دبیر دپارتمان لازم است.":article.status==="seo_review"?"کنترل سئو هنوز تکمیل نشده است.":article.status==="draft"?"پیش‌نویس باید تکمیل و وارد گردش راستی‌آزمایی شود.":"خبر هنوز به مرحله آماده انتشار نرسیده است.";
     else if(!article.title?.trim()||!article.slug?.trim()||!article.lead?.trim()||!article.body?.trim())reason="عنوان، نشانی، لید و متن کامل خبر باید تکمیل شوند.";
     else if(countEditorialWords(article.body)<250)reason="متن خبر باید دست‌کم ۲۵۰ واژه داشته باشد.";
     else {const readiness=await publicationReadiness(env.DB,id,article);if(!readiness.ok)reason=readiness.reason;}
