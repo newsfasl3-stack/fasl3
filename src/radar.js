@@ -1,6 +1,6 @@
 // International radar translation deployment trigger.
 import { classifyEditorialRisk } from "./editorial-policy.js";
-import { startRadarSubjectSelection } from "./subject-selection.js";
+import { startRadarSubjectSelection, beginRadarSubjectDrafting } from "./subject-selection.js";
 import { runAutoPublication, resolveFinalUrl, runDrafts } from "./drafts.js";
 // Radar UI and scoring coverage improvements merged in December 2026.
 const HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" };
@@ -434,9 +434,25 @@ async function tgForwardSelectedItem(env,chatId,itemId,telegramUser){
 function tgStartAutomaticDrafting(env,chatId,itemId,ctx){
  const task=(async()=>{
   try{
+   if(!env.GEMINI_API_KEY){
+    await tgSend(env,chatId,"انتخاب سوژه ثبت شد، اما کلید موتور تدوین تنظیم نیست؛ گردش در مرحله انتخاب حفظ شد و تدوین آغاز نشد.");
+    return;
+   }
+   const workflow=await env.DB.prepare("SELECT id,status FROM publication_workflows WHERE radar_item_id=? AND mode='automatic' AND channel='telegram' ORDER BY created_at DESC LIMIT 1").bind(itemId).first();
+   if(!workflow){
+    await tgSend(env,chatId,"انتخاب سوژه ثبت شد، اما گردش تلگرامی پیدا نشد؛ تدوین آغاز نشد.");
+    return;
+   }
+   const handoff=await beginRadarSubjectDrafting(env,{workflowId:workflow.id,radarItemId:itemId});
+   if(!handoff.started){
+    await tgSend(env,chatId,handoff.status==="in_progress"||handoff.status==="already_claimed"
+     ?"این سوژه قبلاً وارد مرحله تدوین شده است؛ از شروع گردش تکراری جلوگیری شد."
+     :"گردش در وضعیت «"+handoff.status+"» است و شروع تدوین از این مسیر مجاز نیست.");
+    return;
+   }
    let article=await env.DB.prepare("SELECT a.id,a.title,a.status,a.story_idea_id FROM articles a JOIN radar_items i ON i.story_idea_id=a.story_idea_id WHERE i.id=? ORDER BY a.created_at DESC LIMIT 1").bind(itemId).first();
    let result=null;
-   result=await runDrafts(env,{radarItemId:itemId,suppressTelegramNotificationForRadarItemId:itemId});
+   result=await runDrafts(env,{radarItemId:itemId,workflowId:workflow.id,suppressTelegramNotificationForRadarItemId:itemId});
    article=await env.DB.prepare("SELECT a.id,a.title,a.status,a.story_idea_id FROM articles a JOIN radar_items i ON i.story_idea_id=a.story_idea_id WHERE i.id=? ORDER BY a.created_at DESC LIMIT 1").bind(itemId).first();
    if(article){
     const queue=await env.DB.prepare("SELECT status,classification,reason FROM editorial_review_queue WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(article.id).first();
