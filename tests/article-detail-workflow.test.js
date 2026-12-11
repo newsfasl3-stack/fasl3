@@ -81,7 +81,7 @@ test("opening an empty linked article editor starts drafting and waits for persi
 
 test("empty article body never exposes the edit action in list or detail views",()=>{
  assert.ok(panel.includes('if(canEdit&&String(a.body||"").trim()&&a.status!=="published"'));
- assert.ok(panel.includes('if(mayEdit){if(String(a.body||"").trim())card.appendChild'));
+ assert.ok(panel.includes('if(mayEdit){if(String(a.body||"").trim()&&a.image_url&&a.image_source_url&&a.image_license)card.appendChild'));
 });
 
 
