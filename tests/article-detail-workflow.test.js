@@ -57,3 +57,11 @@ test("automatic publishing workspace exposes only subject selection, article edi
  assert.ok(panel.includes('if(mode==="automatic"){automaticWorkflowView(box);return;}'));
  assert.ok(panel.includes("بررسی منابع، تدوین، راستی‌آزمایی و کنترل تصویر خودکار انجام می‌شود. فقط ویرایش خبر و دستور انتشار اقدام انسانی هستند."));
 });
+
+
+test("legacy subject-selection path creates a workflow linked to its radar item and passes its id to drafting",()=>{
+ const legacy=panel.slice(panel.indexOf("function radarView(box)"),panel.indexOf("function automaticWorkflowView(box)"));
+ assert.ok(legacy.includes('mode:"automatic",channel:mem("workflowChannel")||"site",radar_item_id:item.id'));
+ assert.ok(legacy.includes('api("/api/drafts/run","POST",{radar_item_id:item.id,workflow_id:workflowId})'));
+ assert.ok(legacy.includes("if(w.existing)throw new Error"));
+});

@@ -816,10 +816,10 @@ function radarView(box){
      if(!confirm("این سوژه برای تدوین خبر فصل سوم تأیید شود؟ متن به‌صورت پیش‌نویس تولید می‌شود و انتشار فقط پس از تکمیل راستی‌آزمایی و مجوز تصویر انجام خواهد شد."))return;
      approve.disabled=true;approve.textContent="در حال تدوین خبر…";
      var workflowId=null,workflowSteps=["انتخاب سوژه","بررسی منابع","راستی‌آزمایی","بررسی تصویر","تدوین خبر","بازبینی نهایی","انتشار"].map(function(label,index){return {key:String(index+1),label:label,status:index===0?"completed":index===1?"in_progress":"pending"}});
-     api("/api/publication-workflows","POST",{mode:"automatic",channel:mem("workflowChannel")||"site"})
-      .then(function(w){workflowId=w.id;return api("/api/radar/items/"+encodeURIComponent(item.id)+"/promote","POST",{})})
+     api("/api/publication-workflows","POST",{mode:"automatic",channel:mem("workflowChannel")||"site",radar_item_id:item.id})
+      .then(function(w){if(w.existing)throw new Error("برای این سوژه قبلاً گردش ثبت شده است؛ همان گردش را از فهرست پیگیری کنید.");workflowId=w.id;return api("/api/radar/items/"+encodeURIComponent(item.id)+"/promote","POST",{})})
       .then(function(){return api("/api/publication-workflows/"+encodeURIComponent(workflowId),"PATCH",{status:"in_progress",current_step:"بررسی منابع و آماده‌سازی تدوین",progress:20,radar_item_id:item.id,steps:workflowSteps})})
-      .then(function(){return api("/api/drafts/run","POST",{radar_item_id:item.id})})
+      .then(function(){return api("/api/drafts/run","POST",{radar_item_id:item.id,workflow_id:workflowId})})
       .then(function(result){
        var made=Number(result.created||0);
        if(made){workflowSteps=workflowSteps.map(function(x,i){return {key:x.key,label:x.label,status:i===2?"in_progress":i===0||i===1||i===3||i===4?"completed":"pending"}});return api("/api/radar/items?limit=100").then(function(d){var row=(d.items||[]).find(function(x){return x.id===item.id});return api("/api/publication-workflows/"+encodeURIComponent(workflowId),"PATCH",{status:"in_progress",current_step:"راستی‌آزمایی ادعاها",progress:60,article_id:row&&row.article_id||null,steps:workflowSteps})}).then(function(){toast("پیش‌نویس ساخته شد؛ راستی‌آزمایی ادعاها در صف پردازش است و پس از تکمیل، برای بازبینی نهایی شما نمایش داده می‌شود.")})}
