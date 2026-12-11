@@ -251,7 +251,7 @@ export function evaluateArticleWorkflowState(input = {}) {
   }
 
   const workflowRunning = ["queued", "in_progress", "processing", "running", "drafting"].includes(workflowStatus);
-  if (!hasDraft || workflowRunning || ["draft", "queued", "in_progress", "generating"].includes(articleStatus)) {
+  if (!hasDraft || workflowRunning) {
     if (!selected) {
       return {
         status: ARTICLE_WORKFLOW_STATUS.SELECTED,
