@@ -508,13 +508,13 @@ function articleEditorView(box,id){
    if(imagePreview&&imagePreview.parentNode)imagePreview.parentNode.removeChild(imagePreview);
    imagePreview=null;
    if(a.image_url){imagePreview=h("img",{src:a.image_url,alt:a.image_alt||"",loading:"lazy",style:"display:block;max-width:100%;max-height:220px;object-fit:contain;border-radius:10px"});form.insertBefore(imagePreview,submit)}
-   var publishRole=has(["admin","chief_editor"])||deptIds.includes(a.desk_id),imageReady=!!(a.image_url&&a.image_source_url&&a.image_license),stageReady=["editing","approved"].includes(a.status),managerWait=a.editorial_classification==="manager_review"&&!a.manager_approved_by,hardBlock=["blocked","image_blocked"].includes(a.workflow_status||a.workflowStatus);
+   var publishRole=has(["admin","chief_editor"])||deptIds.includes(a.desk_id),imageReady=!!(a.image_url&&a.image_source_url&&a.image_license),stageReady=["editing","approved"].includes(a.status),managerWait=(a.editorial_classification==="manager_review"||a.editorial_status==="manager_review")&&!a.manager_approved_by,hardBlock=["blocked","image_blocked"].includes(a.workflow_status||a.workflowStatus||a.workflow_status_code);
    publishBtn.hidden=!id||!publishRole||!stageReady||managerWait||hardBlock||!imageReady;
    publishBtn.disabled=publishBtn.hidden||!String(a.body||"").trim()||!String(a.lead||"").trim();
    publishBtn.title=publishBtn.disabled?"ابتدا متن، لید، تصویر معتبر و مجوزهای تحریریه را تکمیل کنید.":"";
    if(managerWait)generationStatus.textContent="این خبر نیازمند تأیید مدیر یا سردبیر است و در صف تصمیم مدیریتی قرار می‌گیرد.";
-   else if(hardBlock)generationStatus.textContent="انتشار متوقف است: "+(a.workflow_stop_reason||a.image_error||"مانع ثبت‌شده در گردش خبر باید رفع شود.");
-   else if(!imageReady&&String(a.body||"").trim())generationStatus.textContent="متن خبر ذخیره شده، اما تصویر دارای منشأ و مجوز معتبر پیوست نشده است؛ انتشار ممکن نیست.";
+   else if(hardBlock)generationStatus.textContent="انتشار متوقف است: "+(a.workflow_stop_reason||a.image_error||a.editorial_reason||"مانع ثبت‌شده در گردش خبر باید رفع شود.");
+   else if(!imageReady&&String(a.body||"").trim())generationStatus.textContent=(a.image_error||a.workflow_stop_reason||"متن خبر ذخیره شده، اما تصویر مرتبط با منشأ و مجوز معتبر پیوست نشده است؛ انتشار ممکن نیست.");
   }
   function allowManual(message,a){
    if(a)fillArticle(a);
