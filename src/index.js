@@ -236,6 +236,22 @@ async function evaluatePublicationCommand(db, articleId, article, options = {}) 
     return { ok:false, status:"image_blocked", reason, code:"IMAGE_NOT_VALID" };
   }
 
+  const autoDraftBanner = "[پیش‌نویس تولیدشده خودکار؛ تا تکمیل راستی‌آزمایی و کنترل‌های انتشار عمومی نیست.]";
+  const publicationBody = String(article.body || "").startsWith(autoDraftBanner)
+    ? String(article.body || "").slice(autoDraftBanner.length).replace(/^\s+/, "")
+    : String(article.body || "");
+  if (!String(article.title || "").trim() || !String(article.slug || "").trim() || !String(article.lead || "").trim() || !publicationBody.trim()) {
+    const reason = "عنوان، نشانی، لید و متن کامل خبر باید پیش از انتشار تکمیل باشند.";
+    await updateWorkflow("blocked","تکمیل مشخصات خبر",reason,"PUBLICATION_PREFLIGHT_FAILED");
+    return { ok:false, status:"blocked", reason, code:"PUBLICATION_PREFLIGHT_FAILED" };
+  }
+  if (countEditorialWords(publicationBody) < 250) {
+    const reason = "متن خبر باید دست‌کم ۲۵۰ واژه داشته باشد.";
+    await updateWorkflow("blocked","کنترل حجم متن",reason,"PUBLICATION_PREFLIGHT_FAILED");
+    return { ok:false, status:"blocked", reason, code:"PUBLICATION_PREFLIGHT_FAILED" };
+  }
+  const gateArticle = { ...article, body: publicationBody };
+
   let review = reviewRow;
   if (risk.classification === "manager_review" && (!review || review.classification !== "manager_review")) {
     review = await saveReview("manager_review","manager_review",risk.reason || "تأیید مدیر یا سردبیر الزامی است.");
@@ -251,7 +267,7 @@ async function evaluatePublicationCommand(db, articleId, article, options = {}) 
     return { ok:false, status:"waiting_manager", reason, code:"MANAGER_APPROVAL_REQUIRED" };
   }
 
-  const readiness = await publicationReadiness(db,articleId,article);
+  const readiness = await publicationReadiness(db,articleId,gateArticle);
   if (!readiness.ok) {
     const reason = readiness.reason || "یک یا چند شرط نهایی انتشار احراز نشده است.";
     await updateWorkflow("blocked","کنترل نهایی انتشار",reason,"PUBLICATION_PREFLIGHT_FAILED");
@@ -267,7 +283,7 @@ async function evaluatePublicationCommand(db, articleId, article, options = {}) 
     stop_code: ""
   } : {};
   const decision = evaluateArticlePublication({
-    article,
+    article: gateArticle,
     workflow: effectiveWorkflow,
     managerReview: review || {},
     risk,
