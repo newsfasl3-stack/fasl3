@@ -1045,7 +1045,7 @@ async function api(req, env) {
 export async function runScheduledArticlePublication(env) {
   if (!env.DB) return { checked: 0, published: 0, held: 0, errors: 0 };
   const due = await env.DB.prepare(
-    "SELECT w.id workflow_id,w.article_id,w.input_json,a.id,a.title,a.slug,a.lead,a.body,a.status,a.desk_id,a.image_url,a.image_source_url,a.image_license,d.title desk_title " +
+    "SELECT w.id workflow_id,w.article_id,w.story_idea_id,w.input_json,a.id,a.title,a.slug,a.lead,a.body,a.status,a.desk_id,a.image_url,a.image_source_url,a.image_license,d.title desk_title " +
     "FROM publication_workflows w JOIN articles a ON a.id=w.article_id LEFT JOIN desks d ON d.id=a.desk_id " +
     "WHERE w.mode IN ('automatic','manual') AND w.status='waiting_user' AND a.published_at IS NULL " +
     "AND json_extract(w.input_json,'$.publish_mode') IN ('immediate','scheduled') " +
@@ -1112,7 +1112,8 @@ export async function runScheduledArticlePublication(env) {
       }
       await env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,NULL,'article_auto_published','article',?,?)")
         .bind(uid(), row.id, JSON.stringify({ workflow_id: row.workflow_id, published_at: publishedAt, scheduled: true })).run();
-      await sendPublishedArticleToTelegram(env, { id: row.id, desk_id: row.desk_id, title: row.title, slug: row.slug, lead: row.lead, image_url: row.image_url, desk_title: row.desk_title });
+      try { await sendPublishedArticleToTelegram(env, { id: row.id, desk_id: row.desk_id, title: row.title, slug: row.slug, lead: row.lead, image_url: row.image_url, desk_title: row.desk_title }); }
+      catch (telegramError) { console.error("Published article Telegram delivery failed", row.id, String(telegramError?.message || telegramError).slice(0, 240)); }
       published++;
     } catch (error) {
       errors++;
