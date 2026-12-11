@@ -130,3 +130,9 @@ test("only the article editor retains the individual publish action",()=>{
  assert.ok(!panel.includes('change_note:"تأیید نهایی و انتشار توسط سردبیر کل"'));
  assert.ok(!panel.includes("publishWorkflow(w,publish)"));
 });
+
+test("publication blockers remain visible in article detail and after a failed editor publish attempt",()=>{
+ assert.ok(panel.includes('if(workflow.status==="blocked")'));
+ assert.ok(panel.includes('if(workflow.status==="waiting_manager")'));
+ assert.ok(panel.includes('generationStatus.textContent=error.message||"کنترل انتشار ناموفق بود؛ علت خطا را بررسی کنید."'));
+});

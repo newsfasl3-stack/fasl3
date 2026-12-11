@@ -25,6 +25,8 @@ test("scheduled publisher runs on the existing fifteen-minute cron without repla
 test("scheduled publication requires all existing publication gates and manager approval for sensitive stories",()=>{
   const runner=index.slice(index.indexOf("export async function runScheduledArticlePublication"),index.indexOf("export default {"));
   assert.ok(index.includes("async function evaluatePublicationCommand(db, articleId, article, options = {})"));
+  assert.ok(index.includes("countEditorialWords(publicationBody) < 250"));
+  assert.ok(index.includes("PUBLICATION_PREFLIGHT_FAILED"));
   assert.ok(runner.includes("evaluatePublicationCommand(env.DB,row.id,row"));
   assert.ok(runner.includes("workflow:{id:row.workflow_id,status:row.workflow_status"));
   assert.ok(runner.includes("image_source_url"));
