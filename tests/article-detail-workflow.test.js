@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { evaluateArticleWorkflowState } from "../src/workflow-core.js";
 
 const panel=readFileSync(new URL("../src/panel.js",import.meta.url),"utf8");
 const drafts=readFileSync(new URL("../src/drafts.js",import.meta.url),"utf8");
@@ -107,4 +108,61 @@ test("automatic image retry is available without requiring a Gemini generation k
  const handler=drafts.slice(drafts.lastIndexOf("export async function draftsFetch"));
  assert.ok(handler.indexOf('if(body.action==="attach_image"&&articleId)') < handler.indexOf('if (!env.GEMINI_API_KEY)'));
  assert.ok(handler.includes("attachRelevantImageWithResult(env,article"));
+});
+
+
+test("workflow evaluator enables a fully checked editing article after the subject is already selected",()=>{
+ const state=evaluateArticleWorkflowState({
+  article:{id:"article-1",title:"عنوان خبر",lead:"لید خبر",body:"متن کامل خبر",status:"editing",image_url:"https://example.org/image.jpg",image_source_url:"https://example.org/source",image_license:"CC BY 4.0"},
+  workflow:{status:"waiting_user",article_id:"article-1"},
+  publicationReadiness:{ok:true}
+ });
+ assert.equal(state.status,"ready_to_publish");
+ assert.equal(state.canPublish,true);
+ assert.deepEqual(state.blockers,[]);
+});
+
+test("workflow evaluator blocks manager-review articles until an authorized decision is recorded",()=>{
+ const state=evaluateArticleWorkflowState({
+  article:{id:"article-2",title:"عنوان خبر",lead:"لید خبر",body:"متن خبر",status:"editing",image_url:"https://example.org/image.jpg",image_source_url:"https://example.org/source",image_license:"CC BY 4.0"},
+  managerReview:{classification:"manager_review",status:"manager_review",reason:"نیازمند تصمیم مدیر"},
+  publicationReadiness:{ok:true}
+ });
+ assert.equal(state.status,"waiting_manager");
+ assert.equal(state.canPublish,false);
+ assert.equal(state.blockers[0].code,"MANAGER_APPROVAL_REQUIRED");
+});
+
+test("workflow evaluator returns the exact hard-block reason and distinguishes image failure",()=>{
+ const blocked=evaluateArticleWorkflowState({article:{id:"article-3",status:"editing",title:"خبر",lead:"لید",body:"متن"},hardBlockers:["مغایر با سیاست تحریریه"]});
+ assert.equal(blocked.status,"blocked");
+ assert.equal(blocked.blockers[0].message,"مغایر با سیاست تحریریه");
+ const image=evaluateArticleWorkflowState({article:{id:"article-4",status:"editing",title:"خبر",lead:"لید",body:"متن",image_status:"failed",image_error:"مجوز تصویر احراز نشد"}});
+ assert.equal(image.status,"image_blocked");
+ assert.match(image.blockers[0].message,/مجوز تصویر احراز نشد/);
+});
+
+test("all final publication entry points converge on the editor and backend explicit flag",()=>{
+ const index=readFileSync(new URL("../src/index.js",import.meta.url),"utf8");
+ const workflows=readFileSync(new URL("../src/publication-workflows.js",import.meta.url),"utf8");
+ const editor=panel.slice(panel.indexOf("function articleEditorView(box,id)"),panel.indexOf("function articleBodyPlainText(value)"));
+ const automatic=panel.slice(panel.indexOf("function automaticWorkflowView(box)"),panel.indexOf("function workflowModeView(box,mode)"));
+ const finalApproval=panel.slice(panel.indexOf("function finalApprovalView(box)"),panel.indexOf("function sourcesView(box)"));
+ assert.ok(index.includes('status==="published"&&b.explicit_publish!==true'));
+ assert.ok(index.includes('if (path === "/api/articles/bulk-publish" && method === "POST")'));
+ assert.ok(index.includes("EXPLICIT_PUBLISH_REQUIRED"));
+ assert.ok(editor.includes("explicit_publish:true"));
+ assert.ok(!automatic.includes('["انتشار"]'));
+ assert.ok(automatic.includes('["ویرایش خبر"]'));
+ assert.ok(finalApproval.includes('openPage("articles","edit",a.id)'));
+ assert.ok(!finalApproval.includes('status:"published"'));
+ assert.ok(workflows.includes("autoPublish=0"));
+ assert.ok(!workflows.includes("UPDATE articles SET status='published'"));
+});
+
+test("publication checks use only columns present in publication_workflows schema",()=>{
+ const index=readFileSync(new URL("../src/index.js",import.meta.url),"utf8");
+ assert.ok(index.includes("json_extract(input_json,'$.stop_reason')"));
+ assert.ok(index.includes("json_extract(input_json,'$.image_error')"));
+ assert.ok(!index.includes("SELECT status,stop_reason,image_error,requires_manager_approval FROM publication_workflows"));
 });
