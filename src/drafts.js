@@ -642,11 +642,29 @@ export async function draftsFetch(request, env, ctx) {
   const deptIds=actor.departmentDeskIds||[],manager=canManage(actor);
   if(!manager&&!deptIds.length)return json({error:"اجازه تدوین خودکار ندارید."},403);
   if (request.method !== "POST") return json({ error: "روش درخواست معتبر نیست." }, 405);
-  if (!env.GEMINI_API_KEY) return json({ error: "کلید GEMINI_API_KEY هنوز در تنظیمات محرمانه Worker ثبت نشده است." }, 409);
   let body = {};
   try { body = await request.json(); } catch {}
   let radarItemId = line(body.radar_item_id, 100) || null;
   const articleId = line(body.article_id,100) || null;
+  if(body.action==="attach_image"&&articleId){
+    const article=await env.DB.prepare("SELECT id,title,slug,lead,body,status,image_url,image_alt,image_credit,image_license,image_source_url,desk_id,author_id FROM articles WHERE id=?").bind(articleId).first();
+    if(!article)return json({error:"پرونده خبر پیدا نشد."},404);
+    const ownArticle=deptIds.includes(article.desk_id)||article.author_id===actor.id;
+    if(!manager&&!ownArticle)return json({error:"این پرونده خارج از دپارتمان یا دسترسی شماست."},403);
+    if(!String(article.body||"").trim()||["published","corrected","archived"].includes(article.status))return json({error:"فقط برای خبر دارای متن و منتشرنشده می‌توان تصویر پیوست کرد."},409);
+    if(article.image_url&&article.image_source_url&&article.image_license)return json({ok:true,imageAttached:true,alreadyAttached:true});
+    const task=(async()=>{
+      try{
+        const image=await attachRelevantImage(env,article,[article.title,article.lead,String(article.body||"").slice(0,500)],article.title);
+        if(!image)console.warn("تصویر خودکار برای پرونده پیدا نشد:",articleId);
+        return image;
+      }catch(error){console.error("پیوست مجدد تصویر ناموفق:",articleId,line(error&&error.message,180));return null}
+    })();
+    if(ctx&&typeof ctx.waitUntil==="function"){ctx.waitUntil(task);return json({ok:true,queued:true,message:"یافتن و پیوست تصویر در پس‌زمینه آغاز شد."},202)}
+    const image=await task;
+    return image?json({ok:true,imageAttached:true,image}):json({ok:false,imageAttached:false,error:"تصویر مرتبط و دارای مجوز پیدا نشد."},409);
+  }
+  if (!env.GEMINI_API_KEY) return json({ error: "کلید GEMINI_API_KEY هنوز در تنظیمات محرمانه Worker ثبت نشده است." }, 409);
   if(body.action==="reverify_article"&&articleId){
     const article=await env.DB.prepare("SELECT a.id,a.desk_id,a.author_id,a.story_idea_id,a.status,a.title,a.lead,a.body,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id WHERE a.id=?").bind(articleId).first();
     const ownArticle=article&&(deptIds.includes(article.desk_id)||article.author_id===actor.id);
