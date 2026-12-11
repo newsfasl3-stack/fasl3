@@ -163,11 +163,12 @@ export async function startRadarSubjectSelection(env, options = {}) {
       actor?.id || null, radarItemId, storyIdeaId),
     env.DB.prepare(
       "INSERT INTO publication_workflows " +
-      "(id,mode,channel,status,current_step,progress,steps_json,telegram_chat_id,radar_item_id,story_idea_id,input_json) " +
-      "SELECT ?,'automatic',?,'selected','انتخاب سوژه',0,?,?,?,?,? " +
+      "(id,mode,channel,status,current_step,progress,steps_json,actor_user_id,telegram_chat_id,radar_item_id,story_idea_id,input_json) " +
+      "SELECT ?,'automatic',?,'selected','انتخاب سوژه',0,?,?,?,?,?,? " +
       "WHERE EXISTS (SELECT 1 FROM story_ideas WHERE id=?) " +
       "AND NOT EXISTS (SELECT 1 FROM publication_workflows WHERE radar_item_id=? AND mode='automatic')"
-    ).bind(workflowId, channel, steps, selectedFrom === "telegram" ? String(options.telegramChatId || "") : null,
+    ).bind(workflowId, channel, steps, actor?.id || null,
+      selectedFrom === "telegram" ? String(options.telegramChatId || "") : null,
       radarItemId, storyIdeaId, JSON.stringify(input), storyIdeaId, radarItemId)
   ]);
 
