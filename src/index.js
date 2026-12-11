@@ -931,7 +931,7 @@ async function api(req, env) {
       const review = await env.DB.prepare("SELECT id,classification,status,decision_by,reason FROM editorial_review_queue WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(id).first() || {};
       const workflowState = evaluateArticleWorkflowState({
         article:{...old,title,lead,body:publicationBody,status:old.status,image_url:imageUrl,image_source_url:imageSource,image_license:imageLicense},
-        workflow:{...workflow,status:["blocked","failed"].includes(workflow.status)&&old.status==="editing"?"waiting_user":workflow.status},
+        workflow:{...workflow,status:["blocked","failed","image_blocked"].includes(workflow.status)&&old.status==="editing"&&currentRisk.classification==="standard"&&imageUrl&&imageSource&&imageLicense&&!["blocked","rejected"].includes(review.status)?"waiting_user":workflow.status},
         managerReview:review,
         risk:{classification:currentRisk.classification,reason:currentRisk.reason,blocked:currentRisk.classification==="blocked"},
         publicationReadiness:readiness
