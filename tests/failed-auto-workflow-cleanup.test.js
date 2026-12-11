@@ -23,12 +23,14 @@ test("automatic workflow panel omits cleanup controls and shows only one edit ac
  assert.ok(!view.includes('["ویرایش و انتشار"]'));
 });
 
-test("stopped article-list cards show status and one stop reason without edit or publish actions",()=>{
+test("stopped article-list cards retain the three-stage indicator and one edit action",()=>{
  const list=panel.slice(panel.indexOf("function articlesView(box)"),panel.indexOf("function articleEditorView(box,id)"));
  assert.ok(list.includes("stopped=workflowIsStopped(w)"));
- assert.ok(list.includes('if(stopped)card.appendChild(h("p",{class:"mut"},["علت توقف: "+workflowStopReason(w)]))'));
- assert.ok(list.includes("if(canEdit&&String(a.body||\"\").trim()"));
- assert.ok(!list.includes('["انتشار"]'));
+ assert.ok(list.includes('if(stopped)card.appendChild(h("p",{class:"workflow-stop-reason"},["علت توقف: "+workflowStopReason(w)]))'));
+ assert.ok(list.includes("card.appendChild(articleThreeStageProgressView(a,w))"));
+ assert.ok(list.includes("if(canEdit&&String(a.body||\"\").trim()&&!terminal)"));
+ assert.equal((list.match(/\[\"ویرایش خبر\"\]/g)||[]).length,1);
+ assert.ok(!list.includes('[\"انتشار\"]'));
 });
 
 test("stopped workflow cards return after rendering status and reason, without progress or actions",()=>{
