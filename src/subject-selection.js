@@ -289,7 +289,7 @@ export async function beginRadarSubjectDrafting(env, options = {}) {
   }));
 
   const result = await env.DB.prepare(
-    "UPDATE publication_workflows SET status='in_progress',current_step='تولید متن و پیوست تصویر',progress=25,steps_json=?, " +
+    "UPDATE publication_workflows SET status='in_progress',current_step='تولید متن و پیوست تصویر',progress=50,steps_json=?, " +
     "input_json=json_set(COALESCE(input_json,'{}'),'$.selection_status','drafting','$.selection_stage',2,'$.drafting_started_at',?),updated_at=? " +
     "WHERE id=? AND radar_item_id=? AND mode='automatic' AND status='selected'"
   ).bind(JSON.stringify(steps), stamp(), stamp(), workflowId, radarItemId).run();
