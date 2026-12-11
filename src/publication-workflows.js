@@ -292,6 +292,11 @@ export async function publicationWorkflowFetch(request,env){
   const rows=await env.DB.prepare("SELECT w.id,w.mode,w.channel,w.status,w.current_step,w.progress,w.steps_json,w.input_json,w.actor_user_id,w.telegram_chat_id,w.radar_item_id,w.story_idea_id,w.article_id,w.created_at,w.updated_at,a.title AS article_title,si.title AS story_title FROM publication_workflows w LEFT JOIN articles a ON a.id=w.article_id LEFT JOIN story_ideas si ON si.id=w.story_idea_id "+(where.length?"WHERE "+where.join(" AND "):"")+" ORDER BY w.updated_at DESC LIMIT 100").bind(...values).all();
   return json({workflows:rows.results||[]});
  }
+ if(path==="/api/publication-workflows/failed-automatic"&&method==="DELETE"){
+  if(!manager(actor))return json({error:"پاک‌سازی گروهی فقط در اختیار مدیر یا سردبیر است."},403);
+  const result=await env.DB.prepare("DELETE FROM publication_workflows WHERE mode='automatic' AND status='failed' AND (article_id IS NULL OR NOT EXISTS (SELECT 1 FROM articles a WHERE a.id=publication_workflows.article_id AND a.status IN ('published','corrected','archived')))").run();
+  return json({ok:true,deleted:Number(result.meta?.changes||0)});
+ }
  if(path==="/api/publication-workflows"&&method==="POST"){
   const b=await request.json().catch(()=>({})),mode=clean(b.mode,20),channel=clean(b.channel,20),radarItemId=clean(b.radar_item_id,100);
   if(!["automatic","manual"].includes(mode)||!["site","telegram"].includes(channel))return json({error:"روش یا بستر گردش کار معتبر نیست."},400);
