@@ -46,6 +46,8 @@ test("selection and stage handoff are idempotent under repeated callbacks", () =
   assert.match(selection, /export async function beginRadarSubjectDrafting/);
   assert.match(selection, /AND status='selected'/);
   assert.match(selection, /selection_status','drafting'/);
+  assert.match(selection, /existingWorkflow\.channel === channel/);
+  assert.match(selection, /refreshedWorkflow\.channel === channel/);
   assert.match(radar, /beginRadarSubjectDrafting\(env,\{workflowId:workflow\.id,radarItemId:itemId\}\)/);
   assert.match(radar, /runDrafts\(env,\{radarItemId:itemId,workflowId:workflow\.id,suppressTelegramNotificationForRadarItemId:itemId\}\)/);
   assert.match(drafts, /beginRadarSubjectDrafting\(env,\{workflowId,radarItemId\}\)/);
