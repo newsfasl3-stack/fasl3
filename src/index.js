@@ -989,7 +989,7 @@ async function api(req, env) {
     if (title!==old.title || lead!==old.lead || body!==old.body) {
       await env.DB.prepare("UPDATE article_claims SET status='unverified',assessment=NULL,checked_by=NULL,checked_at=NULL,updated_at=? WHERE article_id=?").bind(stamp(),id).run();
     }
-    if (status==="published") {
+    if (status==="published" && old.status!=="published") {
       if (currentRisk.classification==="manager_review" && editorialTextChanged) {
         return json({error:"متن خبر حساس تغییر کرده است؛ ابتدا تغییرات را ذخیره کنید تا تصمیم مدیر یا سردبیر برای نسخه جدید ثبت شود."},409);
       }
