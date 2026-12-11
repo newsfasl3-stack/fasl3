@@ -24,11 +24,8 @@ const DESK_CODES = Object.freeze({
 
 const INITIAL_STEPS = Object.freeze([
   "انتخاب سوژه",
-  "بررسی منابع مکمل",
-  "تدوین خبر",
-  "کنترل تصویر",
-  "راستی‌آزمایی ادعاها",
-  "بازبینی نهایی",
+  "تولید متن و پیوست تصویر",
+  "ویرایش خبر",
   "انتشار"
 ]);
 
@@ -42,7 +39,7 @@ function stepsForSelection() {
 
 function isManager(actor) {
   return (actor?.roles || []).some((role) =>
-    ["admin", "media_manager", "chief_editor", "desk_editor"].includes(role)
+    ["admin", "media_manager", "chief_editor"].includes(role)
   );
 }
 
@@ -292,7 +289,7 @@ export async function beginRadarSubjectDrafting(env, options = {}) {
   }));
 
   const result = await env.DB.prepare(
-    "UPDATE publication_workflows SET status='in_progress',current_step='بررسی منابع مکمل',progress=10,steps_json=?, " +
+    "UPDATE publication_workflows SET status='in_progress',current_step='تولید متن و پیوست تصویر',progress=25,steps_json=?, " +
     "input_json=json_set(COALESCE(input_json,'{}'),'$.selection_status','drafting','$.selection_stage',2,'$.drafting_started_at',?),updated_at=? " +
     "WHERE id=? AND radar_item_id=? AND mode='automatic' AND status='selected'"
   ).bind(JSON.stringify(steps), stamp(), stamp(), workflowId, radarItemId).run();
