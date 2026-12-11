@@ -61,9 +61,8 @@ jobs:
       - name: Smoke test production endpoints
         run: |
           node --input-type=module <<'NODE'
-          // در دوره گذار، نشانی‌های پایه هنوز dlf.ir است (دامنه‌ای که اکنون سایت روی آن بالاست)؛
-          // ولی محتوای نقشه سایت و robots.txt باید به دامنه تازه faslesevom.ir اشاره کند.
-          // پس از اتصال DNS دامنه تازه و تأیید آن، نشانی‌های پایه را به faslesevom.ir تغییر بدهید.
+          // دامنه رسمی و canonical سایت faslesevom.ir است.
+          // دامنه قدیمی dlf.ir تا پایان دوره گذار به‌عنوان دامنه سازگار نگه داشته می‌شود.
           const checks = [
             ["homepage", "https://faslesevom.ir/", 200],
             ["ذخیره‌سازی تصویر D1", "https://faslesevom.ir/media/__fasl3_smoke_test__.jpg", 404],
@@ -85,7 +84,8 @@ jobs:
             ["sitemap", "https://faslesevom.ir/sitemap.xml", 200],
             ["RSS feed", "https://faslesevom.ir/feed.xml", 200],
             ["robots.txt", "https://faslesevom.ir/robots.txt", 200],
-            ["www canonical redirect", "https://www.dlf.ir/", 301]
+            ["www canonical redirect", "https://www.faslesevom.ir/", 301],
+            ["legacy www alias redirect", "https://www.dlf.ir/", 301]
           ];
           let failed = false;
           for (const [name, url, expected] of checks) {
@@ -116,8 +116,15 @@ jobs:
               ok = ok && body.includes("Sitemap: https://faslesevom.ir/sitemap.xml") && body.includes("Disallow: /api/");
             }
             console.log(`${ok ? "PASS" : "FAIL"} ${name}: expected ${expected}, received ${status}`);
-            if (name === "www canonical redirect" && response?.headers.get("location")) {
-              console.log("www location:", response.headers.get("location"));
+            if (name === "www canonical redirect" && response) {
+              const location = response.headers.get("location") || "";
+              ok = ok && location.startsWith("https://faslesevom.ir/");
+              console.log("canonical www location:", location || "missing");
+            }
+            if (name === "legacy www alias redirect" && response) {
+              const location = response.headers.get("location") || "";
+              ok = ok && location.startsWith("https://dlf.ir/");
+              console.log("legacy www location:", location || "missing");
             }
             if (!ok) failed = true;
             if (response) await response.body?.cancel();
