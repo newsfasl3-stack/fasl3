@@ -933,7 +933,7 @@ async function api(req, env) {
         else if(review.classification!=="manager_review")await env.DB.prepare("UPDATE editorial_review_queue SET classification='manager_review',status='manager_review',decision_by=NULL,decision_at=NULL,decision_note=NULL,reason=?,updated_at=? WHERE id=?").bind(stopReason,stamp(),review.id).run();
       }
       await env.DB.prepare("UPDATE publication_workflows SET status=?,current_step=?,input_json=json_set(COALESCE(input_json,'{}'),'$.last_publish_error',?),updated_at=? WHERE article_id=? AND status NOT IN ('completed','cancelled')")
-        .bind(workflowStatus,workflowStatus==="waiting_manager"?"در انتظار تأیید مدیر یا سردبیر":workflowStatus==="blocked"?"مسدود بر اساس سیاست تحریریه":workflowStatus==="image_blocked"?"کنترل تصویر":"ویرایش خبر",stopReason,stamp(),id).run();
+        .bind(workflowStatus,workflowStatus==="waiting_manager"?"در انتظار تأیید مدیر یا سردبیر":workflowStatus==="blocked"?"مسدود بر اساس سیاست تحریریه":workflowStatus==="image_blocked"?"کنترل تصویر":savedWorkflowState.canPublish?"آماده انتشار با کلیک کاربر":"ویرایش خبر",stopReason,stamp(),id).run();
     }
     await audit(env.DB,actor.id,"article_updated","article",id,{status,workflow_status:savedWorkflowState?.status||null});
     if(status==="published"&&old.story_idea_id){
