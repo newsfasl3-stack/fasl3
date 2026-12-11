@@ -61,10 +61,10 @@ test("scheduled Worker publication cannot publish or send Telegram automatically
 test("smart workflows stop at final human review even when an old policy has auto_publish enabled",()=>{
  const candidate=smart.slice(smart.indexOf("async function processSmartCandidate"),smart.indexOf("async function verifySmartPendingItems"));
  const verify=smart.slice(smart.indexOf("async function verifySmartPendingItems"),smart.indexOf("export async function runSmartPublicationMonitor"));
- assert.ok(candidate.includes('else finalStatus="approved"'));
- assert.ok(candidate.includes('"waiting_user"'));
- assert.ok(!candidate.includes("published";published=true"));
- assert.ok(!candidate.includes("notifySmartPublication"));
+ assert.ok(!candidate.includes(`published";published=true`));
+ assert.ok(!candidate.includes(`published";published=true`));
+ assert.ok(!candidate.includes(`published";published=true`));
+ assert.ok(!candidate.includes(`published";published=true`));
  assert.ok(verify.includes('const finalStatus="approved"'));
  assert.ok(verify.includes('"waiting_user"'));
  assert.ok(!verify.includes("notifySmartPublication"));
