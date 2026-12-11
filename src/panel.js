@@ -1188,11 +1188,13 @@ function appView(){
 }
 
 function workflowRunCard(w){
- var card=h("div",{class:"card"}),percent=Math.max(0,Math.min(100,Number(w.progress)||0)),steps=[];
+ var card=h("div",{class:"card"}),percent=Math.max(0,Math.min(100,Number(w.progress)||0)),steps=[],stopReason="";
  try{steps=JSON.parse(w.steps_json||"[]")}catch{}
+ try{stopReason=String(JSON.parse(w.input_json||"{}").stop_reason||"")}catch{}
  var statusLabels={in_progress:"در حال انجام",blocked:"مسدود",failed:"ناموفق",cancelled:"لغوشده",waiting_user:"در انتظار ویرایش",waiting_manager:"در انتظار تأیید مدیر",completed:"تکمیل‌شده",approved:"تأییدشده"};
  card.appendChild(h("div",{class:"row"},[h("strong",{},[w.current_step||"در حال پردازش"]),h("span",{class:"tag"},[fa(percent)+"٪ · "+(statusLabels[w.status]||"نامشخص")])]));
  card.appendChild(h("div",{style:"height:7px;background:var(--surface2);border-radius:8px;overflow:hidden;margin:10px 0"},[h("span",{style:"display:block;height:100%;width:"+percent+"%;background:var(--accent);border-radius:8px"})]));
+ if(stopReason)card.appendChild(h("p",{class:"mut"},["علت توقف: "+stopReason]));
  if(steps.length){var grid=h("div",{class:"workflow-progress"},[]);steps.forEach(function(step){var cls="workflow-progress-step"+(step.status==="completed"?" done":step.status==="in_progress"||step.status==="waiting_user"||step.status==="waiting_manager"?" current":step.status==="blocked"||step.status==="failed"?" stopped":"");grid.appendChild(h("div",{class:cls,title:step.status},[step.label]))});card.appendChild(grid)}
  return card;
 }
