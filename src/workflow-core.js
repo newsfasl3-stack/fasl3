@@ -251,6 +251,21 @@ export function evaluateArticleWorkflowState(input = {}) {
     };
   }
 
+  const readiness = own(data.publicationReadiness) ? data.publicationReadiness :
+    own(data.publication_readiness) ? data.publication_readiness : null;
+  const readinessOK = readiness?.ok === true || readiness?.ready === true;
+  const readinessReason = clean(first(readiness?.reason, readiness?.message));
+
+  if (readinessOK && ["editing", "approved"].includes(articleStatus)) {
+    return {
+      status: ARTICLE_WORKFLOW_STATUS.READY_TO_PUBLISH,
+      stage: ARTICLE_WORKFLOW_STAGES.PUBLISH,
+      canPublish: true,
+      requiresManagerApproval: false,
+      blockers: []
+    };
+  }
+
   if (articleStatus === "editing" && image.attached) {
     return {
       status: ARTICLE_WORKFLOW_STATUS.EDITING,
@@ -282,21 +297,6 @@ export function evaluateArticleWorkflowState(input = {}) {
       blockers: workflowStatus === "failed"
         ? [blocker("DRAFT_GENERATION_FAILED", clean(first(workflow.stop_reason, workflow.reason)) || "تولید پیش‌نویس با خطا متوقف شده است.")]
         : []
-    };
-  }
-
-  const readiness = own(data.publicationReadiness) ? data.publicationReadiness :
-    own(data.publication_readiness) ? data.publication_readiness : null;
-  const readinessOK = readiness?.ok === true || readiness?.ready === true;
-  const readinessReason = clean(first(readiness?.reason, readiness?.message));
-
-  if (readinessOK && ["editing", "approved"].includes(articleStatus)) {
-    return {
-      status: ARTICLE_WORKFLOW_STATUS.READY_TO_PUBLISH,
-      stage: ARTICLE_WORKFLOW_STAGES.PUBLISH,
-      canPublish: true,
-      requiresManagerApproval: false,
-      blockers: []
     };
   }
 
