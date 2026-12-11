@@ -83,9 +83,13 @@ test("opening an empty linked article editor starts drafting and waits for persi
  assert.ok(editor.includes("تولید متن در مهلت انتظار تکمیل نشد"));
 });
 
-test("empty article body never exposes the edit action in list or detail views",()=>{
- assert.ok(panel.includes('if(canEdit&&String(a.body||"").trim()&&a.status!=="published"'));
- assert.ok(panel.includes('if(mayEdit){if(String(a.body||"").trim()&&a.image_url&&a.image_source_url&&a.image_license)card.appendChild'));
+test("every editable in-progress article card opens the editor before text or image is ready",()=>{
+ assert.ok(panel.includes("if(canEdit&&!terminal)"));
+ assert.ok(panel.includes('openPage("articles","edit",a.id)'));
+ const editor=panel.slice(panel.indexOf("function articleEditorView(box,id)"),panel.indexOf("function articleBodyPlainText(value)"));
+ assert.ok(editor.includes('if(!String(a.body||"").trim()&&a.story_idea_id'));
+ assert.ok(editor.includes("startDraft(a)"));
+ assert.ok(editor.includes("startImageAttach(a)"));
 });
 
 
@@ -166,4 +170,43 @@ test("publication checks use only columns present in publication_workflows schem
  assert.ok(index.includes("json_extract(input_json,'$.stop_reason')"));
  assert.ok(index.includes("json_extract(input_json,'$.image_error')"));
  assert.ok(!index.includes("SELECT status,stop_reason,image_error,requires_manager_approval FROM publication_workflows"));
+});
+
+test("article cards display a non-interactive three-step path and a single edit action",()=>{
+ const list=panel.slice(panel.indexOf("function articlesView(box)"),panel.indexOf("function articleEditorView(box,id)"));
+ const progress=panel.slice(panel.indexOf("function unifiedEditorialProgress"),panel.indexOf("function articleThreeStageProgressView"));
+ assert.ok(progress.includes("مسیر پرونده · نشانگر وضعیت (غیرقابل کلیک)"));
+ assert.ok(progress.includes('"aria-disabled":"true"'));
+ assert.ok(progress.includes('"aria-label":"سه مرحله غیرقابل کلیک"'));
+ assert.ok(progress.includes('["انتخاب سوژه","ویرایش خبر","انتشار"]'));
+ assert.ok(panel.includes(".workflow-progress{grid-template-columns:repeat(3,minmax(0,1fr))"));
+ assert.ok(panel.includes(".workflow-progress-step{cursor:default;pointer-events:none;user-select:none"));
+ assert.ok(list.includes("card.appendChild(articleThreeStageProgressView(a,w))"));
+ assert.equal((list.match(/\["ویرایش خبر"\]/g)||[]).length,1);
+});
+
+test("editor shows the current image preview and its source/license validity",()=>{
+ const editor=panel.slice(panel.indexOf("function articleEditorView(box,id)"),panel.indexOf("function articleBodyPlainText(value)"));
+ assert.ok(editor.includes('class:"article-image-panel"'));
+ assert.ok(editor.includes('class:"article-image-preview"'));
+ assert.ok(editor.includes("تصویر معتبر پیوست شده است"));
+ assert.ok(editor.includes("منشأ یا مجوز آن کامل نیست"));
+ assert.ok(editor.includes("پیش‌نمایش در دسترس نیست"));
+ assert.ok(editor.includes('action:"attach_image"'));
+});
+
+test("publish button follows save and remains visible with a precise adjacent blocker and remedy",()=>{
+ const editor=panel.slice(panel.indexOf("function articleEditorView(box,id)"),panel.indexOf("function articleBodyPlainText(value)"));
+ assert.ok(editor.indexOf('id?"ذخیره ویرایش"')>=0);
+ assert.ok(editor.indexOf('["انتشار خبر"]')>editor.indexOf('id?"ذخیره ویرایش"'));
+ assert.ok(editor.indexOf("publishHint")>editor.indexOf('["انتشار خبر"]'));
+ assert.ok(editor.includes('state.status==="waiting_manager"'));
+ assert.ok(editor.includes('state.status==="image_blocked"'));
+ assert.ok(editor.includes('state.status==="blocked"'));
+ assert.ok(editor.includes("state.reason"));
+ assert.ok(editor.includes("state.next_action"));
+ assert.ok(editor.includes("انتظار تأیید مدیر یا سردبیر"));
+ assert.ok(editor.includes("تصویر معتبر در پرونده وجود ندارد"));
+ assert.ok(editor.includes('explicit_publish:true'));
+ assert.ok(editor.includes("publishBtn.hidden=!id"));
 });

@@ -18,10 +18,11 @@ test("an empty article detail page starts draft generation and polls the persist
   assert.ok(panel.includes("در حال تولید متن و بررسی منابع"));
 });
 
-test("the article editor remains unavailable until the generated image has a source and license", () => {
+test("the article editor remains accessible while automatic image attachment is retried", () => {
   assert.ok(panel.includes('String(a.body||"").trim()&&a.image_url&&a.image_source_url&&a.image_license'));
-  assert.ok(panel.includes("تا پیوست تصویر مرتبط همراه با منشأ و مجوز"));
+  assert.ok(panel.includes("تصویر معتبر پیوست نشده است؛ سامانه در حال تلاش برای یافتن و پیوست خودکار تصویر مرتبط است."));
   assert.ok(panel.includes('action:"attach_image"'));
+  assert.ok(panel.includes('class:"article-image-preview"'));
 });
 
 test("the radar selection UI does not overwrite background workflow state after receiving a queued response", () => {
