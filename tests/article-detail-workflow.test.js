@@ -65,3 +65,16 @@ test("legacy subject-selection path creates a workflow linked to its radar item 
  assert.ok(legacy.includes('api("/api/drafts/run","POST",{radar_item_id:item.id,workflow_id:workflowId})'));
  assert.ok(legacy.includes("if(w.existing)throw new Error"));
 });
+
+
+test("opening an empty linked article editor starts drafting and waits for persisted body text",()=>{
+ const editor=panel.slice(panel.indexOf("function articleEditorView(box,id)"),panel.indexOf("function articleBodyPlainText(value)"));
+ assert.ok(editor.includes('if(!String(a.body||"").trim()&&a.story_idea_id'));
+ assert.ok(editor.includes('api("/api/drafts/run","POST",{article_id:id})'));
+ assert.ok(editor.includes('if(result.queued||Number(result.created||0)>0){pollDraft(0);return}'));
+ assert.ok(editor.includes('if(String(a.body||"").trim())'));
+ assert.ok(editor.includes('setTimeout(function(){pollDraft(attempt+1)},5000)'));
+ assert.ok(editor.includes("submit.disabled=true"));
+ assert.ok(editor.includes("submit.disabled=false"));
+ assert.ok(editor.includes("تولید متن در مهلت انتظار تکمیل نشد"));
+});
