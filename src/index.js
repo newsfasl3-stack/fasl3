@@ -911,7 +911,9 @@ async function api(req, env) {
           review={...review,classification:"manager_review",status:"manager_review",decision_by:null};
         }
         if (!review.decision_by || !["approved","awaiting_fact_check"].includes(review.status)) {
-          return json({error:"این موضوع حساس به صف تصمیم مدیر یا سردبیر منتقل شد؛ پیش از انتشار باید تصمیم آن‌ها ثبت شود."},409);
+          const reason="این موضوع حساس به صف تصمیم مدیر یا سردبیر منتقل شد؛ پیش از انتشار باید تصمیم آن‌ها ثبت شود.";
+          await env.DB.prepare("UPDATE publication_workflows SET status='waiting_manager',current_step='در انتظار تأیید مدیر یا سردبیر',input_json=json_set(COALESCE(input_json,'{}'),'$.last_publish_error',?),updated_at=? WHERE article_id=? AND status NOT IN ('completed','cancelled')").bind(reason,stamp(),id).run();
+          return json({ok:false,status:"waiting_manager",message:reason,reason},202);
         }
       }
     }
