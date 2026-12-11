@@ -911,7 +911,28 @@ async function api(req, env) {
           .bind(currentRisk.reason,stamp(),editorialQueue.id).run();
       }
     }
-    await audit(env.DB,actor.id,"article_updated","article",id,{status});
+    let savedWorkflowState=null;
+    if(b.status===undefined&&contentChanged&&status==="editing"){
+      const readiness=await publicationReadiness(env.DB,id,{...old,title,lead,body:publicationBody,image_url:imageUrl,image_source_url:imageSource,image_license:imageLicense});
+      const workflow=await env.DB.prepare("SELECT status,stop_reason,image_error,requires_manager_approval FROM publication_workflows WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(id).first()||{};
+      const review=await env.DB.prepare("SELECT id,classification,status,decision_by,reason FROM editorial_review_queue WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(id).first()||{};
+      savedWorkflowState=evaluateArticleWorkflowState({
+        article:{...old,title,lead,body:publicationBody,status,image_url:imageUrl,image_source_url:imageSource,image_license:imageLicense},
+        workflow:{...workflow,status:["blocked","failed","image_blocked"].includes(workflow.status)&&currentRisk.classification==="standard"&&imageUrl&&imageSource&&imageLicense&&!["blocked","rejected"].includes(review.status)?"waiting_user":workflow.status},
+        managerReview:review,
+        risk:{classification:currentRisk.classification,reason:currentRisk.reason,blocked:currentRisk.classification==="blocked"},
+        publicationReadiness:readiness
+      });
+      const workflowStatus=savedWorkflowState.status==="waiting_manager"?"waiting_manager":savedWorkflowState.status==="blocked"?"blocked":savedWorkflowState.status==="image_blocked"?"image_blocked":"waiting_user";
+      const stopReason=savedWorkflowState.blockers.map(x=>x.message).filter(Boolean).join("؛ ");
+      if(workflowStatus==="waiting_manager"){
+        if(!review.id)await env.DB.prepare("INSERT INTO editorial_review_queue (id,article_id,classification,status,reason) VALUES (?,?,'manager_review','manager_review',?)").bind(uid(),id,stopReason||"تأیید مدیر یا سردبیر الزامی است.").run();
+        else if(review.classification!=="manager_review")await env.DB.prepare("UPDATE editorial_review_queue SET classification='manager_review',status='manager_review',decision_by=NULL,decision_at=NULL,decision_note=NULL,reason=?,updated_at=? WHERE id=?").bind(stopReason,stamp(),review.id).run();
+      }
+      await env.DB.prepare("UPDATE publication_workflows SET status=?,current_step=?,input_json=json_set(COALESCE(input_json,'{}'),'$.last_publish_error',?),updated_at=? WHERE article_id=? AND status NOT IN ('completed','cancelled')")
+        .bind(workflowStatus,workflowStatus==="waiting_manager"?"در انتظار تأیید مدیر یا سردبیر":workflowStatus==="blocked"?"مسدود بر اساس سیاست تحریریه":workflowStatus==="image_blocked"?"کنترل تصویر":"ویرایش خبر",stopReason,stamp(),id).run();
+    }
+    await audit(env.DB,actor.id,"article_updated","article",id,{status,workflow_status:savedWorkflowState?.status||null});
     if(status==="published"&&old.story_idea_id){
       await env.DB.prepare("UPDATE story_ideas SET status='published',updated_at=? WHERE id=?").bind(stamp(),old.story_idea_id).run();
     }
@@ -920,7 +941,7 @@ async function api(req, env) {
       const publishedArticle = await env.DB.prepare("SELECT a.id,a.desk_id,a.title,a.slug,a.lead,a.image_url,d.title desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 WHERE a.id=?").bind(id).first();
       telegram = await sendPublishedArticleToTelegram(env, publishedArticle);
     }
-    return json({ok:true,status,published_at:publishedAt,telegram});
+    return json({ok:true,status,published_at:publishedAt,telegram,workflow_status:savedWorkflowState?.status||null,can_publish:savedWorkflowState?.canPublish===true,workflow_blockers:savedWorkflowState?.blockers||[]});
   }
   const asrc = path.match(/^\/api\/articles\/([^/]+)\/sources$/);
   if (asrc && (method === "GET" || method === "POST")) {
