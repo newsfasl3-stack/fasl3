@@ -83,10 +83,13 @@ test("opening an empty linked article editor starts drafting and waits for persi
  assert.ok(editor.includes("تولید متن در مهلت انتظار تکمیل نشد"));
 });
 
-test("empty article body never exposes the edit action, while text can be edited before image validation",()=>{
- assert.ok(panel.includes('if(canEdit&&String(a.body||"").trim()&&!terminal)'));
- assert.ok(panel.includes('if(mayEdit){if(String(a.body||"").trim()&&!["published","corrected","archived"].includes(a.status))card.appendChild'));
- assert.ok(!panel.includes('String(a.body||"").trim()&&a.image_url&&a.image_source_url&&a.image_license)card.appendChild'));
+test("every editable in-progress article card opens the editor before text or image is ready",()=>{
+ assert.ok(panel.includes("if(canEdit&&!terminal)"));
+ assert.ok(panel.includes('openPage("articles","edit",a.id)'));
+ const editor=panel.slice(panel.indexOf("function articleEditorView(box,id)"),panel.indexOf("function articleBodyPlainText(value)"));
+ assert.ok(editor.includes('if(!String(a.body||"").trim()&&a.story_idea_id'));
+ assert.ok(editor.includes("startDraft(a)"));
+ assert.ok(editor.includes("startImageAttach(a)"));
 });
 
 

@@ -506,7 +506,7 @@ function articlesView(box){
     if(a.lead)card.appendChild(h("p",{class:"mut"},[a.lead.slice(0,190)]));
     if(stopped)card.appendChild(h("p",{class:"workflow-stop-reason"},["علت توقف: "+workflowStopReason(w)]));
     card.appendChild(articleThreeStageProgressView(a,w));
-    if(canEdit&&String(a.body||"").trim()&&!terminal)card.appendChild(h("button",{class:"btn workflow-primary-action",type:"button",onclick:function(){mem("returnWorkflowMode",w?"automatic":null);openPage("articles","edit",a.id)}},["ویرایش خبر"]));
+    if(canEdit&&!terminal)card.appendChild(h("button",{class:"btn workflow-primary-action",type:"button",onclick:function(){mem("returnWorkflowMode",w?"automatic":null);openPage("articles","edit",a.id)}},["ویرایش خبر"]));
     list.appendChild(card);
    });
   }).catch(fail)
