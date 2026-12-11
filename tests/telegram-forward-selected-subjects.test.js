@@ -1,4 +1,5 @@
-// Covers the shared stage-one starter and its atomic handoff to the existing draft runner.\nimport test from "node:test";
+// Covers the shared stage-one starter and its atomic handoff to the existing draft runner.
+import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
