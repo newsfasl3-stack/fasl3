@@ -697,10 +697,12 @@ export async function radarFetch(request,env){
      await env.DB.prepare("UPDATE publication_workflows SET status='in_progress',current_step='راستی‌آزمایی ادعاها',progress=65,updated_at=? WHERE article_id=? AND mode='smart'").bind(stamp(),item.article_id).run();
     }
    }else{
-    const workflowStatus=decision==="approve"?"in_progress":"blocked";
-    const workflowSteps=["انتخاب سوژه","بررسی منابع","راستی‌آزمایی","بررسی تصویر","تدوین خبر","بازبینی نهایی","انتشار"].map((label,index)=>({key:String(index+1),label,status:index<4?"completed":decision==="approve"&&index===4?"in_progress":decision==="reject"&&index>=4?"blocked":"pending"}));
-    await env.DB.prepare("UPDATE publication_workflows SET status=?,current_step=?,progress=?,steps_json=?,updated_at=? WHERE article_id=?")
-     .bind(workflowStatus,decision==="approve"?"تکمیل راستی‌آزمایی و بازبینی نهایی":"ردشده در تصمیم مدیر",decision==="approve"?75:70,JSON.stringify(workflowSteps),stamp(),item.article_id).run();
+    const pendingClaims=decision==="approve"?await env.DB.prepare("SELECT COUNT(*) AS count FROM article_claims WHERE article_id=? AND status<>'verified'").bind(item.article_id).first():{count:0};
+     const verificationPending=decision==="approve"&&Number(pendingClaims?.count||0)>0;
+     const workflowStatus=decision==="approve"?(verificationPending?"in_progress":"waiting_user"):"blocked";
+     const workflowSteps=["انتخاب سوژه","تولید خودکار متن و پیوست تصویر","ویرایش خبر","انتشار"].map((label,index)=>({key:String(index+1),label,status:index<2?"completed":decision==="reject"&&index>=2?"blocked":index===2?(verificationPending?"in_progress":"waiting_user"):"pending"}));
+     await env.DB.prepare("UPDATE publication_workflows SET status=?,current_step=?,progress=?,steps_json=?,updated_at=? WHERE article_id=?")
+      .bind(workflowStatus,decision==="approve"?(verificationPending?"راستی‌آزمایی ادعاها":"ویرایش خبر"):"ردشده در تصمیم مدیر",decision==="approve"?(verificationPending?65:75):70,JSON.stringify(workflowSteps),stamp(),item.article_id).run();;
     if(decision==="reject")await env.DB.prepare("UPDATE smart_publication_items SET status='rejected',decision_reason=? WHERE article_id=?").bind(note||"در تصمیم مدیر رد شد.",item.article_id).run();
    }
   }

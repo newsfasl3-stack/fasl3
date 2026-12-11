@@ -1007,9 +1007,12 @@ async function api(req, env) {
     await env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,?,?,?,?)").bind(uid(),id,Number((await env.DB.prepare("SELECT COALESCE(MAX(version_number),0)+1 n FROM article_versions WHERE article_id=?").bind(id).first()).n),JSON.stringify({title:old.title,slug:old.slug,lead:old.lead,body:old.body,status:old.status,seo_title:old.seo_title,meta_description:old.meta_description,image_url:old.image_url,image_alt:old.image_alt,image_credit:old.image_credit,image_license:old.image_license,image_source_url:old.image_source_url}),actor.id,text(b.change_note,300) || "ثبت نسخه پیش از ویرایش").run();
     await env.DB.prepare("UPDATE articles SET title=?,slug=?,lead=?,body=?,desk_id=?,seo_title=?,meta_description=?,image_url=?,image_alt=?,image_credit=?,image_license=?,image_source_url=?,status=?,published_at=?,editor_id=?,updated_at=? WHERE id=?").bind(title,slug,lead || null,publicationBody,deskId,seoTitle || null,meta || null,imageUrl,imageAlt||null,imageCredit||null,imageLicense||null,imageSource,status,publishedAt,editor?actor.id:old.editor_id,stamp(),id).run();
     if(status==="published"){
-      const finalSteps=["ثبت خبر","تدوین","راستی‌آزمایی","کنترل تحریریه","تصمیم مدیر","آماده انتشار","منتشرشده"].map((label,index)=>({key:String(index+1),label,status:"completed"}));
-      await env.DB.prepare("UPDATE publication_workflows SET status='completed',current_step='منتشرشده',progress=100,steps_json=?,updated_at=? WHERE article_id=?")
+      const finalSteps=["انتخاب سوژه","تولید خودکار متن و پیوست تصویر","ویرایش خبر","انتشار"].map((label,index)=>({key:String(index+1),label,status:"completed"}));
+      await env.DB.prepare("UPDATE publication_workflows SET status='completed',current_step='منتشرشده',progress=100,steps_json=?,input_json=json_remove(COALESCE(input_json,'{}'),'$.stop_reason','$.stop_code','$.last_publish_error'),updated_at=? WHERE article_id=?")
         .bind(JSON.stringify(finalSteps),stamp(),id).run();
+    }else if(status==="approved"){
+      await env.DB.prepare("UPDATE publication_workflows SET status='waiting_user',current_step='انتشار',progress=90,input_json=json_remove(COALESCE(input_json,'{}'),'$.stop_reason','$.stop_code'),updated_at=? WHERE article_id=? AND status<>'completed'")
+        .bind(stamp(),id).run();
     }
     if (editorialTextChanged && editorialQueue) {
       if (currentRisk.classification === "manager_review") {
@@ -1027,7 +1030,8 @@ async function api(req, env) {
     let telegram = null;
     if (status === "published") {
       const publishedArticle = await env.DB.prepare("SELECT a.id,a.desk_id,a.title,a.slug,a.lead,a.image_url,d.title desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 WHERE a.id=?").bind(id).first();
-      telegram = await sendPublishedArticleToTelegram(env, publishedArticle);
+      try { telegram = await sendPublishedArticleToTelegram(env, publishedArticle); }
+      catch (error) { console.error("Published article Telegram delivery failed",id,String(error?.message||error).slice(0,220)); telegram={enabled:true,sent:0,errors:1,reason:"انتشار سایت انجام شد؛ ارسال تلگرام برای تلاش مجدد ثبت خواهد شد."}; }
     }
     return json({ok:true,status,published_at:publishedAt,telegram});
   }
