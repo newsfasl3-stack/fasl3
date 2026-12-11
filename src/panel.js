@@ -1324,6 +1324,8 @@ function workflowPublicationNote(workflow){
  if(input.last_publish_error)return h("p",{class:"mut"},["انتشار خودکار متوقف شد: "+input.last_publish_error]);
  if(input.publish_mode==="immediate")return h("p",{class:"mut"},["انتشار خودکار: بلافاصله پس از تکمیل کنترل‌ها (بررسی زمان‌بندی هر ۱۵ دقیقه)"]);
  if(input.publish_mode==="scheduled"&&input.scheduled_publish_at)return h("p",{class:"mut"},["زمان برنامه‌ریزی‌شده انتشار: "+fdateTime(input.scheduled_publish_at)+" · ساعت تهران"]);
+ if(input.publication_mode==="after_verification"&&input.auto_publish)return h("p",{class:"mut"},["انتشار خودکار این سیاست: پس از تکمیل راستی‌آزمایی و کنترل‌ها؛ زمان واقعی انتشار پس از انجام در همین پرونده ثبت می‌شود."]);
+ if(input.publication_mode==="after_verification"&&!input.auto_publish)return h("p",{class:"mut"},["پس از تکمیل راستی‌آزمایی، خبر برای بازبینی نهایی و دستور انتشار دستی ارائه می‌شود."]);
  return null;
 }
 function automaticWorkflowView(box){
