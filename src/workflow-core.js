@@ -219,19 +219,6 @@ export function evaluateArticleWorkflowState(input = {}) {
     };
   }
 
-  if (manager.required) {
-    return {
-      status: ARTICLE_WORKFLOW_STATUS.WAITING_MANAGER,
-      stage: ARTICLE_WORKFLOW_STAGES.EDIT_ARTICLE,
-      canPublish: false,
-      requiresManagerApproval: true,
-      blockers: [blocker(
-        "MANAGER_APPROVAL_REQUIRED",
-        clean(first(review.reason, risk.reason)) || "انتشار این پرونده منوط به تصمیم مدیر یا سردبیر است."
-      )]
-    };
-  }
-
   if (image.explicitFailure || (hasText(article.body) && !image.attached)) {
     const message = clean(first(
       workflow.image_error,
@@ -246,8 +233,31 @@ export function evaluateArticleWorkflowState(input = {}) {
       status: ARTICLE_WORKFLOW_STATUS.IMAGE_BLOCKED,
       stage: ARTICLE_WORKFLOW_STAGES.GENERATE_TEXT_AND_IMAGE,
       canPublish: false,
-      requiresManagerApproval: false,
+      requiresManagerApproval: manager.required,
       blockers: [blocker("IMAGE_NOT_VALID", message)]
+    };
+  }
+
+  if (manager.required) {
+    return {
+      status: ARTICLE_WORKFLOW_STATUS.WAITING_MANAGER,
+      stage: ARTICLE_WORKFLOW_STAGES.EDIT_ARTICLE,
+      canPublish: false,
+      requiresManagerApproval: true,
+      blockers: [blocker(
+        "MANAGER_APPROVAL_REQUIRED",
+        clean(first(review.reason, risk.reason)) || "انتشار این پرونده منوط به تصمیم مدیر یا سردبیر است."
+      )]
+    };
+  }
+
+  if (articleStatus === "editing" && image.attached) {
+    return {
+      status: ARTICLE_WORKFLOW_STATUS.EDITING,
+      stage: ARTICLE_WORKFLOW_STAGES.EDIT_ARTICLE,
+      canPublish: false,
+      requiresManagerApproval: false,
+      blockers: []
     };
   }
 

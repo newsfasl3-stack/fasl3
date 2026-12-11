@@ -43,3 +43,22 @@ test("toast notices are deduplicated and moved away from navigation controls",()
 test("rejected image candidates never count as successful attachments",()=>{
  assert.ok(images.includes('code: rejected.license || rejected.restrictions ? "IMAGE_LICENSE_NOT_VALID"'));assert.ok(images.includes("return result.ok ? result.image : null"));
 });
+
+test("image_blocked takes precedence over manager approval until the image gate passes",()=>{
+ const state=evaluateArticleWorkflowState({
+  article:{title:"عنوان",body:"متن"},
+  workflow:{status:ARTICLE_WORKFLOW_STATUS.IMAGE_BLOCKED,stop_reason:"مجوز تصویر احراز نشد"},
+  managerReview:{classification:"manager_review",status:"manager_review"}
+ });
+ assert.equal(state.status,ARTICLE_WORKFLOW_STATUS.IMAGE_BLOCKED);
+ assert.equal(state.stage,ARTICLE_WORKFLOW_STAGES.GENERATE_TEXT_AND_IMAGE);
+ assert.equal(state.requiresManagerApproval,true);
+});
+test("a licensed image moves an editing article to the editing stage while verification continues",()=>{
+ const state=evaluateArticleWorkflowState({
+  article:{status:"editing",title:"عنوان",body:"متن",image_url:"https://faslesevom.ir/media/a.jpg",image_source_url:"https://commons.wikimedia.org/wiki/File:A.jpg",image_license:"CC BY 4.0"},
+  workflow:{status:"in_progress"}
+ });
+ assert.equal(state.status,ARTICLE_WORKFLOW_STATUS.EDITING);
+ assert.equal(state.stage,ARTICLE_WORKFLOW_STAGES.EDIT_ARTICLE);
+});
