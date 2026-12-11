@@ -217,6 +217,17 @@ async function evaluatePublicationCommand(db, articleId, article, options = {}) 
     return { ok:false, status:"blocked", reason, code:"EDITORIAL_POLICY_BLOCKED" };
   }
 
+  if (reviewRow?.status === "blocked" || reviewRow?.status === "rejected" || reviewRow?.classification === "blocked") {
+    const reason = reviewRow.reason || "پرونده در صف بازبینی تحریریه مسدود یا رد شده است.";
+    await updateWorkflow("blocked","مسدود در بازبینی تحریریه",reason,"EDITORIAL_REVIEW_BLOCKED");
+    return { ok:false, status:"blocked", reason, code:"EDITORIAL_REVIEW_BLOCKED" };
+  }
+  const recoverableStopCodes = ["PUBLICATION_PREFLIGHT_FAILED","MANAGER_APPROVAL_REQUIRED","ARTICLE_STAGE_NOT_READY"];
+  if (["blocked","failed"].includes(workflow.status) && !recoverableStopCodes.includes(workflow.stop_code)) {
+    const reason = workflow.stop_reason || "گردش خبر به دلیل مانع قبلی متوقف شده است.";
+    return { ok:false, status:"blocked", reason, code:workflow.stop_code || "WORKFLOW_BLOCKED" };
+  }
+
   const imageReady = /^https:\/\//i.test(String(article.image_url || "")) &&
     /^https:\/\//i.test(String(article.image_source_url || "")) && Boolean(String(article.image_license || "").trim());
   if (!imageReady) {
@@ -238,11 +249,6 @@ async function evaluatePublicationCommand(db, articleId, article, options = {}) 
     const reason = review.reason || risk.reason || "این خبر نیازمند تصمیم مدیر یا سردبیر است.";
     await updateWorkflow("waiting_manager","در انتظار تأیید مدیر یا سردبیر",reason,"MANAGER_APPROVAL_REQUIRED");
     return { ok:false, status:"waiting_manager", reason, code:"MANAGER_APPROVAL_REQUIRED" };
-  }
-  if (review?.status === "blocked" || review?.status === "rejected" || review?.classification === "blocked") {
-    const reason = review.reason || "پرونده در صف بازبینی تحریریه مسدود یا رد شده است.";
-    await updateWorkflow("blocked","مسدود در بازبینی تحریریه",reason,"EDITORIAL_REVIEW_BLOCKED");
-    return { ok:false, status:"blocked", reason, code:"EDITORIAL_REVIEW_BLOCKED" };
   }
 
   const readiness = await publicationReadiness(db,articleId,article);
