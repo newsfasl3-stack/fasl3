@@ -1039,6 +1039,92 @@ async function api(req, env) {
   return json({ error: "مسیر موردنظر پیدا نشد." }, 404);
 }
 
+
+// Publish only explicitly scheduled automatic workflows after every existing
+// editorial gate has passed. This is deliberately separate from draft creation.
+export async function runScheduledArticlePublication(env) {
+  if (!env.DB) return { checked: 0, published: 0, held: 0, errors: 0 };
+  const due = await env.DB.prepare(
+    "SELECT w.id workflow_id,w.article_id,w.input_json,a.id,a.title,a.slug,a.lead,a.body,a.status,a.desk_id,a.image_url,a.image_source_url,a.image_license,d.title desk_title " +
+    "FROM publication_workflows w JOIN articles a ON a.id=w.article_id LEFT JOIN desks d ON d.id=a.desk_id " +
+    "WHERE w.mode IN ('automatic','manual') AND w.status='waiting_user' AND a.published_at IS NULL " +
+    "AND json_extract(w.input_json,'$.publish_mode') IN ('immediate','scheduled') " +
+    "AND (json_extract(w.input_json,'$.publish_mode')='immediate' OR " +
+    "(json_extract(w.input_json,'$.publish_mode')='scheduled' AND json_extract(w.input_json,'$.scheduled_publish_at') IS NOT NULL AND julianday(json_extract(w.input_json,'$.scheduled_publish_at'))<=julianday('now'))) " +
+    "ORDER BY COALESCE(json_extract(w.input_json,'$.scheduled_publish_at'),w.updated_at) ASC LIMIT 10"
+  ).all();
+  let published = 0, held = 0, errors = 0;
+  for (const row of due.results || []) {
+    try {
+      if (!["editing","approved"].includes(row.status)) {
+        await env.DB.prepare("UPDATE publication_workflows SET status='blocked',input_json=json_set(COALESCE(input_json,'{}'),'$.last_publish_error',?),updated_at=? WHERE id=? AND status='waiting_user'")
+          .bind("وضعیت پرونده برای انتشار خودکار مجاز نیست: " + row.status, stamp(), row.workflow_id).run();
+        held++;
+        continue;
+      }
+      const risk = classifyEditorialRisk({ title: row.title, lead: row.lead, body: row.body, deskTitle: row.desk_title || "" });
+      if (risk.classification === "blocked") {
+        await env.DB.prepare("UPDATE publication_workflows SET status='blocked',current_step='مسدود بر اساس سیاست تحریریه',input_json=json_set(COALESCE(input_json,'{}'),'$.last_publish_error',?),updated_at=? WHERE id=?")
+          .bind(risk.reason || "این موضوع طبق سیاست تحریریه قابل انتشار نیست.", stamp(), row.workflow_id).run();
+        held++;
+        continue;
+      }
+      if (risk.classification === "manager_review") {
+        let review = await env.DB.prepare("SELECT id,status,decision_by FROM editorial_review_queue WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(row.id).first();
+        if (!review) {
+          const reviewId = uid();
+          await env.DB.prepare("INSERT INTO editorial_review_queue (id,article_id,classification,status,reason) VALUES (?,?,'manager_review','manager_review',?)")
+            .bind(reviewId, row.id, risk.reason || "تأیید مدیر یا سردبیر الزامی است.").run();
+          review = { id: reviewId, status: "manager_review", decision_by: null };
+        }
+        if (!review.decision_by || !["approved","awaiting_fact_check"].includes(review.status)) {
+          await env.DB.prepare("UPDATE publication_workflows SET status='waiting_manager',current_step='در انتظار تأیید مدیر یا سردبیر',input_json=json_set(COALESCE(input_json,'{}'),'$.last_publish_error',?),updated_at=? WHERE id=?")
+            .bind("انتشار تا ثبت تصمیم مدیر یا سردبیر متوقف است.", stamp(), row.workflow_id).run();
+          held++;
+          continue;
+        }
+      }
+      if (!row.title?.trim() || !row.lead?.trim() || !row.body?.trim() || countEditorialWords(row.body) < 250) {
+        await env.DB.prepare("UPDATE publication_workflows SET status='blocked',input_json=json_set(COALESCE(input_json,'{}'),'$.last_publish_error',?),updated_at=? WHERE id=?")
+          .bind("عنوان، لید و متن کامل حداقل ۲۵۰ واژه‌ای برای انتشار لازم است.", stamp(), row.workflow_id).run();
+        held++;
+        continue;
+      }
+      const readiness = await publicationReadiness(env.DB, row.id, row);
+      if (!readiness.ok) {
+        await env.DB.prepare("UPDATE publication_workflows SET status='blocked',input_json=json_set(COALESCE(input_json,'{}'),'$.last_publish_error',?),updated_at=? WHERE id=?")
+          .bind(readiness.reason, stamp(), row.workflow_id).run();
+        held++;
+        continue;
+      }
+      const publishedAt = stamp();
+      const changed = await env.DB.prepare(
+        "UPDATE articles SET status='published',published_at=?,updated_at=? WHERE id=? AND status IN ('editing','approved') AND published_at IS NULL"
+      ).bind(publishedAt, publishedAt, row.id).run();
+      if (!Number(changed.meta?.changes || 0)) continue;
+      await env.DB.prepare(
+        "UPDATE publication_workflows SET status='completed',current_step='منتشرشده',progress=100," +
+        "steps_json=json_set(COALESCE(steps_json,'[]'),'$[6].status','completed')," +
+        "input_json=json_set(COALESCE(input_json,'{}'),'$.published_at',?,'$.last_publish_error',''),updated_at=? WHERE id=?"
+      ).bind(publishedAt, publishedAt, row.workflow_id).run();
+      if (row.story_idea_id) {
+        await env.DB.prepare("UPDATE story_ideas SET status='published',updated_at=? WHERE id=?").bind(publishedAt, row.story_idea_id).run();
+      }
+      await env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,NULL,'article_auto_published','article',?,?)")
+        .bind(uid(), row.id, JSON.stringify({ workflow_id: row.workflow_id, published_at: publishedAt, scheduled: true })).run();
+      await sendPublishedArticleToTelegram(env, { id: row.id, desk_id: row.desk_id, title: row.title, slug: row.slug, lead: row.lead, image_url: row.image_url, desk_title: row.desk_title });
+      published++;
+    } catch (error) {
+      errors++;
+      const reason = String(error?.message || error).slice(0, 500);
+      console.error("Scheduled article publication failed", row.id, reason);
+      await env.DB.prepare("UPDATE publication_workflows SET input_json=json_set(COALESCE(input_json,'{}'),'$.last_publish_error',?),updated_at=? WHERE id=?")
+        .bind(reason, stamp(), row.workflow_id).run().catch(() => {});
+    }
+  }
+  return { checked: (due.results || []).length, published, held, errors };
+}
+
 export default {
   async fetch(request, env) {
     const ch = cors(request);
