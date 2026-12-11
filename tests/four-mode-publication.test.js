@@ -109,15 +109,16 @@ test("smart publishing uses independent sources, manager policy and claim verifi
  assert.ok(smart.includes("trustedSourceAssessment"));
 });
 
-test("smart workflows always wait for the explicit final human publication action",()=>{
+test("smart workflows retain manager holds and use authorized shared publication gate",()=>{
  assert.ok(smart.includes('risk.classification==="manager_review"'));
  assert.ok(smart.includes('queueStatus==="manager_review"'));
  assert.ok(smart.includes("status='waiting_manager'"));
  assert.ok(radar.includes('smartFlow&&decision==="approve"'));
  assert.ok(radar.includes("status='awaiting_final_review'"));
  assert.ok(smart.includes('else finalStatus="approved"'));
- assert.ok(smart.includes('const finalStatus="approved"'));
- assert.ok(!smart.includes("notifySmartPublication"));
+ assert.ok(smart.includes("publishAutomaticArticle(env"));
+ assert.ok(smart.includes("p.auto_publish=1"));
+ assert.ok(!smart.includes("UPDATE articles SET status='published'"));
 });
 
 test("Telegram editorial queues expose direct links to the corresponding case files",()=>{

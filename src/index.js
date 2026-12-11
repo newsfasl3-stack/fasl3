@@ -1,7 +1,7 @@
 import { classifyEditorialRisk, countEditorialWords, trustedSourceAssessment } from "./editorial-policy.js";
 import { bytesToArrayBuffer, mediaStorageKey } from "./images.js";
 import { sendPublishedArticleToTelegram } from "./telegram-publication.js";
-import { evaluateArticleWorkflowState } from "./workflow-core.js";
+import { evaluateArticleWorkflowState, evaluateAutomaticPublication } from "./workflow-core.js";
 const HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" };
 const json = (data, status = 200, extra = {}) => new Response(JSON.stringify(data), { status, headers: { ...HEADERS, ...extra } });
 const uid = () => crypto.randomUUID();
@@ -1035,13 +1035,75 @@ async function api(req, env) {
 }
 
 
-// Publish only explicitly scheduled automatic workflows after every existing
-// editorial gate has passed. This is deliberately separate from draft creation.
+export async function publishAutomaticArticle(env, { articleId, workflowId = null } = {}) {
+  if (!env?.DB || !articleId) return { published: false, status: "blocked", reason: "پرونده یا پایگاه داده در دسترس نیست." };
+  const article = await env.DB.prepare("SELECT a.id,a.desk_id,a.story_idea_id,a.title,a.slug,a.lead,a.body,a.status,a.seo_title,a.meta_description,a.image_url,a.image_alt,a.image_credit,a.image_license,a.image_source_url,a.published_at,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id WHERE a.id=?").bind(articleId).first();
+  if (!article) return { published: false, status: "blocked", reason: "پرونده خبر پیدا نشد." };
+  const workflow = workflowId
+    ? await env.DB.prepare("SELECT id,mode,channel,status,current_step,progress,steps_json,input_json FROM publication_workflows WHERE id=? AND article_id=?").bind(workflowId,articleId).first()
+    : await env.DB.prepare("SELECT id,mode,channel,status,current_step,progress,steps_json,input_json FROM publication_workflows WHERE article_id=? AND mode IN ('automatic','smart') ORDER BY updated_at DESC LIMIT 1").bind(articleId).first();
+  if (!workflow) return { published: false, status: "blocked", reason: "گردش معتبر متصل به پرونده پیدا نشد." };
+  let input = {}; try { input = JSON.parse(workflow.input_json || "{}"); } catch {}
+  const review = await env.DB.prepare("SELECT id,classification,status,decision_by,reason FROM editorial_review_queue WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(articleId).first() || {};
+  const risk = classifyEditorialRisk({ title: article.title, lead: article.lead, body: article.body, deskTitle: article.desk_title || "" });
+  const readiness = await publicationReadiness(env.DB, articleId, article);
+  const mode = workflow.mode === "smart" ? "smart" : input.publication_mode === "scheduled" ? "scheduled" : workflow.channel === "telegram" ? "telegram" : "automatic";
+  const state = evaluateAutomaticPublication({
+    article,
+    workflow: { ...workflow, stop_reason: input.stop_reason || input.last_publish_error || null, image_error: input.image_error || null, image_status: input.image_status || null },
+    managerReview: review,
+    risk: { classification: risk.classification, reason: risk.reason, blocked: risk.classification === "blocked" },
+    publicationReadiness: readiness,
+    authorization: { approved: input.auto_publish === true, mode, scheduledAt: input.scheduled_publish_at || input.scheduled_at || null },
+    now: stamp()
+  });
+  const reason = state.blockers?.map(item => item.message).filter(Boolean).join("؛ ") || state.authorizationReason || readiness.reason || "";
+  if (state.status === "waiting_manager") {
+    if (!review.id) await env.DB.prepare("INSERT INTO editorial_review_queue (id,article_id,classification,status,reason) VALUES (?,?,'manager_review','manager_review',?)").bind(uid(),articleId,reason || "تأیید مدیر یا سردبیر الزامی است.").run();
+    else if (review.status !== "approved" && review.status !== "awaiting_fact_check") await env.DB.prepare("UPDATE editorial_review_queue SET classification='manager_review',status='manager_review',reason=?,updated_at=? WHERE id=?").bind(reason,stamp(),review.id).run();
+    await env.DB.prepare("UPDATE publication_workflows SET status='waiting_manager',current_step='در انتظار تأیید مدیر یا سردبیر',input_json=json_set(COALESCE(input_json,'{}'),'$.last_publish_error',?),updated_at=? WHERE id=?").bind(reason,stamp(),workflow.id).run();
+    if (workflow.mode === "smart") await env.DB.prepare("UPDATE smart_publication_items SET status='manager_review',decision_reason=?,processed_at=? WHERE article_id=?").bind(reason,stamp(),articleId).run();
+    return { published: false, status: "waiting_manager", reason };
+  }
+  if (state.status === "image_blocked" || state.status === "blocked") {
+    const step = state.status === "image_blocked" ? "کنترل تصویر" : "مسدود بر اساس سیاست تحریریه";
+    await env.DB.prepare("UPDATE publication_workflows SET status=?,current_step=?,input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason',?,'$.last_publish_error',?),updated_at=? WHERE id=?").bind(state.status,step,reason,reason,stamp(),workflow.id).run();
+    if (workflow.mode === "smart") await env.DB.prepare("UPDATE smart_publication_items SET status=?,decision_reason=?,processed_at=? WHERE article_id=?").bind(state.status,reason,stamp(),articleId).run();
+    return { published: false, status: state.status, reason };
+  }
+  if (state.status !== "ready_to_publish") {
+    const nextStatus = state.status === "drafting" ? "in_progress" : workflow.status;
+    if (reason) await env.DB.prepare("UPDATE publication_workflows SET status=?,input_json=json_set(COALESCE(input_json,'{}'),'$.last_publish_error',?),updated_at=? WHERE id=?").bind(nextStatus,reason,stamp(),workflow.id).run();
+    return { published: false, status: state.status, reason };
+  }
+  if (!state.shouldPublish) {
+    await env.DB.prepare("UPDATE publication_workflows SET status='ready_to_publish',current_step=?,progress=95,input_json=json_set(COALESCE(input_json,'{}'),'$.last_publish_error',?),updated_at=? WHERE id=?").bind(state.authorizationReason?.includes("زمان هدف") ? "آماده انتشار در زمان مقرر" : "آماده انتشار؛ مجوز خودکار ثبت نشده",reason,stamp(),workflow.id).run();
+    return { published: false, status: "ready_to_publish", reason };
+  }
+  const publishedAt = stamp();
+  const saved = await env.DB.prepare("UPDATE articles SET status='published',published_at=COALESCE(published_at,?),updated_at=? WHERE id=? AND status IN ('editing','approved')").bind(publishedAt,publishedAt,articleId).run();
+  if (!Number(saved.meta?.changes || 0)) {
+    const current = await env.DB.prepare("SELECT status,published_at FROM articles WHERE id=?").bind(articleId).first();
+    return { published: false, status: current?.status || "blocked", reason: "وضعیت پرونده هم‌زمان تغییر کرده است؛ انتشار دوباره انجام نشد." };
+  }
+  const labels = (() => { try { return JSON.parse(workflow.steps_json || "[]").map(item => item.label); } catch { return []; } })();
+  const completedSteps = (labels.length ? labels : ["انتخاب سوژه","تولید متن و پیوست تصویر","ویرایش و کنترل کیفیت","انتشار"]).map((label,index) => ({ key: String(index + 1), label, status: "completed" }));
+  await env.DB.prepare("UPDATE publication_workflows SET status='completed',current_step='منتشرشده',progress=100,steps_json=?,input_json=json_remove(COALESCE(input_json,'{}'),'$.last_publish_error','$.stop_reason'),updated_at=? WHERE id=?").bind(JSON.stringify(completedSteps),publishedAt,workflow.id).run();
+  if (article.story_idea_id) await env.DB.prepare("UPDATE story_ideas SET status='published',updated_at=? WHERE id=?").bind(publishedAt,article.story_idea_id).run();
+  if (workflow.mode === "smart") await env.DB.prepare("UPDATE smart_publication_items SET status='published',decision_reason='پس از عبور از کنترل نهایی مشترک منتشر شد.',processed_at=? WHERE article_id=?").bind(publishedAt,articleId).run();
+  const telegram = await sendPublishedArticleToTelegram(env, article);
+  return { published: true, status: "published", published_at: publishedAt, telegram };
+}
+
 export async function runScheduledArticlePublication(env) {
-  // زمان‌بندی فقط برای پایش/یادآوری است؛ هیچ Worker یا Cron مجاز به انتشار
-  // یا ارسال تلگرامی بدون کلیک صریح کاربر نیست.
-  return { checked: 0, published: 0, held: 0, errors: 0, disabled: true,
-    reason: "انتشار زمان‌بندی‌شدهٔ خودکار غیرفعال است؛ انتشار فقط از مسیر نهایی ویرایش خبر انجام می‌شود." };
+  if (!env?.DB) return { checked: 0, published: 0, held: 0, errors: 1 };
+  const rows = await env.DB.prepare("SELECT w.id workflow_id,w.article_id FROM publication_workflows w JOIN articles a ON a.id=w.article_id WHERE w.mode='automatic' AND json_extract(w.input_json,'$.auto_publish')=1 AND w.status NOT IN ('completed','cancelled','failed') AND a.status NOT IN ('published','corrected','archived') ORDER BY w.updated_at ASC LIMIT 5").all();
+  let published = 0, held = 0, errors = 0;
+  for (const row of rows.results || []) {
+    try { const result = await publishAutomaticArticle(env,{ articleId: row.article_id, workflowId: row.workflow_id }); if (result.published) published++; else held++; }
+    catch (error) { errors++; console.error("Scheduled automatic publication gate failed",row.article_id,String(error?.message || error).slice(0,220)); }
+  }
+  return { checked: (rows.results || []).length, published, held, errors, disabled: false };
 }
 
 export default {

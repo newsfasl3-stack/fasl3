@@ -142,8 +142,14 @@ export async function startRadarSubjectSelection(env, options = {}) {
   const workflowId = uid();
   const selectedAt = stamp();
   const telegramUser = options.telegramUser || {};
+  const suppliedInput = options.input && typeof options.input === "object" && !Array.isArray(options.input) ? options.input : {};
+  const explicitAutoPermission = Object.prototype.hasOwnProperty.call(suppliedInput,"auto_publish");
+  const autoPublish = explicitAutoPermission ? suppliedInput.auto_publish === true : selectedFrom === "telegram" && channel === "telegram";
   const input = {
-    ...(options.input && typeof options.input === "object" && !Array.isArray(options.input) ? options.input : {}),
+    ...suppliedInput,
+    auto_publish: autoPublish,
+    publication_mode: suppliedInput.publication_mode || (autoPublish ? "automatic" : "after_verification"),
+    authorization_source: explicitAutoPermission ? "panel_explicit_opt_in" : autoPublish ? "telegram_explicit_automatic_selection" : null,
     selection_stage: ARTICLE_WORKFLOW_STAGES.SELECT_SUBJECT,
     selection_status: ARTICLE_WORKFLOW_STATUS.SELECTED,
     selected_at: selectedAt,
