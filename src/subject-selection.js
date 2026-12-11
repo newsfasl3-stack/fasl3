@@ -170,7 +170,7 @@ export async function startRadarSubjectSelection(env, options = {}) {
     env.DB.prepare(
       "INSERT INTO publication_workflows " +
       "(id,mode,channel,status,current_step,progress,steps_json,actor_user_id,telegram_chat_id,radar_item_id,story_idea_id,input_json) " +
-      "SELECT ?,'automatic',?,'selected','انتخاب سوژه',14,?,?,?,?,?,? " +
+      "SELECT ?,'automatic',?,'selected','انتخاب سوژه',25,?,?,?,?,?,? " +
       "WHERE EXISTS (SELECT 1 FROM story_ideas WHERE id=?) " +
       "AND NOT EXISTS (SELECT 1 FROM publication_workflows WHERE radar_item_id=? AND mode='automatic')"
     ).bind(workflowId, channel, steps, actor?.id || null,
