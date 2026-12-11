@@ -28,7 +28,13 @@ const jsonArray=(value,max=30)=>Array.isArray(value)?value.map(x=>clean(x,500)).
 const AUTOMATIC_WORKFLOW_STEPS=["انتخاب سوژه","بررسی منابع مکمل","تدوین خبر","کنترل تصویر","راستی‌آزمایی ادعاها","بازبینی نهایی","انتشار"];
 function automaticWorkflowState(activeIndex,status="in_progress"){
  const terminal=["blocked","failed"].includes(status)?status:null;
- const steps=AUTOMATIC_WORKFLOW_STEPS.map((label,index)=>({key:String(index+1),label,status:status==="completed"?"completed":index===0?"completed":terminal?(index===activeIndex?(terminal==="blocked"?"blocked":"failed"):"blocked"):index<activeIndex?"completed":index===activeIndex?(status==="waiting_manager"?"waiting_manager":status==="waiting_user"?"waiting_user":"in_progress"):"pending"}));
+ const steps=AUTOMATIC_WORKFLOW_STEPS.map((label,index)=>{
+  let stepStatus;
+  if(status==="completed")stepStatus="completed";
+  else if(terminal)stepStatus=index<activeIndex?"completed":index===activeIndex?(terminal==="blocked"?"blocked":"failed"):"blocked";
+  else stepStatus=index<activeIndex?"completed":index===activeIndex?(status==="waiting_manager"?"waiting_manager":status==="waiting_user"?"waiting_user":"in_progress"):"pending";
+  return {key:String(index+1),label,status:stepStatus};
+ });
  return {steps,progress:Math.min(100,Math.round((Math.max(0,Math.min(activeIndex,AUTOMATIC_WORKFLOW_STEPS.length))/AUTOMATIC_WORKFLOW_STEPS.length)*100))};
 }
 function xmlText(s){return String(s||"").replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g,"$1").replace(/<[^>]*>/g," ").replace(/&amp;/g,"&").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&quot;/g,'"').replace(/&#39;|&apos;/g,"'").replace(/\s+/g," ").trim()}
