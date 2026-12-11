@@ -38,6 +38,8 @@ test("the server requires an explicit user publication request and calls the sha
  assert.ok(index.includes('import { evaluateArticleWorkflowState } from "./workflow-core.js"'));
  assert.ok(index.includes('b.explicit_publish!==true'));
  assert.ok(index.includes("evaluateArticleWorkflowState({"));
+ assert.ok(index.includes("savedWorkflowState=evaluateArticleWorkflowState({"));
+ assert.ok(index.includes('can_publish:savedWorkflowState?.canPublish===true'));
  assert.ok(index.includes('status:"waiting_manager"'));
  assert.ok(index.includes('code:workflowState.status==="image_blocked"?"IMAGE_BLOCKED":"PUBLICATION_BLOCKED"'));
  assert.ok(panel.includes('explicit_publish:true'));
