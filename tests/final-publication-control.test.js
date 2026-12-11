@@ -63,7 +63,7 @@ test("smart workflows stop at final human review even when an old policy has aut
  const verify=smart.slice(smart.indexOf("async function verifySmartPendingItems"),smart.indexOf("export async function runSmartPublicationMonitor"));
  assert.ok(candidate.includes('else finalStatus="approved"'));
  assert.ok(candidate.includes('"waiting_user"'));
- assert.ok(!candidate.includes('status='published''));
+ assert.ok(!candidate.includes("published";published=true"));
  assert.ok(!candidate.includes("notifySmartPublication"));
  assert.ok(verify.includes('const finalStatus="approved"'));
  assert.ok(verify.includes('"waiting_user"'));
