@@ -449,9 +449,9 @@ async function retryPendingVerifications(env, model, preferredRadarItemId = null
         await env.DB.prepare("UPDATE articles SET body=?,status='editing',updated_at=? WHERE id=? AND status IN ('draft','editing')")
           .bind(cleanBody, stamp(), row.id).run();
         const managerApprovalRequired = row.review_status === "manager_review";
-        const completedSteps=["انتخاب سوژه","بررسی منابع مکمل","تدوین خبر","کنترل تصویر","راستی‌آزمایی ادعاها","بازبینی نهایی","انتشار"].map((label,index)=>({key:String(index+1),label,status:index<5?"completed":index===5?(managerApprovalRequired?"waiting_manager":"waiting_user"):"pending"}));
-        await env.DB.prepare("UPDATE publication_workflows SET status=?,current_step=?,progress=?,steps_json=?,article_id=?,updated_at=? WHERE radar_item_id=? AND mode='automatic'")
-          .bind(managerApprovalRequired?"waiting_manager":"waiting_user",managerApprovalRequired?"در انتظار تأیید مدیر یا سردبیر":"بازبینی نهایی کاربر",managerApprovalRequired?75:85,JSON.stringify(completedSteps),row.id,stamp(),row.item_id).run();
+        const completedSteps=automaticWorkflowStepRows(5).map((step,index)=>({...step,status:index<5?"completed":index===5?(managerApprovalRequired?"waiting_manager":"waiting_user"):"pending"}));
+        await env.DB.prepare("UPDATE publication_workflows SET status=?,current_step='بازبینی نهایی',progress=?,steps_json=?,article_id=?,input_json=json_remove(COALESCE(input_json,'{}'),'$.stop_reason','$.stop_code'),updated_at=? WHERE radar_item_id=? AND mode='automatic'")
+          .bind(managerApprovalRequired?"waiting_manager":"waiting_user",automaticWorkflowProgress(5),JSON.stringify(completedSteps),row.id,stamp(),row.item_id).run();
         if (row.item_id !== suppressNotificationRadarItemId) {
           try { await notifyTelegramDraftReady(env, { id: row.id, title: row.title, item_id: row.item_id }, row.review_status); }
           catch (notifyError) { console.error("Telegram final-review notification failed", row.id, line(notifyError.message, 180)); }
@@ -459,7 +459,7 @@ async function retryPendingVerifications(env, model, preferredRadarItemId = null
         verified++;
       } else {
         held++;
-        await env.DB.prepare("UPDATE publication_workflows SET status='in_progress',current_step='راستی‌آزمایی نیازمند شواهد بیشتر',progress=60,updated_at=? WHERE article_id=? AND mode='automatic'").bind(stamp(),row.id).run();
+        await env.DB.prepare("UPDATE publication_workflows SET status='in_progress',current_step='راستی‌آزمایی ادعاها',progress=?,input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason','برای تکمیل راستی‌آزمایی شواهد بیشتری لازم است.','$.stop_code','FACT_CHECK_PENDING'),updated_at=? WHERE article_id=? AND mode='automatic'").bind(automaticWorkflowProgress(4),stamp(),row.id).run();
       }
     } catch (error) {
       errors++;
@@ -655,13 +655,13 @@ export async function draftsFetch(request, env, ctx) {
     if(!article.story_idea_id||!["editing","fact_check"].includes(article.status))return json({error:"این پرونده در وضعیت بازراستی‌آزمایی خودکار نیست."},409);
     const risk=classifyEditorialRisk({title:article.title,lead:article.lead,body:article.body,deskTitle:article.desk_title||""});
     if(risk.classification==="blocked"){
-      await env.DB.prepare("UPDATE publication_workflows SET status='blocked',current_step='مسدود بر اساس خط‌مشی تحریریه',progress=60,updated_at=? WHERE article_id=? AND mode='automatic'").bind(stamp(),articleId).run();
+      await env.DB.prepare("UPDATE publication_workflows SET status='blocked',current_step='بازبینی نهایی',progress=?,input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason','محتوای ویرایش‌شده با خط‌مشی تحریریه سازگار نیست.','$.stop_code','EDITORIAL_POLICY_BLOCKED'),updated_at=? WHERE article_id=? AND mode='automatic'").bind(automaticWorkflowProgress(5),stamp(),articleId).run();
       return json({error:"محتوای ویرایش‌شده با خط‌مشی تحریریه سازگار نیست و از مسیر انتشار خارج شد."},409);
     }
     const queueStatus=risk.classification==="manager_review"?"manager_review":"awaiting_fact_check";
     await env.DB.prepare("UPDATE editorial_review_queue SET classification=?,status=?,decision_by=NULL,decision_at=NULL,decision_note=NULL,reason=?,updated_at=? WHERE article_id=?").bind(risk.classification,queueStatus,risk.reason||"متن پس از ویرایش باید دوباره راستی‌آزمایی شود.",stamp(),articleId).run();
     const model=line(env.GEMINI_MODEL,80)||"gemini-3.8-flash";
-    await env.DB.prepare("UPDATE publication_workflows SET status='in_progress',current_step='بازراستی‌آزمایی پس از ویرایش',progress=60,updated_at=? WHERE article_id=? AND mode='automatic'").bind(stamp(),articleId).run();
+    await env.DB.prepare("UPDATE publication_workflows SET status='in_progress',current_step='راستی‌آزمایی ادعاها',progress=?,input_json=json_remove(COALESCE(input_json,'{}'),'$.stop_reason','$.stop_code'),updated_at=? WHERE article_id=? AND mode='automatic'").bind(automaticWorkflowProgress(4),stamp(),articleId).run();
     const task=retryPendingVerifications(env,model,null,null,articleId).catch(error=>console.error("بازراستی‌آزمایی خبر ویرایش‌شده ناموفق:",articleId,line(error&&error.message,220)));
     if(ctx&&typeof ctx.waitUntil==="function"){ctx.waitUntil(task);return json({ok:true,queued:true,message:"ویرایش ذخیره شد؛ راستی‌آزمایی دوباره در پس‌زمینه آغاز شد."},202)}
     const result=await task;return json({ok:true,...result});
