@@ -1,6 +1,7 @@
 // International radar translation deployment trigger.
 import { classifyEditorialRisk } from "./editorial-policy.js";
 import { startRadarSubjectSelection, beginRadarSubjectDrafting } from "./subject-selection.js";
+import { evaluateArticlePublication } from "./workflow-core.js";
 import { runAutoPublication, resolveFinalUrl, runDrafts } from "./drafts.js";
 // Radar UI and scoring coverage improvements merged in December 2026.
 const HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" };
@@ -450,19 +451,26 @@ function tgStartAutomaticDrafting(env,chatId,itemId,ctx){
      :"گردش در وضعیت «"+handoff.status+"» است و شروع تدوین از این مسیر مجاز نیست.");
     return;
    }
-   let article=await env.DB.prepare("SELECT a.id,a.title,a.status,a.story_idea_id FROM articles a JOIN radar_items i ON i.story_idea_id=a.story_idea_id WHERE i.id=? ORDER BY a.created_at DESC LIMIT 1").bind(itemId).first();
+   let article=await env.DB.prepare("SELECT a.*,d.title AS desk_title FROM articles a JOIN radar_items i ON i.story_idea_id=a.story_idea_id LEFT JOIN desks d ON d.id=a.desk_id WHERE i.id=? ORDER BY a.created_at DESC LIMIT 1").bind(itemId).first();
    let result=null;
    result=await runDrafts(env,{radarItemId:itemId,workflowId:workflow.id,suppressTelegramNotificationForRadarItemId:itemId});
-   article=await env.DB.prepare("SELECT a.id,a.title,a.status,a.story_idea_id FROM articles a JOIN radar_items i ON i.story_idea_id=a.story_idea_id WHERE i.id=? ORDER BY a.created_at DESC LIMIT 1").bind(itemId).first();
+   article=await env.DB.prepare("SELECT a.*,d.title AS desk_title FROM articles a JOIN radar_items i ON i.story_idea_id=a.story_idea_id LEFT JOIN desks d ON d.id=a.desk_id WHERE i.id=? ORDER BY a.created_at DESC LIMIT 1").bind(itemId).first();
    if(article){
-    const queue=await env.DB.prepare("SELECT status,classification,reason FROM editorial_review_queue WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(article.id).first();
-    const stage=queue?.status==="manager_review"?"در انتظار تصمیم مدیر یا سردبیر":article.status==="editing"?"آماده تأیید نهایی یا اصلاح توسط دبیر دپارتمان":"پیش‌نویس تنظیم شده و در انتظار تکمیل راستی‌آزمایی";
-    const wfStatus=queue?.status==="manager_review"?"waiting_manager":article.status==="editing"?"waiting_user":"in_progress";
-    const wfProgress=queue?.status==="manager_review"?70:article.status==="editing"?85:60;
-    const wfSteps=["انتخاب سوژه","بررسی منابع","راستی‌آزمایی","بررسی تصویر","تدوین خبر","بازبینی نهایی","انتشار"].map((label,index)=>({key:String(index+1),label,status:index<2||index===3||index===4?"completed":index===2?(article.status==="editing"?"completed":queue?.status==="manager_review"?"waiting_manager":"in_progress"):index===5&&article.status==="editing"?"waiting_user":"pending"}));
-    await env.DB.prepare("UPDATE publication_workflows SET status=?,current_step=?,progress=?,steps_json=?,article_id=?,updated_at=? WHERE radar_item_id=? AND mode='automatic' AND id=?")
-     .bind(wfStatus,wfStatus==="waiting_manager"?"در انتظار تأیید مدیر یا سردبیر":wfStatus==="waiting_user"?"بازبینی نهایی کاربر":"راستی‌آزمایی ادعاها",wfProgress,JSON.stringify(wfSteps),article.id,stamp(),itemId,workflow.id).run();
-    await tgSend(env,chatId,"خبر در قالب فصل سوم تنظیم شد.\n"+article.title+"\nوضعیت: "+stage+"\nبرای مشاهده پرونده، اصلاح یا تأیید نهایی و سپس دستور انتشار وارد پنل شوید:\nhttps://faslesevom.ir/panel/articles/"+encodeURIComponent(article.id));
+    const queue=await env.DB.prepare("SELECT status,classification,reason,decision_by FROM editorial_review_queue WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(article.id).first();
+    const savedWorkflow=await env.DB.prepare("SELECT status,current_step,input_json FROM publication_workflows WHERE id=?").bind(workflow.id).first();
+    let workflowInput={};try{workflowInput=JSON.parse(savedWorkflow?.input_json||"{}")}catch{}
+    const risk=classifyEditorialRisk({title:article.title,lead:article.lead,body:article.body,deskTitle:article.desk_title||""});
+    const state=evaluateArticlePublication({article,workflow:{...savedWorkflow,...workflowInput,stop_reason:workflowInput.stop_reason||""},managerReview:queue||{},risk});
+    const statusLabels={selected:"سوژه انتخاب شده",drafting:"در حال تولید متن و تصویر",image_blocked:"تولید متن انجام شد، اما کنترل تصویر مانع ادامه است",blocked:"پرونده به دلیل مانع تحریریه یا فنی متوقف شده است",waiting_manager:"در انتظار تصمیم مدیر یا سردبیر",editing:"آماده ویرایش خبر توسط دبیر دپارتمان",ready_to_publish:"آماده صدور دستور انتشار از پنل",published:"منتشرشده"};
+    const stage=statusLabels[state.status]||"در حال بررسی وضعیت پرونده";
+    const wfStatus=state.status==="waiting_manager"?"waiting_manager":state.status==="image_blocked"?"image_blocked":state.status==="blocked"?"blocked":state.status==="editing"||state.status==="ready_to_publish"?"waiting_user":"in_progress";
+    const wfStep=state.status==="image_blocked"?"کنترل تصویر":state.status==="waiting_manager"?"در انتظار تأیید مدیر یا سردبیر":state.status==="editing"?"ویرایش خبر":state.status==="ready_to_publish"?"انتشار":"تولید خودکار متن و پیوست تصویر";
+    const wfProgress=state.stage===1?0:state.stage===2?35:state.stage===3?70:state.stage===4?90:50;
+    const stageNames=["انتخاب سوژه","تولید خودکار متن و پیوست تصویر","ویرایش خبر","انتشار"];
+    const wfSteps=stageNames.map((label,index)=>({key:String(index+1),label,status:index+1<state.stage?"completed":index+1>state.stage?"pending":state.status==="image_blocked"?"blocked":state.status==="blocked"?"blocked":state.status==="waiting_manager"?"waiting_manager":state.status==="editing"?"waiting_user":state.status==="ready_to_publish"?"waiting_user":"in_progress"}));
+    await env.DB.prepare("UPDATE publication_workflows SET status=?,current_step=?,progress=?,steps_json=?,article_id=?,input_json=json_set(COALESCE(input_json,'{}'),'$.workflow_state',?),updated_at=? WHERE radar_item_id=? AND mode='automatic' AND id=?")
+     .bind(wfStatus,wfStep,wfProgress,JSON.stringify(wfSteps),article.id,state.status,stamp(),itemId,workflow.id).run();
+    await tgSend(env,chatId,"خبر در گردش فصل سوم پردازش شد.\\n"+article.title+"\\nوضعیت: "+stage+"\\nبرای بررسی پرونده و انجام ویرایش یا صدور دستور انتشار، وارد پنل شوید:\\nhttps://faslesevom.ir/panel/articles/"+encodeURIComponent(article.id));
    }else if(result?.enabled===false){
     await tgSend(env,chatId,"سوژه انتخاب شد، اما موتور تدوین خودکار در دسترس نیست؛ کلید هوش مصنوعی در تنظیمات Worker بررسی شود.");
    }else if(result?.daily_limit_reached){
