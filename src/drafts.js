@@ -412,7 +412,7 @@ async function notifyTelegramDraftReady(env, article, reviewStatus) {
   const stage = reviewStatus === "manager_review"
     ? "راستی‌آزمایی خودکار انجام شد؛ خبر حساس در انتظار تصمیم مدیر یا سردبیر است."
     : "خبر تنظیم و راستی‌آزمایی شد و برای تأیید نهایی یا اصلاح دبیر دپارتمان آماده است.";
-  const message = stage + "\n" + line(article.title, 220) + "\\nپرونده خبر: https://faslesevom.ir/panel/articles/" + encodeURIComponent(article.id);
+  const message = stage + "\n" + line(article.title, 220) + "\\nپرونده خبر: https://faslesevom.ir/panel/articles/" + encodeURIComponent(article.id) + (reviewStatus === "manager_review" ? "" : "/edit");
   const response = await fetch("https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN + "/sendMessage", {
     method: "POST",
     headers: { "content-type": "application/json" },

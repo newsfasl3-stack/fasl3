@@ -469,7 +469,7 @@ function unifiedEditorialProgress(article,workflow,source){
  article=article||{};workflow=workflow||{};
  var status=article.status||article.article_status||"",flow=workflow.status||"",idea=article.idea_status||article.story_status||"",stage=1,complete=false;
  if(status==="published"||status==="corrected"||idea==="published"){stage=3;complete=true}
- else if(status==="approved"||flow==="waiting_user"||flow==="waiting_manager"||flow==="approved"){stage=3}
+ else if(status==="approved"||flow==="approved"||flow==="ready_to_publish"){stage=3}
  else if(article.id||article.article_id||status==="draft"||status==="fact_check"||status==="editing"||status==="seo_review"||["approved","assigned"].includes(idea)){stage=2}
  var labels=["انتخاب سوژه","ویرایش خبر","انتشار"],percent=complete?100:stage===3?67:stage===2?33:0;
  var wrap=h("div",{class:"workflow-progress-wrap","aria-label":"مسیر سه‌مرحله‌ای پرونده؛ فقط نمایش وضعیت و غیرقابل کلیک"},[]);
@@ -482,6 +482,7 @@ function unifiedEditorialProgress(article,workflow,source){
  else if(flow==="blocked"||flow==="failed")wrap.appendChild(h("p",{class:"mut"},[workflow.stop_reason||"گردش کار به دلیل کنترل سیستمی متوقف شده است."]));
  else if(complete)wrap.appendChild(h("p",{class:"mut"},["خبر منتشر شده است."]));
  else if(stage===3)wrap.appendChild(h("p",{class:"mut"},["تدوین و بررسی انجام شده؛ انتشار فقط با دستور صریح کاربر انجام می‌شود."]));
+ else if(flow==="waiting_user")wrap.appendChild(h("p",{class:"mut"},["مراحل سیستمی کامل شده؛ خبر برای ویرایش و تأیید شما آماده است. دکمه «انتشار خبر» در انتهای صفحه ویرایش قرار دارد و پس از تکمیل کنترل‌ها فعال می‌شود."]));
  else if(stage===2)wrap.appendChild(h("p",{class:"mut"},["سوژه انتخاب شده؛ سامانه مراحل داخلی را انجام می‌دهد و خبر برای ویرایش آماده خواهد شد."]));
  else wrap.appendChild(h("p",{class:"mut"},["سوژه هنوز انتخاب نشده است."]));
  return wrap;
@@ -641,7 +642,7 @@ function articleEditorView(box,id){
   if(!confirm("خبر پس از ذخیره تغییرات و عبور از همه کنترل‌های انتشار منتشر شود؟ در صورت نیاز به تأیید مدیر، پرونده به صف تأیید منتقل می‌شود."))return;
   publishBtn.disabled=true;publishBtn.textContent="در حال ذخیره و بررسی انتشار…";
   var payload={title:title.value,lead:lead.value,body:body.value,seo_title:seoTitle.value,meta_description:metaDescription.value,desk_id:desk.value,change_note:"ذخیره ویرایش پیش از دستور انتشار از صفحه ویرایش خبر"};
-  api("/api/articles/"+encodeURIComponent(id),"PATCH",payload).then(function(){var file=image.files&&image.files[0];return file?uploadImage("/api/articles/"+encodeURIComponent(id)+"/image",file,{}):null}).then(function(){return api("/api/articles/"+encodeURIComponent(id),"PATCH",{status:"published",explicit_publish:true,change_note:"دستور انتشار صریح از انتهای صفحه ویرایش خبر"})}).then(function(result){if(result.status==="waiting_manager"){toast("پرونده به صف تأیید مدیر یا سردبیر منتقل شد.");openPage("articles","detail",id);return}toast("خبر با موفقیت منتشر شد.");openPage("articles","detail",id)}).catch(function(error){fail(error);publishBtn.textContent="انتشار خبر";api("/api/articles/"+encodeURIComponent(id)).then(function(latest){fillArticle(latest.article||currentArticle)}).catch(function(){publishBtn.disabled=false})});
+  api("/api/articles/"+encodeURIComponent(id),"PATCH",payload).then(function(){var file=image.files&&image.files[0];return file?uploadImage("/api/articles/"+encodeURIComponent(id)+"/image",file,{}):null}).then(function(){return api("/api/articles/"+encodeURIComponent(id),"PATCH",{status:"published",explicit_publish:true,change_note:"دستور انتشار صریح از انتهای صفحه ویرایش خبر"})}).then(function(result){if(result.status==="waiting_manager"){toast("پرونده به صف تأیید مدیر یا سردبیر منتقل شد.");openPage("articles","detail",id);return}toast("خبر با موفقیت منتشر شد.");openPage("articles","detail",id)}).catch(function(error){fail(error);publishBtn.textContent="انتشار خبر";api("/api/articles/"+encodeURIComponent(id)).then(function(latest){fillArticle(latest.article||currentArticle)}).catch(function(){publishBtn.disabled=true;publishHint.textContent="انتشار انجام نشد و وضعیت تازه پرونده دریافت نشد؛ برای جلوگیری از انتشار بدون کنترل، دکمه غیرفعال ماند. راه‌حل: اتصال را بررسی و صفحه را بازخوانی کنید."})});
  });
  box.appendChild(h("button",{class:"btn ghost",type:"button",onclick:function(){openPage("articles","list")}},["بازگشت به فهرست خبرها"]));box.appendChild(form);
 }
