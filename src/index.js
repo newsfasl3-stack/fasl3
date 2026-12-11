@@ -876,7 +876,9 @@ async function api(req, env) {
     const seoTitle=b.seo_title===undefined?old.seo_title:(seo?text(b.seo_title,240):old.seo_title), meta=b.meta_description===undefined?old.meta_description:(seo?text(b.meta_description,320):old.meta_description);
     const imageUrl=b.image_url===undefined?old.image_url:(text(b.image_url,2000)||null), imageAlt=b.image_alt===undefined?old.image_alt:(text(b.image_alt,300)||null), imageCredit=b.image_credit===undefined?old.image_credit:text(b.image_credit,300), imageLicense=b.image_license===undefined?old.image_license:(text(b.image_license,300)||null), imageSource=b.image_source_url===undefined?old.image_source_url:(text(b.image_source_url,2000)||null);
     if(imageUrl && !/^https:\/\//i.test(imageUrl)) return json({error:"نشانی تصویر باید HTTPS باشد."},400);
-    const status=b.status===undefined?old.status:text(b.status,30);
+    let status=b.status===undefined?old.status:text(b.status,30);
+    const contentChanged=title!==old.title||lead!==old.lead||body!==old.body;
+    if(b.status===undefined&&contentChanged&& !["published","corrected","archived"].includes(old.status))status="editing";
     if(status==="published"&&b.explicit_publish!==true)return json({error:"انتشار فقط از مسیر نهایی صفحه ویرایش و با تأیید صریح کاربر مجاز است."},403);
     const statuses=["draft","fact_check","editing","seo_review","approved","published","corrected","archived"];
     if (!title || !slug || !statuses.includes(status)) return json({error:"عنوان، نشانی یا وضعیت مطلب معتبر نیست."},400);
@@ -886,7 +888,7 @@ async function api(req, env) {
     const riskDesk = deskId ? await env.DB.prepare("SELECT title FROM desks WHERE id=?").bind(deskId).first() : null;
     const currentRisk = classifyEditorialRisk({ title, lead, body, deskTitle: riskDesk?.title || "" });
     const editorialQueue = await env.DB.prepare("SELECT id,classification,status,decision_by FROM editorial_review_queue WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(id).first();
-    const editorialTextChanged = title!==old.title || lead!==old.lead || body!==old.body;
+    const editorialTextChanged = contentChanged;
     if (status==="published" && currentRisk.classification==="manager_review" && editorialTextChanged) {
       return json({error:"متن خبر حساس تغییر کرده است؛ ابتدا تغییرات را ذخیره کنید تا تصمیم مدیر یا سردبیر برای نسخه جدید ثبت شود."},409);
     }
