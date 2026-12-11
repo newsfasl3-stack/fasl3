@@ -17,7 +17,8 @@ test("scheduled cron may monitor workflows but cannot publish articles",()=>{
 });
 
 test("scheduled workflow preferences cannot grant autonomous publication permission",()=>{
-  assert.ok(panel.includes("زمان هدف انتشار"));
+  assert.ok(panel.includes("انتشار زمان‌بندی‌شده و خودکار غیرفعال است"));
+  assert.ok(!panel.includes("زمان هدف انتشار"));
   assert.ok(index.includes('b.explicit_publish!==true'));
   assert.ok(index.includes("انتشار فقط از مسیر نهایی صفحه ویرایش"));
 });
