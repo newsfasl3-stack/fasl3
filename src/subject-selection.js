@@ -110,6 +110,15 @@ export async function startRadarSubjectSelection(env, options = {}) {
       "WHERE radar_item_id=? AND mode='automatic' ORDER BY created_at DESC LIMIT 1"
     ).bind(radarItemId).first();
     if (existingWorkflow) {
+      const selectionTime = stamp();
+      await env.DB.prepare(
+        "UPDATE publication_workflows SET input_json=json_set(COALESCE(input_json,'{}'), " +
+        "'$.selection_stage',COALESCE(json_extract(input_json,'$.selection_stage'),1), " +
+        "'$.selection_status',COALESCE(json_extract(input_json,'$.selection_status'),'selected'), " +
+        "'$.selected_from',COALESCE(json_extract(input_json,'$.selected_from'),?), " +
+        "'$.selected_at',COALESCE(json_extract(input_json,'$.selected_at'),?), " +
+        "'$.selected_by',COALESCE(json_extract(input_json,'$.selected_by'),?)) WHERE id=?"
+      ).bind(selectedFrom, selectionTime, actor?.id || null, existingWorkflow.id).run();
       const input = (() => { try { return JSON.parse(existingWorkflow.input_json || "{}"); } catch { return {}; } })();
       return {
         ok: true, created: false, alreadySelected: true,
@@ -117,7 +126,7 @@ export async function startRadarSubjectSelection(env, options = {}) {
         stage: Number(input.selection_stage || ARTICLE_WORKFLOW_STAGES.SELECT_SUBJECT),
         radarItemId, storyIdeaId: item.story_idea_id, workflowId: existingWorkflow.id,
         deskId: desk.id, deskTitle: desk.title,
-        selectedAt: input.selected_at || existingWorkflow.created_at || null
+        selectedAt: input.selected_at || existingWorkflow.created_at || selectionTime
       };
     }
   }
