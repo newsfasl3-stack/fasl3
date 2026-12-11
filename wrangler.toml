@@ -3,6 +3,10 @@ main = "src/main.js"
 compatibility_date = "2026-12-05"
 workers_dev = true
 
+# Preview configuration: intentionally no production D1 binding.
+# A separate staging D1 database must be provisioned before enabling DB-backed previews.
+[previews]
+
 [assets]
 directory = "public"
 
