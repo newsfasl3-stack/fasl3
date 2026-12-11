@@ -596,7 +596,8 @@ export async function telegramWebhook(request,env,ctx){
      const allowedGroup=await env.DB.prepare("SELECT id FROM org_unit_telegram_groups WHERE chat_id=? AND group_purpose='editorial' AND is_active=1 LIMIT 1").bind(cid).first();
      if(!allowedGroup)await tgSend(env,cid,"این گروه هنوز به‌عنوان گروه تحریریه در ساختار سازمانی فصل سوم ثبت نشده است؛ انتخاب سوژه از گروه ثبت‌نشده مجاز نیست.");
      else{
-      await env.DB.prepare("UPDATE radar_items SET status='reviewing' WHERE id=? AND status='new'").bind(p[1]).run();
+      // The shared starter owns the conditional radar status update; do not
+      // move the item out of the new queue before selection can be committed.
       const selection=await tgForwardSelectedItem(env,cid,p[1],q.from);
       if(selection?.shouldStartDraft)tgStartAutomaticDrafting(env,cid,p[1],ctx);
      }
