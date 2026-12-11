@@ -288,7 +288,7 @@ export function evaluateArticleWorkflowState(input = {}) {
   const readinessOK = readiness?.ok === true || readiness?.ready === true;
   const readinessReason = clean(first(readiness?.reason, readiness?.message));
 
-  if (articleStatus === "approved" && readinessOK) {
+  if (readinessOK && ["editing", "approved"].includes(articleStatus)) {
     return {
       status: ARTICLE_WORKFLOW_STATUS.READY_TO_PUBLISH,
       stage: ARTICLE_WORKFLOW_STAGES.PUBLISH,
