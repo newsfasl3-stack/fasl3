@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 const panel=readFileSync(new URL("../src/panel.js",import.meta.url),"utf8");
 const workflows=readFileSync(new URL("../src/publication-workflows.js",import.meta.url),"utf8");
 
-test("bulk cleanup is manager-only and targets only failed automatic workflows",()=>{
+test("bulk cleanup endpoint remains manager-only and targets only failed automatic workflows",()=>{
  const route=workflows.slice(workflows.indexOf('/api/publication-workflows/failed-automatic'),workflows.indexOf('if(path==="/api/publication-workflows"&&method==="POST")'));
  assert.ok(route.includes('method==="DELETE"'));
  assert.ok(route.includes("if(!manager(actor))"));
@@ -14,10 +14,33 @@ test("bulk cleanup is manager-only and targets only failed automatic workflows",
  assert.ok(route.includes("deleted:Number(result.meta?.changes||0)"));
 });
 
-test("automatic workflow panel exposes cleanup only to managers and confirms before deletion",()=>{
+test("automatic workflow panel omits cleanup controls and shows only one edit action for eligible cases",()=>{
  const view=panel.slice(panel.indexOf("function automaticWorkflowView(box)"),panel.indexOf("function workflowModeView"));
- assert.ok(view.includes('has(["admin","media_manager","chief_editor"])'));
- assert.ok(view.includes("پاک‌سازی گردش‌های ناموفق"));
- assert.ok(view.includes('api("/api/publication-workflows/failed-automatic","DELETE",{})'));
- assert.ok(view.includes("if(!confirm("));
+ assert.ok(!view.includes("پاک‌سازی گردش‌های ناموفق"));
+ assert.ok(!view.includes('/api/publication-workflows/failed-automatic'));
+ assert.ok(view.includes('if(w.article_id&&!workflowIsStopped(w)&&["waiting_user","approved","ready_to_publish"].includes(w.status))'));
+ assert.ok(view.includes('["ویرایش خبر"]'));
+ assert.ok(!view.includes('["ویرایش و انتشار"]'));
+});
+
+test("stopped article-list cards show status and one stop reason without edit or publish actions",()=>{
+ const list=panel.slice(panel.indexOf("function articlesView(box)"),panel.indexOf("function articleEditorView(box,id)"));
+ assert.ok(list.includes("stopped=workflowIsStopped(w)"));
+ assert.ok(list.includes('if(stopped)card.appendChild(h("p",{class:"mut"},["علت توقف: "+workflowStopReason(w)]))'));
+ assert.ok(list.includes("if(canEdit&&String(a.body||"").trim()"));
+ assert.ok(!list.includes('["انتشار"]'));
+});
+
+test("stopped workflow cards return after rendering status and reason, without progress or actions",()=>{
+ const card=panel.slice(panel.indexOf("function workflowRunCard(w)"),panel.indexOf("function publicationAutomationControls()"));
+ assert.ok(card.includes("if(workflowIsStopped(w))"));
+ assert.ok(card.includes('["علت توقف: "+workflowStopReason(w)]'));
+ assert.ok(card.includes("return card;"));
+ assert.ok(card.indexOf("return card;")<card.indexOf("unifiedEditorialProgress"));
+});
+
+test("article detail does not duplicate the edit action with a second edit-and-publish button",()=>{
+ const detail=panel.slice(panel.indexOf("function articleDetailView(box,id)"),panel.indexOf("function factCheckView(box)"));
+ assert.ok(detail.includes('["ویرایش خبر"]'));
+ assert.ok(!detail.includes('["ویرایش و انتشار"]'));
 });
