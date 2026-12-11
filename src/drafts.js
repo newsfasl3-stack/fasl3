@@ -11,6 +11,9 @@ const unb64 = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/"
 const uid = () => crypto.randomUUID();
 const stamp = () => new Date().toISOString();
 const AUTOMATIC_WORKFLOW_STEPS = ["انتخاب سوژه","بررسی منابع مکمل","تدوین خبر","کنترل تصویر","راستی‌آزمایی ادعاها","بازبینی نهایی","انتشار"];
+function automaticWorkflowProgress(activeIndex) {
+  return Math.min(100, Math.round((Math.max(0, Math.min(activeIndex, AUTOMATIC_WORKFLOW_STEPS.length)) / AUTOMATIC_WORKFLOW_STEPS.length) * 100));
+}
 function automaticWorkflowStepRows(activeIndex, terminal = null) {
   return AUTOMATIC_WORKFLOW_STEPS.map((label,index)=>({
     key:String(index+1),label,
@@ -494,7 +497,7 @@ export async function runDrafts(env, options = {}) {
   const today = await env.DB.prepare("SELECT COUNT(*) n FROM audit_logs WHERE action='ai_draft_created' AND created_at>=?").bind(dayStart).first();
   const room = dailyLimit - Number(today ? today.n : 0);
   if (room <= 0) {
-    if (options.radarItemId) await env.DB.prepare("UPDATE publication_workflows SET status='blocked',current_step='سقف روزانه تولید خبر تکمیل شده است',progress=10,steps_json=?,updated_at=? WHERE radar_item_id=? AND mode='automatic' AND status='in_progress' AND (? IS NULL OR id=?)").bind(JSON.stringify(automaticWorkflowStepRows(1,"blocked")),stamp(),line(options.radarItemId,100),workflowId,workflowId).run();
+    if (options.radarItemId) await env.DB.prepare("UPDATE publication_workflows SET status='blocked',current_step='بررسی منابع مکمل',progress=?,steps_json=?,input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason',?,'$.stop_code','DAILY_DRAFT_LIMIT'),updated_at=? WHERE radar_item_id=? AND mode='automatic' AND status='in_progress' AND (? IS NULL OR id=?)").bind(automaticWorkflowProgress(1),JSON.stringify(automaticWorkflowStepRows(1,"blocked")),"سقف روزانه تولید خبر تکمیل شده است",stamp(),line(options.radarItemId,100),workflowId,workflowId).run();
     if (skipBackground || workflowId) return { enabled: true, created: 0, daily_limit_reached: true, verification: noBackground || { skipped:true }, autoPublish: noAutoPublish || { skipped:true } };
     const verification = await retryPendingVerifications(env, model, line(options.radarItemId, 100) || null, options.suppressTelegramNotificationForRadarItemId || null);
     return { enabled: true, created: 0, daily_limit_reached: true, verification, autoPublish: await autoPublishVerifiedArticles(env) };
@@ -505,12 +508,12 @@ export async function runDrafts(env, options = {}) {
   // می‌زند؛ بنابراین همه سوژه‌های انتخاب‌شده و واجد شرایط بازیابی می‌شوند.
   const resumedSteps = JSON.stringify(automaticWorkflowStepRows(1));
   await env.DB.prepare(
-    "UPDATE publication_workflows SET status='in_progress',current_step='بررسی منابع مکمل',progress=10,steps_json=?,updated_at=? " +
-    "WHERE mode='automatic' AND status='blocked' AND current_step='سقف روزانه تولید خبر تکمیل شده است' " +
+    "UPDATE publication_workflows SET status='in_progress',current_step='بررسی منابع مکمل',progress=?,steps_json=?,input_json=json_remove(COALESCE(input_json,'{}'),'$.stop_reason','$.stop_code'),updated_at=? " +
+    "WHERE mode='automatic' AND status='blocked' AND (current_step='سقف روزانه تولید خبر تکمیل شده است' OR json_extract(input_json,'$.stop_code')='DAILY_DRAFT_LIMIT') " +
     "AND (? IS NULL OR id=?) " +
     "AND EXISTS (SELECT 1 FROM radar_items i WHERE i.id=publication_workflows.radar_item_id AND i.status='promoted' AND i.story_idea_id IS NOT NULL) " +
     "AND NOT EXISTS (SELECT 1 FROM articles a JOIN radar_items i ON i.story_idea_id=a.story_idea_id WHERE i.id=publication_workflows.radar_item_id)"
-  ).bind(resumedSteps,stamp(),workflowId,workflowId).run();
+  ).bind(automaticWorkflowProgress(1),resumedSteps,stamp(),workflowId,workflowId).run();
 
   const targetRadarItemId = line(options.radarItemId, 100) || null;
   const workflowActive = async () => !workflowId || !!(await env.DB.prepare("SELECT id FROM publication_workflows WHERE id=? AND status='in_progress'").bind(workflowId).first());
@@ -531,7 +534,7 @@ export async function runDrafts(env, options = {}) {
 
   const pending = [...(rows.results || [])];
   if (!pending.length && targetRadarItemId) {
-    await env.DB.prepare("UPDATE publication_workflows SET status='failed',current_step='سوژه برای تدوین آماده نیست یا پرونده آن قبلاً ایجاد شده است',progress=10,steps_json=?,updated_at=? WHERE radar_item_id=? AND mode='automatic' AND status='in_progress' AND (? IS NULL OR id=?)").bind(JSON.stringify(automaticWorkflowStepRows(1,"failed")),stamp(),targetRadarItemId,workflowId,workflowId).run();
+    await env.DB.prepare("UPDATE publication_workflows SET status='failed',current_step='بررسی منابع مکمل',progress=?,steps_json=?,input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason',?,'$.stop_code','NO_ELIGIBLE_SUBJECT'),updated_at=? WHERE radar_item_id=? AND mode='automatic' AND status='in_progress' AND (? IS NULL OR id=?)").bind(automaticWorkflowProgress(1),JSON.stringify(automaticWorkflowStepRows(1,"failed")),"سوژه برای تدوین آماده نیست یا پرونده آن قبلاً ایجاد شده است",stamp(),targetRadarItemId,workflowId,workflowId).run();
     return { enabled:true, eligible:0, created:0, failed:0, skipped:0, message:'سوژه واجد شرایط تدوین پیدا نشد؛ وضعیت سوژه و پرونده موجود بررسی شود.', model };
   }
   const planned = Math.min(perRun, room, pending.length);
@@ -556,6 +559,7 @@ export async function runDrafts(env, options = {}) {
 
   let created = 0, failed = 0, skipped = 0, imagesAttached = 0, imagesMissing = 0;
   for (const item of orderedItems) {
+    let activeStage = 1;
     if (!(await workflowActive())) return { enabled:true, created, cancelled:true, daily_limit_reached:false };
     if (created >= Math.min(perRun, room)) break;
     const risk = classifyEditorialRisk({ title: item.title, summary: item.summary, deskTitle: item.desk_title });
@@ -573,11 +577,12 @@ export async function runDrafts(env, options = {}) {
     try {
       let corroboratingSources = [];
       try {
-        await env.DB.prepare("UPDATE publication_workflows SET status='in_progress',current_step='بررسی منابع مکمل',progress=20,steps_json=?,updated_at=? WHERE radar_item_id=? AND mode='automatic' AND status='in_progress' AND (? IS NULL OR id=?)").bind(JSON.stringify(automaticWorkflowStepRows(1)),stamp(),item.item_id,workflowId,workflowId).run();
+        await env.DB.prepare("UPDATE publication_workflows SET status='in_progress',current_step='بررسی منابع مکمل',progress=?,steps_json=?,updated_at=? WHERE radar_item_id=? AND mode='automatic' AND status='in_progress' AND (? IS NULL OR id=?)").bind(automaticWorkflowProgress(1),JSON.stringify(automaticWorkflowStepRows(1)),stamp(),item.item_id,workflowId,workflowId).run();
         corroboratingSources = await findCorroboratingSources(env, item, model);
       }
       catch (sourceError) { console.error("مصادر مکمل فعلاً بازیابی نشدند؛ پیش‌نویس با منبع اصلی ساخته می‌شود:", item.item_id, line(sourceError.message, 180)); }
-      await env.DB.prepare("UPDATE publication_workflows SET current_step='تدوین خبر',progress=35,steps_json=?,updated_at=? WHERE radar_item_id=? AND mode='automatic' AND status='in_progress' AND (? IS NULL OR id=?)").bind(JSON.stringify(automaticWorkflowStepRows(2)),stamp(),item.item_id,workflowId,workflowId).run();
+      activeStage = 2;
+      await env.DB.prepare("UPDATE publication_workflows SET current_step='تدوین خبر',progress=?,steps_json=?,updated_at=? WHERE radar_item_id=? AND mode='automatic' AND status='in_progress' AND (? IS NULL OR id=?)").bind(automaticWorkflowProgress(2),JSON.stringify(automaticWorkflowStepRows(2)),stamp(),item.item_id,workflowId,workflowId).run();
       if (!(await workflowActive())) return { enabled:true, created, cancelled:true, daily_limit_reached:false };
       const draft = await generate(env, item, model, corroboratingSources);
       if (!(await workflowActive())) return { enabled:true, created, cancelled:true, daily_limit_reached:false };
@@ -586,7 +591,8 @@ export async function runDrafts(env, options = {}) {
       const finalRisk = classifyEditorialRisk({ title: draft.title, lead: draft.lead, body: draft.body, deskTitle: item.desk_title });
       const articleId = await persist(env, item, draft, model);
       if (!(await workflowActive())) return { enabled:true, created, cancelled:true, daily_limit_reached:false };
-      await env.DB.prepare("UPDATE publication_workflows SET current_step='کنترل تصویر',progress=50,steps_json=?,article_id=?,updated_at=? WHERE radar_item_id=? AND mode='automatic' AND status='in_progress' AND (? IS NULL OR id=?)").bind(JSON.stringify(automaticWorkflowStepRows(3)),articleId,stamp(),item.item_id,workflowId,workflowId).run();
+      activeStage = 3;
+      await env.DB.prepare("UPDATE publication_workflows SET current_step='کنترل تصویر',progress=?,steps_json=?,article_id=?,updated_at=? WHERE radar_item_id=? AND mode='automatic' AND status='in_progress' AND (? IS NULL OR id=?)").bind(automaticWorkflowProgress(3),JSON.stringify(automaticWorkflowStepRows(3)),articleId,stamp(),item.item_id,workflowId,workflowId).run();
       try {
         const article = await env.DB.prepare("SELECT id,title,slug,lead,body,status,seo_title,meta_description,image_url,image_alt,image_credit,image_license,image_source_url FROM articles WHERE id=?").bind(articleId).first();
         const image = await attachRelevantImage(env, article, draft.image_queries, draft.image_alt);
@@ -595,6 +601,7 @@ export async function runDrafts(env, options = {}) {
         imagesMissing++;
         console.error("تصویر خودکار پیش‌نویس پیدا یا ذخیره نشد:", articleId, line(imageError.message, 180));
       }
+      activeStage = 4;
       const finalClassification = item.review_status === "manager_review" || item.review_classification === "manager_review" ? "manager_review" : finalRisk.classification;
       const priorManagerApproved = item.review_classification === "manager_review" && Boolean(item.manager_decision_by);
       const queueStatus = finalClassification === "manager_review" && !priorManagerApproved ? "manager_review" : "awaiting_fact_check";
@@ -604,11 +611,15 @@ export async function runDrafts(env, options = {}) {
       if (!(await workflowActive())) return { enabled:true, created, cancelled:true, daily_limit_reached:false };
       const workflowSteps=automaticWorkflowStepRows(4).map((step,index)=>({...step,status:index<4?"completed":index===4?(finalClassification==="manager_review"?"waiting_manager":"in_progress"):"pending"}));
       await env.DB.prepare("UPDATE publication_workflows SET status=?,current_step=?,progress=?,steps_json=?,article_id=?,updated_at=? WHERE radar_item_id=? AND mode='automatic' AND status='in_progress' AND (? IS NULL OR id=?)")
-        .bind(finalClassification==="manager_review"?"waiting_manager":"in_progress",finalClassification==="manager_review"?"در انتظار تأیید مدیر یا سردبیر":"راستی‌آزمایی ادعاها",finalClassification==="manager_review"?70:60,JSON.stringify(workflowSteps),articleId,stamp(),item.item_id,workflowId,workflowId).run();
+        .bind(finalClassification==="manager_review"?"waiting_manager":"in_progress",finalClassification==="manager_review"?"راستی‌آزمایی ادعاها":"راستی‌آزمایی ادعاها",automaticWorkflowProgress(4),JSON.stringify(workflowSteps),articleId,stamp(),item.item_id,workflowId,workflowId).run();
       created++;
     } catch (e) {
       failed++;
       const message = line(e && e.message, 240);
+      try {
+        await env.DB.prepare("UPDATE publication_workflows SET status='failed',current_step=?,progress=?,steps_json=?,input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason',?,'$.stop_code','AI_DRAFT_FAILED'),updated_at=? WHERE radar_item_id=? AND mode='automatic' AND status='in_progress' AND (? IS NULL OR id=?)")
+          .bind(AUTOMATIC_WORKFLOW_STEPS[activeStage],automaticWorkflowProgress(activeStage),JSON.stringify(automaticWorkflowStepRows(activeStage,"failed")),message,stamp(),item.item_id,workflowId,workflowId).run();
+      } catch (stateError) { console.error("ثبت وضعیت خطای تدوین ناموفق:",item.item_id,line(stateError&&stateError.message,180)); }
       console.error("پیش‌نویس خودکار ناموفق:", item.story_idea_id, message);
       try {
         await env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,NULL,'ai_draft_failed','story_idea',?,?)")
@@ -685,8 +696,8 @@ export async function draftsFetch(request, env, ctx) {
         if (!radarItemId) return;
         try {
           const steps = automaticWorkflowStepRows(1,"failed");
-          await env.DB.prepare("UPDATE publication_workflows SET status='failed',current_step=?,progress=20,steps_json=?,updated_at=? WHERE radar_item_id=? AND mode='automatic' AND status NOT IN ('completed','blocked','failed','cancelled','waiting_user','waiting_manager') AND (? IS NULL OR id=?)")
-            .bind(line(message,120)||"تدوین یا راستی‌آزمایی ناموفق",JSON.stringify(steps),stamp(),radarItemId,workflowId,workflowId).run();
+          await env.DB.prepare("UPDATE publication_workflows SET status='failed',current_step='بررسی منابع مکمل',progress=?,steps_json=?,input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason',?,'$.stop_code','AI_DRAFT_FAILED'),updated_at=? WHERE radar_item_id=? AND mode='automatic' AND status NOT IN ('completed','blocked','failed','cancelled','waiting_user','waiting_manager') AND (? IS NULL OR id=?)")
+            .bind(automaticWorkflowProgress(1),JSON.stringify(steps),line(message,120)||"تدوین یا راستی‌آزمایی ناموفق",stamp(),radarItemId,workflowId,workflowId).run();
         } catch (saveError) {
           console.error("ثبت شکست گردش کار ناموفق:", radarItemId, line(saveError && saveError.message, 180));
         }
@@ -695,7 +706,7 @@ export async function draftsFetch(request, env, ctx) {
         if (Number(result?.created||0)===0) {
           const state=Number(result?.skipped||0)>0?"blocked":"failed";
           const reason=result?.daily_limit_reached?"سقف روزانه تولید خبر تکمیل شده است":Number(result?.eligible||0)===0?"سوژه واجد شرایط تدوین پیدا نشد":Number(result?.skipped||0)>0?"سوژه از کنترل‌های اولیه عبور نکرد یا اجرای دیگری آن را در اختیار دارد":"تولید خودکار خبر ناموفق بود";
-          if(radarItemId) await env.DB.prepare("UPDATE publication_workflows SET status=?,current_step=?,progress=10,steps_json=?,updated_at=? WHERE radar_item_id=? AND mode='automatic' AND status='in_progress' AND (? IS NULL OR id=?)").bind(state,reason,JSON.stringify(automaticWorkflowStepRows(1,state)),stamp(),radarItemId,workflowId,workflowId).run();
+          if(radarItemId) await env.DB.prepare("UPDATE publication_workflows SET status=?,current_step='بررسی منابع مکمل',progress=?,steps_json=?,input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason',?,'$.stop_code',?),updated_at=? WHERE radar_item_id=? AND mode='automatic' AND status='in_progress' AND (? IS NULL OR id=?)").bind(state,automaticWorkflowProgress(1),JSON.stringify(automaticWorkflowStepRows(1,state)),reason,result?.daily_limit_reached?"DAILY_DRAFT_LIMIT":Number(result?.eligible||0)===0?"NO_ELIGIBLE_SUBJECT":"DRAFT_NOT_CREATED",stamp(),radarItemId,workflowId,workflowId).run();
         }
         return result;
       }).catch(async (error) => {
