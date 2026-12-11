@@ -72,3 +72,11 @@ test("automatic drafting remains a draft-only operation", () => {
   assert.match(radar, /تأیید نهایی یا اصلاح توسط دبیر دپارتمان/);
   assert.match(radar, /panel\/articles\//);
 });
+
+test("the shared starter uses the four editorial stages and advances only once to stage two", () => {
+  assert.match(selection, /const INITIAL_STEPS = Object\.freeze\(\[\s*"انتخاب سوژه",\s*"تولید متن و پیوست تصویر",\s*"ویرایش خبر",\s*"انتشار"/);
+  assert.match(selection, /'selected','انتخاب سوژه',25/);
+  assert.match(selection, /current_step='تولید متن و پیوست تصویر',progress=50/);
+  assert.match(selection, /WHERE id=\? AND radar_item_id=\? AND mode='automatic' AND status='selected'/);
+  assert.doesNotMatch(selection, /"desk_editor"/);
+});
