@@ -1,4 +1,5 @@
 import base, { runScheduledEditorialCycle } from "./worker.js";
+import { runScheduledArticlePublication } from "./index.js";
 import { draftsFetch } from "./drafts.js";
 import { runImagePlan, imagesFetch } from "./images.js";
 import { runSmartPublicationMonitor } from "./publication-workflows.js";
@@ -14,6 +15,8 @@ export default {
     if (controller.cron === "*/15 * * * *") {
       try { const result = await runSmartPublicationMonitor(env); console.log("پایش انتشار هوشمند:", JSON.stringify(result)); }
       catch (error) { console.error("Smart publication monitoring failed", error); }
+      try { const result = await runScheduledArticlePublication(env); console.log("انتشار زمان‌بندی‌شده خبرها:", JSON.stringify(result)); }
+      catch (error) { console.error("Scheduled article publication failed", error); }
       return;
     }
     // چرخه تحریریه به‌ترتیب و پشت سر هم اجرا می‌شود: رادار → پیش‌نویس → پاک‌سازی،
