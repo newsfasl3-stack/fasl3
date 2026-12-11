@@ -71,7 +71,8 @@ test("Telegram starts drafting only after the shared selection has succeeded", (
 test("automatic drafting remains a draft-only operation", () => {
   assert.match(drafts, /انتشار نهایی همیشه اقدام انسانی است/);
   assert.match(drafts, /published: 0/);
-  assert.match(radar, /تأیید نهایی یا اصلاح توسط دبیر دپارتمان/);
+  assert.match(radar, /آماده ویرایش خبر توسط دبیر دپارتمان/);
+  assert.match(radar, /evaluateArticlePublication/);
   assert.match(radar, /panel\/articles\//);
 });
 
