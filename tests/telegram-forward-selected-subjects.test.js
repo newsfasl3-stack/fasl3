@@ -59,6 +59,10 @@ test("Telegram starts drafting only after the shared selection has succeeded", (
   assert.match(forward, /startRadarSubjectSelection\(env,/);
   assert.match(forward, /shouldStartDraft:result\.shouldStartDraft === true \|\| result\.created === true/);
   assert.match(radar, /if\(selection\?\.shouldStartDraft\)tgStartAutomaticDrafting/);
+  const takeStart = radar.indexOf('if(p[0]==="take")');
+  const takeEnd = radar.indexOf('}else await tgSend', takeStart);
+  assert.ok(takeStart >= 0 && takeEnd > takeStart);
+  assert.doesNotMatch(radar.slice(takeStart, takeEnd), /UPDATE radar_items SET status='reviewing'/);
   assert.doesNotMatch(radar.slice(radar.indexOf("async function tgShowFlow"), radar.indexOf("export async function setupTelegramBot")), /callback_data:"forward:"\+item\.id/);
 });
 
