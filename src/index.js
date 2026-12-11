@@ -768,7 +768,7 @@ async function api(req, env) {
     if(!globalReader&&!(actor.departmentDeskIds||[]).includes(article.desk_id)&&article.author_id!==actor.id)return json({error:"اجازه بررسی این مطلب را ندارید."},403);
     const risk=classifyEditorialRisk({title:article.title,lead:article.lead,body:article.body,deskTitle:article.desk_title||""});
     const readiness=await publicationReadiness(env.DB,id,article);
-    const workflow=await env.DB.prepare("SELECT status,stop_reason,image_error,requires_manager_approval FROM publication_workflows WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(id).first()||{};
+    const workflow=await env.DB.prepare("SELECT status,COALESCE(json_extract(input_json,'$.stop_reason'),json_extract(input_json,'$.last_publish_error')) AS stop_reason,json_extract(input_json,'$.image_error') AS image_error,radar_item_id,story_idea_id,article_id,input_json FROM publication_workflows WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(id).first()||{};
     const state=evaluateArticleWorkflowState({
       article,
       workflow:{...workflow,status:["blocked","failed","image_blocked"].includes(workflow.status)&&article.status==="editing"&&risk.classification==="standard"&&article.image_url&&article.image_source_url&&article.image_license&&!["blocked","rejected"].includes(article.editorial_status)?"waiting_user":workflow.status},
@@ -875,7 +875,7 @@ async function api(req, env) {
     if (status==="published" && countEditorialWords(publicationBody) < 250) return json({error:"متن برای انتشار باید دست‌کم ۲۵۰ واژه داشته باشد."},409);
     if (status==="published") {
       const readiness = await publicationReadiness(env.DB,id,{...old,title,lead,body:publicationBody,image_url:imageUrl,image_source_url:imageSource,image_license:imageLicense});
-      const workflow = await env.DB.prepare("SELECT status,stop_reason,image_error,requires_manager_approval FROM publication_workflows WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(id).first() || {};
+      const workflow = await env.DB.prepare("SELECT status,COALESCE(json_extract(input_json,'$.stop_reason'),json_extract(input_json,'$.last_publish_error')) AS stop_reason,json_extract(input_json,'$.image_error') AS image_error,radar_item_id,story_idea_id,article_id,input_json FROM publication_workflows WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(id).first() || {};
       const review = await env.DB.prepare("SELECT id,classification,status,decision_by,reason FROM editorial_review_queue WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(id).first() || {};
       const workflowState = evaluateArticleWorkflowState({
         article:{...old,title,lead,body:publicationBody,status:old.status,image_url:imageUrl,image_source_url:imageSource,image_license:imageLicense},
@@ -917,7 +917,7 @@ async function api(req, env) {
     let savedWorkflowState=null;
     if(b.status===undefined&&contentChanged&&status==="editing"){
       const readiness=await publicationReadiness(env.DB,id,{...old,title,lead,body:publicationBody,image_url:imageUrl,image_source_url:imageSource,image_license:imageLicense});
-      const workflow=await env.DB.prepare("SELECT status,stop_reason,image_error,requires_manager_approval FROM publication_workflows WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(id).first()||{};
+      const workflow=await env.DB.prepare("SELECT status,COALESCE(json_extract(input_json,'$.stop_reason'),json_extract(input_json,'$.last_publish_error')) AS stop_reason,json_extract(input_json,'$.image_error') AS image_error,radar_item_id,story_idea_id,article_id,input_json FROM publication_workflows WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(id).first()||{};
       const review=await env.DB.prepare("SELECT id,classification,status,decision_by,reason FROM editorial_review_queue WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(id).first()||{};
       savedWorkflowState=evaluateArticleWorkflowState({
         article:{...old,title,lead,body:publicationBody,status,image_url:imageUrl,image_source_url:imageSource,image_license:imageLicense},
