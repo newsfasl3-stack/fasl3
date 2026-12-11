@@ -61,3 +61,9 @@ test("Telegram drafting handoff uses the same workflow decision contract and nev
  assert.ok(radar.includes("برای بررسی پرونده و انجام ویرایش یا صدور دستور انتشار، وارد پنل شوید"));
  assert.ok(!radar.includes('callback_data:"publish:"'));
 });
+
+test("Telegram reports the precise blocker reason for blocked, image-blocked and manager-review states",()=>{
+ const radar=readFileSync(new URL("../src/radar.js",import.meta.url),"utf8");
+ assert.ok(radar.includes('const stopReason=["blocked","image_blocked","waiting_manager"].includes(state.status)'));
+ assert.ok(radar.includes('"\\nعلت توقف: "+stopReason'));
+});

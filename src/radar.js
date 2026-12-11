@@ -463,6 +463,7 @@ function tgStartAutomaticDrafting(env,chatId,itemId,ctx){
     const state=evaluateArticlePublication({article,workflow:{...savedWorkflow,...workflowInput,stop_reason:workflowInput.stop_reason||""},managerReview:queue||{},risk});
     const statusLabels={selected:"سوژه انتخاب شده",drafting:"در حال تولید متن و تصویر",image_blocked:"تولید متن انجام شد، اما کنترل تصویر مانع ادامه است",blocked:"پرونده به دلیل مانع تحریریه یا فنی متوقف شده است",waiting_manager:"در انتظار تصمیم مدیر یا سردبیر",editing:"آماده ویرایش خبر توسط دبیر دپارتمان",ready_to_publish:"آماده صدور دستور انتشار از پنل",published:"منتشرشده"};
     const stage=statusLabels[state.status]||"در حال بررسی وضعیت پرونده";
+    const stopReason=["blocked","image_blocked","waiting_manager"].includes(state.status)?(state.blockers?.[0]?.message||workflowInput.stop_reason||queue?.reason||""): "";
     const wfStatus=state.status==="waiting_manager"?"waiting_manager":state.status==="image_blocked"?"image_blocked":state.status==="blocked"?"blocked":state.status==="editing"||state.status==="ready_to_publish"?"waiting_user":"in_progress";
     const wfStep=state.status==="image_blocked"?"کنترل تصویر":state.status==="waiting_manager"?"در انتظار تأیید مدیر یا سردبیر":state.status==="editing"?"ویرایش خبر":state.status==="ready_to_publish"?"انتشار":"تولید خودکار متن و پیوست تصویر";
     const wfProgress=state.stage===1?0:state.stage===2?35:state.stage===3?70:state.stage===4?90:50;
@@ -470,7 +471,7 @@ function tgStartAutomaticDrafting(env,chatId,itemId,ctx){
     const wfSteps=stageNames.map((label,index)=>({key:String(index+1),label,status:index+1<state.stage?"completed":index+1>state.stage?"pending":state.status==="image_blocked"?"blocked":state.status==="blocked"?"blocked":state.status==="waiting_manager"?"waiting_manager":state.status==="editing"?"waiting_user":state.status==="ready_to_publish"?"waiting_user":"in_progress"}));
     await env.DB.prepare("UPDATE publication_workflows SET status=?,current_step=?,progress=?,steps_json=?,article_id=?,input_json=json_set(COALESCE(input_json,'{}'),'$.workflow_state',?),updated_at=? WHERE radar_item_id=? AND mode='automatic' AND id=?")
      .bind(wfStatus,wfStep,wfProgress,JSON.stringify(wfSteps),article.id,state.status,stamp(),itemId,workflow.id).run();
-    await tgSend(env,chatId,"خبر در گردش فصل سوم پردازش شد.\n"+article.title+"\nوضعیت: "+stage+"\nبرای بررسی پرونده و انجام ویرایش یا صدور دستور انتشار، وارد پنل شوید:\nhttps://faslesevom.ir/panel/articles/"+encodeURIComponent(article.id));
+    await tgSend(env,chatId,"خبر در گردش فصل سوم پردازش شد.\n"+article.title+"\nوضعیت: "+stage+(stopReason?"\nعلت توقف: "+stopReason:"")+"\nبرای بررسی پرونده و انجام ویرایش یا صدور دستور انتشار، وارد پنل شوید:\nhttps://faslesevom.ir/panel/articles/"+encodeURIComponent(article.id));
    }else if(result?.enabled===false){
     await tgSend(env,chatId,"سوژه انتخاب شد، اما موتور تدوین خودکار در دسترس نیست؛ کلید هوش مصنوعی در تنظیمات Worker بررسی شود.");
    }else if(result?.daily_limit_reached){
