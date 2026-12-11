@@ -111,7 +111,7 @@ export async function startRadarSubjectSelection(env, options = {}) {
       await env.DB.prepare(
         "UPDATE publication_workflows SET story_idea_id=COALESCE(story_idea_id,?),actor_user_id=COALESCE(actor_user_id,?), " +
         "status=CASE WHEN status='in_progress' AND COALESCE(progress,0)=0 AND current_step='انتخاب سوژه' AND article_id IS NULL THEN 'selected' ELSE status END, " +
-        "progress=CASE WHEN status='in_progress' AND COALESCE(progress,0)=0 AND current_step='انتخاب سوژه' AND article_id IS NULL THEN 14 ELSE progress END, " +
+        "progress=CASE WHEN status='in_progress' AND COALESCE(progress,0)=0 AND current_step='انتخاب سوژه' AND article_id IS NULL THEN 25 ELSE progress END, " +
         "steps_json=CASE WHEN status='in_progress' AND COALESCE(progress,0)=0 AND current_step='انتخاب سوژه' AND article_id IS NULL THEN ? ELSE steps_json END, " +
         "input_json=json_set(COALESCE(input_json,'{}'), " +
 
@@ -206,7 +206,7 @@ export async function startRadarSubjectSelection(env, options = {}) {
   await env.DB.prepare(
     "UPDATE publication_workflows SET story_idea_id=COALESCE(story_idea_id,?),actor_user_id=COALESCE(actor_user_id,?), " +
     "status=CASE WHEN ?=1 THEN 'selected' ELSE status END, " +
-    "progress=CASE WHEN ?=1 THEN 14 ELSE progress END, " +
+    "progress=CASE WHEN ?=1 THEN 25 ELSE progress END, " +
     "steps_json=CASE WHEN ?=1 THEN ? ELSE steps_json END, " +
     "input_json=json_set(COALESCE(input_json,'{}'), " +
     "'$.selection_stage',COALESCE(json_extract(input_json,'$.selection_stage'),1), " +
