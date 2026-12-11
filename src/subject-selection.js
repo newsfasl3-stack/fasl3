@@ -80,6 +80,7 @@ export async function startRadarSubjectSelection(env, options = {}) {
     throw new Error("این سوژه قبلاً رد یا مسدود شده و امکان ورود آن به گردش خبر وجود ندارد.");
   }
 
+  if (item.ai_desk_code === "uncertain") throw new Error("دپارتمان مناسب این سوژه هنوز مشخص نیست؛ پیش از انتخاب باید دسته‌بندی آن بررسی شود.");
   const deskCode = DESK_CODES[item.ai_desk_code] || null;
   let desk;
   if (deskCode) {
