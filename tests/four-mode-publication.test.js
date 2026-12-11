@@ -153,3 +153,13 @@ test("automatic subject selection preflights the cap, then promotes and advances
  assert.ok(start.includes("workflowCreated=!w.existing"));
  assert.ok(start.includes("stop_reason:"));
 });
+
+test("automatic verification and final review retain their actual stage and show a separate stop reason",()=>{
+ assert.ok(drafts.includes("current_step='بازبینی نهایی',progress=?"));
+ assert.ok(drafts.includes("current_step='راستی‌آزمایی ادعاها',progress=?"));
+ assert.ok(drafts.includes("automaticWorkflowProgress(5)"));
+ assert.ok(drafts.includes("automaticWorkflowProgress(4)"));
+ assert.ok(smart.includes("w.input_json"));
+ assert.ok(panel.includes("stopReason=String(JSON.parse(w.input_json||\"{}\").stop_reason||\"\")"));
+ assert.ok(panel.includes("علت توقف: "+'"+stopReason'));
+});
