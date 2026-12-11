@@ -151,6 +151,8 @@ test("automatic subject selection preflights the cap, then promotes and advances
  assert.ok(start.includes("radar_item_id:item.id"));
  assert.ok(start.includes('current_step:"بررسی منابع مکمل",progress:14'));
  assert.ok(start.includes("workflowCreated=!w.existing"));
+ assert.ok(start.includes("draftResultReceived=true"));
+ assert.ok(start.includes("workflowCreated&&!draftResultReceived"),"the panel must not overwrite a terminal state already recorded by the draft processor");
  assert.ok(start.includes("stop_reason:"));
 });
 
