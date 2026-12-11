@@ -65,7 +65,7 @@ test("radarView records selection through the shared starter and passes its work
  assert.ok(legacy.includes("workflow_id:selection.workflowId"));
  assert.ok(!legacy.includes('"/api/publication-workflows","POST"'));
  assert.ok(!legacy.includes('"/promote"'));
- assert.ok(legacy.includes('api("/api/drafts/run","POST",{radar_item_id:item.id,workflow_id:workflowId})'));
+ assert.ok(legacy.includes('api("/api/drafts/run","POST",{radar_item_id:item.id,workflow_id:selection.workflowId})'));
  assert.ok(legacy.includes("selection.shouldStartDraft"));
 });
 
