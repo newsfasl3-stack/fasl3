@@ -1,6 +1,7 @@
 import { classifyEditorialRisk, countEditorialWords, trustedSourceAssessment } from "./editorial-policy.js";
 import { bytesToArrayBuffer, mediaStorageKey } from "./images.js";
 import { sendPublishedArticleToTelegram } from "./telegram-publication.js";
+import { evaluateArticlePublication } from "./workflow-core.js";
 const HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" };
 const json = (data, status = 200, extra = {}) => new Response(JSON.stringify(data), { status, headers: { ...HEADERS, ...extra } });
 const uid = () => crypto.randomUUID();
@@ -176,6 +177,106 @@ async function publicationReadiness(db, articleId, article) {
     return { ok:false, reason:"نشانی تصویر و منبع تصویر باید امن و معتبر باشد." };
   }
   return { ok:true, sources:sources.length, independent_domains:domains.size, claims:claims.length };
+}
+
+
+async function evaluatePublicationCommand(db, articleId, article) {
+  const [workflowRow, reviewRow, desk] = await Promise.all([
+    db.prepare("SELECT id,status,current_step,input_json,mode FROM publication_workflows WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(articleId).first(),
+    db.prepare("SELECT id,classification,status,decision_by,reason FROM editorial_review_queue WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(articleId).first(),
+    article.desk_id ? db.prepare("SELECT title FROM desks WHERE id=?").bind(article.desk_id).first() : Promise.resolve(null)
+  ]);
+  let workflowInput = {};
+  try { workflowInput = JSON.parse(workflowRow?.input_json || "{}"); } catch {}
+  const workflow = workflowRow ? { ...workflowRow, ...workflowInput,
+    stop_reason: workflowInput.stop_reason || workflowInput.last_publish_error || "",
+    stop_code: workflowInput.stop_code || "" } : {};
+  const risk = classifyEditorialRisk({ title: article.title, lead: article.lead, body: article.body, deskTitle: desk?.title || "" });
+  const updateWorkflow = async (status, currentStep, reason, code) => {
+    if (!workflowRow?.id) return;
+    await db.prepare(
+      "UPDATE publication_workflows SET status=?,current_step=?,input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason',?,'$.stop_code',?),updated_at=? WHERE id=? AND status<>'completed'"
+    ).bind(status,currentStep,reason,code,stamp(),workflowRow.id).run();
+  };
+  const saveReview = async (classification, status, reason) => {
+    if (reviewRow?.id) {
+      await db.prepare("UPDATE editorial_review_queue SET classification=?,status=?,decision_by=NULL,decision_at=NULL,decision_note=NULL,reason=?,updated_at=? WHERE id=?")
+        .bind(classification,status,reason,stamp(),reviewRow.id).run();
+      return { ...reviewRow, classification, status, decision_by: null, reason };
+    }
+    const id = uid();
+    await db.prepare("INSERT INTO editorial_review_queue (id,article_id,classification,status,reason) VALUES (?,?,?,?,?)")
+      .bind(id,articleId,classification,status,reason).run();
+    return { id, classification, status, decision_by: null, reason };
+  };
+
+  if (risk.classification === "blocked") {
+    const reason = risk.reason || "این موضوع طبق خط‌مشی تحریریه از انتشار منع شده است.";
+    await saveReview("blocked","blocked",reason);
+    await updateWorkflow("blocked","مسدود بر اساس سیاست تحریریه",reason,"EDITORIAL_POLICY_BLOCKED");
+    return { ok:false, status:"blocked", reason, code:"EDITORIAL_POLICY_BLOCKED" };
+  }
+
+  const imageReady = /^https:\/\//i.test(String(article.image_url || "")) &&
+    /^https:\/\//i.test(String(article.image_source_url || "")) && Boolean(String(article.image_license || "").trim());
+  if (!imageReady) {
+    const reason = workflowInput.stop_reason || "تصویر مرتبط همراه با نشانی منبع و مجوز معتبر به همین پرونده پیوست نشده است؛ انتشار متوقف شد.";
+    await updateWorkflow("image_blocked","کنترل تصویر",reason,"IMAGE_NOT_VALID");
+    return { ok:false, status:"image_blocked", reason, code:"IMAGE_NOT_VALID" };
+  }
+
+  let review = reviewRow;
+  if (risk.classification === "manager_review" && (!review || review.classification !== "manager_review")) {
+    review = await saveReview("manager_review","manager_review",risk.reason || "تأیید مدیر یا سردبیر الزامی است.");
+  }
+  if (review?.classification === "manager_review" && review.status === "manager_review" && !review.decision_by) {
+    const reason = review.reason || risk.reason || "این خبر نیازمند تصمیم مدیر یا سردبیر است.";
+    await updateWorkflow("waiting_manager","در انتظار تأیید مدیر یا سردبیر",reason,"MANAGER_APPROVAL_REQUIRED");
+    return { ok:false, status:"waiting_manager", reason, code:"MANAGER_APPROVAL_REQUIRED" };
+  }
+  if (review?.status === "blocked" || review?.status === "rejected" || review?.classification === "blocked") {
+    const reason = review.reason || "پرونده در صف بازبینی تحریریه مسدود یا رد شده است.";
+    await updateWorkflow("blocked","مسدود در بازبینی تحریریه",reason,"EDITORIAL_REVIEW_BLOCKED");
+    return { ok:false, status:"blocked", reason, code:"EDITORIAL_REVIEW_BLOCKED" };
+  }
+
+  const readiness = await publicationReadiness(db,articleId,article);
+  if (!readiness.ok) {
+    const reason = readiness.reason || "یک یا چند شرط نهایی انتشار احراز نشده است.";
+    await updateWorkflow("blocked","کنترل نهایی انتشار",reason,"PUBLICATION_PREFLIGHT_FAILED");
+    return { ok:false, status:"blocked", reason, code:"PUBLICATION_PREFLIGHT_FAILED" };
+  }
+
+  // توقف‌های قبلیِ ناشی از کنترل نهایی، پس از رفع علت قابل بازیابی‌اند.
+  const recoverable = ["PUBLICATION_PREFLIGHT_FAILED","MANAGER_APPROVAL_REQUIRED"].includes(workflow.stop_code);
+  const effectiveWorkflow = workflowRow ? {
+    ...workflow,
+    status: recoverable || workflow.status === "image_blocked" ? "waiting_user" : workflow.status,
+    stop_reason: "",
+    stop_code: ""
+  } : {};
+  const decision = evaluateArticlePublication({
+    article,
+    workflow: effectiveWorkflow,
+    managerReview: review || {},
+    risk,
+    publicationReadiness: readiness
+  });
+  if (!decision.ok) {
+    if (decision.status === "waiting_manager") {
+      await updateWorkflow("waiting_manager","در انتظار تأیید مدیر یا سردبیر",decision.reason,"MANAGER_APPROVAL_REQUIRED");
+    } else if (decision.status === "image_blocked") {
+      await updateWorkflow("image_blocked","کنترل تصویر",decision.reason,"IMAGE_NOT_VALID");
+    } else if (decision.status === "blocked") {
+      await updateWorkflow("blocked","کنترل نهایی انتشار",decision.reason,"PUBLICATION_BLOCKED");
+    }
+    return { ok:false, status:decision.status, reason:decision.reason, code:decision.blockers?.[0]?.code || "PUBLICATION_BLOCKED" };
+  }
+  if (workflowRow?.id && recoverable) {
+    await db.prepare("UPDATE publication_workflows SET status='waiting_user',input_json=json_remove(COALESCE(input_json,'{}'),'$.stop_reason','$.stop_code','$.last_publish_error'),updated_at=? WHERE id=?")
+      .bind(stamp(),workflowRow.id).run();
+  }
+  return { ok:true, status:"ready_to_publish", readiness, workflowId:workflowRow?.id || null };
 }
 
 async function issue(a, env) {

@@ -288,7 +288,7 @@ export function evaluateArticleWorkflowState(input = {}) {
   const readinessOK = readiness?.ok === true || readiness?.ready === true;
   const readinessReason = clean(first(readiness?.reason, readiness?.message));
 
-  if (articleStatus === "approved" && readinessOK) {
+  if (["editing", "approved"].includes(articleStatus) && readinessOK) {
     return {
       status: ARTICLE_WORKFLOW_STATUS.READY_TO_PUBLISH,
       stage: ARTICLE_WORKFLOW_STAGES.PUBLISH,
@@ -327,4 +327,24 @@ export function evaluateArticleWorkflowState(input = {}) {
 /** بررسی کمکی برای مصرف‌کنندگان آینده؛ از وضعیت‌های خارج از قرارداد جلوگیری می‌کند. */
 export function isArticleWorkflowStatus(value) {
   return ARTICLE_WORKFLOW_STATUSES.includes(value);
+}
+
+/**
+ * دروازه واحد صدور دستور انتشار برای پنل، زمان‌بندی و مصرف‌کنندگان تلگرامی.
+ * این تابع فقط تصمیم را محاسبه می‌کند؛ تغییر D1 و ارسال پیام وظیفه فراخواننده است.
+ */
+export function evaluateArticlePublication(input = {}) {
+  const state = evaluateArticleWorkflowState(input);
+  const reason = clean(first(state.blockers?.[0]?.message, state.status === ARTICLE_WORKFLOW_STATUS.WAITING_MANAGER
+    ? "انتشار تا ثبت تصمیم مدیر یا سردبیر متوقف است."
+    : state.status === ARTICLE_WORKFLOW_STATUS.IMAGE_BLOCKED
+      ? "تصویر معتبر و دارای مجوز برای این خبر پیوست نشده است."
+      : state.status === ARTICLE_WORKFLOW_STATUS.BLOCKED
+        ? "پرونده به دلیل یک مانع تحریریه یا فنی مسدود است."
+        : "پرونده هنوز به مرحله صدور دستور انتشار نرسیده است."));
+  return {
+    ...state,
+    ok: state.status === ARTICLE_WORKFLOW_STATUS.READY_TO_PUBLISH && state.canPublish === true,
+    reason
+  };
 }
