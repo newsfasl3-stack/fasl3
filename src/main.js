@@ -7,7 +7,7 @@ import { runSmartPublicationMonitor } from "./publication-workflows.js";
 export default {
   async fetch(request, env, ctx) {
     const { pathname } = new URL(request.url);
-    if (pathname === "/api/radar/drafts/run") return draftsFetch(request, env);
+    if (pathname === "/api/drafts/run" || pathname === "/api/radar/drafts/run") return draftsFetch(request, env, ctx);
     if (pathname === "/api/articles/images/auto") return imagesFetch(request, env);
     return base.fetch(request, env, ctx);
   },
