@@ -7,11 +7,12 @@ const index=readFileSync(new URL("../src/index.js",import.meta.url),"utf8");
 const panel=readFileSync(new URL("../src/panel.js",import.meta.url),"utf8");
 const smart=readFileSync(new URL("../src/publication-workflows.js",import.meta.url),"utf8");
 
-test("all normal published articles use one shared Telegram delivery helper",()=>{
+test("only the explicit article publication endpoint invokes the shared Telegram delivery helper",()=>{
  assert.ok(index.includes('import { sendPublishedArticleToTelegram } from "./telegram-publication.js"'));
  assert.ok(index.includes('if (status === "published")'));
- assert.ok(smart.includes('import { sendPublishedArticleToTelegram } from "./telegram-publication.js"'));
- assert.ok(smart.includes("await sendPublishedArticleToTelegram(env,article)"));
+ assert.ok(!smart.includes('import { sendPublishedArticleToTelegram } from "./telegram-publication.js"'));
+ assert.ok(!smart.includes("sendPublishedArticleToTelegram"));
+ assert.ok(delivery.includes('publication?.status!=="published"||!publication?.published_at'));
 });
 
 test("Telegram delivery is idempotent per article and destination",()=>{
