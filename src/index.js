@@ -180,10 +180,10 @@ async function publicationReadiness(db, articleId, article) {
 }
 
 
-async function evaluatePublicationCommand(db, articleId, article) {
+async function evaluatePublicationCommand(db, articleId, article, options = {}) {
   const [workflowRow, reviewRow, desk] = await Promise.all([
-    db.prepare("SELECT id,status,current_step,input_json,mode FROM publication_workflows WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(articleId).first(),
-    db.prepare("SELECT id,classification,status,decision_by,reason FROM editorial_review_queue WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(articleId).first(),
+    options.workflow || db.prepare("SELECT id,status,current_step,input_json,mode FROM publication_workflows WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(articleId).first(),
+    options.review || db.prepare("SELECT id,classification,status,decision_by,reason FROM editorial_review_queue WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(articleId).first(),
     article.desk_id ? db.prepare("SELECT title FROM desks WHERE id=?").bind(article.desk_id).first() : Promise.resolve(null)
   ]);
   let workflowInput = {};
@@ -228,6 +228,11 @@ async function evaluatePublicationCommand(db, articleId, article) {
   let review = reviewRow;
   if (risk.classification === "manager_review" && (!review || review.classification !== "manager_review")) {
     review = await saveReview("manager_review","manager_review",risk.reason || "تأیید مدیر یا سردبیر الزامی است.");
+  }
+  if (!["editing","approved"].includes(article.status)) {
+    const reason = "پرونده هنوز به مرحله ویرایش نهایی و صدور دستور انتشار نرسیده است.";
+    await updateWorkflow("blocked","مرحله ویرایش خبر",reason,"ARTICLE_STAGE_NOT_READY");
+    return { ok:false, status:"blocked", reason, code:"ARTICLE_STAGE_NOT_READY" };
   }
   if (review?.classification === "manager_review" && review.status === "manager_review" && !review.decision_by) {
     const reason = review.reason || risk.reason || "این خبر نیازمند تصمیم مدیر یا سردبیر است.";
@@ -830,34 +835,11 @@ async function api(req, env) {
         if (!old) { results.push({id,status:"failed",reason:"مطلب پیدا نشد."}); continue; }
         if (old.status === "published") { results.push({id,title:old.title,status:"already_published"}); continue; }
         if (old.status !== "approved") { results.push({id,title:old.title,status:"failed",reason:"مطلب در وضعیت آماده تأیید نهایی نیست."}); continue; }
-        const desk = old.desk_id ? await env.DB.prepare("SELECT title FROM desks WHERE id=?").bind(old.desk_id).first() : null;
-        const risk = classifyEditorialRisk({title:old.title,lead:old.lead,body:old.body,deskTitle:desk?.title||""});
-        if (risk.classification === "blocked") {
-          const existing = await env.DB.prepare("SELECT id FROM editorial_review_queue WHERE article_id=? AND classification='blocked' LIMIT 1").bind(id).first();
-          if (!existing) await env.DB.prepare("INSERT INTO editorial_review_queue (id,article_id,classification,status,reason) VALUES (?,?,'blocked','blocked',?)").bind(uid(),id,risk.reason).run();
-          results.push({id,title:old.title,status:"blocked",reason:risk.reason}); continue;
+        const gate = await evaluatePublicationCommand(env.DB,id,old);
+        if (!gate.ok) {
+          results.push({id,title:old.title,status:gate.status,reason:gate.reason});
+          continue;
         }
-        if (risk.classification === "manager_review") {
-          let review = await env.DB.prepare("SELECT id,status,decision_by FROM editorial_review_queue WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(id).first();
-          if (!review) {
-            await env.DB.prepare("INSERT INTO editorial_review_queue (id,article_id,classification,status,reason) VALUES (?,?,'manager_review','manager_review',?)").bind(uid(),id,risk.reason).run();
-            review = {status:"manager_review",decision_by:null};
-          } else if (review.classification !== "manager_review") {
-            await env.DB.prepare("UPDATE editorial_review_queue SET classification='manager_review',status='manager_review',decision_by=NULL,decision_at=NULL,decision_note=NULL,reason=?,updated_at=? WHERE id=?").bind(risk.reason,stamp(),review.id).run();
-            review = {...review,status:"manager_review",decision_by:null};
-          }
-          if (!review.decision_by || !["approved","awaiting_fact_check"].includes(review.status)) {
-            results.push({id,title:old.title,status:"manager_review",reason:"برای انتشار، ابتدا تصمیم مدیر در پوشه بازبینی ثبت شود."}); continue;
-          }
-        }
-        if (!old.title?.trim() || !old.slug?.trim() || !old.lead?.trim() || !old.body?.trim()) {
-          results.push({id,title:old.title,status:"failed",reason:"عنوان، لید یا متن مطلب کامل نیست."}); continue;
-        }
-        if (countEditorialWords(old.body) < 250) {
-          results.push({id,title:old.title,status:"failed",reason:"متن برای انتشار باید دست‌کم ۲۵۰ واژه داشته باشد."}); continue;
-        }
-        const readiness = await publicationReadiness(env.DB,id,old);
-        if (!readiness.ok) { results.push({id,title:old.title,status:"fact_check_required",reason:readiness.reason}); continue; }
         const version = Number((await env.DB.prepare("SELECT COALESCE(MAX(version_number),0)+1 n FROM article_versions WHERE article_id=?").bind(id).first()).n);
         await env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,?,?,?,?)")
           .bind(uid(),id,version,JSON.stringify({title:old.title,slug:old.slug,lead:old.lead,body:old.body,status:old.status,seo_title:old.seo_title,meta_description:old.meta_description,image_url:old.image_url,image_alt:old.image_alt,image_credit:old.image_credit,image_license:old.image_license,image_source_url:old.image_source_url}),actor.id,"ثبت نسخه پیش از انتشار گروهی").run();
@@ -996,32 +978,28 @@ async function api(req, env) {
       await env.DB.prepare("UPDATE article_claims SET status='unverified',assessment=NULL,checked_by=NULL,checked_at=NULL,updated_at=? WHERE article_id=?").bind(stamp(),id).run();
     }
     if (status==="published") {
-      const deskForRisk = deskId ? await env.DB.prepare("SELECT title FROM desks WHERE id=?").bind(deskId).first() : null;
-      const risk = classifyEditorialRisk({ title, lead, body, deskTitle: deskForRisk?.title || "" });
-      if (risk.classification === "manager_review") {
-        let review = await env.DB.prepare("SELECT id,classification,status,decision_by FROM editorial_review_queue WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(id).first();
-        if (!review) {
-          const queueId=uid();
-          await env.DB.prepare("INSERT INTO editorial_review_queue (id,article_id,classification,status,reason) VALUES (?,?,'manager_review','manager_review',?)").bind(queueId,id,risk.reason).run();
-          review={id:queueId,classification:"manager_review",status:"manager_review",decision_by:null};
-        } else if (review.classification!=="manager_review") {
-          await env.DB.prepare("UPDATE editorial_review_queue SET classification='manager_review',status='manager_review',decision_by=NULL,decision_at=NULL,decision_note=NULL,reason=?,updated_at=? WHERE id=?").bind(risk.reason,stamp(),review.id).run();
-          review={...review,classification:"manager_review",status:"manager_review",decision_by:null};
-        }
-        if (!review.decision_by || !["approved","awaiting_fact_check"].includes(review.status)) {
-          return json({error:"این موضوع حساس به صف تصمیم مدیر یا سردبیر منتقل شد؛ پیش از انتشار باید تصمیم آن‌ها ثبت شود."},409);
-        }
+      if (currentRisk.classification==="manager_review" && editorialTextChanged) {
+        return json({error:"متن خبر حساس تغییر کرده است؛ ابتدا تغییرات را ذخیره کنید تا تصمیم مدیر یا سردبیر برای نسخه جدید ثبت شود."},409);
       }
-    }
-    const directWorkflowPublish=old.status==="editing"&&(hasRole(actor,["admin","chief_editor"])||departmentEditor)&&(currentRisk.classification==="standard"||(currentRisk.classification==="manager_review"&&hasRole(actor,["admin","chief_editor"])&&editorialQueue?.decision_by&&["approved","awaiting_fact_check"].includes(editorialQueue.status)));
-    if (status==="published" && old.status!=="published" && old.status!=="approved" && !directWorkflowPublish) return json({error:"این خبر هنوز از مراحل الزامی تحریریه عبور نکرده یا مجوز انتشار مستقیم ندارد."},409);
-    if (status==="published" && (!body.trim() || !lead.trim())) return json({error:"برای انتشار، متن و لید مطلب باید تکمیل باشد."},400);
-    const autoDraftBanner = "[پیش‌نویس تولیدشده خودکار؛ تا تکمیل راستی‌آزمایی و کنترل‌های انتشار عمومی نیست.]";
-    const publicationBody = status==="published" && body.startsWith(autoDraftBanner) ? body.slice(autoDraftBanner.length).replace(/^\s+/, "") : body;
-    if (status==="published" && countEditorialWords(publicationBody) < 250) return json({error:"متن برای انتشار باید دست‌کم ۲۵۰ واژه داشته باشد."},409);
-    if (status==="published") {
-      const readiness = await publicationReadiness(env.DB,id,{...old,body:publicationBody,image_url:imageUrl,image_source_url:imageSource,image_license:imageLicense});
-      if (!readiness.ok) return json({error:readiness.reason,code:"PUBLICATION_FACT_CHECK_REQUIRED"},409);
+      if (!hasRole(actor,["admin","chief_editor"]) && !departmentEditor) {
+        return json({error:"دبیر فقط در دپارتمان منصوب‌شده خود و برای خبرهای عادی مجاز به دستور انتشار است."},403);
+      }
+      const directWorkflowPublish=old.status==="editing"&&(hasRole(actor,["admin","chief_editor"])||departmentEditor)&&(currentRisk.classification==="standard"||(currentRisk.classification==="manager_review"&&hasRole(actor,["admin","chief_editor"])&&editorialQueue?.decision_by&&["approved","awaiting_fact_check"].includes(editorialQueue.status)));
+      if (old.status!=="published" && old.status!=="approved" && !directWorkflowPublish) {
+        return json({error:"این خبر هنوز از مراحل الزامی تحریریه عبور نکرده یا مجوز انتشار مستقیم ندارد."},409);
+      }
+      if (!body.trim() || !lead.trim()) return json({error:"برای انتشار، متن و لید مطلب باید تکمیل باشد."},400);
+      const autoDraftBanner = "[پیش‌نویس تولیدشده خودکار؛ تا تکمیل راستی‌آزمایی و کنترل‌های انتشار عمومی نیست.]";
+      const publicationBody = body.startsWith(autoDraftBanner) ? body.slice(autoDraftBanner.length).replace(/^\\s+/, "") : body;
+      if (countEditorialWords(publicationBody) < 250) return json({error:"متن برای انتشار باید دست‌کم ۲۵۰ واژه داشته باشد."},409);
+      const gate = await evaluatePublicationCommand(env.DB,id,{...old,title,slug,lead,body:publicationBody,desk_id:deskId,image_url:imageUrl,image_source_url:imageSource,image_license:imageLicense});
+      if (!gate.ok) {
+        const message = gate.status==="waiting_manager"
+          ? "خبر به صف تأیید مدیر یا سردبیر منتقل شد؛ تا ثبت تصمیم آن‌ها منتشر نخواهد شد."
+          : gate.reason;
+        if (gate.status==="waiting_manager") return json({ok:true,status:gate.status,message,reason:gate.reason},202);
+        return json({ok:false,status:gate.status,error:message,code:gate.code},409);
+      }
     }
     if (deskId && !(await env.DB.prepare("SELECT id FROM desks WHERE id=? AND is_active=1 AND code IN ('rights','society','education-public','economy','multimedia','world')").bind(deskId).first())) return json({error:"مطلب باید به یکی از شش دپارتمان خبری فصل سوم متصل باشد."},400);
     const publishedAt=status==="published"?(old.published_at || stamp()):old.published_at;
@@ -1146,7 +1124,7 @@ async function api(req, env) {
 export async function runScheduledArticlePublication(env) {
   if (!env.DB) return { checked: 0, published: 0, held: 0, errors: 0 };
   const due = await env.DB.prepare(
-    "SELECT w.id workflow_id,w.article_id,a.story_idea_id AS story_idea_id,w.input_json,a.id,a.title,a.slug,a.lead,a.body,a.status,a.desk_id,a.image_url,a.image_source_url,a.image_license,d.title desk_title " +
+    "SELECT w.id workflow_id,w.article_id,w.status workflow_status,w.current_step workflow_step,w.mode,w.input_json,a.story_idea_id AS story_idea_id,a.id,a.title,a.slug,a.lead,a.body,a.status,a.desk_id,a.image_url,a.image_source_url,a.image_license,d.title desk_title " +
     "FROM publication_workflows w JOIN articles a ON a.id=w.article_id LEFT JOIN desks d ON d.id=a.desk_id " +
     "WHERE w.mode IN ('automatic','manual') AND w.status='waiting_user' AND a.published_at IS NULL " +
     "AND json_extract(w.input_json,'$.publish_mode') IN ('immediate','scheduled') " +
@@ -1157,44 +1135,10 @@ export async function runScheduledArticlePublication(env) {
   let published = 0, held = 0, errors = 0;
   for (const row of due.results || []) {
     try {
-      if (!["editing","approved"].includes(row.status)) {
-        await env.DB.prepare("UPDATE publication_workflows SET status='blocked',input_json=json_set(COALESCE(input_json,'{}'),'$.last_publish_error',?),updated_at=? WHERE id=? AND status='waiting_user'")
-          .bind("وضعیت پرونده برای انتشار خودکار مجاز نیست: " + row.status, stamp(), row.workflow_id).run();
-        held++;
-        continue;
-      }
-      const risk = classifyEditorialRisk({ title: row.title, lead: row.lead, body: row.body, deskTitle: row.desk_title || "" });
-      if (risk.classification === "blocked") {
-        await env.DB.prepare("UPDATE publication_workflows SET status='blocked',current_step='مسدود بر اساس سیاست تحریریه',input_json=json_set(COALESCE(input_json,'{}'),'$.last_publish_error',?),updated_at=? WHERE id=?")
-          .bind(risk.reason || "این موضوع طبق سیاست تحریریه قابل انتشار نیست.", stamp(), row.workflow_id).run();
-        held++;
-        continue;
-      }
-      if (risk.classification === "manager_review") {
-        let review = await env.DB.prepare("SELECT id,status,decision_by FROM editorial_review_queue WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(row.id).first();
-        if (!review) {
-          const reviewId = uid();
-          await env.DB.prepare("INSERT INTO editorial_review_queue (id,article_id,classification,status,reason) VALUES (?,?,'manager_review','manager_review',?)")
-            .bind(reviewId, row.id, risk.reason || "تأیید مدیر یا سردبیر الزامی است.").run();
-          review = { id: reviewId, status: "manager_review", decision_by: null };
-        }
-        if (!review.decision_by || !["approved","awaiting_fact_check"].includes(review.status)) {
-          await env.DB.prepare("UPDATE publication_workflows SET status='waiting_manager',current_step='در انتظار تأیید مدیر یا سردبیر',input_json=json_set(COALESCE(input_json,'{}'),'$.last_publish_error',?),updated_at=? WHERE id=?")
-            .bind("انتشار تا ثبت تصمیم مدیر یا سردبیر متوقف است.", stamp(), row.workflow_id).run();
-          held++;
-          continue;
-        }
-      }
-      if (!row.title?.trim() || !row.lead?.trim() || !row.body?.trim() || countEditorialWords(row.body) < 250) {
-        await env.DB.prepare("UPDATE publication_workflows SET status='blocked',input_json=json_set(COALESCE(input_json,'{}'),'$.last_publish_error',?),updated_at=? WHERE id=?")
-          .bind("عنوان، لید و متن کامل حداقل ۲۵۰ واژه‌ای برای انتشار لازم است.", stamp(), row.workflow_id).run();
-        held++;
-        continue;
-      }
-      const readiness = await publicationReadiness(env.DB, row.id, row);
-      if (!readiness.ok) {
-        await env.DB.prepare("UPDATE publication_workflows SET status='blocked',input_json=json_set(COALESCE(input_json,'{}'),'$.last_publish_error',?),updated_at=? WHERE id=?")
-          .bind(readiness.reason, stamp(), row.workflow_id).run();
+      const gate = await evaluatePublicationCommand(env.DB,row.id,row,{
+        workflow:{id:row.workflow_id,status:row.workflow_status,current_step:row.workflow_step,input_json:row.input_json,mode:row.mode}
+      });
+      if (!gate.ok) {
         held++;
         continue;
       }
