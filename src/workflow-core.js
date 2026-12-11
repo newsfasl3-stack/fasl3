@@ -114,7 +114,7 @@ function imageState(article, workflow) {
     workflow?.imageStatus
   ));
   const explicitFailure = ["failed", "missing", "blocked", "rejected", "unavailable"].includes(imageStatus) ||
-    workflow?.images_missing === true || workflow?.imagesMissing === true;
+    lower(workflow?.status) === "image_blocked" || workflow?.images_missing === true || workflow?.imagesMissing === true;
   const attached = hasText(url) && hasText(source) && hasText(license);
   return { attached, explicitFailure, imageStatus };
 }
@@ -236,6 +236,7 @@ export function evaluateArticleWorkflowState(input = {}) {
     const message = clean(first(
       workflow.image_error,
       workflow.imageError,
+      workflow.stop_reason,
       article.image_error,
       article.imageError
     )) || (image.explicitFailure

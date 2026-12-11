@@ -21,7 +21,7 @@ input,select,textarea{font:inherit;color:var(--ink);background:var(--surface2);b
 .tag{font-size:11px;border:1px solid var(--line);background:var(--surface2);border-radius:999px;padding:3px 10px;color:var(--mut);white-space:nowrap}
 main{min-width:0;max-width:1160px;margin:0 auto}.workspace{display:grid;grid-template-columns:224px minmax(0,1fr);gap:22px;align-items:start}.sidebar{position:sticky;top:18px;background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:12px;box-shadow:var(--shadow)}.sidebar-label{font-size:11px;color:var(--mut);font-weight:800;padding:9px 12px 7px}.sidebar nav{display:flex;flex-direction:column;gap:4px}.sidebar nav button{width:100%;display:flex;align-items:center;gap:10px;text-align:right;padding:10px 12px;border:0;border-radius:10px;background:transparent;color:var(--mut);font:inherit;cursor:pointer}.sidebar nav button:before{content:"";width:7px;height:7px;border-radius:50%;background:var(--line);flex:0 0 7px}.sidebar nav button.on{background:var(--accent-soft);color:var(--accent);font-weight:800}.sidebar nav button.on:before{background:var(--accent)}
 .content-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:0 0 16px}.journey{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:12px;margin:0 0 14px;box-shadow:var(--shadow)}.journey-path{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:11px;color:var(--mut);margin-bottom:10px}.journey-steps{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}.journey-step{border:1px solid var(--line);background:var(--surface2);color:var(--mut);border-radius:9px;padding:7px 5px;text-align:center;font-size:11px;line-height:1.6}.journey-step.done{border-color:var(--accent);color:var(--accent)}.journey-step.current{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:800}.journey-step:disabled{opacity:.55}.chat-layout{display:grid;grid-template-columns:230px minmax(0,1fr);gap:12px}.chat-contacts{display:flex;flex-direction:column;gap:6px}.chat-thread{min-height:320px;max-height:55vh;overflow:auto;display:flex;flex-direction:column;gap:8px;padding:12px;background:var(--surface2);border:1px solid var(--line);border-radius:12px}.chat-msg{max-width:85%;padding:9px 12px;border-radius:12px;background:var(--surface);border:1px solid var(--line);white-space:pre-wrap;overflow-wrap:anywhere}.chat-msg.mine{align-self:flex-start;background:var(--accent-soft);border-color:var(--accent-soft)}.chat-compose{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}.chat-compose textarea{min-height:48px}@media(max-width:650px){.journey-steps{grid-template-columns:repeat(3,minmax(0,1fr))}.chat-layout{grid-template-columns:1fr}.chat-contacts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}}.content-head h2{font-size:19px;margin:0;font-weight:800}.content-head p{margin:3px 0 0;color:var(--mut);font-size:12px}
-#toast{position:fixed;top:14px;right:50%;transform:translateX(50%);background:var(--ink);color:#fff;padding:9px 17px;border-radius:11px;display:none;z-index:99;max-width:90%}#toast.bad{background:var(--danger);color:#fff}.auth-shell{max-width:460px;margin:9vh auto 0}.auth-brand{text-align:center;margin-bottom:22px}.auth-brand .brand-mark{margin:0 auto 12px;width:54px;height:54px;font-size:23px}.auth-brand h1{font-size:23px}
+#toast{position:fixed;top:auto;bottom:calc(18px + env(safe-area-inset-bottom));right:50%;transform:translateX(50%);pointer-events:none;background:var(--ink);color:#fff;padding:9px 17px;border-radius:11px;display:none;z-index:99;max-width:90%}#toast.bad{background:var(--danger);color:#fff}.auth-shell{max-width:460px;margin:9vh auto 0}.auth-brand{text-align:center;margin-bottom:22px}.auth-brand .brand-mark{margin:0 auto 12px;width:54px;height:54px;font-size:23px}.auth-brand h1{font-size:23px}
 /* Mobile Safari zooms the page when a focused input uses text smaller than 16px. Keep the login viewport steady while the keyboard opens. */
 @media(max-width:650px){.auth-shell{margin:24px auto 0;padding-bottom:24px}.auth-shell input{font-size:16px;min-height:48px}}
 @media(max-width:850px){#app{padding:0 16px 30px}.workspace{grid-template-columns:1fr}.sidebar{position:static}.sidebar nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}.sidebar nav button{justify-content:flex-start;font-size:12px;padding:9px 8px}.sidebar-label{padding-top:4px}}
@@ -204,7 +204,7 @@ function faText(v){return String(v==null?"":v).replace(/[0-9]/g,function(d){retu
  function fdate(s){try{return new Intl.DateTimeFormat("fa-IR-u-ca-persian-nu-arabext",{calendar:"persian",numberingSystem:"arabext",timeZone:"Asia/Tehran",dateStyle:"long"}).format(new Date(s))}catch(e){return ""}}
  function fdateTime(s){try{return new Intl.DateTimeFormat("fa-IR-u-ca-persian-nu-arabext",{calendar:"persian",numberingSystem:"arabext",timeZone:"Asia/Tehran",dateStyle:"long",timeStyle:"short"}).format(new Date(s))}catch(e){return ""}}
  function shamsiToIso(value){var raw=String(value||"").replace(/[۰-۹]/g,function(d){return String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))}).replace(/[٠-٩]/g,function(d){return String("٠١٢٣٤٥٦٧٨٩".indexOf(d))}).trim(),m=raw.match(/^(\d{4})[\/.-](\d{1,2})[\/.-](\d{1,2})$/);if(!m)return "";var jy=+m[1],jm=+m[2],jd=+m[3];if(jm<1||jm>12||jd<1||jd>31)return "";var fmt=new Intl.DateTimeFormat("en-u-ca-persian-nu-latn",{calendar:"persian",numberingSystem:"latn",timeZone:"UTC",year:"numeric",month:"numeric",day:"numeric"}),base=Date.UTC(jy+621,0,1);for(var n=-3;n<370;n++){var dt=new Date(base+n*86400000),parts=fmt.formatToParts(dt),o={};parts.forEach(function(x){o[x.type]=x.value});if(+o.year===jy&&+o.month===jm&&+o.day===jd)return dt.getUTCFullYear()+"-"+String(dt.getUTCMonth()+1).padStart(2,"0")+"-"+String(dt.getUTCDate()).padStart(2,"0")}return ""}
- function toast(m,bad){tz.textContent=faText(m);tz.className=bad?"bad":"";tz.style.display="block";clearTimeout(tzTimer);tzTimer=setTimeout(function(){tz.style.display="none"},3500)}
+ function toast(m,bad){var message=String(m||"");var now=Date.now();if(tz.dataset.message===message&&now-Number(tz.dataset.at||0)<900)return;tz.dataset.message=message;tz.dataset.at=String(now);tz.textContent=faText(message);tz.className=bad?"bad":"";tz.style.display="block";clearTimeout(tzTimer);tzTimer=setTimeout(function(){tz.style.display="none"},3500)}
 function fail(e){toast(e&&e.message?e.message:"خطای ناشناخته",true)}
 function has(r){return !!S.user&&S.user.roles.some(function(x){return r.indexOf(x)>-1})}
 function field(l,i){return h("label",{class:"f"},[h("span",{},[l]),i])}
@@ -266,7 +266,7 @@ function ideaForm(done){
 function appendFullArticleDetails(container,a){
  var details=h("div",{class:"card",style:"display:none"});
  details.appendChild(h("strong",{},["متن کامل خبر"]));
- details.appendChild(h("p",{style:"white-space:pre-wrap;line-height:2"},[a.body||"متن کامل خبر در دسترس نیست."]));
+ details.appendChild(h("p",{style:"white-space:pre-wrap;line-height:2"},[articleBodyPlainText(a.body)||"متن کامل خبر در دسترس نیست."]));
  if(a.image_url){
   var img=h("img",{src:a.image_url,alt:a.image_alt||a.title,style:"max-width:100%;height:auto;border-radius:10px"});
   details.appendChild(img);
@@ -509,7 +509,7 @@ function articleEditorView(box,id){
   form.insertBefore(generationStatus,form.children[1]||null);
   function fillArticle(a){
    currentArticle=a;
-   title.value=a.title||"";lead.value=a.lead||"";body.value=a.body||"";
+   title.value=a.title||"";lead.value=a.lead||"";body.value=articleBodyPlainText(a.body||"");
    originalText={title:title.value,lead:lead.value,body:body.value};
    seoTitle.value=a.seo_title||"";metaDescription.value=a.meta_description||"";desk.value=a.desk_id||"";
    if(imagePreview&&imagePreview.parentNode)imagePreview.parentNode.removeChild(imagePreview);
@@ -1342,6 +1342,7 @@ function publicationAutomationControls(){
 function workflowPublicationNote(workflow){
  if(!workflow)return null;
  var input={};try{input=JSON.parse(workflow.input_json||"{}")}catch{}
+ if(workflow.status==="image_blocked")return h("p",{class:"mut"},[input.stop_reason||"پیوست تصویر معتبر انجام نشد؛ گردش در مرحله کنترل تصویر متوقف است."]);
  if(input.published_at)return h("p",{class:"mut"},["انتشار خودکار انجام شد: "+fdateTime(input.published_at)]);
  if(input.last_publish_error)return h("p",{class:"mut"},["انتشار خودکار متوقف شد: "+input.last_publish_error]);
  if(input.publish_mode==="immediate")return h("p",{class:"mut"},["انتشار خودکار: بلافاصله پس از تکمیل کنترل‌ها (بررسی زمان‌بندی هر ۱۵ دقیقه)"]);

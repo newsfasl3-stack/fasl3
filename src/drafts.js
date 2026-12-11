@@ -1,5 +1,5 @@
 import { classifyEditorialRisk, countEditorialWords, trustedSourceAssessment } from "./editorial-policy.js";
-import { attachRelevantImage } from "./images.js";
+import { attachRelevantImageWithResult } from "./images.js";
 import { beginRadarSubjectDrafting } from "./subject-selection.js";
 // چرخه خودکار: کشف منبع مکمل، تطبیق ادعا با متن کامل و ثبت شواهد؛ انتشار نهایی فقط با دستور انسانی.
 // موتور پیش‌نویس هوشمند فصل سوم
@@ -594,14 +594,36 @@ export async function runDrafts(env, options = {}) {
       if (!(await workflowActive())) return { enabled:true, created, cancelled:true, daily_limit_reached:false };
       activeStage = 3;
       await env.DB.prepare("UPDATE publication_workflows SET current_step='کنترل تصویر',progress=?,steps_json=?,article_id=?,updated_at=? WHERE radar_item_id=? AND mode='automatic' AND status='in_progress' AND (? IS NULL OR id=?)").bind(automaticWorkflowProgress(3),JSON.stringify(automaticWorkflowStepRows(3)),articleId,stamp(),item.item_id,workflowId,workflowId).run();
+      let imageResult;
       try {
         const article = await env.DB.prepare("SELECT id,title,slug,lead,body,status,seo_title,meta_description,image_url,image_alt,image_credit,image_license,image_source_url FROM articles WHERE id=?").bind(articleId).first();
-        const image = await attachRelevantImage(env, article, draft.image_queries, draft.image_alt);
-        if (image) imagesAttached++; else imagesMissing++;
+        imageResult = await attachRelevantImageWithResult(env, article, draft.image_queries, draft.image_alt);
       } catch (imageError) {
-        imagesMissing++;
-        console.error("تصویر خودکار پیش‌نویس پیدا یا ذخیره نشد:", articleId, line(imageError.message, 180));
+        imageResult = { ok: false, code: "IMAGE_ATTACH_FAILED", reason: "کنترل، دریافت یا ذخیره تصویر با خطا متوقف شد: " + line(imageError.message, 180) };
       }
+      if (!imageResult?.ok) {
+        imagesMissing++;
+        const imageReason = line(imageResult?.reason || "تصویر مرتبط و دارای مجوز معتبر پیدا یا ذخیره نشد؛ پرونده متوقف شد.", 500);
+        const imageSteps = JSON.stringify(automaticWorkflowStepRows(3, "blocked"));
+        await env.DB.prepare(
+          "UPDATE publication_workflows SET status='image_blocked',current_step='کنترل تصویر',progress=?,steps_json=?,article_id=?,input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason',?,'$.stop_code',?,'$.image_error',?,'$.image_status','blocked'),updated_at=? " +
+          "WHERE radar_item_id=? AND mode='automatic' AND status='in_progress' AND (? IS NULL OR id=?)"
+        ).bind(automaticWorkflowProgress(3), imageSteps, articleId, imageReason,
+          line(imageResult?.code || "IMAGE_NOT_VALID", 80), imageReason, stamp(), item.item_id, workflowId, workflowId).run();
+        const finalClassification = item.review_status === "manager_review" || item.review_classification === "manager_review" ? "manager_review" : finalRisk.classification;
+        const queueReason = "کنترل تصویر مانع ادامه گردش شد: " + imageReason;
+        await env.DB.prepare(
+          "INSERT INTO editorial_review_queue (id,radar_item_id,article_id,classification,status,reason) VALUES (?,?,?,?, 'image_blocked',?) " +
+          "ON CONFLICT(radar_item_id) DO UPDATE SET article_id=excluded.article_id,classification=excluded.classification,status='image_blocked',decision_by=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.decision_by END,decision_at=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.decision_at END,decision_note=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.decision_note END,reason=excluded.reason,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')"
+        ).bind(uid(), item.item_id, articleId, finalClassification, queueReason).run();
+        await env.DB.prepare(
+          "INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,NULL,'article_image_blocked','article',?,?)"
+        ).bind(uid(), articleId, JSON.stringify({ code: imageResult?.code || "IMAGE_NOT_VALID", reason: imageReason, radar_item_id: item.item_id })).run();
+        created++;
+        continue;
+      }
+      imagesAttached++;
+      await env.DB.prepare("UPDATE articles SET status='editing',updated_at=? WHERE id=? AND status='draft'").bind(stamp(), articleId).run();
       activeStage = 4;
       const finalClassification = item.review_status === "manager_review" || item.review_classification === "manager_review" ? "manager_review" : finalRisk.classification;
       const priorManagerApproved = item.review_classification === "manager_review" && Boolean(item.manager_decision_by);
@@ -656,14 +678,28 @@ export async function draftsFetch(request, env, ctx) {
     if(article.image_url&&article.image_source_url&&article.image_license)return json({ok:true,imageAttached:true,alreadyAttached:true});
     const task=(async()=>{
       try{
-        const image=await attachRelevantImage(env,article,[article.title,article.lead,String(article.body||"").slice(0,500)],article.title);
-        if(!image)console.warn("تصویر خودکار برای پرونده پیدا نشد:",articleId);
-        return image;
-      }catch(error){console.error("پیوست مجدد تصویر ناموفق:",articleId,line(error&&error.message,180));return null}
+        const result=await attachRelevantImageWithResult(env,article,[article.title,article.lead,String(article.body||"").slice(0,500)],article.title);
+        if(!result.ok)return {image:null,reason:result.reason,code:result.code};
+        await env.DB.prepare("UPDATE articles SET status='editing',updated_at=? WHERE id=? AND status='draft'").bind(stamp(),articleId).run();
+        const queue=await env.DB.prepare("SELECT classification,decision_by FROM editorial_review_queue WHERE article_id=? LIMIT 1").bind(articleId).first();
+        const reviewStatus=queue?.classification==="manager_review"&&!queue?.decision_by?"manager_review":"awaiting_fact_check";
+        await env.DB.prepare("UPDATE editorial_review_queue SET status=?,reason='تصویر معتبر پیوست شد؛ راستی‌آزمایی ادعاها از سر گرفته می‌شود.',updated_at=? WHERE article_id=? AND status='image_blocked'")
+          .bind(reviewStatus,stamp(),articleId).run();
+        await env.DB.prepare(
+          "UPDATE publication_workflows SET status='in_progress',current_step='راستی‌آزمایی ادعاها',progress=?,steps_json=?,input_json=json_remove(COALESCE(input_json,'{}'),'$.stop_reason','$.stop_code','$.image_error','$.image_status'),updated_at=? " +
+          "WHERE article_id=? AND mode='automatic' AND status='image_blocked'"
+        ).bind(automaticWorkflowProgress(4),JSON.stringify(automaticWorkflowStepRows(4)),stamp(),articleId).run();
+        const model=line(env.GEMINI_MODEL,80)||"gemini-3.8-flash";
+        const verification=await retryPendingVerifications(env,model,null,null,articleId);
+        return {image:result.image,verification};
+      }catch(error){
+        console.error("پیوست مجدد تصویر ناموفق:",articleId,line(error&&error.message,180));
+        return {image:null,reason:line(error&&error.message,180)};
+      }
     })();
-    if(ctx&&typeof ctx.waitUntil==="function"){ctx.waitUntil(task);return json({ok:true,queued:true,message:"یافتن و پیوست تصویر در پس‌زمینه آغاز شد."},202)}
-    const image=await task;
-    return image?json({ok:true,imageAttached:true,image}):json({ok:false,imageAttached:false,error:"تصویر مرتبط و دارای مجوز پیدا نشد."},409);
+    if(ctx&&typeof ctx.waitUntil==="function"){ctx.waitUntil(task);return json({ok:true,queued:true,message:"کنترل و پیوست تصویر در پس‌زمینه آغاز شد."},202)}
+    const result=await task;
+    return result?.image?json({ok:true,imageAttached:true,image:result.image,verification:result.verification}):json({ok:false,imageAttached:false,error:result?.reason||"تصویر مرتبط و دارای مجوز پیدا نشد."},409);
   }
   if (!env.GEMINI_API_KEY) return json({ error: "کلید GEMINI_API_KEY هنوز در تنظیمات محرمانه Worker ثبت نشده است." }, 409);
   if(body.action==="reverify_article"&&articleId){
