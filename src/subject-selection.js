@@ -261,3 +261,46 @@ export async function startRadarSubjectSelection(env, options = {}) {
     selectedAt: savedInput.selected_at || selectedAt
   };
 }
+
+ 
+/**
+ * انتقال اتمیک از مرحله انتخاب به آغاز تدوین.
+ * فقط یک درخواست می‌تواند گردش selected را به in_progress تغییر دهد؛
+ * این تابع موتور تولید متن را اجرا نمی‌کند.
+ */
+export async function beginRadarSubjectDrafting(env, options = {}) {
+  const workflowId = clean(options.workflowId, 100);
+  const radarItemId = clean(options.radarItemId, 100);
+  if (!workflowId || !radarItemId) {
+    return { started: false, status: "invalid", reason: "شناسه گردش یا سوژه معتبر نیست." };
+  }
+
+  const workflow = await env.DB.prepare(
+    "SELECT id,status,steps_json FROM publication_workflows WHERE id=? AND radar_item_id=? AND mode='automatic'"
+  ).bind(workflowId, radarItemId).first();
+  if (!workflow) return { started: false, status: "missing", reason: "گردش انتخاب سوژه پیدا نشد." };
+  if (workflow.status !== ARTICLE_WORKFLOW_STATUS.SELECTED) {
+    return { started: false, status: workflow.status, reason: "این گردش قبلاً از مرحله انتخاب عبور کرده یا متوقف شده است." };
+  }
+
+  let steps;
+  try { steps = JSON.parse(workflow.steps_json || "[]"); } catch { steps = []; }
+  if (!Array.isArray(steps) || !steps.length) steps = stepsForSelection();
+  steps = steps.map((step, index) => ({
+    ...step,
+    status: index === 0 ? "completed" : index === 1 ? "in_progress" : "pending"
+  }));
+
+  const result = await env.DB.prepare(
+    "UPDATE publication_workflows SET status='in_progress',current_step='بررسی منابع مکمل',progress=10,steps_json=?,updated_at=? " +
+    "WHERE id=? AND radar_item_id=? AND mode='automatic' AND status='selected'"
+  ).bind(JSON.stringify(steps), stamp(), workflowId, radarItemId).run();
+
+  const started = Number(result?.meta?.changes || 0) === 1;
+  return {
+    started,
+    status: started ? "in_progress" : "already_claimed",
+    workflowId,
+    radarItemId
+  };
+}
