@@ -1,5 +1,6 @@
 // International radar translation deployment trigger.
 import { classifyEditorialRisk } from "./editorial-policy.js";
+import { startRadarSubjectSelection } from "./subject-selection.js";
 import { runAutoPublication, resolveFinalUrl, runDrafts } from "./drafts.js";
 // Radar UI and scoring coverage improvements merged in December 2026.
 const HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" };
@@ -411,47 +412,25 @@ async function tgShowDesks(env,chatId){
 }
 async function tgForwardSelectedItem(env,chatId,itemId,telegramUser){
  const allowedGroup=await env.DB.prepare("SELECT id FROM org_unit_telegram_groups WHERE chat_id=? AND group_purpose='editorial' AND is_active=1 LIMIT 1").bind(chatId).first();
- if(!allowedGroup)return tgSend(env,chatId,"این گروه هنوز به‌عنوان گروه تحریریه در ساختار سازمانی فصل سوم ثبت نشده است؛ انتخاب سوژه از گروه ثبت‌نشده مجاز نیست.");
- const item=await env.DB.prepare("SELECT i.id,i.title,i.summary,i.item_url,i.status,i.story_idea_id,i.ai_desk_code,i.desk_id,i.translated_at,s.desk_id AS source_desk_id FROM radar_items i LEFT JOIN radar_sources s ON s.id=i.source_id WHERE i.id=?").bind(itemId).first();
- if(!item)return tgSend(env,chatId,"سوژه موردنظر پیدا نشد.");
- const priorReview=await env.DB.prepare("SELECT classification,status FROM editorial_review_queue WHERE radar_item_id=? ORDER BY updated_at DESC LIMIT 1").bind(itemId).first();
- if(priorReview?.classification==="blocked"||priorReview?.status==="rejected")return tgSend(env,chatId,"این سوژه قبلاً رد یا مسدود شده و امکان ورود آن به چرخه تولید خبر وجود ندارد.");
- if((item.desk_id==="desk-world"||item.ai_desk_code==="international")&&!item.translated_at)return tgSend(env,chatId,"این سوژه بین‌المللی هنوز به فارسی ترجمه نشده است؛ پس از ترجمه وارد چرخه خودکار می‌شود.");
- if(item.status==="promoted"&&item.story_idea_id){
-  const existing=await env.DB.prepare("SELECT d.title FROM story_ideas si LEFT JOIN desks d ON d.id=si.desk_id WHERE si.id=?").bind(item.story_idea_id).first();
-  return tgSend(env,chatId,"این سوژه قبلاً به ایده تحریریه منتقل شده است."+(existing?.title?"\nدپارتمان مقصد: "+existing.title:""));
+ if(!allowedGroup){await tgSend(env,chatId,"این گروه هنوز به‌عنوان گروه تحریریه ثبت نشده است؛ انتخاب سوژه از این گروه مجاز نیست.");return null;}
+ try{
+  const result=await startRadarSubjectSelection(env,{
+   radarItemId:itemId,
+   selectedFrom:"telegram",
+   channel:"telegram",
+   telegramChatId:chatId,
+   telegramUser
+  });
+  const message=result.alreadySelected
+   ?"این سوژه قبلاً انتخاب شده و گردش موجود آن حفظ شد.\nدپارتمان مقصد: "+result.deskTitle+"\nمرحله فعلی: "+result.status
+   :"سوژه انتخاب و ثبت شد.\nدپارتمان مقصد: "+result.deskTitle+"\nمرحله ۱: انتخاب سوژه ثبت شد؛ تدوین هنوز در این مرحله آغاز نشده است.";
+  await tgSend(env,chatId,message);
+  return {...result,shouldStartDraft:result.created};
+ }catch(error){
+  await tgSend(env,chatId,clean(error?.message||"انتخاب سوژه انجام نشد.",300));
+  return null;
  }
- if(item.status!=="reviewing"||item.story_idea_id)return tgSend(env,chatId,"این سوژه دیگر در وضعیت انتخاب‌شده و آماده ارجاع نیست. فهرست را دوباره بررسی کنید.");
- const deskCodes={citizenship:"rights",society:"society",education:"education-public",business:"economy",multimedia:"multimedia",international:"world",other:"other"};
- let targetCode=deskCodes[item.ai_desk_code]||null;
- if(!targetCode&&!item.ai_desk_code){
-  const source=await env.DB.prepare("SELECT code FROM desks WHERE id=? AND is_active=1").bind(item.source_desk_id).first();
-  targetCode=source?.code||null;
- }
- if(!targetCode)return tgSend(env,chatId,"دپارتمان مقصد سوژه مشخص نیست؛ ابتدا دسته‌بندی آن باید در پنل بررسی شود.");
- const desk=await env.DB.prepare("SELECT d.id,d.title FROM desks d JOIN org_units o ON o.linked_desk_id=d.id WHERE d.code=? AND d.is_active=1 AND o.unit_type='editorial' AND o.is_active=1 LIMIT 1").bind(targetCode).first();
- if(!desk)return tgSend(env,chatId,"دپارتمان مقصد فعال برای این سوژه پیدا نشد؛ ارجاع انجام نشد.");
- const storyId=uid(),now=stamp();
- const results=await env.DB.batch([
-  env.DB.prepare("UPDATE radar_items SET status='promoted',story_idea_id=? WHERE id=? AND status='reviewing' AND story_idea_id IS NULL").bind(storyId,itemId),
-  env.DB.prepare("INSERT INTO story_ideas (id,title,summary,desk_id,priority,source_url,created_by) SELECT ?,?,?,?,?,?,NULL WHERE EXISTS (SELECT 1 FROM radar_items WHERE id=? AND story_idea_id=?)").bind(storyId,item.title,item.summary||null,desk.id,3,item.item_url,itemId,storyId),
-  env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,NULL,'telegram_story_forwarded','story_idea',?,? WHERE EXISTS (SELECT 1 FROM story_ideas WHERE id=?)").bind(uid(),storyId,JSON.stringify({radar_item_id:itemId,desk_id:desk.id,telegram_chat_id:chatId,telegram_user_id:String(telegramUser?.id||""),telegram_username:clean(telegramUser?.username,80)||null,forwarded_at:now}),storyId)
- ]);
- if(Number(results?.[0]?.meta?.changes||0)===0){
-  const current=await env.DB.prepare("SELECT status,story_idea_id FROM radar_items WHERE id=?").bind(itemId).first();
-  if(current?.status==="promoted"&&current.story_idea_id)return tgSend(env,chatId,"این سوژه هم‌زمان توسط همکار دیگری به تحریریه ارجاع شد.");
-  return tgSend(env,chatId,"وضعیت سوژه تغییر کرده است؛ فهرست سوژه‌های انتخاب‌شده را دوباره باز کنید.");
- }
- if(Number(results?.[1]?.meta?.changes||0)===0)return tgSend(env,chatId,"ثبت ایده تحریریه کامل نشد؛ سوژه را دوباره بررسی کنید و در صورت تکرار خطا به مدیر سامانه اطلاع دهید.");
- const existingWorkflow=await env.DB.prepare("SELECT id FROM publication_workflows WHERE radar_item_id=? AND mode='automatic' AND channel='telegram' ORDER BY created_at DESC LIMIT 1").bind(itemId).first();
- if(!existingWorkflow){
-  const steps=["انتخاب سوژه","بررسی منابع","راستی‌آزمایی","بررسی تصویر","تدوین خبر","بازبینی نهایی","انتشار"].map((label,index)=>({key:String(index+1),label,status:index===0?"completed":index===1?"in_progress":"pending"}));
-  await env.DB.prepare("INSERT INTO publication_workflows (id,mode,channel,status,current_step,progress,steps_json,telegram_chat_id,radar_item_id,story_idea_id,input_json) VALUES (?,'automatic','telegram','in_progress','بررسی منابع',20,?,?,?,?,?)")
-   .bind(uid(),JSON.stringify(steps),chatId,itemId,storyId,JSON.stringify({telegram_user_id:String(telegramUser?.id||"")})).run();
- }
- return tgSend(env,chatId,"سوژه انتخاب شد و وارد چرخه خودکار تولید خبر شد.\nدپارتمان مقصد: "+desk.title+"\nسیستم اکنون بررسی منابع، راستی‌آزمایی و تنظیم خبر در قالب فصل سوم را انجام می‌دهد. پس از آماده‌شدن متن، برای تأیید یا اصلاح و سپس انتشار به شما اطلاع می‌دهیم.");
 }
-
 function tgStartAutomaticDrafting(env,chatId,itemId,ctx){
  const task=(async()=>{
   try{
@@ -591,9 +570,8 @@ export async function telegramWebhook(request,env,ctx){
     else await tgSend(env,cid,p[1]==="ideas"?"برای سوژه‌های تازه دستور /ideas را در گروه بفرستید.":"دستورات: /start، /desks، /ideas، /status، /help");
    }
    if(p[0]==="forward"&&p[1]&&q.from&&cid){
-    await tgForwardSelectedItem(env,cid,p[1],q.from);
-    const promoted=await env.DB.prepare("SELECT status,story_idea_id FROM radar_items WHERE id=?").bind(p[1]).first();
-    if(promoted?.status==="promoted"&&promoted.story_idea_id)tgStartAutomaticDrafting(env,cid,p[1],ctx);
+    const selection=await tgForwardSelectedItem(env,cid,p[1],q.from);
+    if(selection?.shouldStartDraft)tgStartAutomaticDrafting(env,cid,p[1],ctx);
    }
    if((p[0]==="take"||p[0]==="skip")&&p[1]&&q.from&&cid){
     await env.DB.prepare("INSERT INTO telegram_item_responses(id,radar_item_id,telegram_user_id,telegram_username,action,chat_id) VALUES(?,?,?,?,?,?) ON CONFLICT(radar_item_id,telegram_user_id) DO UPDATE SET action=excluded.action,chat_id=excluded.chat_id,created_at=?")
@@ -603,9 +581,8 @@ export async function telegramWebhook(request,env,ctx){
      if(!allowedGroup)await tgSend(env,cid,"این گروه هنوز به‌عنوان گروه تحریریه در ساختار سازمانی فصل سوم ثبت نشده است؛ انتخاب سوژه از گروه ثبت‌نشده مجاز نیست.");
      else{
       await env.DB.prepare("UPDATE radar_items SET status='reviewing' WHERE id=? AND status='new'").bind(p[1]).run();
-      await tgForwardSelectedItem(env,cid,p[1],q.from);
-      const promoted=await env.DB.prepare("SELECT status,story_idea_id FROM radar_items WHERE id=?").bind(p[1]).first();
-      if(promoted?.status==="promoted"&&promoted.story_idea_id)tgStartAutomaticDrafting(env,cid,p[1],ctx);
+      const selection=await tgForwardSelectedItem(env,cid,p[1],q.from);
+      if(selection?.shouldStartDraft)tgStartAutomaticDrafting(env,cid,p[1],ctx);
      }
     }else await tgSend(env,cid,(q.from.first_name||"همکار")+" این سوژه را مناسب ندانست.");
    }
@@ -951,22 +928,22 @@ export async function radarFetch(request,env){
     return json({ok:true,configured:true,model,candidateCount:0,providerStatus:null,elapsedMs:Date.now()-startedAt,error:timedOut?"مهلت ۵۵ ثانیه‌ای درخواست به Gemini تمام شد؛ سرویس هنوز پاسخی نداده است.":clean(e.message,500)});
    }
   }
- const promote=path.match(/^\/api\/radar\/items\/([^/]+)\/promote$/);
+ const promote=path.match(/^\\/api\\/radar\\/items\\/([^/]+)\\/(?:promote|select)$/);
  if(promote&&method==="POST"){
+  let body={};try{body=await request.json()}catch{}
   try{
-  const id=decodeURIComponent(promote[1]),item=await env.DB.prepare("SELECT i.*,s.desk_id FROM radar_items i JOIN radar_sources s ON s.id=i.source_id WHERE i.id=?").bind(id).first();
-  if(!item)return json({error:"مورد رادار پیدا نشد."},404);if(item.desk_id==="desk-world"&&!item.translated_at)return json({error:"این خبر بین‌المللی هنوز به فارسی ترجمه نشده و فعلاً قابل ارجاع نیست."},409);
-  const deptIds=actor.departmentDeskIds||[],deptCodes=actor.departmentDeskCodes||[],aiMap={"citizenship":"rights","society":"society","education":"education-public","business":"economy","multimedia":"multimedia","international":"world","other":"other"};
-  const otherDesk=item.ai_desk_code==="other"?await env.DB.prepare("SELECT id FROM desks WHERE code='other' AND is_active=1 LIMIT 1").first():null;
-  if(item.ai_desk_code==="other"&&!otherDesk)return json({error:"دپارتمان سایر در ساختار تحریریه فعال نیست."},409);
-  const targetDeskId=otherDesk?.id||item.desk_id;
-  const ownDept=deptIds.includes(targetDeskId)||deptCodes.includes(aiMap[item.ai_desk_code]);
-  if(!canManage(actor)&&!ownDept)return json({error:"این سوژه خارج از دپارتمان منصوب‌شده شماست."},403);
-  if(item.status==="promoted"&&item.story_idea_id)return json({ok:true,story_idea_id:item.story_idea_id});
-  const storyId=uid();await env.DB.prepare("INSERT INTO story_ideas (id,title,summary,desk_id,priority,source_url,created_by) VALUES (?,?,?,?,?,?,?)").bind(storyId,item.title,item.summary,targetDeskId,3,item.item_url,actor.id).run();
-  await env.DB.prepare("UPDATE radar_items SET status='promoted',story_idea_id=? WHERE id=?").bind(storyId,id).run();
-  return json({ok:true,story_idea_id:storyId},201);
-  }catch(e){return json({error:"تأیید سوژه انجام نشد: "+clean(e.message,240)},500)}
+   const selection=await startRadarSubjectSelection(env,{
+    radarItemId:decodeURIComponent(promote[1]),
+    selectedFrom:"panel",
+    channel:body.channel==="telegram"?"telegram":"site",
+    actor
+   });
+   return json(selection,selection.created?201:200);
+  }catch(error){
+   const message=clean(error?.message||"ثبت انتخاب سوژه انجام نشد.",300);
+   const status=/پیدا نشد/.test(message)?404:/خارج از دپارتمان/.test(message)?403:409;
+   return json({error:message},status);
+  }
  }
  const dismiss=path.match(/^\/api\/radar\/items\/([^/]+)\/dismiss$/);
  if(dismiss&&method==="POST"){
