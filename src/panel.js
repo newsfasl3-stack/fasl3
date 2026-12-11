@@ -515,6 +515,13 @@ function articleEditorView(box,id){
    if(managerWait)generationStatus.textContent="این خبر نیازمند تأیید مدیر یا سردبیر است و در صف تصمیم مدیریتی قرار می‌گیرد.";
    else if(hardBlock)generationStatus.textContent="انتشار متوقف است: "+(a.workflow_stop_reason||a.image_error||a.editorial_reason||"مانع ثبت‌شده در گردش خبر باید رفع شود.");
    else if(!imageReady&&String(a.body||"").trim())generationStatus.textContent=(a.image_error||a.workflow_stop_reason||"متن خبر ذخیره شده، اما تصویر مرتبط با منشأ و مجوز معتبر پیوست نشده است؛ انتشار ممکن نیست.");
+   api("/api/articles/"+encodeURIComponent(a.id)+"/readiness").then(function(result){
+    var state=result.readiness||{};
+    if(state.status==="waiting_manager"){publishBtn.hidden=true;publishBtn.disabled=true;generationStatus.textContent=state.reason||"پرونده در انتظار تأیید مدیر یا سردبیر است."}
+    else if(["blocked","image_blocked"].includes(state.status)){publishBtn.hidden=true;publishBtn.disabled=true;generationStatus.textContent=state.reason||"انتشار به دلیل مانع ثبت‌شده متوقف است."}
+    else if(state.ready&&publishRole){publishBtn.hidden=false;publishBtn.disabled=false;generationStatus.textContent="کنترل‌های انتشار کامل است؛ برای انتشار نهایی دکمه پایین صفحه را بزنید."}
+    else if(!state.ready){publishBtn.hidden=true;publishBtn.disabled=true;if(state.reason)generationStatus.textContent=state.reason}
+   }).catch(function(){});
   }
   function allowManual(message,a){
    if(a)fillArticle(a);
