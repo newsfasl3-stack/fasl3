@@ -72,7 +72,7 @@ test("automatic draft workflow records real stages and never leaves empty runs a
  assert.ok(drafts.includes('automaticWorkflowStepRows(1,"blocked")'));
  assert.ok(drafts.includes('automaticWorkflowStepRows(1,state)'));
  assert.ok(panel.includes('statusLabels[w.status]||"نامشخص"'));
- assert.ok(!panel.includes('[(w.current_step||"در حال پردازش")+" · "+fa(w.progress||0)+"٪"]));
+ assert.ok(!panel.includes('[(w.current_step||"در حال پردازش")+" · "+fa(w.progress||0)+"٪"]'));
  assert.ok(smart.includes("a.title AS article_title,si.title AS story_title"));
 });
 

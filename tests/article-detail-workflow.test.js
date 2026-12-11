@@ -55,5 +55,5 @@ test("automatic publishing workspace exposes only subject selection, article edi
  assert.ok(panel.includes('["ویرایش خبر"]'));
  assert.ok(panel.includes('["انتشار"]'));
  assert.ok(panel.includes('if(mode==="automatic"){automaticWorkflowView(box);return;}'));
- assert.ok(panel.includes("بررسی منابع، راستی‌آزمایی، تصویر، نگارش و کنترل کیفیت به‌صورت سیستمی انجام می‌شود"));
+ assert.ok(panel.includes("بررسی منابع، تدوین، راستی‌آزمایی و کنترل تصویر خودکار انجام می‌شود. فقط ویرایش خبر و دستور انتشار اقدام انسانی هستند."));
 });
