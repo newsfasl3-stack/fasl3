@@ -640,10 +640,10 @@ export async function draftsFetch(request, env, ctx) {
   const actor = await auth(request, env);
   if (!actor) return json({ error: "برای دسترسی باید وارد شوید." }, 401);
   const deptIds=actor.departmentDeskIds||[],manager=canManage(actor);
-  if(!manager&&!deptIds.length)return json({error:"اجازه تدوین خودکار ندارید."},403);
   if (request.method !== "POST") return json({ error: "روش درخواست معتبر نیست." }, 405);
   let body = {};
   try { body = await request.json(); } catch {}
+  if(body.action!=="attach_image"&&!manager&&!deptIds.length)return json({error:"اجازه تدوین خودکار ندارید."},403);
   let radarItemId = line(body.radar_item_id, 100) || null;
   const articleId = line(body.article_id,100) || null;
   if(body.action==="attach_image"&&articleId){
