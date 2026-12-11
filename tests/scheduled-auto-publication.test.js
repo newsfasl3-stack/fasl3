@@ -24,12 +24,9 @@ test("scheduled publisher runs on the existing fifteen-minute cron without repla
 
 test("scheduled publication requires all existing publication gates and manager approval for sensitive stories",()=>{
   const runner=index.slice(index.indexOf("export async function runScheduledArticlePublication"),index.indexOf("export default {"));
-  assert.ok(runner.includes("publicationReadiness(env.DB, row.id, row)"));
-  assert.ok(runner.includes("classifyEditorialRisk"));
-  assert.ok(runner.includes('risk.classification === "blocked"'));
-  assert.ok(runner.includes('risk.classification === "manager_review"'));
-  assert.ok(runner.includes('!review.decision_by'));
-  assert.ok(runner.includes('countEditorialWords(row.body) < 250'));
+  assert.ok(index.includes("async function evaluatePublicationCommand(db, articleId, article, options = {})"));
+  assert.ok(runner.includes("evaluatePublicationCommand(env.DB,row.id,row"));
+  assert.ok(runner.includes("workflow:{id:row.workflow_id,status:row.workflow_status"));
   assert.ok(runner.includes("image_source_url"));
   assert.ok(runner.includes("published_at IS NULL"));
   assert.ok(runner.includes("article_auto_published"));
@@ -41,4 +38,10 @@ test("scheduled publication never publishes an unselected or unscheduled workflo
   assert.ok(runner.includes("julianday(json_extract(w.input_json,'$.scheduled_publish_at'))<=julianday('now')"));
   assert.ok(runner.includes("w.status='waiting_user'"));
   assert.ok(runner.includes("w.mode IN ('automatic','manual')"));
+});
+
+test("manager approval can return a verified article to the explicitly scheduled queue",()=>{
+ const radar=readFileSync(new URL("../src/radar.js",import.meta.url),"utf8");
+ assert.ok(radar.includes('decision==="approve"?(verificationPending?"in_progress":"waiting_user")'));
+ assert.ok(radar.includes("const verificationPending=decision==="));
 });

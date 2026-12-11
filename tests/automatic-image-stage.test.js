@@ -57,7 +57,7 @@ test("image_blocked takes precedence over manager approval until the image gate 
 test("a licensed image moves an editing article to the editing stage while verification continues",()=>{
  const state=evaluateArticleWorkflowState({
   article:{status:"editing",title:"عنوان",body:"متن",image_url:"https://faslesevom.ir/media/a.jpg",image_source_url:"https://commons.wikimedia.org/wiki/File:A.jpg",image_license:"CC BY 4.0"},
-  workflow:{status:"in_progress"}
+  workflow:{status:"waiting_user"}
  });
  assert.equal(state.status,ARTICLE_WORKFLOW_STATUS.EDITING);
  assert.equal(state.stage,ARTICLE_WORKFLOW_STAGES.EDIT_ARTICLE);
@@ -73,4 +73,15 @@ test("the article list has no duplicate publish button; publication remains in t
 });
 test("the article list labels an image-blocked workflow accurately",()=>{
  assert.ok(panel.includes('w&&w.status==="image_blocked"?"توقف کنترل تصویر"'));
+});
+
+test("editing article with completed publication preflight enters the fourth stage",()=>{
+ const state=evaluateArticleWorkflowState({
+  article:{status:"editing",title:"عنوان",lead:"لید",body:"متن",image_url:"https://faslesevom.ir/media/a.jpg",image_source_url:"https://commons.wikimedia.org/wiki/File:A.jpg",image_license:"CC BY 4.0"},
+  workflow:{status:"in_progress"},
+  publicationReadiness:{ok:true}
+ });
+ assert.equal(state.status,ARTICLE_WORKFLOW_STATUS.READY_TO_PUBLISH);
+ assert.equal(state.stage,ARTICLE_WORKFLOW_STAGES.PUBLISH);
+ assert.equal(state.canPublish,true);
 });

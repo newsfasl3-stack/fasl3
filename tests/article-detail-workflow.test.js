@@ -108,3 +108,24 @@ test("automatic image retry is available without requiring a Gemini generation k
  assert.ok(handler.indexOf('if(body.action==="attach_image"&&articleId)') < handler.indexOf('if (!env.GEMINI_API_KEY)'));
  assert.ok(handler.includes("attachRelevantImageWithResult(env,article"));
 });
+
+test("manual publication delegates to the shared workflow gate and queues manager approval instead of publishing",()=>{
+ assert.ok(index.includes('import { evaluateArticlePublication } from "./workflow-core.js"'));
+ assert.ok(index.includes("async function evaluatePublicationCommand(db, articleId, article, options = {})"));
+ assert.ok(index.includes('return json({ok:true,status:gate.status,message,reason:gate.reason},202)'));
+ assert.ok(index.includes('return json({ok:false,status:gate.status,error:message,code:gate.code},409)'));
+ assert.ok(index.includes('updateWorkflow("waiting_manager","در انتظار تأیید مدیر یا سردبیر"'));
+});
+test("manual and bulk publish both use the same gate; Telegram failure cannot undo site publication",()=>{
+ assert.ok(index.includes("const gate = await evaluatePublicationCommand(env.DB,id,{...old,title,slug,lead,body:publicationBody"));
+ assert.ok(index.includes("const gate = await evaluatePublicationCommand(env.DB,id,old)"));
+ assert.ok(index.includes("Published article Telegram delivery failed"));
+});
+test("only the article editor retains the individual publish action",()=>{
+ const detail=panel.slice(panel.indexOf("function articleDetailView(box,id)"),panel.indexOf("function "));
+ const editor=panel.slice(panel.indexOf("function articleEditorView(box,id)"),panel.indexOf("function articleBodyPlainText(value)"));
+ assert.ok(editor.includes('["انتشار خبر"]'));
+ assert.ok(editor.includes('result.status==="waiting_manager"'));
+ assert.ok(!detail.includes('status:"published"'));
+ assert.ok(!panel.includes("publishWorkflow(w,publish)"));
+});
