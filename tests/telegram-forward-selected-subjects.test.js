@@ -31,7 +31,7 @@ test("shared starter records stage one, origin, timestamp, and active editorial 
   assert.match(selection, /'selected','انتخاب سوژه'/);
   assert.match(selection, /const DESK_CODES = Object\.freeze/);
   assert.match(selection, /other:\s*"other"/);
-  assert.match(selection, /group_purpose='editorial' AND is_active=1/);
+  assert.match(radar, /group_purpose='editorial' AND is_active=1/);
   assert.match(selection, /priorReview\?\.classification === "blocked" \|\| priorReview\?\.status === "rejected"/);
   assert.match(selection, /item\.ai_desk_code === "international"/);
   assert.match(otherDeskMigration, /desk-other.*other.*سایر/);
