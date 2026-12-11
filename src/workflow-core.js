@@ -251,11 +251,16 @@ export function evaluateArticleWorkflowState(input = {}) {
     };
   }
 
-  if (articleStatus === "editing" && image.attached) {
+  const readiness = own(data.publicationReadiness) ? data.publicationReadiness :
+    own(data.publication_readiness) ? data.publication_readiness : null;
+  const readinessOK = readiness?.ok === true || readiness?.ready === true;
+  const readinessReason = clean(first(readiness?.reason, readiness?.message));
+
+  if (["editing", "approved"].includes(articleStatus) && readinessOK) {
     return {
-      status: ARTICLE_WORKFLOW_STATUS.EDITING,
-      stage: ARTICLE_WORKFLOW_STAGES.EDIT_ARTICLE,
-      canPublish: false,
+      status: ARTICLE_WORKFLOW_STATUS.READY_TO_PUBLISH,
+      stage: ARTICLE_WORKFLOW_STAGES.PUBLISH,
+      canPublish: true,
       requiresManagerApproval: false,
       blockers: []
     };
@@ -269,7 +274,7 @@ export function evaluateArticleWorkflowState(input = {}) {
         stage: ARTICLE_WORKFLOW_STAGES.SELECT_SUBJECT,
         canPublish: false,
         requiresManagerApproval: false,
-        blockers: [blocker("SUBJECT_NOT_SELECTED", "هنوز سوژه‌ای برای تشکیل پرونده انتخاب نشده است.")]
+        blockers: [blocker("SUBJECT_NOT_SELECTED", "هنوز سوژه‌ای برای تشکیل پرونده خبر انتخاب نشده است.")]
       };
     }
     return {
@@ -280,21 +285,6 @@ export function evaluateArticleWorkflowState(input = {}) {
       blockers: workflowStatus === "failed"
         ? [blocker("DRAFT_GENERATION_FAILED", clean(first(workflow.stop_reason, workflow.reason)) || "تولید پیش‌نویس با خطا متوقف شده است.")]
         : []
-    };
-  }
-
-  const readiness = own(data.publicationReadiness) ? data.publicationReadiness :
-    own(data.publication_readiness) ? data.publication_readiness : null;
-  const readinessOK = readiness?.ok === true || readiness?.ready === true;
-  const readinessReason = clean(first(readiness?.reason, readiness?.message));
-
-  if (articleStatus === "approved" && readinessOK) {
-    return {
-      status: ARTICLE_WORKFLOW_STATUS.READY_TO_PUBLISH,
-      stage: ARTICLE_WORKFLOW_STAGES.PUBLISH,
-      canPublish: true,
-      requiresManagerApproval: false,
-      blockers: []
     };
   }
 
@@ -327,4 +317,24 @@ export function evaluateArticleWorkflowState(input = {}) {
 /** بررسی کمکی برای مصرف‌کنندگان آینده؛ از وضعیت‌های خارج از قرارداد جلوگیری می‌کند. */
 export function isArticleWorkflowStatus(value) {
   return ARTICLE_WORKFLOW_STATUSES.includes(value);
+}
+
+/**
+ * دروازه واحد صدور دستور انتشار برای پنل، زمان‌بندی و مصرف‌کنندگان تلگرامی.
+ * این تابع فقط تصمیم را محاسبه می‌کند؛ تغییر D1 و ارسال پیام وظیفه فراخواننده است.
+ */
+export function evaluateArticlePublication(input = {}) {
+  const state = evaluateArticleWorkflowState(input);
+  const reason = clean(first(state.blockers?.[0]?.message, state.status === ARTICLE_WORKFLOW_STATUS.WAITING_MANAGER
+    ? "انتشار تا ثبت تصمیم مدیر یا سردبیر متوقف است."
+    : state.status === ARTICLE_WORKFLOW_STATUS.IMAGE_BLOCKED
+      ? "تصویر معتبر و دارای مجوز برای این خبر پیوست نشده است."
+      : state.status === ARTICLE_WORKFLOW_STATUS.BLOCKED
+        ? "پرونده به دلیل یک مانع تحریریه یا فنی مسدود است."
+        : "پرونده هنوز به مرحله صدور دستور انتشار نرسیده است."));
+  return {
+    ...state,
+    ok: state.status === ARTICLE_WORKFLOW_STATUS.READY_TO_PUBLISH && state.canPublish === true,
+    reason
+  };
 }

@@ -52,3 +52,18 @@ test("Telegram backfill POST reads the reset flag from the request URL and count
  assert.ok(index.includes('const resetRequested = url.searchParams.get("reset") === "1";'));
  assert.ok(index.includes("AND EXISTS (SELECT 1 FROM desk_telegram_channels ch WHERE ch.desk_id=a.desk_id AND ch.is_active=1 AND NOT EXISTS (SELECT 1 FROM article_telegram_deliveries x WHERE x.article_id=a.id AND x.channel_id=ch.id AND x.status='sent'))) AS pending_total"));
 });
+
+test("Telegram drafting handoff uses the same workflow decision contract and never publishes directly",()=>{
+ const radar=readFileSync(new URL("../src/radar.js",import.meta.url),"utf8");
+ assert.ok(radar.includes('import { evaluateArticlePublication } from "./workflow-core.js"'));
+ assert.ok(radar.includes("const state=evaluateArticlePublication("));
+ assert.ok(radar.includes("statusLabels[state.status]"));
+ assert.ok(radar.includes("برای بررسی پرونده و انجام ویرایش یا صدور دستور انتشار، وارد پنل شوید"));
+ assert.ok(!radar.includes('callback_data:"publish:"'));
+});
+
+test("Telegram reports the precise blocker reason for blocked, image-blocked and manager-review states",()=>{
+ const radar=readFileSync(new URL("../src/radar.js",import.meta.url),"utf8");
+ assert.ok(radar.includes('const stopReason=["blocked","image_blocked","waiting_manager"].includes(state.status)'));
+ assert.ok(radar.includes('"\\nعلت توقف: "+stopReason'));
+});

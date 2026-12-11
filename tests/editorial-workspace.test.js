@@ -82,7 +82,7 @@ test("sensitive news requires manager approval and all final publication remains
   assert.match(index, /status==="approved" && departmentEditor && currentRisk\.classification === "manager_review" && !editorialQueue\?\.decision_by/);
   assert.match(index, /SELECT id,classification,status,decision_by FROM editorial_review_queue WHERE article_id=\? ORDER BY updated_at DESC LIMIT 1/);
   assert.match(panel, /تأیید بازبینی دپارتمان/);
-  assert.match(panel, /دستور انتشار خبر/);
+  assert.match(panel, /انتشار خبر/);
   assert.match(panel, /a\.manager_approved_by/);
   assert.doesNotMatch(index, /if \(departmentEditor\) return json\(\{error:"دستور انتشار خبرهای امنیتی/);
   assert.match(index, /editorialTextChanged && editorialQueue/);

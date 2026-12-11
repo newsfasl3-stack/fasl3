@@ -53,7 +53,8 @@ test("automatic publishing workspace exposes only subject selection, article edi
  assert.ok(panel.includes("function automaticWorkflowView(box)"));
  assert.ok(panel.includes('["انتخاب سوژه"]'));
  assert.ok(panel.includes('["ویرایش خبر"]'));
- assert.ok(panel.includes('["انتشار"]'));
+ assert.ok(panel.includes('["انتشار خبر"]'));
+  assert.ok(!panel.includes("publishWorkflow("));
  assert.ok(panel.includes('if(mode==="automatic"){automaticWorkflowView(box);return;}'));
  assert.ok(panel.includes("بررسی منابع، تدوین، راستی‌آزمایی و کنترل تصویر خودکار انجام می‌شود. فقط ویرایش خبر و دستور انتشار اقدام انسانی هستند."));
 });
@@ -107,4 +108,31 @@ test("automatic image retry is available without requiring a Gemini generation k
  const handler=drafts.slice(drafts.lastIndexOf("export async function draftsFetch"));
  assert.ok(handler.indexOf('if(body.action==="attach_image"&&articleId)') < handler.indexOf('if (!env.GEMINI_API_KEY)'));
  assert.ok(handler.includes("attachRelevantImageWithResult(env,article"));
+});
+
+test("manual publication delegates to the shared workflow gate and queues manager approval instead of publishing",()=>{
+ assert.ok(index.includes('import { evaluateArticlePublication } from "./workflow-core.js"'));
+ assert.ok(index.includes("async function evaluatePublicationCommand(db, articleId, article, options = {})"));
+ assert.ok(index.includes('return json({ok:true,status:gate.status,message,reason:gate.reason},202)'));
+ assert.ok(index.includes('return json({ok:false,status:gate.status,error:message,code:gate.code},409)'));
+ assert.ok(index.includes('updateWorkflow("waiting_manager","در انتظار تأیید مدیر یا سردبیر"'));
+});
+test("manual and bulk publish both use the same gate; Telegram failure cannot undo site publication",()=>{
+ assert.ok(index.includes("const gate = await evaluatePublicationCommand(env.DB,id,{...old,title,slug,lead,body:publicationBody"));
+ assert.ok(index.includes("const gate = await evaluatePublicationCommand(env.DB,id,old)"));
+ assert.ok(index.includes("Published article Telegram delivery failed"));
+});
+test("only the article editor retains the individual publish action",()=>{
+ const editor=panel.slice(panel.indexOf("function articleEditorView(box,id)"),panel.indexOf("function articleBodyPlainText(value)"));
+ assert.ok(editor.includes('["انتشار خبر"]'));
+ assert.ok(editor.includes('result.status==="waiting_manager"'));
+ assert.ok(!panel.includes('change_note:"دستور انتشار از صفحه اختصاصی خبر"'));
+ assert.ok(!panel.includes('change_note:"تأیید نهایی و انتشار توسط سردبیر کل"'));
+ assert.ok(!panel.includes("publishWorkflow(w,publish)"));
+});
+
+test("publication blockers remain visible in article detail and after a failed editor publish attempt",()=>{
+ assert.ok(panel.includes('if(workflow.status==="blocked")'));
+ assert.ok(panel.includes('if(workflow.status==="waiting_manager")'));
+ assert.ok(panel.includes('generationStatus.textContent=error.message||"کنترل انتشار ناموفق بود؛ علت خطا را بررسی کنید."'));
 });
