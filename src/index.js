@@ -253,7 +253,7 @@ async function evaluatePublicationCommand(db, articleId, article, options = {}) 
   }
 
   // توقف‌های قبلیِ ناشی از کنترل نهایی، پس از رفع علت قابل بازیابی‌اند.
-  const recoverable = ["PUBLICATION_PREFLIGHT_FAILED","MANAGER_APPROVAL_REQUIRED"].includes(workflow.stop_code);
+  const recoverable = ["PUBLICATION_PREFLIGHT_FAILED","MANAGER_APPROVAL_REQUIRED","ARTICLE_STAGE_NOT_READY"].includes(workflow.stop_code);
   const effectiveWorkflow = workflowRow ? {
     ...workflow,
     status: recoverable || workflow.status === "image_blocked" ? "waiting_user" : workflow.status,
@@ -846,6 +846,7 @@ async function api(req, env) {
         const publishedAt = old.published_at || stamp();
         await env.DB.prepare("UPDATE articles SET status='published',published_at=?,editor_id=?,updated_at=? WHERE id=? AND status='approved'").bind(publishedAt,actor.id,stamp(),id).run();
         await env.DB.prepare("UPDATE publication_workflows SET status='completed',current_step='منتشرشده',progress=100,input_json=json_set(COALESCE(input_json,'{}'),'$.published_at',?),updated_at=? WHERE article_id=?").bind(publishedAt,stamp(),id).run();
+        await env.DB.prepare("UPDATE editorial_review_queue SET status='published',updated_at=? WHERE article_id=? AND status IN ('approved','awaiting_fact_check')").bind(publishedAt,id).run();
         await audit(env.DB,actor.id,"article_updated","article",id,{status:"published",bulk:true});
         const publishedArticle = await env.DB.prepare("SELECT a.id,a.desk_id,a.title,a.slug,a.lead,a.image_url,d.title desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 WHERE a.id=?").bind(id).first();
         const telegram = await sendPublishedArticleToTelegram(env,publishedArticle);
@@ -1024,6 +1025,9 @@ async function api(req, env) {
       }
     }
     await audit(env.DB,actor.id,"article_updated","article",id,{status});
+    if(status==="published"){
+      await env.DB.prepare("UPDATE editorial_review_queue SET status='published',updated_at=? WHERE article_id=? AND status IN ('approved','awaiting_fact_check')").bind(stamp(),id).run();
+    }
     if(status==="published"&&old.story_idea_id){
       await env.DB.prepare("UPDATE story_ideas SET status='published',updated_at=? WHERE id=?").bind(stamp(),old.story_idea_id).run();
     }
@@ -1152,11 +1156,12 @@ export async function runScheduledArticlePublication(env) {
         "UPDATE articles SET status='published',published_at=?,updated_at=? WHERE id=? AND status IN ('editing','approved') AND published_at IS NULL"
       ).bind(publishedAt, publishedAt, row.id).run();
       if (!Number(changed.meta?.changes || 0)) continue;
+      const finalSteps=["انتخاب سوژه","تولید خودکار متن و پیوست تصویر","ویرایش خبر","انتشار"].map((label,index)=>({key:String(index+1),label,status:"completed"}));
       await env.DB.prepare(
-        "UPDATE publication_workflows SET status='completed',current_step='منتشرشده',progress=100," +
-        "steps_json=json_set(COALESCE(steps_json,'[]'),'$[6].status','completed')," +
-        "input_json=json_set(COALESCE(input_json,'{}'),'$.published_at',?,'$.last_publish_error',''),updated_at=? WHERE id=?"
-      ).bind(publishedAt, publishedAt, row.workflow_id).run();
+        "UPDATE publication_workflows SET status='completed',current_step='منتشرشده',progress=100,steps_json=?," +
+        "input_json=json_remove(json_set(COALESCE(input_json,'{}'),'$.published_at',?,'$.last_publish_error',''),'$.stop_reason','$.stop_code'),updated_at=? WHERE id=?"
+      ).bind(JSON.stringify(finalSteps),publishedAt,publishedAt,row.workflow_id).run();
+      await env.DB.prepare("UPDATE editorial_review_queue SET status='published',updated_at=? WHERE article_id=? AND status IN ('approved','awaiting_fact_check')").bind(publishedAt,row.id).run();
       if (row.story_idea_id) {
         await env.DB.prepare("UPDATE story_ideas SET status='published',updated_at=? WHERE id=?").bind(publishedAt, row.story_idea_id).run();
       }

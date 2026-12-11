@@ -256,6 +256,16 @@ export function evaluateArticleWorkflowState(input = {}) {
   const readinessOK = readiness?.ok === true || readiness?.ready === true;
   const readinessReason = clean(first(readiness?.reason, readiness?.message));
 
+  if (["editing", "approved"].includes(articleStatus) && readinessOK) {
+    return {
+      status: ARTICLE_WORKFLOW_STATUS.READY_TO_PUBLISH,
+      stage: ARTICLE_WORKFLOW_STAGES.PUBLISH,
+      canPublish: true,
+      requiresManagerApproval: false,
+      blockers: []
+    };
+  }
+
   const workflowRunning = ["queued", "in_progress", "processing", "running", "drafting"].includes(workflowStatus);
   if (!hasDraft || workflowRunning) {
     if (!selected) {
