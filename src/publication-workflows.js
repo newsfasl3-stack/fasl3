@@ -139,7 +139,7 @@ async function processSmartCandidate(env,policy,primary,related){
   for(const claimText of draft.claims){const claimId=uid();await env.DB.prepare("INSERT INTO article_claims (id,article_id,claim_text,status,created_by) VALUES (?,?,?,'unverified',NULL)").bind(claimId,articleId,claimText).run();claims.push({id:claimId,claim_text:claimText,index:claims.length})}
   await env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,1,?,NULL,?)").bind(uid(),articleId,snapshot,"تدوین خودکار بر اساس سیاست انتشار هوشمند").run();
   const verified=await verifyArticleClaims(env,{id:articleId,title:draft.title,lead:draft.lead,body},claims,sources,clean(env.GEMINI_MODEL,80)||"gemini-3.5-flash-lite");
-  let queueStatus=null,finalStatus="editing",published=false;
+  let queueStatus=null,finalStatus="editing";
   if(risk.classification==="blocked"){queueStatus="blocked";finalStatus="draft"}
   else if(risk.classification==="manager_review"){queueStatus="manager_review";finalStatus="draft"}
   else if(!verified.verified){queueStatus="awaiting_fact_check";finalStatus="draft"}
@@ -149,18 +149,18 @@ async function processSmartCandidate(env,policy,primary,related){
     .bind(uid(),articleId,risk.classification==="blocked"?"blocked":risk.classification==="manager_review"?"manager_review":"standard",queueStatus,risk.reason||verified.reason).run();
   }
   await env.DB.prepare("UPDATE articles SET status=?,published_at=?,updated_at=? WHERE id=?")
-   .bind(finalStatus,published?stamp():null,stamp(),articleId).run();
+   .bind(finalStatus,null,stamp(),articleId).run();
   await env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,NULL,?,?,?,?)")
-   .bind(uid(),published?"smart_article_published":"smart_article_created","article",articleId,JSON.stringify({policy_id:policy.id,smart_item_id:primary.id,source_count:sources.length,claims_verified:verified.verified,classification:risk.classification,auto_publish:Boolean(policy.auto_publish)})).run();
+   .bind(uid(),"smart_article_created","article",articleId,JSON.stringify({policy_id:policy.id,smart_item_id:primary.id,source_count:sources.length,claims_verified:verified.verified,classification:risk.classification,auto_publish:false})).run();
   const itemStatus=queueStatus==="manager_review"?"manager_review":queueStatus==="blocked"?"blocked":queueStatus?"awaiting_verification":"awaiting_final_review";
   await env.DB.prepare("UPDATE smart_publication_items SET classification=?,status=?,article_id=?,decision_reason=?,processed_at=? WHERE id=?")
    .bind(risk.classification,itemStatus,articleId,verified.reason||risk.reason||"خبر برای بازبینی نهایی آماده است.",stamp(),primary.id).run();
   for(const other of related)await env.DB.prepare("UPDATE smart_publication_items SET status='matched',article_id=?,decision_reason='با سوژه اصلی تطبیق داده شد.',processed_at=? WHERE id=? AND status='eligible'").bind(articleId,stamp(),other.id).run();
   const flowStatus=queueStatus==="manager_review"?"waiting_manager":queueStatus==="blocked"?"blocked":!verified.verified?"in_progress":"waiting_user";
-  const finished=steps.map((x,i)=>({...x,status:published?"completed":queueStatus==="blocked"&&i>=4?"blocked":i<4?"completed":queueStatus==="manager_review"&&i>=4&&i<=5?"waiting_manager":flowStatus==="in_progress"&&i===4?"in_progress":flowStatus==="waiting_user"&&i===5?"waiting_user":"pending"}));
+  const finished=steps.map((x,i)=>({...x,status:queueStatus==="blocked"&&i>=4?"blocked":i<4?"completed":queueStatus==="manager_review"&&i>=4&&i<=5?"waiting_manager":flowStatus==="in_progress"&&i===4?"in_progress":flowStatus==="waiting_user"&&i===5?"waiting_user":"pending"}));
   await env.DB.prepare("UPDATE publication_workflows SET status=?,current_step=?,progress=?,steps_json=?,article_id=?,updated_at=? WHERE id=?")
    .bind(flowStatus,queueStatus==="manager_review"?"در انتظار تأیید مدیر یا سردبیر":queueStatus==="blocked"?"مسدود بر اساس سیاست تحریریه":!verified.verified?"راستی‌آزمایی ادعاها":"بازبینی نهایی کاربر",queueStatus==="manager_review"?75:queueStatus==="blocked"?65:!verified.verified?60:85,JSON.stringify(finished),articleId,stamp(),workflowId).run();
-  return {processed:true,articleId,published,status:itemStatus};
+  return {processed:true,articleId,published:false,status:itemStatus};
  }catch(error){
   await env.DB.prepare("UPDATE smart_publication_items SET status='error',decision_reason=?,processed_at=? WHERE id=?").bind(clean(error.message,500),stamp(),primary.id).run();
   await env.DB.prepare("UPDATE publication_workflows SET status='failed',current_step=?,progress=0,updated_at=? WHERE id=?").bind(clean(error.message,160),stamp(),workflowId).run();
@@ -191,12 +191,11 @@ async function verifySmartPendingItems(env){
     await env.DB.prepare("UPDATE publication_workflows SET status='waiting_manager',current_step='در انتظار تأیید مدیر یا سردبیر',progress=75,updated_at=? WHERE article_id=? AND mode='smart'").bind(stamp(),row.article_id).run();
     continue;
    }
-   const publish=false;
    const finalStatus="approved";
    await env.DB.prepare("UPDATE articles SET status=?,published_at=NULL,updated_at=? WHERE id=?").bind(finalStatus,stamp(),row.article_id).run();
    if(row.queue_id)await env.DB.prepare("UPDATE editorial_review_queue SET status='approved',updated_at=? WHERE id=?").bind(stamp(),row.queue_id).run();
    const itemStatus="awaiting_final_review";
-   await env.DB.prepare("UPDATE smart_publication_items SET status=?,decision_reason=?,processed_at=? WHERE id=?").bind(itemStatus,publish?"راستی‌آزمایی کامل شد و خبر طبق سیاست مدیر منتشر شد.":"راستی‌آزمایی کامل شد؛ در انتظار بازبینی نهایی کاربر.",stamp(),row.item_id).run();
+   await env.DB.prepare("UPDATE smart_publication_items SET status=?,decision_reason=?,processed_at=? WHERE id=?").bind(itemStatus,"راستی‌آزمایی کامل شد؛ در انتظار بازبینی نهایی کاربر.",stamp(),row.item_id).run();
    const labels=["تطبیق منابع مستقل","دریافت متن منابع","تدوین خبر","راستی‌آزمایی ادعاها","کنترل حساسیت و سیاست","انتشار یا ارجاع مدیریتی"];
    const steps=labels.map((label,index)=>({key:String(index+1),label,status:index<5?"completed":index===5?"waiting_user":"pending"}));
    await env.DB.prepare("UPDATE publication_workflows SET status=?,current_step=?,progress=?,steps_json=?,updated_at=? WHERE article_id=? AND mode='smart'")
