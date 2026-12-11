@@ -423,9 +423,9 @@ async function tgForwardSelectedItem(env,chatId,itemId,telegramUser){
   });
   const message=result.alreadySelected
    ?"این سوژه قبلاً انتخاب شده و گردش موجود آن حفظ شد.\nدپارتمان مقصد: "+result.deskTitle+"\nمرحله فعلی: "+result.status
-   :"سوژه انتخاب و ثبت شد.\nدپارتمان مقصد: "+result.deskTitle+"\nمرحله ۱: انتخاب سوژه ثبت شد؛ تدوین هنوز در این مرحله آغاز نشده است.";
+   :"سوژه انتخاب و ثبت شد.\nدپارتمان مقصد: "+result.deskTitle+"\nمرحله ۱ ثبت شد؛ درخواست تدوین پس از ثبت گردش به مرحله بعد تحویل می‌شود.";
   await tgSend(env,chatId,message);
-  return {...result,shouldStartDraft:result.created};
+  return {...result,shouldStartDraft:result.shouldStartDraft === true || result.created === true};
  }catch(error){
   await tgSend(env,chatId,clean(error?.message||"انتخاب سوژه انجام نشد.",300));
   return null;
@@ -928,7 +928,7 @@ export async function radarFetch(request,env){
     return json({ok:true,configured:true,model,candidateCount:0,providerStatus:null,elapsedMs:Date.now()-startedAt,error:timedOut?"مهلت ۵۵ ثانیه‌ای درخواست به Gemini تمام شد؛ سرویس هنوز پاسخی نداده است.":clean(e.message,500)});
    }
   }
- const promote=path.match(/^\\/api\\/radar\\/items\\/([^/]+)\\/(?:promote|select)$/);
+ const promote=path.match(/^\/api\\/radar\\/items\\/([^/]+)\\/(?:promote|select)$/);
  if(promote&&method==="POST"){
   let body={};try{body=await request.json()}catch{}
   try{
