@@ -472,7 +472,7 @@ function articlesView(box){
  var list=h("div",{});
  function load(){
   list.textContent="در حال دریافت فهرست خبرها…";
-  Promise.all([api("/api/articles?limit=100"),api("/api/publication-workflows?mode=automatic").catch(function(){return {workflows:[]}})]).then(function(results){
+  Promise.all([api("/api/articles?limit=100"),api("/api/publication-workflows").catch(function(){return {workflows:[]}})]).then(function(results){
    list.textContent="";
    var rows=results[0].articles||[],flows=new Map((results[1].workflows||[]).filter(function(w){return w.article_id}).map(function(w){return [w.article_id,w]}));
    if(!rows.length){list.appendChild(h("p",{class:"mut"},["خبری در این فهرست ثبت نشده است."]));return}
