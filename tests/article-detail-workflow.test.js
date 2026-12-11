@@ -72,7 +72,7 @@ test("opening an empty linked article editor starts drafting and waits for persi
  assert.ok(editor.includes('if(!String(a.body||"").trim()&&a.story_idea_id'));
  assert.ok(editor.includes('api("/api/drafts/run","POST",{article_id:id})'));
  assert.ok(editor.includes('if(result.queued||Number(result.created||0)>0){pollDraft(0);return}'));
- assert.ok(editor.includes('if(String(a.body||"").trim())'));
+ assert.ok(editor.includes('if(String(a.body||"").trim()&&a.image_url&&a.image_source_url&&a.image_license)'));
  assert.ok(editor.includes('setTimeout(function(){pollDraft(attempt+1)},5000)'));
  assert.ok(editor.includes("submit.disabled=true"));
  assert.ok(editor.includes("submit.disabled=false"));
