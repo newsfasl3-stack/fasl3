@@ -202,6 +202,7 @@ function faText(v){return String(v==null?"":v).replace(/[0-9]/g,function(d){retu
  (k||[]).forEach(function(c){if(c===null||c===undefined)return;e.appendChild(typeof c==="string"?document.createTextNode(faText(c)):c)});return e}
  function fa(n){try{return Number(n).toLocaleString("fa-IR-u-nu-arabext",{numberingSystem:"arabext"})}catch(e){return faText(n)}}
  function fdate(s){try{return new Intl.DateTimeFormat("fa-IR-u-ca-persian-nu-arabext",{calendar:"persian",numberingSystem:"arabext",timeZone:"Asia/Tehran",dateStyle:"long"}).format(new Date(s))}catch(e){return ""}}
+ function fdateTime(s){try{return new Intl.DateTimeFormat("fa-IR-u-ca-persian-nu-arabext",{calendar:"persian",numberingSystem:"arabext",timeZone:"Asia/Tehran",dateStyle:"long",timeStyle:"short"}).format(new Date(s))}catch(e){return ""}}
  function shamsiToIso(value){var raw=String(value||"").replace(/[۰-۹]/g,function(d){return String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))}).replace(/[٠-٩]/g,function(d){return String("٠١٢٣٤٥٦٧٨٩".indexOf(d))}).trim(),m=raw.match(/^(\d{4})[\/.-](\d{1,2})[\/.-](\d{1,2})$/);if(!m)return "";var jy=+m[1],jm=+m[2],jd=+m[3];if(jm<1||jm>12||jd<1||jd>31)return "";var fmt=new Intl.DateTimeFormat("en-u-ca-persian-nu-latn",{calendar:"persian",numberingSystem:"latn",timeZone:"UTC",year:"numeric",month:"numeric",day:"numeric"}),base=Date.UTC(jy+621,0,1);for(var n=-3;n<370;n++){var dt=new Date(base+n*86400000),parts=fmt.formatToParts(dt),o={};parts.forEach(function(x){o[x.type]=x.value});if(+o.year===jy&&+o.month===jm&&+o.day===jd)return dt.getUTCFullYear()+"-"+String(dt.getUTCMonth()+1).padStart(2,"0")+"-"+String(dt.getUTCDate()).padStart(2,"0")}return ""}
  function toast(m,bad){tz.textContent=faText(m);tz.className=bad?"bad":"";tz.style.display="block";clearTimeout(tzTimer);tzTimer=setTimeout(function(){tz.style.display="none"},3500)}
 function fail(e){toast(e&&e.message?e.message:"خطای ناشناخته",true)}
@@ -608,6 +609,7 @@ function articleDetailView(box,id){
  api("/api/articles/"+encodeURIComponent(id)).then(function(d){var a=d.article||{};box.textContent="";if(!a.id){box.appendChild(h("p",{class:"mut"},["خبر پیدا نشد."]));return}
   var deptIds=S.user.departmentDeskIds||[],mayEdit=has(["admin","media_manager","chief_editor","desk_editor"])||deptIds.includes(a.desk_id)||a.author_id===S.user.id,statusNames={draft:"پیش‌نویس",fact_check:"راستی‌آزمایی",editing:"در حال تدوین",seo_review:"بررسی سئو",approved:"آماده تأیید",published:"منتشرشده",corrected:"اصلاح‌شده",archived:"بایگانی"};
   var card=h("article",{class:"card"},[h("div",{class:"row"},[h("strong",{},[a.title]),h("span",{class:"tag"},[statusNames[a.status]||a.status])]),h("div",{class:"meta"},[a.desk_title||"بدون دپارتمان",a.author_name||"","ثبت: "+fdate(a.created_at)]),a.lead?h("p",{style:"font-weight:700;line-height:2"},[a.lead]):null,a.image_url?h("img",{src:a.image_url,alt:a.image_alt||"",loading:"lazy",style:"display:block;max-width:100%;max-height:360px;object-fit:contain;border-radius:12px"}):null,h("div",{style:"white-space:pre-wrap;line-height:2.1;overflow-wrap:anywhere"},[articleBodyPlainText(a.body)||"متن خبر ثبت نشده است."])]);
+  api("/api/publication-workflows").then(function(d){var w=(d.workflows||[]).find(function(x){return x.article_id===a.id});var note=workflowPublicationNote(w);if(note)card.appendChild(note)}).catch(function(){});
   if(!String(a.body||"").trim()&&!["published","corrected","archived"].includes(a.status)){
    var draftNotice=h("div",{class:"card"},[h("strong",{},["این پرونده هنوز متن خبر ندارد."]),h("p",{class:"mut"},[a.story_idea_id?"برای این سوژه، متن خبر را با موتور تدوین خودکار بسازید؛ پرونده فعلی حفظ می‌شود و متن در همین‌جا قرار می‌گیرد.":"این پرونده به سوژه رادار پیوند ندارد؛ تولید خودکار از این مسیر ممکن نیست. ابتدا آن را به یک سوژه تأییدشده پیوند دهید یا از بخش تدوین دستی استفاده کنید."])]);
    if(a.story_idea_id){
@@ -1318,10 +1320,10 @@ function publicationAutomationControls(){
 function workflowPublicationNote(workflow){
  if(!workflow)return null;
  var input={};try{input=JSON.parse(workflow.input_json||"{}")}catch{}
- if(input.published_at)return h("p",{class:"mut"},["انتشار خودکار انجام شد: "+fdate(input.published_at)]);
- if(input.publish_mode==="immediate")return h("p",{class:"mut"},["انتشار خودکار: بلافاصله پس از تکمیل کنترل‌ها"]);
- if(input.publish_mode==="scheduled"&&input.scheduled_publish_at)return h("p",{class:"mut"},["زمان برنامه‌ریزی‌شده انتشار: "+fdate(input.scheduled_publish_at)]);
+ if(input.published_at)return h("p",{class:"mut"},["انتشار خودکار انجام شد: "+fdateTime(input.published_at)]);
  if(input.last_publish_error)return h("p",{class:"mut"},["انتشار خودکار متوقف شد: "+input.last_publish_error]);
+ if(input.publish_mode==="immediate")return h("p",{class:"mut"},["انتشار خودکار: بلافاصله پس از تکمیل کنترل‌ها (بررسی زمان‌بندی هر ۱۵ دقیقه)"]);
+ if(input.publish_mode==="scheduled"&&input.scheduled_publish_at)return h("p",{class:"mut"},["زمان برنامه‌ریزی‌شده انتشار: "+fdateTime(input.scheduled_publish_at)+" · ساعت تهران"]);
  return null;
 }
 function automaticWorkflowView(box){
