@@ -936,7 +936,8 @@ export async function radarFetch(request,env){
     radarItemId:decodeURIComponent(promote[1]),
     selectedFrom:"panel",
     channel:body.channel==="telegram"?"telegram":"site",
-    actor
+    actor,
+    input:body.input
    });
    return json(selection,selection.created?201:200);
   }catch(error){
