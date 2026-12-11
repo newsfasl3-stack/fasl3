@@ -115,7 +115,6 @@ jobs:
               const body = await response.clone().text();
               ok = ok && body.includes("Sitemap: https://faslesevom.ir/sitemap.xml") && body.includes("Disallow: /api/");
             }
-            console.log(`${ok ? "PASS" : "FAIL"} ${name}: expected ${expected}, received ${status}`);
             if (name === "www canonical redirect" && response) {
               const location = response.headers.get("location") || "";
               ok = ok && location.startsWith("https://faslesevom.ir/");
@@ -126,6 +125,7 @@ jobs:
               ok = ok && location.startsWith("https://dlf.ir/");
               console.log("legacy www location:", location || "missing");
             }
+            console.log(`${ok ? "PASS" : "FAIL"} ${name}: expected ${expected}, received ${status}`);
             if (!ok) failed = true;
             if (response) await response.body?.cancel();
           }
