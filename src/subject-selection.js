@@ -127,6 +127,7 @@ export async function startRadarSubjectSelection(env, options = {}) {
   const selectedAt = stamp();
   const telegramUser = options.telegramUser || {};
   const input = {
+    ...(options.input && typeof options.input === "object" && !Array.isArray(options.input) ? options.input : {}),
     selection_stage: ARTICLE_WORKFLOW_STAGES.SELECT_SUBJECT,
     selection_status: ARTICLE_WORKFLOW_STATUS.SELECTED,
     selected_at: selectedAt,
