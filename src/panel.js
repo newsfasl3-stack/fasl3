@@ -477,18 +477,11 @@ function articlesView(box){
    var rows=results[0].articles||[],flows=new Map((results[1].workflows||[]).filter(function(w){return w.article_id}).map(function(w){return [w.article_id,w]}));
    if(!rows.length){list.appendChild(h("p",{class:"mut"},["خبری در این فهرست ثبت نشده است."]));return}
    rows.forEach(function(a){
-    var label={published:"منتشرشده",approved:"آماده انتشار",draft:"پیش‌نویس",fact_check:"راستی‌آزمایی",editing:"در حال تدوین",seo_review:"بررسی سئو",corrected:"اصلاح‌شده",archived:"بایگانی"}[a.status]||a.status,w=flows.get(a.id),canEdit=has(["admin","media_manager","chief_editor","desk_editor"])||(S.user.departmentDeskIds||[]).includes(a.desk_id)||a.author_id===S.user.id;
+    var w=flows.get(a.id),label=w&&w.status==="image_blocked"?"توقف کنترل تصویر":({published:"منتشرشده",approved:"آماده انتشار",draft:"پیش‌نویس",fact_check:"راستی‌آزمایی",editing:"در حال تدوین",seo_review:"بررسی سئو",corrected:"اصلاح‌شده",archived:"بایگانی"}[a.status]||a.status),canEdit=has(["admin","media_manager","chief_editor","desk_editor"])||(S.user.departmentDeskIds||[]).includes(a.desk_id)||a.author_id===S.user.id;
     var card=h("article",{class:"card"},[h("div",{class:"row"},[h("strong",{},[a.title]),h("span",{class:"tag"},[label])]),h("div",{class:"meta"},[a.desk_title||"بدون دپارتمان",a.author_name||"","ثبت: "+fdate(a.created_at)]),a.lead?h("p",{class:"mut"},[a.lead.slice(0,190)]):null,articleThreeStageProgressView(a,w)]);
     var actions=h("div",{class:"bar"});
     if(canEdit&&String(a.body||"").trim()&&a.status!=="published"&&a.status!=="corrected"&&a.status!=="archived")actions.appendChild(h("button",{class:"btn ghost",type:"button",onclick:function(){mem("returnWorkflowMode",w?"automatic":null);openPage("articles","edit",a.id)}},["ویرایش خبر"]));
-    if((w&&w.status==="waiting_user")||a.status==="approved"){
-     var publish=h("button",{class:"btn",type:"button"},["انتشار"]);
-     publish.addEventListener("click",function(){
-      if(!confirm("این خبر پس از عبور از راستی‌آزمایی و کنترل‌های الزامی منتشر شود؟"))return;
-      publish.disabled=true;publish.textContent="در حال بررسی و انتشار…";
-      api("/api/articles/"+encodeURIComponent(a.id),"PATCH",{status:"published",change_note:"دستور انتشار از فهرست خبرها"}).then(function(){toast("خبر با موفقیت منتشر شد.");load()}).catch(function(e){fail(e);publish.disabled=false;publish.textContent="انتشار"});
-     });actions.appendChild(publish);
-    }else if(w&&w.status==="waiting_manager")actions.appendChild(h("span",{class:"mut"},["در انتظار تأیید مدیر یا سردبیر"]));
+    if(w&&w.status==="waiting_manager")actions.appendChild(h("span",{class:"mut"},["در انتظار تأیید مدیر یا سردبیر"]));
     else if(w&&(w.status==="blocked"||w.status==="failed"))actions.appendChild(h("span",{class:"mut"},[w.stop_reason||"گردش کار متوقف شده است"]));
     if(actions.childNodes.length)card.appendChild(actions);
     list.appendChild(card);

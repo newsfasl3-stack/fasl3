@@ -62,3 +62,15 @@ test("a licensed image moves an editing article to the editing stage while verif
  assert.equal(state.status,ARTICLE_WORKFLOW_STATUS.EDITING);
  assert.equal(state.stage,ARTICLE_WORKFLOW_STAGES.EDIT_ARTICLE);
 });
+
+test("the article list has no duplicate publish button; publication remains in the editor",()=>{
+ const start=panel.indexOf("function articlesView(box)");
+ const end=panel.indexOf("function ",start+20);
+ const list=panel.slice(start,end);
+ assert.ok(!list.includes("دستور انتشار از فهرست خبرها"));
+ assert.ok(!list.includes('["انتشار"]'));
+ assert.ok(panel.includes('["انتشار خبر"]'));
+});
+test("the article list labels an image-blocked workflow accurately",()=>{
+ assert.ok(panel.includes('w&&w.status==="image_blocked"?"توقف کنترل تصویر"'));
+});
