@@ -903,7 +903,6 @@ function radarView(box){
       }).then(function(result){if(result){toast("ادامه گردش درخواست شد.");load()}})
       .catch(function(e){fail(e);resume.disabled=false;resume.textContent="تلاش دوباره برای تدوین خبر"});
     });
-    });
     detail.appendChild(resume);
    }
   }else{
