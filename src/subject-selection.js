@@ -106,19 +106,24 @@ export async function startRadarSubjectSelection(env, options = {}) {
   // انتخاب قبلی را بازمی‌گردانیم؛ وضعیت گردش فعال را هرگز به selected برنمی‌گردانیم.
   if (item.story_idea_id) {
     const existingWorkflow = await env.DB.prepare(
-      "SELECT id,mode,channel,status,input_json,created_at FROM publication_workflows " +
+      "SELECT id,mode,channel,status,current_step,progress,article_id,story_idea_id,input_json,created_at FROM publication_workflows " +
       "WHERE radar_item_id=? AND mode='automatic' ORDER BY created_at DESC LIMIT 1"
     ).bind(radarItemId).first();
     if (existingWorkflow) {
       const selectionTime = stamp();
       await env.DB.prepare(
-        "UPDATE publication_workflows SET input_json=json_set(COALESCE(input_json,'{}'), " +
+        "UPDATE publication_workflows SET story_idea_id=COALESCE(story_idea_id,?),actor_user_id=COALESCE(actor_user_id,?), " +
+        "status=CASE WHEN status='in_progress' AND COALESCE(progress,0)=0 AND current_step='انتخاب سوژه' AND article_id IS NULL THEN 'selected' ELSE status END, " +
+        "progress=CASE WHEN status='in_progress' AND COALESCE(progress,0)=0 AND current_step='انتخاب سوژه' AND article_id IS NULL THEN 14 ELSE progress END, " +
+        "steps_json=CASE WHEN status='in_progress' AND COALESCE(progress,0)=0 AND current_step='انتخاب سوژه' AND article_id IS NULL THEN ? ELSE steps_json END, " +
+        "input_json=json_set(COALESCE(input_json,'{}'), " +
+
         "'$.selection_stage',COALESCE(json_extract(input_json,'$.selection_stage'),1), " +
         "'$.selection_status',COALESCE(json_extract(input_json,'$.selection_status'),'selected'), " +
         "'$.selected_from',COALESCE(json_extract(input_json,'$.selected_from'),?), " +
         "'$.selected_at',COALESCE(json_extract(input_json,'$.selected_at'),?), " +
         "'$.selected_by',COALESCE(json_extract(input_json,'$.selected_by'),?)) WHERE id=?"
-      ).bind(selectedFrom, selectionTime, actor?.id || null, existingWorkflow.id).run();
+      ).bind(item.story_idea_id, actor?.id || null, JSON.stringify(stepsForSelection()), selectedFrom, selectionTime, actor?.id || null, existingWorkflow.id).run();
       const input = (() => { try { return JSON.parse(existingWorkflow.input_json || "{}"); } catch { return {}; } })();
       return {
         ok: true, created: false, alreadySelected: true,
@@ -185,11 +190,37 @@ export async function startRadarSubjectSelection(env, options = {}) {
   }
 
   const workflow = await env.DB.prepare(
-    "SELECT id,status,input_json,created_at FROM publication_workflows " +
+    "SELECT id,status,current_step,progress,article_id,story_idea_id,input_json,created_at FROM publication_workflows " +
     "WHERE radar_item_id=? AND mode='automatic' ORDER BY created_at DESC LIMIT 1"
   ).bind(radarItemId).first();
 
   if (!workflow) throw new Error("سوژه ثبت شد، اما گردش خودکار آن ایجاد نشد؛ مورد برای بررسی حفظ شده است.");
+
+  // گردش‌هایی که پنل قدیمی پیش از promote ساخته است نیز به ایده وصل می‌شوند.
+  // فقط گردشِ دست‌نخورده در ابتدای کار به selected بازمی‌گردد؛ پیشرفت واقعی حفظ می‌شود.
+  const initialLegacyWorkflow = workflow.status === "in_progress" &&
+    Number(workflow.progress || 0) === 0 &&
+    workflow.current_step === "انتخاب سوژه" &&
+    !workflow.article_id;
+  await env.DB.prepare(
+    "UPDATE publication_workflows SET story_idea_id=COALESCE(story_idea_id,?),actor_user_id=COALESCE(actor_user_id,?), " +
+    "status=CASE WHEN ?=1 THEN 'selected' ELSE status END, " +
+    "progress=CASE WHEN ?=1 THEN 14 ELSE progress END, " +
+    "steps_json=CASE WHEN ?=1 THEN ? ELSE steps_json END, " +
+    "input_json=json_set(COALESCE(input_json,'{}'), " +
+    "'$.selection_stage',COALESCE(json_extract(input_json,'$.selection_stage'),1), " +
+    "'$.selection_status',COALESCE(json_extract(input_json,'$.selection_status'),'selected'), " +
+    "'$.selected_from',COALESCE(json_extract(input_json,'$.selected_from'),?), " +
+    "'$.selected_at',COALESCE(json_extract(input_json,'$.selected_at'),?), " +
+    "'$.selected_by',COALESCE(json_extract(input_json,'$.selected_by'),?)) WHERE id=?"
+  ).bind(
+    current.story_idea_id, actor?.id || null,
+    initialLegacyWorkflow ? 1 : 0, initialLegacyWorkflow ? 1 : 0, initialLegacyWorkflow ? 1 : 0,
+    JSON.stringify(stepsForSelection()), selectedFrom, selectedAt, actor?.id || null, workflow.id
+  ).run();
+  const refreshedWorkflow = await env.DB.prepare(
+    "SELECT id,status,current_step,progress,article_id,story_idea_id,input_json,created_at FROM publication_workflows WHERE id=?"
+  ).bind(workflow.id).first();
 
   if (storyCreated || workflowCreated) {
     await env.DB.prepare(
@@ -210,17 +241,17 @@ export async function startRadarSubjectSelection(env, options = {}) {
     ).run();
   }
 
-  const savedInput = (() => { try { return JSON.parse(workflow.input_json || "{}"); } catch { return {}; } })();
+  const savedInput = (() => { try { return JSON.parse(refreshedWorkflow.input_json || "{}"); } catch { return {}; } })();
   return {
     ok: true,
     created: workflowCreated,
-    shouldStartDraft: workflowCreated,
+    shouldStartDraft: workflowCreated || (refreshedWorkflow.status === ARTICLE_WORKFLOW_STATUS.SELECTED),
     alreadySelected: !workflowCreated,
-    status: workflow.status || ARTICLE_WORKFLOW_STATUS.SELECTED,
+    status: refreshedWorkflow.status || ARTICLE_WORKFLOW_STATUS.SELECTED,
     stage: Number(savedInput.selection_stage || ARTICLE_WORKFLOW_STAGES.SELECT_SUBJECT),
     radarItemId,
     storyIdeaId: current.story_idea_id,
-    workflowId: workflow.id,
+    workflowId: refreshedWorkflow.id,
     deskId: desk.id,
     deskTitle: desk.title,
     selectedAt: savedInput.selected_at || selectedAt
