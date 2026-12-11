@@ -108,13 +108,15 @@ test("smart publishing uses independent sources, manager policy and claim verifi
  assert.ok(smart.includes("trustedSourceAssessment"));
 });
 
-test("smart sensitive stories cannot bypass manager approval or final human review",()=>{
+test("smart workflows always wait for the explicit final human publication action",()=>{
  assert.ok(smart.includes('risk.classification==="manager_review"'));
  assert.ok(smart.includes('queueStatus==="manager_review"'));
  assert.ok(smart.includes("status='waiting_manager'"));
  assert.ok(radar.includes('smartFlow&&decision==="approve"'));
  assert.ok(radar.includes("status='awaiting_final_review'"));
- assert.ok(smart.includes('const finalStatus=publish?"published":"approved"'));
+ assert.ok(smart.includes('else finalStatus="approved"'));
+ assert.ok(smart.includes('const finalStatus="approved"'));
+ assert.ok(!smart.includes("notifySmartPublication"));
 });
 
 test("Telegram editorial queues expose direct links to the corresponding case files",()=>{
