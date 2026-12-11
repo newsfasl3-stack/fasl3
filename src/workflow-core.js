@@ -146,7 +146,7 @@ function explicitBlockers(input, article, workflow, review, risk) {
     add("EDITORIAL_REVIEW_BLOCKED", clean(review?.reason) || "پرونده در صف بازبینی تحریریه مسدود یا رد شده است.");
   }
 
-  for (const item of list(first(input?.blockers, input?.publicationReadiness?.blockers))) {
+  for (const item of list(input?.hardBlockers)) {
     if (typeof item === "string" && item.trim()) add("PUBLICATION_CHECK_FAILED", item.trim());
     else if (own(item)) {
       const code = clean(item.code) || "PUBLICATION_CHECK_FAILED";
@@ -293,7 +293,16 @@ export function evaluateArticleWorkflowState(input = {}) {
   if (!hasText(article.body)) editingBlockers.push(blocker("BODY_MISSING", "متن خبر تکمیل نشده است."));
   if (!image.attached) editingBlockers.push(blocker("IMAGE_NOT_VALID", "تصویر مرتبط با منشأ و مجوز معتبر پیوست نشده است."));
   if (!readiness) editingBlockers.push(blocker("PUBLICATION_PREFLIGHT_NOT_RUN", "کنترل نهایی آمادگی انتشار هنوز اجرا نشده است."));
-  else if (!readinessOK) editingBlockers.push(blocker("PUBLICATION_PREFLIGHT_FAILED", readinessReason || "یک یا چند شرط انتشار هنوز احراز نشده است."));
+  else if (!readinessOK) {
+    editingBlockers.push(blocker("PUBLICATION_PREFLIGHT_FAILED", readinessReason || "یک یا چند شرط انتشار هنوز احراز نشده است."));
+    for (const item of list(readiness.blockers || data.blockers)) {
+      if (typeof item === "string" && item.trim()) editingBlockers.push(blocker("PUBLICATION_CHECK_FAILED", item.trim()));
+      else if (own(item)) editingBlockers.push(blocker(
+        clean(item.code) || "PUBLICATION_CHECK_FAILED",
+        clean(first(item.message, item.reason, item.description)) || "یکی از کنترل‌های انتشار تأیید نشده است."
+      ));
+    }
+  }
 
   return {
     status: ARTICLE_WORKFLOW_STATUS.EDITING,
