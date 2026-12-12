@@ -132,10 +132,11 @@ test("Telegram editorial queues expose direct links to the corresponding case fi
  assert.ok(flow.includes('اقدام لازم: مدیر یا سردبیر باید پرونده را باز کند'));
 });
 
-test("automatic workflow checks the daily cap before creating a workflow and prevents duplicate subjects",()=>{
+test("explicit subject selection is exempt from the daily cap and duplicate subjects are prevented",()=>{
  const create=smart.slice(smart.indexOf('if(path==="/api/publication-workflows"&&method==="POST")'),smart.indexOf('const deleteWorkflow='));
- assert.ok(create.indexOf("existing:true")<create.indexOf("DAILY_DRAFT_LIMIT_REACHED"),"an existing workflow must be returned before applying the cap to new work");
- assert.ok(create.indexOf("DAILY_DRAFT_LIMIT_REACHED")<create.indexOf("INSERT INTO publication_workflows"),"daily cap must be checked before workflow insertion");
+ assert.ok(!create.includes("DAILY_DRAFT_LIMIT_REACHED"),"a user's explicit selection must never be rejected by the daily cap");
+ assert.ok(!create.includes("DRAFT_DAILY_LIMIT"));
+ assert.ok(create.indexOf("existing:true")<create.indexOf("INSERT INTO publication_workflows"),"an existing workflow must be returned before creating new work");
  assert.ok(create.includes("WHERE (?='' OR NOT EXISTS (SELECT 1 FROM publication_workflows WHERE mode='automatic' AND radar_item_id=?))"),"workflow insertion must be idempotent per radar subject");
  assert.ok(create.includes("existing:true"),"duplicate selections must reuse the existing workflow instead of creating another");
  assert.ok(create.includes("radar_item_id"),"automatic workflow must be bound to its selected radar subject");

@@ -19,7 +19,7 @@ test("Commons search failure is returned as a precise image blocker",async(t)=>{
  assert.equal(result.ok,false);assert.equal(result.code,"IMAGE_SEARCH_FAILED");assert.match(result.reason,/Wikimedia Commons/);
 });
 test("draft text is persisted before image lookup and image failure halts the automatic workflow",()=>{
- const persistAt=drafts.indexOf("const articleId = await persist(env, item, draft, model)");
+ const persistAt=drafts.indexOf("const articleId = await persist(env, item, draft, model, manualSelection");
  const imageAt=drafts.indexOf("attachRelevantImageWithResult(env, article, draft.image_queries, draft.image_alt)");
  const blockAt=drafts.indexOf("status='image_blocked'");
  assert.ok(persistAt>=0&&imageAt>persistAt);assert.ok(blockAt>imageAt);assert.ok(drafts.includes("continue;"));

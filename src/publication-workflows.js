@@ -306,11 +306,7 @@ export async function publicationWorkflowFetch(request,env){
    if(!radarItemId)return json({error:"برای گردش خودکار باید سوژه مشخصی انتخاب شود."},400);
    const existing=await env.DB.prepare("SELECT id,status,current_step,progress,article_id FROM publication_workflows WHERE mode='automatic' AND radar_item_id=? ORDER BY created_at DESC LIMIT 1").bind(radarItemId).first();
    if(existing)return json({ok:true,id:existing.id,existing:true,status:existing.status,current_step:existing.current_step,progress:Number(existing.progress||0),article_id:existing.article_id||null},200);
-   const dailyLimit=Math.max(1,Math.min(50,Math.floor(Number(env.DRAFT_DAILY_LIMIT)||10)));
-   const dayStart=new Date().toISOString().slice(0,10)+"T00:00:00.000Z";
-   const usage=await env.DB.prepare("SELECT COUNT(*) n FROM audit_logs WHERE action='ai_draft_created' AND created_at>=?").bind(dayStart).first();
-   const used=Number(usage?.n||0);
-   if(used>=dailyLimit)return json({error:"سقف روزانه تولید خبر تکمیل شده است.",code:"DAILY_DRAFT_LIMIT_REACHED",daily_limit_reached:true,limit:dailyLimit,used},429);
+   // انتخاب صریح سوژه توسط کاربر از سقف روزانه مستثناست؛ سقف فقط برای تولید خودکار ساعتی (چرخه زمان‌بندی‌شده) اعمال می‌شود.
   }
   const id=uid(),activeIndex=mode==="automatic"?0:0,initial=mode==="automatic"?automaticWorkflowState(0):null,stepRows=initial?initial.steps:steps.map((label,index)=>({key:String(index+1),label,status:index===0?"in_progress":"pending"}));
   const progress=initial?initial.progress:0,currentStep=steps[activeIndex];
