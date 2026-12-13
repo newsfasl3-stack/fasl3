@@ -47,9 +47,11 @@ test("radar automatically registers IBA and reputable international sources", ()
   }
 });
 
-test("radar ingestion is not restricted by a per-source daily item cap", () => {
+test("radar dedupes before translation and caps fresh items per feed", () => {
   const radar = readFileSync(new URL("../src/radar.js", import.meta.url), "utf8");
   assert.match(radar, /blocks\.slice\(0,100\)/);
-  assert.match(radar, /const selected=ordered\.slice\(0,100\)/);
+  assert.match(radar, /const selected=await freshFeedItems\(env,ordered,20\)/);
+  const runStart = radar.indexOf("async function runRadarUnlocked");
+  assert.ok(radar.indexOf("freshFeedItems(env,ordered,20)", runStart) < radar.indexOf("translateInternationalItems(env,needsTranslation)", runStart));
   assert.doesNotMatch(radar, /dailyLimit|acceptedToday/);
 });

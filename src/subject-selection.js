@@ -109,6 +109,14 @@ export async function startRadarSubjectSelection(env, options = {}) {
     ).bind(radarItemId).first();
     if (existingWorkflow) {
       const selectionTime = stamp();
+      const suppliedExisting = options.input && typeof options.input === "object" && !Array.isArray(options.input) ? options.input : {};
+      // فقط مجوز صریح تازه (auto_publish:true) گردش موجود را ارتقا می‌دهد؛
+      // انتخاب ساده هرگز مجوز ثبت‌شده قبلی را پایین نمی‌آورد.
+      if (suppliedExisting.auto_publish === true) {
+        await env.DB.prepare(
+          "UPDATE publication_workflows SET input_json=json_set(COALESCE(input_json,'{}'),'$.auto_publish',json('true'),'$.publication_mode','automatic','$.authorization_source',?) WHERE id=?"
+        ).bind(selectedFrom === "telegram" ? "telegram_explicit_automatic_selection" : "panel_explicit_opt_in", existingWorkflow.id).run();
+      }
       await env.DB.prepare(
         "UPDATE publication_workflows SET story_idea_id=COALESCE(story_idea_id,?),actor_user_id=COALESCE(actor_user_id,?), " +
         "status=CASE WHEN status='in_progress' AND COALESCE(progress,0)=0 AND current_step='انتخاب سوژه' AND article_id IS NULL THEN 'selected' ELSE status END, " +
@@ -144,12 +152,15 @@ export async function startRadarSubjectSelection(env, options = {}) {
   const telegramUser = options.telegramUser || {};
   const suppliedInput = options.input && typeof options.input === "object" && !Array.isArray(options.input) ? options.input : {};
   const explicitAutoPermission = Object.prototype.hasOwnProperty.call(suppliedInput,"auto_publish");
-  const autoPublish = explicitAutoPermission ? suppliedInput.auto_publish === true : selectedFrom === "telegram" && channel === "telegram";
+  // «برمی‌دارم» تلگرام به‌تنهایی مجوز انتشار نیست؛ انتشار خودکار فقط وقتی
+  // ثبت می‌شود که صریحاً auto_publish:true داده شده باشد (دکمه دوم تلگرام
+  // یا تیک پنل).
+  const autoPublish = explicitAutoPermission ? suppliedInput.auto_publish === true : false;
   const input = {
     ...suppliedInput,
     auto_publish: autoPublish,
     publication_mode: suppliedInput.publication_mode || (autoPublish ? "automatic" : "after_verification"),
-    authorization_source: explicitAutoPermission ? "panel_explicit_opt_in" : autoPublish ? "telegram_explicit_automatic_selection" : null,
+    authorization_source: autoPublish ? (selectedFrom === "telegram" ? "telegram_explicit_automatic_selection" : "panel_explicit_opt_in") : null,
     selection_stage: ARTICLE_WORKFLOW_STAGES.SELECT_SUBJECT,
     selection_status: ARTICLE_WORKFLOW_STATUS.SELECTED,
     selected_at: selectedAt,
