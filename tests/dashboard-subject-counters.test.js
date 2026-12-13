@@ -1,0 +1,58 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const index = readFileSync(new URL("../src/index.js", import.meta.url), "utf8");
+const panel = readFileSync(new URL("../src/panel.js", import.meta.url), "utf8");
+const dashboardApi = index.slice(
+  index.indexOf('path === "/api/dashboard/summary"'),
+  index.indexOf('path === "/api/auth/change-password"')
+);
+const dashboardView = panel.slice(
+  panel.indexOf("function dashboardView"),
+  panel.indexOf("function analyticsView")
+);
+
+test("radar counter matches the active eligible subject-bank list, not all stale new rows", () => {
+  // Same eligibility as /api/radar/items?active=1 (PR #323): fresh 24h,
+  // score >= 75, desk assigned, translated, promoted-unpublished included.
+  for (const fragment of [
+    "radarActiveWhere",
+    "i.ai_score>=75",
+    "i.ai_desk_code IS NOT NULL",
+    "i.translated_at IS NOT NULL",
+    "i.discovered_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-24 hours')",
+    "i.status='promoted'",
+    "ax.status IN ('published','archived')",
+    "qx.status='published'",
+  ]) {
+    assert.ok(dashboardApi.includes(fragment), `dashboard radar counter missing ${fragment}`);
+  }
+  // The old misleading count of every status='new' row is gone.
+  assert.ok(!dashboardApi.includes("FROM radar_items WHERE status='new'"));
+  assert.ok(!dashboardApi.includes("i.status IN ('new','promoted') AND (s.desk_id IN"));
+});
+
+test("open-ideas counter is one definition in both scopes: awaiting decision only", () => {
+  const matches = dashboardApi.match(/FROM story_ideas WHERE status IN \('new','reviewing'\)/g) || [];
+  assert.equal(matches.length, 2, "global and department scopes must share the definition");
+  assert.ok(!dashboardApi.includes("'new','reviewing','approved','assigned'"));
+});
+
+test("overview cards name the two different stages with plain definitions", () => {
+  assert.ok(dashboardView.includes('"پرونده سوژه در انتظار تصمیم"'));
+  assert.ok(dashboardView.includes('"ثبت‌شده یا تریاژشده؛ پیش از تأیید تولید"'));
+  assert.ok(dashboardView.includes('"سوژه‌های واجد شرایط رادار"'));
+  assert.ok(dashboardView.includes('"تازه‌های ۲۴ ساعت اخیر و انتخاب‌شده‌های منتشرنشده"'));
+  assert.ok(!dashboardView.includes('"سوژه‌های در انتظار بررسی"'));
+  assert.ok(!dashboardView.includes('"سوژه‌های تازه رادار"'));
+  assert.ok(panel.includes(".dashboard-metric-def"));
+});
+
+test("ideas card opens the list filtered to the same awaiting-decision definition", () => {
+  assert.ok(dashboardView.includes('openPage("ideas","list","open")'));
+  assert.ok(panel.includes('type==="ideas"&&action==="list"&&id'));
+  assert.ok(panel.includes('value:"open"'));
+  assert.ok(index.includes('status==="open"'));
+  assert.ok(index.includes("s.status IN ('new','reviewing')"));
+});
