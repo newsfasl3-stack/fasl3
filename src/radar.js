@@ -403,7 +403,7 @@ export async function sendTelegramDigest(env) {
 const TELEGRAM_COMMANDS=[
  {command:"start",description:"شروع و نمایش منوی اصلی"},
  {command:"menu",description:"نمایش منوی ربات"},
- {command:"publish",description:"مرکز تولید و انتشار خبر"},
+ {command:"publish",description:"تولید خبر"},
  {command:"desks",description:"فهرست بخش‌های خبری"},
  {command:"ideas",description:"سوژه‌های تازه این گروه"},
  {command:"status",description:"وضعیت اتصال این گروه"},
@@ -419,7 +419,7 @@ async function tgSend(env,chatId,text,markup){
 }
 async function tgMenu(env,chatId){
  const keyboard=[
-  [{text:"🏠 منوی اصلی"},{text:"📰 مرکز تولید و انتشار خبر"}],
+  [{text:"🏠 منوی اصلی"},{text:"📰 تولید خبر"}],
   [{text:"📚 فهرست دپارتمان‌ها"},{text:"🆕 سوژه‌های تازه رادار"}],
   [{text:"📌 سوژه‌های انتخاب‌شده"},{text:"📊 گزارش گردش سوژه"}],
   [{text:"🔎 وضعیت اتصال"},{text:"❔ راهنما"}]
@@ -429,12 +429,11 @@ async function tgMenu(env,chatId){
 async function tgShowPublicationCenter(env,chatId){
  const base="https://faslesevom.ir/panel/workflow/";
  const modes=[
-  [{text:"🤖 تولید خودکار خبر",url:base+"automatic?channel=telegram"}],
-  [{text:"✍️ تولید دستی خبر",url:base+"manual?channel=telegram"}],
-  [{text:"📡 رادار زمان‌بندی‌شده",url:base+"radar?channel=telegram"}],
-  [{text:"🧠 انتشار هوشمند",url:base+"smart?channel=telegram"}]
+  [{text:"📰 تولید خبر",url:base+"automatic?channel=telegram"}],
+  [{text:"✍️ ثبت خبر دستی",url:base+"manual?channel=telegram"}],
+  [{text:"🧠 تنظیمات انتشار هوشمند",url:base+"smart?channel=telegram"}]
  ];
- return tgSend(env,chatId,"مرکز تولید و انتشار خبر\nروش موردنظر را انتخاب کنید. هر گزینه صفحه اختصاصی همان روش را باز می‌کند و گردش آن با بستر تلگرام ثبت می‌شود.",{inline_keyboard:modes});
+ return tgSend(env,chatId,"تولید خبر\nدر صفحه تولید خبر، سوژه رادار را انتخاب یا خبر دستی ثبت کنید و انتخاب انتشار را همان‌جا تعیین کنید؛ گردش با بستر تلگرام ثبت می‌شود.",{inline_keyboard:modes});
 }
 async function tgShowDesk(env,chatId,code){
  const d=await env.DB.prepare("SELECT DISTINCT d.id,d.title,d.code FROM org_units o JOIN desks d ON d.id=o.linked_desk_id WHERE d.code=? AND o.unit_type='editorial' AND o.is_active=1 AND d.is_active=1 LIMIT 1").bind(code).first();
@@ -587,8 +586,8 @@ export async function telegramWebhook(request,env,ctx){
    const cmd=clean(m.text,500).split(/\s+/)[0].split("@")[0].toLowerCase();
    const menuText=clean(m.text,100);
    if(cmd==="/start"||cmd==="/menu"||menuText==="🏠 منوی اصلی")await tgMenu(env,cid);
-   else if(cmd==="/publish"||menuText==="📰 مرکز تولید و انتشار خبر")await tgShowPublicationCenter(env,cid);
-   else if(cmd==="/help"||menuText==="❔ راهنما")await tgSend(env,cid,"راهنمای ربات تحریریه فصل سوم:\n• مرکز تولید و انتشار خبر: چهار روش خودکار، دستی، رادار زمان‌بندی‌شده و انتشار هوشمند\n• فهرست دپارتمان‌ها: نمایش دپارتمان‌های فعال\n• سوژه‌های تازه و انتخاب‌شده: مشاهده و پیگیری سوژه‌ها\n• گزارش گردش سوژه: مشاهده پیش‌نویس‌ها، بازبینی، تأیید مدیر و خبرهای منتشرشده\nتصمیم‌های تحریریه و انتشار طبق سطح دسترسی و قواعد فعلی انجام می‌شود.");
+   else if(cmd==="/publish"||menuText==="📰 تولید خبر"||menuText==="📰 مرکز تولید و انتشار خبر")await tgShowPublicationCenter(env,cid);
+   else if(cmd==="/help"||menuText==="❔ راهنما")await tgSend(env,cid,"راهنمای ربات تحریریه فصل سوم:\n• تولید خبر: یک صفحه با بانک سوژه رادار، خبر دستی و سه انتخاب انتشار؛ تنظیمات انتشار هوشمند جداست\n• فهرست دپارتمان‌ها: نمایش دپارتمان‌های فعال\n• سوژه‌های تازه و انتخاب‌شده: مشاهده و پیگیری سوژه‌ها\n• گزارش گردش سوژه: مشاهده پیش‌نویس‌ها، بازبینی، تأیید مدیر و خبرهای منتشرشده\nتصمیم‌های تحریریه و انتشار طبق سطح دسترسی و قواعد فعلی انجام می‌شود.");
    else if(menuText==="📚 فهرست دپارتمان‌ها"||cmd==="/desks")await tgShowDesks(env,cid);
    else if(menuText.startsWith("📂 ")) {
     const departmentTitle=menuText.slice(3).replace(/\s+\(متوقف\)$/,"");

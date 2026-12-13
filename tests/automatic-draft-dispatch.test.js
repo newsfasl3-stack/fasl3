@@ -26,6 +26,6 @@ test("the article editor remains accessible while automatic image attachment is 
 });
 
 test("the radar selection UI does not overwrite background workflow state after receiving a queued response", () => {
-  assert.ok(panel.includes("if(result.queued||Number(result.created||0)>0)toast(\"مرحله اول ثبت شد؛ پردازش تدوین طبق گردش موجود ادامه می‌یابد."));
+  assert.ok(panel.includes("if(result&&(result.queued||Number(result.created||0)>0))toast(\"مرحله اول ثبت شد؛ پردازش تدوین طبق گردش موجود ادامه می‌یابد."));
   assert.ok(!panel.includes('current_step:"در انتظار تکمیل تدوین"'));
 });
