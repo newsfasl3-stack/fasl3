@@ -126,3 +126,30 @@ test("PACER document-list screenshot is rejected for an internet-tariff article;
   assert.ok(queries.includes("Milad Tower Tehran"));
   assert.ok(plan.every((stage) => !stage.requiredTerms.includes("data")));
 });
+
+test("land-grabbing article maps to aerial land parcels, never gold coins via «اطلاعات»", () => {
+  const article = {
+    title: "چگونه با فناوری می‌توان زمین‌خواری را مهار کرد؟",
+    lead: "پنجره واحد مدیریت زمین با راهبری فنی وزارت ارتباطات و فناوری اطلاعات و مشارکت دستگاه‌های متولی راه‌اندازی شد",
+    body: "این سامانه الکترونیکی به منظور مقابله با زمین‌خواری، پیشگیری از تغییر کاربری غیرمجاز و حفاظت از منابع طبیعی شکل گرفته است"
+  };
+  const plan = buildImageSearchPlan(article, ["gold coins"]);
+  const queries = plan.flatMap((stage) => stage.queries);
+  assert.ok(queries.includes("aerial view agricultural land parcels"));
+  assert.ok(plan.every((stage) => stage.requiredTerms.includes("land")));
+  assert.ok(plan.every((stage) => !stage.requiredTerms.includes("gold")));
+  assert.equal(
+    imageMetadataRelevant({ ...article, image_url: "x", image_alt: "سکه‌های طلای پهلوی", image_source_url: "https://commons.wikimedia.org/wiki/File:Pahlavi_gold_coins.jpg" }),
+    false
+  );
+  assert.equal(
+    imageMetadataRelevant({ ...article, image_url: "x", image_alt: "نمای هوایی قطعات زمین کشاورزی شهرستان زاوه", image_source_url: "https://commons.wikimedia.org/wiki/File:Fields_of_Zaveh_County.jpg" }),
+    true
+  );
+  // «اطلاعات» alone must not trigger the coin topic either.
+  const techPlan = buildImageSearchPlan(
+    { title: "سامانه تازه وزارت ارتباطات و فناوری اطلاعات رونمایی شد", lead: "خدمات الکترونیکی دستگاه‌ها یکپارچه می‌شود" },
+    []
+  );
+  assert.ok(techPlan.every((stage) => !stage.requiredTerms.includes("gold")));
+});

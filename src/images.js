@@ -260,7 +260,17 @@ export async function usedImageSourceUrls(env, urls) {
 }
 
 const TOPIC_IMAGE_QUERIES = [
-  { pattern: /سکه|طلا|فلزات گرانبها|بازار ارز و طلا|gold coin|gold market|bullion/i,
+  // زمین و اراضی مقدم بر فناوری و سکه است: خبر پنجره واحد مدیریت زمین با
+  // «فناوری اطلاعات» در متن، از درز «طلا» درون «اطلاعات» جلد سکه‌های طلا
+  // گرفته بود. جلد این موضوع نمای هوایی قطعات زمین است، نه سکه و ارز.
+  { pattern: /زمین خواری|مدیریت زمین|پنجره واحد مدیریت زمین|تغییر کاربری اراضی|تصرف اراضی|اراضی ملی|کاداستر|land grabbing|land management|cadastre/i,
+    documentary: ["aerial view agricultural land parcels", "Iran fields aerial view", "farmland parcels aerial photograph", "agricultural fields from above"],
+    conceptual: ["land parcels aerial illustration", "farmland aerial illustration"],
+    fa: ["اراضی", "زمین کشاورزی", "مزرعه"], requiredTerms: ["land", "field", "fields", "farmland", "parcel", "parcels", "aerial", "agricultural"],
+    recognizableTerms: ["aerial", "fields", "farmland", "parcels", "agricultural land"] },
+  // مرز واژه فارسی لازم است: «طلا» درون «اطلاعات» و «سکه» درون واژه‌های
+  // دیگر نباید موضوع بازار سکه را فعال کند.
+  { pattern: /(?:^|[^\u0600-\u06FF])(?:سکه|طلا)(?:ی|ها|های)?(?=$|[^\u0600-\u06FF])|فلزات گرانبها|gold coin|gold market|bullion/i,
     documentary: ["gold coins close up", "Iranian gold coins", "Tehran Grand Bazaar gold", "gold coin market", "gold bullion coins"],
     conceptual: ["gold coins illustration", "gold market illustration"],
     fa: ["سکه", "طلا", "بازار"], requiredTerms: ["gold", "coin", "coins", "bullion", "bazaar"] },
@@ -496,7 +506,7 @@ export function imageMetadataRelevant(article = {}) {
   // خود موضوعِ دیده‌شدنی را بگوید (سن/صندلی/پرده/داخل سالن)، وگرنه نمای
   // بیرونی ساختمان عمومی هم «مرتبط» شمرده می‌شود.
   if ((topic.recognizableTerms || []).length) {
-    const faRecognizable = ["سن", "صندلی", "پرده", "داخل سالن", "نمای داخلی", "بالکن", "پیانو", "ارکستر", "زمین بازی", "دروازه"];
+    const faRecognizable = ["سن", "صندلی", "پرده", "داخل سالن", "نمای داخلی", "بالکن", "پیانو", "ارکستر", "زمین بازی", "دروازه", "نمای هوایی", "قطعات زمین", "اراضی", "مزرعه", "زمین کشاورزی"];
     return termsRe([...topic.recognizableTerms, ...faRecognizable]).test(metadata);
   }
   return true;
