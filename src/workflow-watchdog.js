@@ -15,6 +15,8 @@
 //    آستانه بدون علت دروازه تحریریه، با علت و اقدام بعدی علامت می‌خورد
 //    تا در پنل دیده شود. بازیابی پردازش متوقف و تلاش دوباره زمان‌بندی
 //    شده در drafts.js/images.js انجام می‌شود؛ این نگهبان لایه آخر است.
+import { classifyEditorialRisk } from "./editorial-policy.js";
+
 const uid = () => crypto.randomUUID();
 const stamp = (now) => new Date(now).toISOString();
 
@@ -131,6 +133,95 @@ export async function closeAwaitingApprovalItem(env, options = {}) {
   return { ok: true, status: "rejected", article_id: article?.id || null, desk_id: article?.desk_id || null, closed };
 }
 
+// آزادسازی مثبت کاذب حساسیت: ردیف قدیمی manager_review با طبقه‌بند
+// زمینه‌محور دوباره سنجیده می‌شود. اگر خبر عادی است، از تأیید دوگانه
+// بیرون می‌آید و تأیید قبلی سردبیر/مدیر سایت به‌عنوان تأیید تحریریه
+// حفظ می‌شود؛ خبر واقعاً حساس یا ممنوعه دست نمی‌خورد.
+export async function releaseFalsePositiveSensitiveItems(env, options = {}) {
+  const now = options.now || Date.now();
+  const nowIso = stamp(now);
+  const limit = Math.max(1, Math.min(200, Number(options.limit) || 100));
+  const rows = await env.DB.prepare(
+    "SELECT q.id,q.radar_item_id,q.article_id,q.classification,q.status,q.reason," +
+    "q.decision_by,q.decision_at,q.chief_decision_by,q.chief_decision_at," +
+    "q.site_manager_decision_by,q.site_manager_decision_at," +
+    "q.dept_editor_approved_by,q.dept_editor_approved_at,q.dept_editor_approval_note," +
+    "a.title AS article_title,a.lead AS article_lead,a.status AS article_status,a.desk_id AS article_desk_id,a.story_idea_id AS article_story_id," +
+    "ad.title AS article_desk_title,ad.code AS article_desk_code," +
+    "i.title AS radar_title,i.summary AS radar_summary,i.ai_geography,i.ai_desk_code,i.story_idea_id AS radar_story_id," +
+    "sd.title AS source_desk_title,sd.code AS source_desk_code," +
+    "si.title AS story_title,si.summary AS story_summary,si.desk_id AS story_desk_id," +
+    "std.title AS story_desk_title,std.code AS story_desk_code " +
+    "FROM editorial_review_queue q " +
+    "LEFT JOIN articles a ON a.id=q.article_id " +
+    "LEFT JOIN desks ad ON ad.id=a.desk_id " +
+    "LEFT JOIN radar_items i ON i.id=q.radar_item_id " +
+    "LEFT JOIN radar_sources s ON s.id=i.source_id " +
+    "LEFT JOIN desks sd ON sd.id=s.desk_id " +
+    "LEFT JOIN story_ideas si ON si.id=COALESCE(a.story_idea_id,i.story_idea_id) " +
+    "LEFT JOIN desks std ON std.id=si.desk_id " +
+    "WHERE q.classification='manager_review' AND q.status='manager_review' " +
+    "AND (a.id IS NULL OR a.status NOT IN ('published','corrected','archived')) " +
+    "ORDER BY q.updated_at ASC LIMIT ?"
+  ).bind(limit).all();
+  let released = 0;
+  for (const row of rows.results || []) {
+    const risk = row.article_id
+      ? classifyEditorialRisk({
+          title: row.article_title, lead: row.article_lead,
+          deskTitle: row.article_desk_title || "", deskCode: row.article_desk_code || "",
+          geography: row.ai_geography || null
+        })
+      : classifyEditorialRisk({
+          title: row.radar_title || row.story_title,
+          summary: row.radar_summary || row.story_summary,
+          deskTitle: row.source_desk_title || row.story_desk_title || "",
+          deskCode: row.ai_desk_code === "international" ? "world" : (row.source_desk_code || row.story_desk_code || ""),
+          geography: row.ai_geography || null
+        });
+    if (risk.classification !== "standard") continue;
+    const approvalBy = row.dept_editor_approved_by || row.site_manager_decision_by ||
+      row.chief_decision_by || row.decision_by || null;
+    const approvalAt = row.dept_editor_approved_at || row.site_manager_decision_at ||
+      row.chief_decision_at || row.decision_at || null;
+    const approvalNote = row.dept_editor_approval_note ||
+      (approvalBy ? "تأیید قبلی در مسیر تأیید دوگانه، پس از اصلاح طبقه‌بندی حساسیت، به‌عنوان تأیید تحریریه حفظ شد." : null);
+    const upd = await env.DB.prepare(
+      "UPDATE editorial_review_queue SET classification='standard',status='awaiting_fact_check',reason=?," +
+      "decision_by=NULL,decision_at=NULL,decision_note=NULL," +
+      "chief_decision_by=NULL,chief_decision_at=NULL,site_manager_decision_by=NULL,site_manager_decision_at=NULL," +
+      "dept_editor_approved_by=?,dept_editor_approved_at=?,dept_editor_approval_note=?,updated_at=? " +
+      "WHERE id=? AND classification='manager_review' AND status='manager_review'"
+    ).bind(
+      "طبقه‌بندی حساسیت اصلاح شد؛ این خبر عادی است و تأیید دوگانه نمی‌خواهد. " + risk.reason,
+      approvalBy, approvalAt, approvalNote, nowIso, row.id
+    ).run();
+    if (!Number(upd.meta?.changes || 0)) continue;
+    const storyId = row.article_story_id || row.radar_story_id || null;
+    const workflowWhere = [], workflowBind = [];
+    if (row.article_id) { workflowWhere.push("article_id=?"); workflowBind.push(row.article_id); }
+    if (row.radar_item_id) { workflowWhere.push("radar_item_id=?"); workflowBind.push(row.radar_item_id); }
+    if (storyId) { workflowWhere.push("story_idea_id=?"); workflowBind.push(storyId); }
+    let workflowsReleased = 0;
+    if (workflowWhere.length) {
+      const workflow = await env.DB.prepare(
+        "UPDATE publication_workflows SET status='waiting_user',current_step='بازبینی نهایی و تأیید انتشار'," +
+        "input_json=json_remove(json_set(COALESCE(input_json,'{}'),'$.waiting_for',?,'$.waiting_since',COALESCE(json_extract(input_json,'$.waiting_since'),?)),'$.stop_reason','$.stop_code','$.watchdog_flagged_at'),updated_at=? " +
+        "WHERE status='waiting_manager' AND (" + workflowWhere.join(" OR ") + ")"
+      ).bind(WAITING_FOR.waiting_user, nowIso, nowIso, ...workflowBind).run();
+      workflowsReleased = Number(workflow.meta?.changes || 0);
+    }
+    await audit(env, "sensitive_false_positive_released", "editorial_review_queue", row.id, {
+      title: row.article_title || row.radar_title || row.story_title || null,
+      previous_reason: row.reason || null,
+      preserved_approval_by: approvalBy,
+      workflows_released: workflowsReleased
+    }, options.actorId || null);
+    released++;
+  }
+  return released;
+}
+
 export async function auditCleanStaleApprovedAndWatchdog(env, options = {}) {
   const now = options.now || Date.now();
   const nowIso = stamp(now);
@@ -141,8 +232,11 @@ export async function auditCleanStaleApprovedAndWatchdog(env, options = {}) {
     audited: 0, published: 0, active: 0, waiting: 0, fresh: 0,
     stale_cleaned: 0, workflows_cancelled: 0, queue_rejected: 0,
     radar_dismissed: 0, watchdog_flagged: 0, waiting_named: 0,
-    awaiting_expired: 0
+    awaiting_expired: 0, sensitive_released: 0
   };
+
+  // --- ۰. آزادسازی مثبت کاذب حساسیت پیش از انقضا و نگهبان انتظار ---
+  result.sensitive_released = await releaseFalsePositiveSensitiveItems(env, { now, limit });
 
   // --- ۱. ممیزی و پاک‌سازی سوژه‌های تأییدشده کهنه ---
   const candidates = await env.DB.prepare(

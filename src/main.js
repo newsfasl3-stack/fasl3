@@ -35,7 +35,7 @@ export default {
       // کنار می‌رود و انتظار بی‌علت علامت می‌خورد؛ پیش از بازیابی.
       try {
         const watchdog = await auditCleanStaleApprovedAndWatchdog(env);
-        if (watchdog.stale_cleaned || watchdog.watchdog_flagged || watchdog.waiting_named) console.log("نگهبان ورک‌فلو:", JSON.stringify(watchdog));
+        if (watchdog.stale_cleaned || watchdog.watchdog_flagged || watchdog.waiting_named || watchdog.sensitive_released) console.log("نگهبان ورک‌فلو:", JSON.stringify(watchdog));
       } catch (error) { console.error("Workflow watchdog failed", error); }
       // بازیابی گردش تولیدی که ضربانش قطع شده، پیش از نجات تصویر اجرا
       // می‌شود تا گردش قطع‌شده در مرحله تصویر هم در همان چرخه کامل شود.
@@ -60,7 +60,7 @@ export default {
     // چرخه پایه و هم جداگانه و هم‌زمان با آن اجرا می‌شد.
     try {
       const watchdog = await auditCleanStaleApprovedAndWatchdog(env);
-      if (watchdog.stale_cleaned || watchdog.watchdog_flagged || watchdog.waiting_named) console.log("نگهبان ورک‌فلو:", JSON.stringify(watchdog));
+      if (watchdog.stale_cleaned || watchdog.watchdog_flagged || watchdog.waiting_named || watchdog.sensitive_released) console.log("نگهبان ورک‌فلو:", JSON.stringify(watchdog));
     } catch (error) { console.error("Workflow watchdog failed", error); }
     try {
       await runScheduledEditorialCycle(controller, env);
