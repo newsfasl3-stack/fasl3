@@ -9,6 +9,14 @@ const escapeHtml = (value) => String(value ?? "")
   .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
   .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
+// دستور مدیر سایت (۲۳ آذر ۱۴۰۵): تا دستور صریح او هیچ ایمیلی ارسال نشود.
+// ارسال فقط وقتی ممکن است که پرچم INVITE_EMAIL_SENDING_ENABLED روی Worker
+// دقیقاً "true" شده باشد و مدیر در پنل دکمه جداگانه «ارسال ایمیل دعوت» را
+// بزند؛ ساخت دعوت یا ساخت پیوند تازه هرگز ایمیل نمی‌فرستد.
+export function inviteEmailSendingEnabled(env) {
+  return Boolean(env && env.INVITE_EMAIL_SENDING_ENABLED === "true");
+}
+
 export function emailConfigured(env) {
   return Boolean(
     env && typeof env.RESEND_API_KEY === "string" && env.RESEND_API_KEY.trim() &&
@@ -26,12 +34,12 @@ export function buildInviteEmail({ displayName, departmentTitle, roleTitle, invi
         calendar: "persian", timeZone: "Asia/Tehran", dateStyle: "long", timeStyle: "short"
       }).format(expiry)
     : "";
-  const subject = "دعوت به پنل مدیریت " + department + " در فصل سوم";
+  const subject = "دعوت به پنل " + department + " در فصل سوم";
   const lines = [
     name + " گرامی،",
     "",
     "شما به‌عنوان «" + role + "» در «" + department + "» پایگاه خبری فصل سوم منصوب شده‌اید.",
-    "برای ورود به پنل مدیریت دپارتمان خود، روی پیوند زیر بزنید. در نخستین ورود، نام کاربری و گذرواژه اختصاصی خودتان را تعیین می‌کنید و ورودهای بعدی با همان نام کاربری (یا ایمیل) و گذرواژه انجام می‌شود.",
+    "برای ورود به پنل فصل سوم، روی پیوند زیر بزنید. در نخستین ورود، نام کاربری و گذرواژه اختصاصی خودتان را تعیین می‌کنید و ورودهای بعدی با همان نام کاربری (یا ایمیل) و گذرواژه انجام می‌شود.",
     "",
     inviteUrl,
     "",
@@ -48,7 +56,7 @@ export function buildInviteEmail({ displayName, departmentTitle, roleTitle, invi
     + "<p>" + escapeHtml(name) + " گرامی،</p>"
     + "<p>شما به‌عنوان «" + escapeHtml(role) + "» در «" + escapeHtml(department) + "» پایگاه خبری فصل سوم منصوب شده‌اید.</p>"
     + "<p>برای ورود به پنل مدیریت دپارتمان خود، روی دکمه زیر بزنید. در نخستین ورود، نام کاربری و گذرواژه اختصاصی خودتان را تعیین می‌کنید و ورودهای بعدی با همان نام کاربری (یا ایمیل) و گذرواژه انجام می‌شود.</p>"
-    + "<p style=\"text-align:center;margin:28px 0\"><a href=\"" + escapeHtml(inviteUrl) + "\" style=\"background:#22668d;color:#ffffff;text-decoration:none;padding:12px 28px;border-radius:10px;font-weight:bold\">ورود به پنل دپارتمان</a></p>"
+    + "<p style=\"text-align:center;margin:28px 0\"><a href=\"" + escapeHtml(inviteUrl) + "\" style=\"background:#22668d;color:#ffffff;text-decoration:none;padding:12px 28px;border-radius:10px;font-weight:bold\">ورود به پنل فصل سوم</a></p>"
     + "<p style=\"font-size:13px;color:#6d7d94\">اگر دکمه کار نکرد، این نشانی را در مرورگر باز کنید:<br><span dir=\"ltr\">" + escapeHtml(inviteUrl) + "</span></p>"
     + (expiryFa ? "<p>این پیوند یک‌بارمصرف است و تا " + escapeHtml(expiryFa) + " اعتبار دارد.</p>" : "<p>این پیوند یک‌بارمصرف و زمان‌دار است.</p>")
     + "<p>گذرواژه شما فقط توسط خودتان تعیین می‌شود و در این ایمیل هیچ گذرواژه‌ای وجود ندارد. پیوند را در اختیار دیگران نگذارید.</p>"
@@ -58,6 +66,7 @@ export function buildInviteEmail({ displayName, departmentTitle, roleTitle, invi
 }
 
 export async function sendInviteEmail(env, invite, fetchImpl = fetch) {
+  if (!inviteEmailSendingEnabled(env)) return { sent: false, status: "disabled" };
   if (!emailConfigured(env)) return { sent: false, status: "not_configured" };
   const fromRaw = String(env.EMAIL_FROM).trim();
   const from = fromRaw.includes("<") ? fromRaw : "فصل سوم <" + fromRaw + ">";
