@@ -1114,7 +1114,7 @@ export async function recoverStaleAutomaticWorkflows(env, options = {}) {
     let input = {};
     try { input = JSON.parse(row.input_json || "{}"); } catch {}
     const attempts = Number(input.stall_recovery_attempts || 0);
-    if (attempts >= MAX_STALE_RECOVERY_ATTEMPTS && options.manual !== true) {
+    if (attempts >= MAX_STALE_RECOVERY_ATTEMPTS && options.manual !== true && input.stop_code !== "FACT_CHECK_PENDING") {
       let steps = [];
       try { steps = JSON.parse(row.steps_json || "[]"); } catch {}
       if (!Array.isArray(steps) || !steps.length) steps = automaticWorkflowStepRows(1, "failed");
@@ -1134,7 +1134,7 @@ export async function recoverStaleAutomaticWorkflows(env, options = {}) {
     const claimedAt = stamp();
     const claim = await env.DB.prepare(
       "UPDATE publication_workflows SET updated_at=?,input_json=json_set(COALESCE(input_json,'{}'),'$.stall_recovery_attempts',?,'$.stall_recovery_last_at',?) WHERE id=? AND status='in_progress' AND updated_at=?"
-    ).bind(claimedAt, options.manual === true ? 1 : attempts + 1, claimedAt, row.id, row.updated_at).run();
+    ).bind(claimedAt, input.stop_code === "FACT_CHECK_PENDING" ? attempts : options.manual === true ? 1 : attempts + 1, claimedAt, row.id, row.updated_at).run();
     if (Number(claim.meta?.changes || 0) === 0) { skipped++; continue; }
     try {
       const hasBody = Boolean(String(row.article_body || "").trim());
@@ -1146,9 +1146,86 @@ export async function recoverStaleAutomaticWorkflows(env, options = {}) {
         ).bind(automaticWorkflowProgress(3), JSON.stringify(automaticWorkflowStepRows(3, "blocked")), stamp(), row.id).run();
         recovered++;
       } else if (row.article_id && hasBody) {
-        const model = line(env.GEMINI_MODEL, 80) || "gemini-3.8-flash";
-        await retryPendingVerifications(env, model, row.radar_item_id || null, null, row.article_id);
-        recovered++;
+        // متن و تصویر آماده‌اند، پس مراحل انتخاب، منابع مکمل، تدوین و
+        // تصویر کامل‌اند و بازیابی دقیقاً از راستی‌آزمایی ادامه می‌یابد؛
+        // هیچ وضعیت نیمه‌کاره‌ای آماده انتشار نمایش داده نمی‌شود.
+        if (row.article_status === "published") {
+          const completedSteps = AUTOMATIC_WORKFLOW_STEPS.map((label, index) => ({ key: String(index + 1), label, status: "completed" }));
+          await env.DB.prepare("UPDATE publication_workflows SET status='completed',current_step='منتشرشده',progress=100,steps_json=?,input_json=json_remove(COALESCE(input_json,'{}'),'$.stop_reason','$.stop_code','$.stall_recovery_attempts'),updated_at=? WHERE id=? AND status='in_progress'")
+            .bind(JSON.stringify(completedSteps), stamp(), row.id).run();
+          recovered++;
+        } else {
+          const claimSummary = await env.DB.prepare(
+            "SELECT COUNT(*) AS total," +
+            "SUM(CASE WHEN status='verified' THEN 1 ELSE 0 END) AS verified," +
+            "SUM(CASE WHEN status='false' THEN 1 ELSE 0 END) AS contradicted," +
+            "SUM(CASE WHEN status IN ('unverified','unverifiable') THEN 1 ELSE 0 END) AS pending " +
+            "FROM article_claims WHERE article_id=?"
+          ).bind(row.article_id).first();
+          const totalClaims = Number(claimSummary?.total || 0);
+          const contradictedClaims = Number(claimSummary?.contradicted || 0);
+          const pendingClaims = Number(claimSummary?.pending || 0);
+          if (contradictedClaims > 0 || totalClaims === 0) {
+            const reason = contradictedClaims > 0
+              ? "یک یا چند ادعای خبر با شواهد منابع متناقض است؛ خبر در مرحله راستی‌آزمایی متوقف می‌ماند و آماده انتشار نیست."
+              : "برای خبر ادعای قابل راستی‌آزمایی ثبت نشده است؛ خبر در مرحله راستی‌آزمایی متوقف می‌ماند و آماده انتشار نیست.";
+            const code = contradictedClaims > 0 ? "FACT_CHECK_CONTRADICTED" : "FACT_CHECK_NO_CLAIMS";
+            await env.DB.prepare(
+              "UPDATE publication_workflows SET status='blocked',current_step='راستی‌آزمایی ادعاها',progress=?,steps_json=?,input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason',?,'$.stop_code',?,'$.stall_recovery_attempts',0),updated_at=? WHERE id=? AND status='in_progress'"
+            ).bind(automaticWorkflowProgress(4), JSON.stringify(automaticWorkflowStepRows(4, "blocked")), reason, code, stamp(), row.id).run();
+            await env.DB.prepare("UPDATE editorial_review_queue SET reason=?,updated_at=? WHERE article_id=? AND status IN ('awaiting_fact_check','manager_review')")
+              .bind(reason, stamp(), row.article_id).run();
+            recovered++;
+          } else if (pendingClaims === 0) {
+            const queue = await env.DB.prepare(
+              "SELECT classification,status,decision_by,chief_decision_by,site_manager_decision_by FROM editorial_review_queue WHERE article_id=? ORDER BY updated_at DESC LIMIT 1"
+            ).bind(row.article_id).first();
+            const managerApprovalRequired = queue?.status === "manager_review" ||
+              (queue?.classification === "manager_review" && !queue?.decision_by && !(queue?.chief_decision_by && queue?.site_manager_decision_by));
+            const cleanBody = String(row.article_body || "").startsWith(BANNER)
+              ? String(row.article_body).slice(BANNER.length).replace(/^\s+/, "")
+              : row.article_body;
+            await env.DB.prepare("UPDATE articles SET body=?,status='editing',updated_at=? WHERE id=? AND status IN ('draft','editing')")
+              .bind(cleanBody, stamp(), row.article_id).run();
+            const finalSteps = automaticWorkflowStepRows(5).map((step, index) => ({
+              ...step,
+              status: index < 5 ? "completed" : index === 5 ? (managerApprovalRequired ? "waiting_manager" : "waiting_user") : "pending"
+            }));
+            await env.DB.prepare(
+              "UPDATE publication_workflows SET status=?,current_step='بازبینی نهایی',progress=?,steps_json=?,input_json=json_remove(COALESCE(input_json,'{}'),'$.stop_reason','$.stop_code','$.stall_recovery_attempts'),updated_at=? WHERE id=? AND status='in_progress'"
+            ).bind(managerApprovalRequired ? "waiting_manager" : "waiting_user", automaticWorkflowProgress(5), JSON.stringify(finalSteps), stamp(), row.id).run();
+            if (input.auto_publish === true) {
+              await publishAutomaticArticle(env, { articleId: row.article_id, workflowId: row.id });
+            }
+            recovered++;
+          } else {
+            await env.DB.prepare(
+              "UPDATE publication_workflows SET status='in_progress',current_step='راستی‌آزمایی ادعاها',progress=?,steps_json=?,updated_at=? WHERE id=? AND status='in_progress'"
+            ).bind(automaticWorkflowProgress(4), JSON.stringify(automaticWorkflowStepRows(4)), stamp(), row.id).run();
+            const model = line(env.GEMINI_MODEL, 80) || "gemini-3.8-flash";
+            await retryPendingVerifications(env, model, row.radar_item_id || null, null, row.article_id);
+            const after = await env.DB.prepare("SELECT status,input_json FROM publication_workflows WHERE id=?").bind(row.id).first();
+            let afterInput = {};
+            try { afterInput = JSON.parse(after?.input_json || "{}"); } catch {}
+            if (after?.status === "in_progress") {
+              const remaining = await env.DB.prepare(
+                "SELECT COUNT(*) AS pending FROM article_claims WHERE article_id=? AND status IN ('unverified','unverifiable')"
+              ).bind(row.article_id).first();
+              if (Number(remaining?.pending || 0) > 0) {
+                // انتظار شواهد، توقف پردازش نیست: گردش در همان مرحله
+                // راستی‌آزمایی می‌ماند و شمارنده بازیابی آن را ناموفق نمی‌کند.
+                await env.DB.prepare(
+                  "UPDATE publication_workflows SET current_step='راستی‌آزمایی ادعاها',progress=?,steps_json=?,input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason','برای تکمیل راستی‌آزمایی شواهد بیشتری لازم است.','$.stop_code','FACT_CHECK_PENDING','$.stall_recovery_attempts',0),updated_at=? WHERE id=? AND status='in_progress'"
+                ).bind(automaticWorkflowProgress(4), JSON.stringify(automaticWorkflowStepRows(4)), stamp(), row.id).run();
+              }
+            } else if (after && afterInput.stall_recovery_attempts) {
+              await env.DB.prepare(
+                "UPDATE publication_workflows SET input_json=json_set(COALESCE(input_json,'{}'),'$.stall_recovery_attempts',0),updated_at=? WHERE id=?"
+              ).bind(stamp(), row.id).run();
+            }
+            recovered++;
+          }
+        }
       } else if (row.radar_item_id) {
         const result = await runDrafts(env, {
           radarItemId: row.radar_item_id,
