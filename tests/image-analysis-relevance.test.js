@@ -1,0 +1,98 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { buildImageSearchPlan, evaluate, imageCoreTerms, imageMetadataRelevant } from "../src/images.js";
+import { assessDraftQuality, assessLegalAnalysisRelevance, hasGenericLegalFiller, needsProductionRegeneration } from "../src/drafts.js";
+
+const drafts = readFileSync(new URL("../src/drafts.js", import.meta.url), "utf8");
+
+function page({ title, description = "", categories = "" }) {
+  return {
+    title: "File:" + title,
+    imageinfo: [{
+      width: 1600, height: 1000, mime: "image/jpeg",
+      thumburl: "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Example.jpg/1024px-Example.jpg",
+      descriptionurl: "https://commons.wikimedia.org/wiki/File:" + title.replaceAll(" ", "_"),
+      extmetadata: {
+        LicenseShortName: { value: "CC BY 4.0" },
+        Artist: { value: "Example" },
+        ObjectName: { value: title },
+        ImageDescription: { value: description },
+        Categories: { value: categories },
+        Restrictions: { value: "" }
+      }
+    }]
+  };
+}
+
+const COIN = { title: "قیمت سکه چقدر شد و بازار در ۲۲ آذر ۱۴۰۵ چگونه بسته شد؟", lead: "قیمت انواع قطعات سکه در بازار تهران اعلام شد" };
+
+test("coin-market article searches gold coins, not generic bank buildings", () => {
+  const plan = buildImageSearchPlan(COIN, ["bank building exterior"]);
+  const queries = plan.flatMap((stage) => stage.queries);
+  assert.ok(queries.includes("gold coins close up"));
+  assert.ok(queries.includes("Tehran Grand Bazaar gold"));
+  assert.ok(plan.every((stage) => stage.requiredTerms.includes("gold")));
+});
+
+test("unrelated European building is rejected for a coin article; gold coins pass", () => {
+  const building = page({ title: "Historic building in Copenhagen.jpg", description: "Exterior of an old bank building" });
+  assert.equal(
+    evaluate(building, /\b(bank|gold|coins)\b/i, new Set(), { requiredTerms: ["gold", "coin", "coins", "bullion", "bazaar"] }),
+    "irrelevant"
+  );
+  const coins = page({ title: "Gold coins close up.jpg", description: "Gold coins on a counter" });
+  assert.equal(
+    evaluate(coins, /\b(gold|coins)\b/i, new Set(), { requiredTerms: ["gold", "coin", "coins", "bullion", "bazaar"] }),
+    null
+  );
+  assert.deepEqual(imageCoreTerms("bank building exterior"), ["bank"]);
+  assert.equal(imageMetadataRelevant({ ...COIN, image_url: "x", image_alt: "ساختمان تاریخی", image_source_url: "https://commons.wikimedia.org/wiki/File:Historic_building.jpg" }), false);
+  assert.equal(imageMetadataRelevant({ ...COIN, image_url: "x", image_alt: "سکه‌های طلا", image_source_url: "https://commons.wikimedia.org/wiki/File:Gold_coins.jpg" }), true);
+});
+
+test("generic legal filler from the coin draft is flagged for regeneration", () => {
+  const filler = "بررسی حقوقی این رویداد نیازمند توجه به ضوابط حاکم بر بازار فلزات گرانبها و تکالیف نهادهای ناظر است. جزئیات دقیق مربوط به مقررات خاص مداخله در بازار طلا در منبع خبری نیامده است، اما مسئولیت حقوقی واحدهای صنفی بر اساس قوانین نظام صنفی قابل ارزیابی است.";
+  const result = assessLegalAnalysisRelevance(filler);
+  assert.equal(result.ok, false);
+  assert.ok(result.issues.includes("generic_filler"));
+  assert.equal(hasGenericLegalFiller(filler), true);
+});
+
+test("analysis tied to the event with named law and concrete duty passes", () => {
+  const good = "خریدار سکه پیش از معامله باید از قیمت نهایی و اجرت آگاه شود؛ بر پایه قانون نظام صنفی، واحد صنفی موظف به درج قیمت و صدور صورتحساب است و مصرف‌کننده حق دارد در صورت تخلف به نهاد ناظر شکایت کند تا تکلیف فروشنده و امکان جبران روشن شود.";
+  assert.deepEqual(assessLegalAnalysisRelevance(good), { ok: true, issues: [] });
+  const noLaw = "خریدار باید مراقب باشد و نهاد ناظر موظف به شفافیت است.";
+  assert.ok(assessLegalAnalysisRelevance(noLaw).issues.includes("missing_named_law"));
+});
+
+test("existing coin draft routes back through production, not published as-is", () => {
+  const body = Array.from({ length: 300 }, () => "واژه").join(" ") +
+    " بررسی حقوقی این رویداد نیازمند توجه به ضوابط حاکم بر بازار فلزات گرانبها است.";
+  assert.equal(needsProductionRegeneration({
+    ...COIN, body, image_url: "https://faslesevom.ir/media/x.jpg",
+    image_alt: "ساختمان تاریخی اروپایی", image_source_url: "https://commons.wikimedia.org/wiki/File:Historic_building.jpg"
+  }), true);
+  assert.ok(drafts.includes("LEGAL_ANALYSIS_IRRELEVANT"));
+  assert.ok(drafts.includes("gold coins close up"));
+  assert.ok(!drafts.includes("به نام کلی قانون یا نهاد بسنده کنید"));
+});
+
+test("draft quality checklist mirrors Wally gold-standard articles", () => {
+  const filler = Array.from({ length: 300 }, () => "واژه").join(" ");
+  const good = {
+    title: "قیمت سکه چقدر شد و بازار چگونه بسته شد؟",
+    lead: "به گزارش فصل سوم، خبرگزاری مهر اعلام کرد قیمت سکه در بازار تهران کاهش یافت.",
+    body: filler + "\n\nخریدار سکه باید از قیمت نهایی آگاه شود؛ بر پایه قانون نظام صنفی، واحد صنفی موظف به درج قیمت و صدور صورتحساب است و مصرف‌کننده حق دارد به نهاد ناظر شکایت کند.\n\nنظارت بر قیمت سکه در روزهای آینده چگونه انجام می‌شود؟"
+  };
+  assert.equal(assessDraftQuality(good, { title: "قیمت سکه در بازار تهران" }).ok, true);
+  const bad = { ...good, title: "قیمت سکه اعلام شد", body: filler + " قیمت به ۲۵۲ میلیون تومان رسید." };
+  const result = assessDraftQuality(bad, { title: "قیمت سکه در بازار تهران" });
+  assert.equal(result.ok, false);
+  assert.ok(result.issues.includes("headline_not_interrogative"));
+  assert.ok(result.issues.includes("unattributed_figure"));
+  assert.ok(result.issues.includes("missing_named_law"));
+  assert.ok(drafts.includes("نمونه طلایی ۱"));
+  assert.ok(drafts.includes("نمونه طلایی ۲"));
+  assert.ok(drafts.includes("DRAFT_QUALITY_FAILED"));
+});
