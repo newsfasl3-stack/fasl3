@@ -19,15 +19,24 @@ function makeDb() {
       steps_json TEXT, input_json TEXT, radar_item_id TEXT, article_id TEXT,
       created_at TEXT, updated_at TEXT
     );
-    CREATE TABLE articles (id TEXT PRIMARY KEY, story_idea_id TEXT, status TEXT, body TEXT, image_url TEXT);
+    CREATE TABLE articles (id TEXT PRIMARY KEY, story_idea_id TEXT, status TEXT, body TEXT, image_url TEXT, title TEXT, lead TEXT, desk_id TEXT, updated_at TEXT);
     CREATE TABLE radar_execution_locks (lock_key TEXT PRIMARY KEY, owner_token TEXT, acquired_at TEXT, expires_at TEXT);
-    CREATE TABLE radar_sources (id TEXT PRIMARY KEY, desk_id TEXT);
+    CREATE TABLE radar_sources (id TEXT PRIMARY KEY, desk_id TEXT, title TEXT, is_active INTEGER DEFAULT 1);
     CREATE TABLE story_ideas (id TEXT PRIMARY KEY, status TEXT);
-    CREATE TABLE editorial_review_queue (id TEXT PRIMARY KEY, radar_item_id TEXT, status TEXT);
+    CREATE TABLE editorial_review_queue (
+      id TEXT PRIMARY KEY, radar_item_id TEXT, article_id TEXT, classification TEXT, status TEXT,
+      decision_by TEXT, chief_decision_by TEXT, site_manager_decision_by TEXT,
+      reason TEXT, updated_at TEXT
+    );
+    CREATE TABLE article_claims (id TEXT PRIMARY KEY, article_id TEXT, claim_text TEXT, status TEXT, checked_at TEXT);
+    CREATE TABLE audit_logs (id TEXT PRIMARY KEY, action TEXT, entity_id TEXT, created_at TEXT);
+    CREATE TABLE article_sources (article_id TEXT, source_id TEXT);
+    CREATE TABLE sources (id TEXT PRIMARY KEY, title TEXT, url TEXT, source_type TEXT);
+    CREATE TABLE desks (id TEXT PRIMARY KEY, title TEXT);
     CREATE TABLE radar_items (
       id TEXT PRIMARY KEY, source_id TEXT, status TEXT, story_idea_id TEXT,
       published_at TEXT, discovered_at TEXT, ai_score INTEGER,
-      ai_desk_code TEXT, translated_at TEXT
+      ai_desk_code TEXT, translated_at TEXT, title TEXT, summary TEXT, item_url TEXT, ai_geography TEXT
     );
   `);
   const DB = {
@@ -65,7 +74,7 @@ test("stale threshold matches the panel warning at five minutes", () => {
 test("stale image-stage workflow is handed to the image rescue instead of staying falsely active", async () => {
   const { db, env } = makeDb();
   db.exec(`
-    INSERT INTO articles VALUES ('a1','idea1','draft','متن خبر',NULL);
+    INSERT INTO articles (id,story_idea_id,status,body,image_url) VALUES ('a1','idea1','draft','متن خبر',NULL);
     INSERT INTO publication_workflows VALUES (
       'w1','automatic','in_progress','کنترل تصویر',43,'[]','{}','r1','a1',
       '${minutesAgo(30)}','${minutesAgo(12)}'
@@ -116,13 +125,13 @@ test("bounded recovery eventually fails with a clear next action", async () => {
 test("triaged promoted subjects remain in the bank until selected or in production", () => {
   const { db } = makeDb();
   db.exec(`
-    INSERT INTO radar_sources VALUES ('src1','desk-rights');
+    INSERT INTO radar_sources (id,desk_id) VALUES ('src1','desk-rights');
     INSERT INTO story_ideas VALUES ('idea-selectable','new'),('idea-producing','new'),('idea-published','published');
     INSERT INTO publication_workflows (id,mode,status,radar_item_id,updated_at)
       VALUES ('w-producing','automatic','in_progress','promoted-producing','${minutesAgo(1)}');
   `);
   const insert = db.prepare(`
-    INSERT INTO radar_items VALUES (?,?,?,?,?,?,?,?,?)
+    INSERT INTO radar_items (id,source_id,status,story_idea_id,published_at,discovered_at,ai_score,ai_desk_code,translated_at) VALUES (?,?,?,?,?,?,?,?,?)
   `);
   insert.run("new-fresh", "src1", "new", null, hoursAgo(1), hoursAgo(1), 82, "citizenship", hoursAgo(1));
   insert.run("promoted-selectable", "src1", "promoted", "idea-selectable", hoursAgo(2), hoursAgo(2), 84, "citizenship", hoursAgo(2));
@@ -134,6 +143,78 @@ test("triaged promoted subjects remain in the bank until selected or in producti
     ACTIVE_RADAR_ELIGIBLE_WHERE + " ORDER BY i.id"
   ).all().map((row) => row.id);
   assert.deepEqual(ids, ["new-fresh", "promoted-selectable"]);
+  db.close();
+});
+
+test("recovery resumes at verification and only verified claims reach final review", async () => {
+  const { db, env } = makeDb();
+  db.exec(`
+    INSERT INTO articles (id,story_idea_id,status,body,image_url,title,lead)
+      VALUES ('a1','idea1','draft','متن خبر','https://example.com/a.jpg','تیتر','لید');
+    INSERT INTO editorial_review_queue (id,radar_item_id,article_id,classification,status,updated_at)
+      VALUES ('q1','r1','a1','standard','awaiting_fact_check','${minutesAgo(20)}');
+    INSERT INTO article_claims VALUES ('c1','a1','ادعا','verified','${minutesAgo(15)}');
+    INSERT INTO publication_workflows VALUES (
+      'w1','automatic','in_progress','راستی‌آزمایی ادعاها',57,'[]','{}','r1','a1',
+      '${minutesAgo(30)}','${minutesAgo(12)}'
+    );
+  `);
+  const result = await recoverStaleAutomaticWorkflows(env, { limit: 1 });
+  assert.equal(result.recovered, 1);
+  const row = db.prepare("SELECT status,current_step,steps_json FROM publication_workflows WHERE id='w1'").get();
+  assert.equal(row.status, "waiting_user");
+  assert.equal(row.current_step, "بازبینی نهایی");
+  assert.deepEqual(JSON.parse(row.steps_json).map((x) => x.status), [
+    "completed", "completed", "completed", "completed", "completed", "waiting_user", "pending"
+  ]);
+  db.close();
+});
+
+test("contradicted claims stop at verification and are never presented as ready", async () => {
+  const { db, env } = makeDb();
+  db.exec(`
+    INSERT INTO articles (id,story_idea_id,status,body,image_url,title,lead)
+      VALUES ('a1','idea1','editing','متن خبر','https://example.com/a.jpg','تیتر','لید');
+    INSERT INTO editorial_review_queue (id,radar_item_id,article_id,classification,status,updated_at)
+      VALUES ('q1','r1','a1','standard','awaiting_fact_check','${minutesAgo(20)}');
+    INSERT INTO article_claims VALUES ('c1','a1','ادعا','false','${minutesAgo(15)}');
+    INSERT INTO publication_workflows VALUES (
+      'w1','automatic','in_progress','راستی‌آزمایی ادعاها',57,'[]','{}','r1','a1',
+      '${minutesAgo(30)}','${minutesAgo(12)}'
+    );
+  `);
+  await recoverStaleAutomaticWorkflows(env, { limit: 1 });
+  const row = db.prepare("SELECT status,current_step,input_json FROM publication_workflows WHERE id='w1'").get();
+  assert.equal(row.status, "blocked");
+  assert.equal(row.current_step, "راستی‌آزمایی ادعاها");
+  assert.equal(JSON.parse(row.input_json).stop_code, "FACT_CHECK_CONTRADICTED");
+  db.close();
+});
+
+test("waiting for evidence is not exhausted as a stalled process", async () => {
+  const { db, env } = makeDb();
+  db.exec(`
+    INSERT INTO radar_sources (id,desk_id,title,is_active) VALUES ('src1','desk-rights','منبع',1);
+    INSERT INTO radar_items (id,source_id,status,story_idea_id,title,summary,item_url,ai_geography)
+      VALUES ('r1','src1','promoted','idea1','تیتر','شرح','https://example.com/news','domestic');
+    INSERT INTO articles (id,story_idea_id,status,body,image_url,title,lead)
+      VALUES ('a1','idea1','editing','متن خبر','https://example.com/a.jpg','تیتر','لید');
+    INSERT INTO editorial_review_queue (id,radar_item_id,article_id,classification,status,updated_at)
+      VALUES ('q1','r1','a1','standard','awaiting_fact_check','${minutesAgo(20)}');
+    INSERT INTO article_claims VALUES ('c1','a1','ادعا','unverifiable','${minutesAgo(10)}');
+    INSERT INTO publication_workflows VALUES (
+      'w1','automatic','in_progress','راستی‌آزمایی ادعاها',57,'[]',
+      '{"stall_recovery_attempts":3,"stop_code":"FACT_CHECK_PENDING"}','r1','a1',
+      '${minutesAgo(60)}','${minutesAgo(20)}'
+    );
+  `);
+  const result = await recoverStaleAutomaticWorkflows(env, { limit: 1 });
+  assert.equal(result.failed, 0);
+  const row = db.prepare("SELECT status,current_step,input_json FROM publication_workflows WHERE id='w1'").get();
+  assert.equal(row.status, "in_progress");
+  assert.equal(row.current_step, "راستی‌آزمایی ادعاها");
+  assert.equal(JSON.parse(row.input_json).stop_code, "FACT_CHECK_PENDING");
+  assert.equal(JSON.parse(row.input_json).stall_recovery_attempts, 0);
   db.close();
 });
 
