@@ -290,15 +290,44 @@ const GENERIC_ANALYSIS_PATTERNS = [
   /نیازمند توجه به ضوابط حاکم بر/,
   /جزئیات دقیق[^.]*در منبع خبری نیامده است/,
   /مسئولیت حقوقی[^.]*قابل ارزیابی است/,
-  /تا زمان اعلام رسمی ضوابط جدید/
+  /تا زمان اعلام رسمی ضوابط جدید/,
+  // نمونه زنده ۲۳ آذر ۱۴۰۵ (خبر لغو کنسرت‌ها): جمله‌های بی‌معنای پرکننده
+  // با نهاد مبهم و پایان‌بندی کلیشه‌ای، بدون نام قانون و تکلیف مشخص.
+  /محدودیت‌های موجود در اطلاعات[^.]*مانع از آن است/,
+  /ارزیابی نهایی[^.]*نیازمند دسترسی به جزئیات بیشتری است/,
+  /نهادهای نظارتی چگونه و با چه ابزاری/,
+  /حقوق آسیب‌دیدگان را تعیین تکلیف کنند/,
+  /از حقوق شهروندان و فعالان این حوزه صیانت کنند/,
+  /نقش نهادهای ناظر و دستگاه‌های اجرایی این است که با نظارت مؤثر/
 ];
+// قالب‌های ممنوعه پایان‌بندی و انتساب؛ «پرسش اصلی این است» در هر صورتش
+// (با یا بدون «اکنون») ممنوع است، نه فقط صورت کامل قبلی.
+export const FORBIDDEN_DRAFT_PATTERNS = [
+  /بر اساس گزارش/,
+  /پرسش اصلی این است/,
+  /تحلیل حقوقی\s*[:：]/
+];
+export const ANALYSIS_ISSUE_LABELS_FA = {
+  generic_filler: "تحلیل کلیشه‌ای و پرکننده بدون پیوند با همین رویداد",
+  missing_named_law: "قانون یا مقرره حاکم با نام کامل نیامده است",
+  missing_concrete_duty: "حق مشخص اشخاص یا تکلیف معین نهاد نام‌برده نیامده است",
+  forbidden_phrase: "قالب ممنوعه (مانند «پرسش اصلی این است که…») در متن است"
+};
 export function assessLegalAnalysisRelevance(body) {
   const plain = String(body || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
   const issues = [];
   if (GENERIC_ANALYSIS_PATTERNS.some((re) => re.test(plain))) issues.push("generic_filler");
-  const namedLaw = /(?:قانون|آیین‌نامه|آیین نامه|مقرره|بخشنامه|مصوبه)\s+[^،؛.]{2,60}/.test(plain) || /اصل\s+[۰-۹0-9]+\s+قانون اساسی/.test(plain);
+  // استناد نام‌دار یعنی اصل/ماده شماره‌دار یا قانون/آیین‌نامه با نام
+  // خاص؛ «خلاف قانون دانست» یا «مجوز قانونی» نام قانون نیست و از این
+  // درز بود که تحلیل خبر کنسرت بدون هیچ استنادی عبور کرد.
+  const namedLaw = /اصل\s+[۰-۹0-9]+\s+قانون اساسی/.test(plain)
+    || /(?:ماده|بند|تبصره)\s+[۰-۹0-9]+\s+(?:قانون|آیین‌نامه|آیین نامه)/.test(plain)
+    || /(?:قانون|آیین‌نامه|آیین نامه|بخشنامه|مصوبه|مقرره)\s+(?!(?:دانست|می‌داند|است|بود|شد|می‌شود|می شود|را|و|حاکم)\s)[^\s،؛.]{2,}\s+(?!(?:دانست|می‌داند|است|بود|شد|می‌شود|را|و)\s)[^\s،؛.]{2,}/.test(plain);
   if (!namedLaw) issues.push("missing_named_law");
-  if (!/(موظف|مکلف|تکلیف|حق دارد|حق دارند|می‌تواند اعتراض|مرجع رسیدگی|نهاد ناظر|شکایت|جبران خسارت|شفافیت|افشای)/.test(plain)) issues.push("missing_concrete_duty");
+  // «نهاد ناظر» مبهم به‌تنهایی تکلیف مشخص نیست؛ تکلیف باید به شخص یا
+  // نهاد معین با فعل الزام یا مسیر اعتراض/جبران روشن گره بخورد.
+  if (!/(موظف|مکلف|حق دارد|حق دارند|می‌تواند اعتراض|می‌توانند اعتراض|مرجع رسیدگی|شکایت|جبران خسارت|دیوان عدالت اداری|ابطال آن تصمیم|استرداد)/.test(plain)) issues.push("missing_concrete_duty");
+  if (FORBIDDEN_DRAFT_PATTERNS.some((re) => re.test(plain))) issues.push("forbidden_phrase");
   return { ok: issues.length === 0, issues };
 }
 export function hasGenericLegalFiller(body) {
@@ -326,7 +355,6 @@ export function assessDraftQuality(out = {}, item = {}) {
     }
   });
   for (const issue of assessLegalAnalysisRelevance(body).issues) issues.push(issue);
-  if (/بر اساس گزارش|اکنون پرسش اصلی این است|تحلیل حقوقی\s*[:：]/.test(plain)) issues.push("forbidden_phrase");
   const words = countPublicationWords(draftBodyToHtml(body));
   if (words < 250) issues.push("too_short");
   if (words > 520) issues.push("too_long");
@@ -379,6 +407,28 @@ export async function generate(env, item, model, corroboratingSources = [], edit
     generated = await geminiJson(env,SYSTEM_PROMPT,basePrompt+"\n\n"+problems.join("؛ ")+". همان خبر را یکپارچه و پیوسته بازنویسی کن: زمینه، ترتیب رویداد، اثر بر مردم و ذی‌نفعان، پل حقوقی در دل همان نثر و پرسش پایانی را فقط با داده‌های همان منابع ورودی کامل کن. هیچ واقعیت، عدد، نقل‌قول، تاریخ یا استناد قانونی تازه نساز و هیچ برچسب یا بخش جدایی نیاور.\nخروجی قبلی:\n"+JSON.stringify(out),{temperature:0.3,maxOutputTokens:2600,model});
     out = generated.out;
   }
+  // بازنویسی هدفمند فقط تحلیل: اگر متن کامل است اما تحلیل کلیشه‌ای،
+  // بی‌استناد یا دارای قالب ممنوعه است، یک فراخوان محدود دیگر فقط
+  // بندهای تحلیلی را با همان منابع اصلاح می‌کند؛ واقعیت‌ها و انتساب‌ها
+  // دست نمی‌خورند و تولید به بن‌بست «همه یا هیچ» برنمی‌گردد. خروجی
+  // تازه فقط وقتی پذیرفته می‌شود که نقص‌های تحلیل کمتر و متن همچنان
+  // کامل باشد؛ وگرنه پیش‌نویس با نشان «نیازمند ویرایش تحلیل» و نقص‌های
+  // دقیق به فهرست تأیید نهایی می‌رود، نه بی‌صدا به‌عنوان آماده.
+  let analysisIssues = assessLegalAnalysisRelevance(text(out.body, 6000)).issues;
+  if (analysisIssues.length && countPublicationWords(draftBodyToHtml(text(out.body, 6000))) >= 250) {
+    try {
+      const defects = analysisIssues.map((code) => ANALYSIS_ISSUE_LABELS_FA[code] || code).join("؛ ");
+      const retry = await geminiJson(env, SYSTEM_PROMPT, basePrompt + "\n\nفقط بندهای تحلیلی خبر زیر را اصلاح کن؛ نقص‌ها: " + defects + ". واقعیت‌ها، ارقام، انتساب‌ها و تیتر و لید را تغییر نده و هیچ واقعیت یا استناد تازه‌ای نساز: اگر نام قانون حاکم در ورودی نیست، تحلیل را کوتاه و صادقانه کن و به حق مشخص اشخاص، تکلیف نهاد معین و مسیر اعتراض یا اقدام بعدی بر پایه همان ورودی بسنده کن. جمله‌های پرکننده و قالب «پرسش اصلی این است که…» را حذف و پایان‌بندی را با پرسشی مشخص و تازه تمام کن.\nخروجی قبلی:\n" + JSON.stringify(out), { temperature: 0.3, maxOutputTokens: 2600, model });
+      const candidate = retry.out;
+      const candidateIssues = assessLegalAnalysisRelevance(text(candidate.body, 6000)).issues;
+      if (line(candidate.title, 200) && line(candidate.lead, 400)
+        && countPublicationWords(draftBodyToHtml(text(candidate.body, 6000))) >= 250
+        && candidateIssues.length < analysisIssues.length) {
+        out = candidate;
+        analysisIssues = candidateIssues;
+      }
+    } catch { /* بازنویسی تحلیل ناموفق، پیش‌نویس کامل را نمی‌کشد */ }
+  }
   const title = line(out.title, 200);
   let lead = line(out.lead, 400);
   const body = text(out.body, 6000);
@@ -414,7 +464,10 @@ export async function generate(env, item, model, corroboratingSources = [], edit
 // به‌صورت بند عادی همان خبر می‌ماند؛ هیچ بخش یا میان‌تیتر جدایی ساخته نمی‌شود.
 export function draftBodyToHtml(plain = "") {
   const escape = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  const paragraphs = String(plain || "").split(/\n\s*\n/).map((p) => p.replace(/^\s*#+\s*/, "").replace(/^\s*(?:\*\*)?تحلیل حقوقی(?: فصل سوم)?\s*[:：](?:\*\*)?\s*/, "").trim()).filter(Boolean);
+  const paragraphs = String(plain || "").split(/\n\s*\n/).map((p) => p.replace(/^\s*#+\s*/, "").replace(/^\s*(?:\*\*)?تحلیل حقوقی(?: فصل سوم)?\s*[:：](?:\*\*)?\s*/, "")
+    // قالب ممنوعه «پرسش اصلی این است که…» در هر صورتش از متن ذخیره‌شونده
+    // حذف می‌شود تا حتی اگر بازنویسی تحلیل هم آن را نگه داشت، منتشر نشود.
+    .replace(/[^.؟!]*پرسش اصلی این است[^.؟!]*[.؟!]?/g, "").replace(/\s+/g, " ").trim()).filter(Boolean);
   return paragraphs.map((p) => "<p>" + escape(p).replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>") + "</p>").join("\n");
 }
 
@@ -1160,7 +1213,10 @@ export async function runDrafts(env, options = {}) {
       const finalClassification = item.review_status === "manager_review" || item.review_classification === "manager_review" ? "manager_review" : finalRisk.classification;
       const priorManagerApproved = item.review_classification === "manager_review" && Boolean(item.manager_decision_by);
       const queueStatus = finalClassification === "manager_review" && !priorManagerApproved ? "manager_review" : "awaiting_fact_check";
-      const qualityNote = Array.isArray(draft.quality_issues) && draft.quality_issues.length ? " موارد چک‌لیست کیفیت برای اصلاح دبیر: " + draft.quality_issues.join(", ") + "." : "";
+      const analysisDefects = (Array.isArray(draft.quality_issues) ? draft.quality_issues : []).filter((code) => ANALYSIS_ISSUE_LABELS_FA[code]);
+      const qualityNote = analysisDefects.length
+        ? " نیازمند ویرایش تحلیل: " + analysisDefects.map((code) => ANALYSIS_ISSUE_LABELS_FA[code]).join("؛ ") + "."
+        : (Array.isArray(draft.quality_issues) && draft.quality_issues.length ? " موارد چک‌لیست کیفیت برای اصلاح دبیر: " + draft.quality_issues.join(", ") + "." : "");
       const queueReason = (finalClassification === "manager_review" ? (item.review_reason || finalRisk.reason) : "پیش‌نویس خودکار ساخته شد؛ ادعاها باید راستی‌آزمایی شوند و پس از تکمیل، تأیید نهایی دبیر دپارتمان لازم است.") + qualityNote;
       await env.DB.prepare("INSERT INTO editorial_review_queue (id,radar_item_id,article_id,classification,status,reason) VALUES (?,?,?,?,?,?) ON CONFLICT(radar_item_id) DO UPDATE SET article_id=excluded.article_id,classification=excluded.classification,status=excluded.status,decision_by=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.decision_by END,decision_at=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.decision_at END,decision_note=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.decision_note END,chief_decision_by=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.chief_decision_by END,chief_decision_at=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.chief_decision_at END,site_manager_decision_by=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.site_manager_decision_by END,site_manager_decision_at=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.site_manager_decision_at END,dept_editor_approved_by=NULL,dept_editor_approved_at=NULL,dept_editor_approval_note=NULL,reason=excluded.reason,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')")
         .bind(uid(), item.item_id, articleId, finalClassification, queueStatus, queueReason).run();

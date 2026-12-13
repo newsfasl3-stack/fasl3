@@ -1370,7 +1370,8 @@ function finalApprovalView(box){
      if(!q.site_manager_decision_by)seats.push("مدیر سایت");
     }
     var waitingFor=sensitive?("تأیید دوگانه؛ جایگاه باقی‌مانده: "+seats.join(" و ")):(it.waitingFor||"تأیید نهایی ویراستار یا مدیر برای انتشار");
-    var readiness=a.incomplete?"ناقص — در انتظار تولید مجدد":sensitive?"خبر حساس — تأیید دوگانه":(a.status==="approved"?"آماده انتشار":"در انتظار تأیید نهایی");
+    var analysisDefect=(q&&q.reason&&q.reason.indexOf("نیازمند ویرایش تحلیل")>=0)?q.reason.slice(q.reason.indexOf("نیازمند ویرایش تحلیل")):"";
+    var readiness=a.incomplete?"ناقص — در انتظار تولید مجدد":sensitive?"خبر حساس — تأیید دوگانه":analysisDefect?"نیازمند ویرایش تحلیل":(a.status==="approved"?"آماده انتشار":"در انتظار تأیید نهایی");
     var card=h("article",{class:"card awaiting-publish-card"},[
      h("div",{class:"row"},[h("strong",{},["خبر "+fa(index+1)+" — "+(a.title||(q&&(q.article_title||q.radar_title))||"مطلب بدون عنوان")]),h("span",{class:"tag"},[readiness])]),
      h("div",{class:"meta"},[a.desk_title||(q&&q.desk_title)||"بدون دپارتمان","در انتظار "+waitingFor,"از "+fdateTime(it.waitingSince||a.updated_at||a.created_at)].concat(articleDateMeta(a)))
@@ -1384,6 +1385,7 @@ function finalApprovalView(box){
      card.appendChild(dualCard);
     }
     if(a.incomplete)card.appendChild(h("p",{class:"workflow-stop-reason"},["این مطلب ناقص است (کمتر از حداقل ۲۵۰ واژه) و قابل انتشار نیست؛ در گردش کار تولید مجدد می‌شود و پس از تکمیل کنترل‌ها به این فهرست برمی‌گردد."]));
+    if(analysisDefect)card.appendChild(h("p",{class:"workflow-stop-reason"},[analysisDefect+" پیش از تأیید نهایی، تحلیل را در «ویرایش خبر» اصلاح کنید؛ این خبر بی‌صدا آماده انتشار نیست."]));
     // بازخورد ماندگار روی خود کارت: پیام گذرای پایین صفحه به‌تنهایی
     // کافی نیست؛ هر لمس باید همان‌جا پیشرفت، نتیجه یا علت دقیق توقف
     // و اقدام بعدی را نشان دهد و هیچ مسیر بی‌صدایی نماند.
