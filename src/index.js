@@ -3,6 +3,7 @@ import { bytesToArrayBuffer, mediaStorageKey } from "./images.js";
 import { sendPublishedArticleToTelegram, sendPendingPublishedArticlesToTelegram } from "./telegram-publication.js";
 import { evaluateArticleWorkflowState, evaluateAutomaticPublication } from "./workflow-core.js";
 import { startRadarSubjectSelection, beginRadarSubjectDrafting } from "./subject-selection.js";
+import { closeAwaitingApprovalItem } from "./workflow-watchdog.js";
 const HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" };
 const json = (data, status = 200, extra = {}) => new Response(JSON.stringify(data), { status, headers: { ...HEADERS, ...extra } });
 const uid = () => crypto.randomUUID();
@@ -463,6 +464,30 @@ async function api(req, env, ctx) {
 
   const actor = await actorOf(req, env);
   if (!actor) return json({ error: "برای دسترسی به این بخش باید وارد شوید." }, 401);
+  if (path === "/api/final-approval/reject" && method === "POST") {
+    // رد آنی از فهرست «منتظر تأیید انتشار» (دستور شهرام): یک لمس،
+    // بدون پنجره تأیید؛ مورد همان لحظه از فهرست کنار می‌رود.
+    const global = hasRole(actor, ["admin", "media_manager", "chief_editor"]);
+    const deptIds = actor.departmentDeskIds || [];
+    if (!global && !hasRole(actor, ["desk_editor"]) && !deptIds.length) return json({ error: "اجازه رد سوژه را ندارید." }, 403);
+    const b = await bodyOf(req);
+    const articleId = text(b.article_id, 80) || null;
+    const queueId = text(b.queue_id, 80) || null;
+    const workflowId = text(b.workflow_id, 80) || null;
+    if (!articleId && !queueId && !workflowId) return json({ error: "مورد منتظر تأیید انتشار مشخص نیست." }, 400);
+    if (!global) {
+      if (!articleId) return json({ error: "رد این مورد فقط در اختیار سردبیر یا مدیر است." }, 403);
+      const row = await env.DB.prepare("SELECT desk_id FROM articles WHERE id=?").bind(articleId).first();
+      if (!row) return json({ error: "مورد منتظر تأیید انتشار پیدا نشد." }, 404);
+      if (!deptIds.includes(row.desk_id)) return json({ error: "این خبر خارج از دپارتمان منصوب‌شده شماست." }, 403);
+    }
+    const result = await closeAwaitingApprovalItem(env, {
+      articleId, queueId, workflowId, actorId: actor.id,
+      reason: "سوژه در فهرست منتظر تأیید انتشار رد شد."
+    });
+    if (!result.ok) return json({ error: result.error }, result.status || 409);
+    return json({ ok: true, status: "rejected", message: "سوژه رد شد و از فهرست منتظر تأیید انتشار کنار رفت.", closed: result.closed });
+  }
   if (path === "/api/analytics/summary" && method === "GET") {
     if (!hasRole(actor, ["admin","media_manager","chief_editor","auditor"])) return json({ error: "گزارش تحلیل سایت فقط در اختیار مدیران مجاز است." }, 403);
     const requestedDays=Number(url.searchParams.get("days")||30);

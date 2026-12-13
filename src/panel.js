@@ -818,7 +818,7 @@ function articleDetailView(box,id){
 }
 
 function finalApprovalView(box){
- var list=h("div",{}),publishedNotice=h("p",{class:"mut awaiting-published-notice"},[]),notice=h("p",{class:"mut"},["مطالبی که دستور انتشار گرفته‌اند و منتظر تأیید هستند، شماره‌گذاری‌شده و قدیمی‌ترین اول دیده می‌شوند؛ با «تأیید نهایی و انتشار» همان‌جا منتشر می‌شوند. خبر حساس همچنان تأیید دوگانه سردبیر و مدیر سایت می‌خواهد."]);
+ var list=h("div",{}),publishedNotice=h("p",{class:"mut awaiting-published-notice"},[]),notice=h("p",{class:"mut"},["مطالبی که دستور انتشار گرفته‌اند و منتظر تأیید هستند، شماره‌گذاری‌شده و قدیمی‌ترین اول دیده می‌شوند؛ با «تأیید نهایی و انتشار» همان‌جا منتشر می‌شوند و با «رد سوژه» همان لحظه از فهرست کنار می‌روند. خبر حساس همچنان تأیید دوگانه سردبیر و مدیر سایت می‌خواهد."]);
  function addDetails(card,a){
   api("/api/articles/"+encodeURIComponent(a.id)+"/sources").then(function(d){
    var refs=d.sources||[],section=h("div",{class:"card"},[h("strong",{},["منابع ثبت‌شده"])]);
@@ -972,6 +972,15 @@ function finalApprovalView(box){
      });
      bar.appendChild(publish);
     }
+    var reject=h("button",{class:"btn danger awaiting-reject-action",type:"button"},["رد سوژه"]);
+    reject.addEventListener("click",function(){
+     reject.disabled=true;reject.textContent="در حال رد سوژه…";
+     api("/api/final-approval/reject","POST",{article_id:a.id||null,queue_id:q?q.id:null,workflow_id:w?w.id:null}).then(function(){
+      card.remove();S.awaitingPublishCount=Math.max(0,(S.awaitingPublishCount||1)-1);
+      toast("سوژه رد شد و از فهرست منتظر تأیید انتشار کنار رفت.");load();
+     }).catch(function(e){fail(e);reject.disabled=false;reject.textContent="رد سوژه"});
+    });
+    bar.appendChild(reject);
     if(a.id)bar.appendChild(h("button",{class:"btn ghost",type:"button",onclick:function(){openPage("articles","edit",a.id)}},["ویرایش خبر"]));
     card.appendChild(bar);
     card.appendChild(unifiedEditorialProgress(a||{},{status:sensitive?"waiting_manager":(w?w.status:"waiting_user")},"final-approval"));
