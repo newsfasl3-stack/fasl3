@@ -31,6 +31,10 @@ const BAD_TITLE = /(logo|flag of|coat of arms|\bmap\b|icon|diagram|chart|poster|
 // illustration/drawing/painting صرفاً بر اساس نام فایل، نامزد معتبر را حذف
 // می‌کرد. این‌ها فقط در مرحله مستند رد و در مرحله مفهومی با کنترل نوشته/
 // شخص/حساسیت پذیرفته می‌شوند.
+// اسکرین‌شات، اسکن سند، جدول و نمای رابط کاربری عکس خبری نیستند؛ نمونه واقعی:
+// فهرست اسناد دادگاه PACER برای خبر تعرفه اینترنت از درز واژه عمومی «data»
+// گذشته بود. فقط پین انسانی بررسی‌شده از این رد معاف است.
+const DOCUMENT_METADATA = /\b(screenshot|screen capture|scanned document|document scan|docket|pacer|court filing|filing list|spreadsheet|data table|web ?page capture|website capture|user interface|software interface|login page|search results page)\b/i;
 const CONCEPTUAL_TITLE = /\b(illustration|drawing|painting)\b/i;
 const CONCEPTUAL_TEXT_METADATA = /\b(text|typography|lettering|poster|banner|sign|signage|logo|infographic)\b/i;
 // سیاست تصویر (گزینه ۱ مصوب): جست‌وجوی خودکار فقط نامزد بدون شخص می‌پذیرد،
@@ -171,6 +175,7 @@ export function evaluate(page, re, used, opts = {}) {
   const artist = val("Artist");
   if (!publicDomain && (!artist || /^unknown/i.test(artist))) return "no_artist";
   if (BAD_TITLE.test(page.title || "")) return "title";
+  if (!opts.pinned && DOCUMENT_METADATA.test([page.title, val("ObjectName"), val("Categories")].join(" "))) return "document_screenshot";
   if (!opts.allowConceptual && CONCEPTUAL_TITLE.test(page.title || "")) return "conceptual";
   const haystack = [page.title, val("ObjectName"), val("ImageDescription"), val("Categories")].join(" ").toLowerCase();
   if (opts.allowConceptual && CONCEPTUAL_TEXT_METADATA.test(haystack)) return "conceptual_text";
@@ -274,8 +279,8 @@ const TOPIC_IMAGE_QUERIES = [
     documentary: ["empty ballot box", "voting booth empty"],
     conceptual: ["ballot box illustration"], fa: ["انتخابات", "صندوق رأی"], requiredTerms: ["ballot", "voting", "election"] },
   { pattern: /فناوری|اینترنت|هوش مصنوعی|دیجیتال|technology|internet|artificial intelligence/i,
-    documentary: ["computer circuit board", "data center servers"],
-    conceptual: ["technology illustration"], fa: ["رایانه", "اینترنت", "فناوری"], requiredTerms: ["computer", "circuit", "data", "server", "technology"] },
+    documentary: ["telecommunications tower antenna", "mobile phone mast", "Milad Tower Tehran", "fiber optic cable", "data center servers", "computer circuit board"],
+    conceptual: ["technology illustration"], fa: ["رایانه", "اینترنت", "فناوری", "برج میلاد", "مخابرات"], requiredTerms: ["telecommunication", "telecommunications", "antenna", "mast", "internet", "broadband", "fiber", "fibre", "milad", "computer", "circuit", "server", "technology"] },
   { pattern: /کارگر|اشتغال|بیکاری|labor|employment|workplace/i,
     documentary: ["empty office workspace", "factory building exterior"],
     conceptual: ["workplace illustration"], fa: ["کارخانه", "محل کار"], requiredTerms: ["office", "workspace", "factory", "workplace"] },

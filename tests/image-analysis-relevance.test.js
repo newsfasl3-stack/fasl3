@@ -96,3 +96,33 @@ test("draft quality checklist mirrors Wally gold-standard articles", () => {
   assert.ok(drafts.includes("نمونه طلایی ۲"));
   assert.ok(drafts.includes("DRAFT_QUALITY_FAILED"));
 });
+
+test("PACER document-list screenshot is rejected for an internet-tariff article; telecom antenna passes", () => {
+  const pacer = page({
+    title: "PACER docket document list data.jpg",
+    description: "Screenshot of court filing list with data table",
+    categories: "Screenshots|Court documents"
+  });
+  assert.equal(
+    evaluate(pacer, /\b(data|computer|internet)\b/i, new Set(),
+      { requiredTerms: ["telecommunications", "antenna", "internet", "fiber", "milad"] }),
+    "document_screenshot"
+  );
+  const antenna = page({
+    title: "Parabolic antennas on a telecommunications tower.jpg",
+    description: "Telecommunications tower antennas against the sky"
+  });
+  assert.equal(
+    evaluate(antenna, /\b(telecommunications|antenna)\b/i, new Set(),
+      { requiredTerms: ["telecommunications", "antenna", "internet", "fiber", "milad"] }),
+    null
+  );
+  const plan = buildImageSearchPlan(
+    { title: "تعرفه اینترنت چه زمانی کیفیت ارتباطات را بهتر می‌کند؟", lead: "افزایش تعرفه اینترنت همراه اپراتورها اعلام شد" },
+    ["computer circuit board"]
+  );
+  const queries = plan.flatMap((stage) => stage.queries);
+  assert.ok(queries.includes("telecommunications tower antenna"));
+  assert.ok(queries.includes("Milad Tower Tehran"));
+  assert.ok(plan.every((stage) => !stage.requiredTerms.includes("data")));
+});
