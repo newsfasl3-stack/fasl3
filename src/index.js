@@ -419,27 +419,29 @@ async function api(req, env) {
     if(ids.length&&!global){const q=ids.map(()=>"?").join(",");
       const aiMap={"rights":"citizenship","society":"society","education-public":"education","economy":"business","multimedia":"multimedia","world":"international"},aiCodes=(actor.departmentDeskCodes||[]).map(x=>aiMap[x]).filter(Boolean),aiMarks=aiCodes.map(()=>"?").join(",");
       const radarSql="SELECT COUNT(*) count FROM radar_items i JOIN radar_sources s ON s.id=i.source_id WHERE i.status IN ('new','promoted') AND (s.desk_id IN ("+q+")"+(aiMarks?" OR i.ai_desk_code IN ("+aiMarks+")":"")+")";
-      const [p,d,r,i,ra,a,by]=await Promise.all([
+      const [p,d,r,i,ra,a,by,mr]=await Promise.all([
         env.DB.prepare("SELECT COUNT(*) count FROM articles WHERE status IN ('published','corrected') AND desk_id IN ("+q+")").bind(...ids).first(),
         env.DB.prepare("SELECT COUNT(*) count FROM articles WHERE status='draft' AND desk_id IN ("+q+")").bind(...ids).first(),
         env.DB.prepare("SELECT COUNT(*) count FROM articles WHERE status IN ('fact_check','editing','seo_review','approved') AND desk_id IN ("+q+")").bind(...ids).first(),
         env.DB.prepare("SELECT COUNT(*) count FROM story_ideas WHERE status IN ('new','reviewing','approved','assigned') AND desk_id IN ("+q+")").bind(...ids).first(),
         env.DB.prepare(radarSql).bind(...ids,...aiCodes).first(),
         env.DB.prepare("SELECT COUNT(*) count FROM assignments WHERE desk_id IN ("+q+") AND status IN ('assigned','accepted','in_progress','submitted','revision_requested')").bind(...ids).first(),
-        env.DB.prepare("SELECT d.id,d.title,COUNT(a.id) article_count FROM desks d LEFT JOIN articles a ON a.desk_id=d.id WHERE d.is_active=1 AND d.id IN ("+q+") GROUP BY d.id,d.title").bind(...ids).all()
+        env.DB.prepare("SELECT d.id,d.title,COUNT(a.id) article_count FROM desks d LEFT JOIN articles a ON a.desk_id=d.id WHERE d.is_active=1 AND d.id IN ("+q+") GROUP BY d.id,d.title").bind(...ids).all(),
+        env.DB.prepare("SELECT COUNT(*) count FROM editorial_review_queue qq LEFT JOIN articles aa ON aa.id=qq.article_id LEFT JOIN radar_items ri ON ri.id=qq.radar_item_id LEFT JOIN radar_sources rs ON rs.id=ri.source_id WHERE qq.status='manager_review' AND (aa.desk_id IN ("+q+") OR rs.desk_id IN ("+q+"))").bind(...ids,...ids).first()
       ]);
-      return json({summary:{published:+p.count||0,drafts:+d.count||0,in_review:+r.count||0,open_ideas:+i.count||0,radar_new:+ra.count||0,my_assignments:+a.count||0,by_desk:by.results||[],department_only:true}});
+      return json({summary:{published:+p.count||0,drafts:+d.count||0,in_review:+r.count||0,open_ideas:+i.count||0,radar_new:+ra.count||0,my_assignments:+a.count||0,manager_review:+mr.count||0,by_desk:by.results||[],department_only:true}});
     }
-    const [published,drafts,review,ideas,radar,assignments,deskCounts]=await Promise.all([
+    const [published,drafts,review,ideas,radar,assignments,deskCounts,managerReview]=await Promise.all([
       env.DB.prepare("SELECT COUNT(*) count FROM articles WHERE status IN ('published','corrected')").first(),
       env.DB.prepare("SELECT COUNT(*) count FROM articles WHERE status='draft'").first(),
       env.DB.prepare("SELECT COUNT(*) count FROM articles WHERE status IN ('fact_check','editing','seo_review','approved')").first(),
       env.DB.prepare("SELECT COUNT(*) count FROM story_ideas WHERE status IN ('new','reviewing')").first(),
       env.DB.prepare("SELECT COUNT(*) count FROM radar_items WHERE status='new'").first(),
       env.DB.prepare("SELECT COUNT(*) count FROM assignments WHERE assigned_to=? AND status IN ('assigned','accepted','in_progress','submitted','revision_requested')").bind(actor.id).first(),
-      env.DB.prepare("SELECT d.id,d.title,COUNT(a.id) article_count FROM desks d LEFT JOIN articles a ON a.desk_id=d.id WHERE d.is_active=1 AND d.code IN ('rights','society','education-public','economy','multimedia','world') GROUP BY d.id,d.title ORDER BY CASE d.code WHEN 'rights' THEN 1 WHEN 'society' THEN 2 WHEN 'education-public' THEN 3 WHEN 'economy' THEN 4 WHEN 'multimedia' THEN 5 WHEN 'world' THEN 6 END").all()
+      env.DB.prepare("SELECT d.id,d.title,COUNT(a.id) article_count FROM desks d LEFT JOIN articles a ON a.desk_id=d.id WHERE d.is_active=1 AND d.code IN ('rights','society','education-public','economy','multimedia','world') GROUP BY d.id,d.title ORDER BY CASE d.code WHEN 'rights' THEN 1 WHEN 'society' THEN 2 WHEN 'education-public' THEN 3 WHEN 'economy' THEN 4 WHEN 'multimedia' THEN 5 WHEN 'world' THEN 6 END").all(),
+      env.DB.prepare("SELECT COUNT(*) count FROM editorial_review_queue WHERE status='manager_review'").first()
     ]);
-    return json({summary:{published:+published.count||0,drafts:+drafts.count||0,in_review:+review.count||0,open_ideas:+ideas.count||0,radar_new:+radar.count||0,my_assignments:+assignments.count||0,by_desk:deskCounts.results||[]}});
+    return json({summary:{published:+published.count||0,drafts:+drafts.count||0,in_review:+review.count||0,open_ideas:+ideas.count||0,radar_new:+radar.count||0,my_assignments:+assignments.count||0,manager_review:+managerReview.count||0,by_desk:deskCounts.results||[]}});
   }
     if (path === "/api/auth/change-password" && method === "POST") {
     const b = await bodyOf(req), current = typeof b.current_password === "string" ? b.current_password : "", next = typeof b.new_password === "string" ? b.new_password : "";

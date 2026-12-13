@@ -14,12 +14,13 @@ test("bulk cleanup endpoint remains manager-only and targets only failed automat
  assert.ok(route.includes("deleted:Number(result.meta?.changes||0)"));
 });
 
-test("automatic workflow panel omits cleanup controls and shows only one edit action for eligible cases",()=>{
- const view=panel.slice(panel.indexOf("function automaticWorkflowView(box)"),panel.indexOf("function workflowModeView"));
+test("automatic workflow panel omits cleanup controls and run card shows one next action",()=>{
+ const view=panel.slice(panel.indexOf("function automaticWorkflowView(box,sharedControls)"),panel.indexOf("function workflowModeView"));
+ const card=panel.slice(panel.indexOf("function workflowRunCard(w)"),panel.indexOf("function draftOnlyPublicationInput"));
  assert.ok(!view.includes("پاک‌سازی گردش‌های ناموفق"));
  assert.ok(!view.includes('/api/publication-workflows/failed-automatic'));
- assert.ok(view.includes('if(w.article_id&&!workflowIsStopped(w)&&["waiting_user","approved","ready_to_publish"].includes(w.status))'));
- assert.ok(view.includes('["ویرایش خبر"]'));
+ assert.ok(card.includes('["waiting_user","ready_to_publish","approved"].includes(w.status)'));
+ assert.ok(card.includes('["ویرایش/تأیید نهایی"]'));
  assert.ok(!view.includes('["ویرایش و انتشار"]'));
 });
 
@@ -33,11 +34,12 @@ test("stopped article-list cards retain the three-stage indicator and one edit a
  assert.ok(!list.includes('[\"انتشار\"]'));
 });
 
-test("stopped workflow cards return after rendering status and reason, without progress or actions",()=>{
+test("stopped workflow cards show reason and next action, without progress",()=>{
  const card=panel.slice(panel.indexOf("function workflowRunCard(w)"),panel.indexOf("function publicationAutomationControls()"));
  assert.ok(card.includes("if(workflowIsStopped(w))"));
  assert.ok(card.includes('["علت توقف: "+workflowStopReason(w)]'));
  assert.ok(card.includes("return card;"));
+ assert.ok(card.includes('["رفتن به صف مدیر"]'));
  assert.ok(card.indexOf("return card;")<card.indexOf("unifiedEditorialProgress"));
 });
 

@@ -12,19 +12,24 @@ const smart=readFileSync(new URL("../src/publication-workflows.js",import.meta.u
 const migration=readFileSync(new URL("../migrations/0051_four_mode_publication.sql",import.meta.url),"utf8");
 const wrangler=readFileSync(new URL("../wrangler.toml",import.meta.url),"utf8");
 
-test("publication home offers exactly four dedicated methods",()=>{
- const workspace=panel.slice(panel.indexOf("function publicationWorkspaceView(box)"),panel.indexOf("function workflowRunCard"));
- for(const label of ["تولید خودکار خبر","تولید دستی خبر","رادار زمان‌بندی‌شده","انتشار هوشمند"])assert.ok(workspace.includes(label),label);
+test("publication home is one تولید خبر page; legacy modes alias to it and smart is settings",()=>{
+ const workspace=panel.slice(panel.indexOf("function publicationWorkspaceView(box)"),panel.indexOf("function appView()"));
+ for(const label of ["تولید خبر","ثبت خبر دستی"])assert.ok(workspace.includes(label),label);
+ assert.ok(workspace.includes("automaticWorkflowView(box,automation)"));
  assert.ok(panel.includes("(automatic|manual|radar|smart)"));
+ assert.ok(panel.includes('if(mode!=="smart"){publicationWorkspaceView(box);return}'));
+ assert.ok(panel.includes("تنظیمات انتشار هوشمند"));
  assert.ok(panel.includes("function workflowModeView(box,mode)"));
 });
 
-test("Telegram exposes a compact publication center with all four dedicated methods",()=>{
+test("Telegram exposes تولید خبر with production/manual aliases and smart settings",()=>{
  const menu=radar.slice(radar.indexOf("async function tgMenu"),radar.indexOf("async function tgShowDesk"));
- assert.ok(menu.includes("📰 مرکز تولید و انتشار خبر"));
+ assert.ok(menu.includes("📰 تولید خبر"));
  assert.ok(menu.includes("async function tgShowPublicationCenter"));
- for(const mode of ["automatic","manual","radar","smart"])assert.ok(menu.includes(mode+"?channel=telegram"),mode);
- for(const label of ["تولید خودکار خبر","تولید دستی خبر","رادار زمان‌بندی‌شده","انتشار هوشمند"])assert.ok(panel.includes(label),label);
+ for(const mode of ["automatic","manual","smart"])assert.ok(menu.includes(mode+"?channel=telegram"),mode);
+ assert.ok(!menu.includes('radar?channel=telegram'));
+ for(const label of ["تولید خبر","ثبت خبر دستی","تنظیمات انتشار هوشمند"])assert.ok(menu.includes(label),label);
+ assert.ok(radar.includes('menuText==="📰 مرکز تولید و انتشار خبر"'),"old menu text remains an alias");
  assert.ok(worker.includes('pathname.startsWith("/api/publication-workflows")'));
 });
 
@@ -39,7 +44,7 @@ test("automatic and manual workflows persist actual step progress",()=>{
 });
 
 test("automatic publication starts from the searchable paginated radar bank",()=>{
- const view=panel.slice(panel.indexOf("function automaticWorkflowView(box)"),panel.indexOf("function workflowModeView"));
+ const view=panel.slice(panel.indexOf("function automaticWorkflowView(box,sharedControls)"),panel.indexOf("function workflowModeView"));
  assert.ok(view.includes("بانک سوژه‌ها و رادار خبری"));
  assert.ok(view.includes("/api/radar/items?active=1&limit=100&offset="));
  assert.ok(view.includes("جست‌وجو در عنوان و خلاصه سوژه‌ها"));
@@ -48,12 +53,12 @@ test("automatic publication starts from the searchable paginated radar bank",()=
 });
 
 test("automatic mode exposes only subject selection, news editing and publication actions",()=>{
- const view=panel.slice(panel.indexOf("function automaticWorkflowView(box)"),panel.indexOf("function workflowModeView"));
+ const view=panel.slice(panel.indexOf("function automaticWorkflowView(box,sharedControls)"),panel.indexOf("function workflowModeView"));
  assert.ok(view.includes("انتخاب سوژه"));
- assert.ok(view.includes("ویرایش خبر"));
+ assert.ok(panel.includes("ویرایش/تأیید نهایی"));
  assert.ok(view.includes("انتشار"));
  for(const label of ["لغو گردش","اجرای مجدد","حذف گردش"])assert.ok(!view.includes(label),label);
- assert.ok(view.includes("workflow_id:selection.workflowId"),"the shared selection response ID must be attached to draft generation");
+ assert.ok(panel.includes("workflow_id:selection.workflowId"),"the shared selection response ID must be attached to draft generation");
  assert.ok(smart.includes('method==="DELETE"'));
  assert.ok(smart.includes('["cancelled","blocked","failed","completed"].includes(old.status)'));
  assert.ok(drafts.includes("SELECT id,actor_user_id,mode,status,radar_item_id FROM publication_workflows"));
@@ -75,7 +80,7 @@ test("automatic draft workflow records real stages and never leaves empty runs a
  assert.ok(drafts.includes('automaticWorkflowStepRows(1,state)'));
  assert.ok(panel.includes('statusLabels[w.status]||"نامشخص"'));
  assert.ok(!panel.includes('[(w.current_step||"در حال پردازش")+" · "+fa(w.progress||0)+"٪"]'));
- assert.ok(smart.includes("a.title AS article_title,si.title AS story_title"));
+ assert.ok(smart.includes("a.title AS article_title,a.status AS article_status,si.title AS story_title"));
 });
 
 test("smart monitoring has its own schedule and does not replace the radar schedule",()=>{
@@ -152,11 +157,12 @@ test("automatic workflow stage progress has one canonical seven-stage calculatio
 });
 
 test("automatic subject selection records stage one once and hands its workflow ID to drafting",()=>{
- const view=panel.slice(panel.indexOf("function automaticWorkflowView(box)"),panel.indexOf("function workflowModeView"));
+ const view=panel.slice(panel.indexOf("function automaticWorkflowView(box,sharedControls)"),panel.indexOf("function workflowModeView"));
  const start=view.slice(view.indexOf("function startWorkflow(item,button)"),view.indexOf("search.addEventListener"));
- assert.ok(start.includes('"/api/radar/items/"+encodeURIComponent(item.id)+"/select"'));
- assert.ok(start.includes("workflow_id:selection.workflowId"));
- assert.ok(start.includes("selection.shouldStartDraft"));
+ assert.ok(start.includes("selectSubject(item.id,workflowInput)"));
+ assert.ok(panel.includes("workflow_id:selection.workflowId"));
+ assert.ok(start.includes("out.selection.shouldStartDraft"));
+ assert.ok(!start.includes("confirm("));
  assert.ok(!start.includes('"/api/publication-workflows","POST"'));
  assert.ok(!start.includes('"/promote"'));
  assert.ok(!start.includes('"PATCH"'));

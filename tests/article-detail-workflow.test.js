@@ -54,23 +54,24 @@ test("article detail converts stored HTML paragraphs to readable plain text",()=
 });
 
 test("automatic publishing workspace exposes only subject selection, article editing, and publication actions",()=>{
- assert.ok(panel.includes("function automaticWorkflowView(box)"));
+ assert.ok(panel.includes("function automaticWorkflowView(box,sharedControls)"));
  assert.ok(panel.includes('["انتخاب سوژه"]'));
  assert.ok(panel.includes('["ویرایش خبر"]'));
  assert.ok(panel.includes('["انتشار خبر"]'));
- assert.ok(panel.includes('if(mode==="automatic"){automaticWorkflowView(box);return;}'));
+ assert.ok(panel.includes('if(mode!=="smart"){publicationWorkspaceView(box);return}'));
  assert.ok(panel.includes("بررسی منابع، تدوین، راستی‌آزمایی و کنترل تصویر خودکار انجام می‌شود. فقط ویرایش خبر و دستور انتشار اقدام انسانی هستند."));
 });
 
 
 test("radarView records selection through the shared starter and passes its workflow id to drafting",()=>{
- const legacy=panel.slice(panel.indexOf("function radarView(box)"),panel.indexOf("function automaticWorkflowView(box)"));
- assert.ok(legacy.includes('"/select","POST"'));
- assert.ok(legacy.includes("workflow_id:selection.workflowId"));
+ const legacy=panel.slice(panel.indexOf("function radarView(box)"),panel.indexOf("function telegramView(box)"));
+ assert.ok(legacy.includes("selectSubject(item.id,draftOnlyPublicationInput())"));
+ assert.ok(panel.includes("workflow_id:selection.workflowId"));
  assert.ok(!legacy.includes('"/api/publication-workflows","POST"'));
  assert.ok(!legacy.includes('"/promote"'));
- assert.ok(legacy.includes('api("/api/drafts/run","POST",{radar_item_id:item.id,workflow_id:selection.workflowId})'));
- assert.ok(legacy.includes("selection.shouldStartDraft"));
+ assert.ok(panel.includes('api("/api/drafts/run","POST",{radar_item_id:id,workflow_id:selection.workflowId})'));
+ assert.ok(legacy.includes("out.selection.shouldStartDraft"));
+ assert.ok(!legacy.includes("این سوژه برای ورود به گردش"));
 });
 
 
@@ -101,7 +102,7 @@ test("editor has an explicit bottom publish action gated by persisted text, appr
  assert.ok(editor.includes('["انتشار خبر"]'));
  assert.ok(editor.includes('a.image_url&&a.image_source_url&&a.image_license'));
  assert.ok(editor.includes('["editing","approved"].includes(a.status)'));
- assert.ok(editor.includes('{status:"published",explicit_publish:true,change_note:"دستور انتشار صریح از انتهای صفحه ویرایش خبر"}'));
+ assert.ok(editor.includes('{status:"published",explicit_publish:true}'));
 });
 
 test("editor waits for the automatic image attachment before marking an automatic draft ready",()=>{
@@ -153,14 +154,14 @@ test("all final publication entry points converge on the editor and backend expl
  const index=readFileSync(new URL("../src/index.js",import.meta.url),"utf8");
  const workflows=readFileSync(new URL("../src/publication-workflows.js",import.meta.url),"utf8");
  const editor=panel.slice(panel.indexOf("function articleEditorView(box,id)"),panel.indexOf("function articleBodyPlainText(value)"));
- const automatic=panel.slice(panel.indexOf("function automaticWorkflowView(box)"),panel.indexOf("function workflowModeView(box,mode)"));
+ const automatic=panel.slice(panel.indexOf("function automaticWorkflowView(box,sharedControls)"),panel.indexOf("function workflowModeView(box,mode)"));
  const finalApproval=panel.slice(panel.indexOf("function finalApprovalView(box)"),panel.indexOf("function sourcesView(box)"));
  assert.ok(index.includes('status==="published"&&b.explicit_publish!==true'));
  assert.ok(index.includes('if (path === "/api/articles/bulk-publish" && method === "POST")'));
  assert.ok(index.includes("EXPLICIT_PUBLISH_REQUIRED"));
  assert.ok(editor.includes("explicit_publish:true"));
  assert.ok(!automatic.includes('["انتشار"]'));
- assert.ok(automatic.includes('["ویرایش خبر"]'));
+ assert.ok(panel.includes('["ویرایش/تأیید نهایی"]'));
  assert.ok(finalApproval.includes('openPage("articles","edit",a.id)'));
  assert.ok(!finalApproval.includes('status:"published"'));
  assert.ok(workflows.includes("autoPublish=b.auto_publish===undefined?Number(old.auto_publish||0)"));

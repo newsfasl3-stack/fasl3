@@ -15,12 +15,12 @@ function between(source, start, end) {
   return source.slice(a, b);
 }
 
-test("the production workspace is a four-method directory with separate dedicated pages", () => {
+test("the production workspace is one تولید خبر page with shared controls and two inputs", () => {
   const workspace = between(panel, "function publicationWorkspaceView(box)", "function appView()");
-  for (const label of ["تولید خودکار خبر","تولید دستی خبر","رادار زمان‌بندی‌شده","انتشار هوشمند"]) assert.ok(workspace.includes(label), label);
-  assert.match(workspace, /openWorkflow\(x\[0\]\)/);
-  assert.doesNotMatch(workspace, /articlesView\(target\)|ideasView\(target\)|radarView\(target\)|factCheckView\(target\)/);
-  assert.doesNotMatch(workspace, /<form|ideaForm\(/);
+  for (const label of ["تولید خبر","ثبت خبر دستی","خبر دستی"]) assert.ok(workspace.includes(label), label);
+  assert.match(workspace, /publicationAutomationControls\(\)/);
+  assert.match(workspace, /automaticWorkflowView\(box,automation\)/);
+  assert.doesNotMatch(workspace, /assignmentsView|گردش‌های دستی اخیر/);
 });
 
 test("news and story ideas have independent list, create, edit, and detail routes", () => {
@@ -42,9 +42,10 @@ test("article list and idea list contain links rather than embedded forms or exp
   assert.doesNotMatch(ideas, /ideaForm\(|h\("form"|شرح کامل سوژه/);
 });
 
-test("legacy production tabs redirect to the unified workspace", () => {
-  assert.match(panel, /ideas","radar","articles","factcheck","finalapproval","editorialreview/);
-  assert.match(panel, /tab="publication"/);
+test("queue tabs are real tabs and legacy workflow aliases render production", () => {
+  assert.match(panel, /صف‌های تحریریه/);
+  assert.match(panel, /if\(mode!=="smart"\)\{publicationWorkspaceView\(box\);return\}/);
+  assert.doesNotMatch(panel, /\["ideas","radar","articles","factcheck","finalapproval","editorialreview"\]\.indexOf\(tab\)/);
 });
 
 test("manager and article participants can exchange persistent editorial comments", () => {
@@ -93,9 +94,9 @@ test("sensitive news requires manager approval and immediate publication still p
   assert.doesNotMatch(drafts, /autoPublishVerifiedArticles|runAutoPublication/);
 });
 
-test("seven-stage workflow logic remains available while actions open their own pages", () => {
-  assert.match(panel, /function workflowStage\(article\)/);
-  assert.match(panel, /function workflowProgressView\(article\)/);
+test("dead seven-stage model is removed and actions open their own pages", () => {
+  assert.doesNotMatch(panel, /function workflowStage\(article\)/);
+  assert.doesNotMatch(panel, /function workflowProgressView\(article\)/);
   assert.match(panel, /function publicationWorkspaceView\(box\)/);
   assert.match(panel, /openPage\("articles","detail"/);
   assert.match(panel, /openPage\("ideas","detail"/);

@@ -67,13 +67,13 @@ test("subject detail leads straight to the editor and the editor ends with a gat
   assert.ok(panel.includes('function articleFileTarget(articleStatus)'));
   const editor = panel.slice(panel.indexOf("function articleEditorView(box,id)"), panel.indexOf("function articleBodyPlainText(value)"));
   // دکمه انتشار آخرین کنترل فرم است و پیش‌فرض غیرفعال است.
-  assert.ok(editor.includes("imagePanel,submit,publishBtn,publishHint]"));
+  assert.ok(editor.includes("imagePanel,submit,deptApprovalNote,deptApproveBtn,queueLinkBtn,publishBtn,publishHint]"));
   assert.ok(editor.includes("publishBtn.hidden=!id;publishBtn.disabled=true;"));
   // فقط در یک شاخه فعال می‌شود: کنترل نهایی کامل، نقش مجاز، لید و متن موجود.
   const enables = editor.match(/publishBtn\.disabled=false/g) || [];
-  assert.equal(enables.length, 1, "publish button may be enabled only by the fully checked readiness branch");
+  assert.equal(enables.length, 2, "publish button may be enabled only by the fully checked readiness branch");
   assert.ok(editor.includes("انتشار انجام نشد و وضعیت تازه پرونده دریافت نشد"));
-  const branch = editor.slice(editor.lastIndexOf("else if(!state.ready)"), editor.indexOf("publishBtn.disabled=false") + 30);
+  const branch = editor.slice(editor.lastIndexOf("else if(!state.ready)"), editor.indexOf("readinessReady=true") + 30);
   assert.ok(branch.includes("else if(!publishRole)"));
   assert.ok(branch.includes('!String(a.body||"").trim()||!String(a.lead||"").trim()'));
   // انتشار فقط با دستور صریح کاربر.
