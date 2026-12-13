@@ -108,7 +108,7 @@ test("draft failure counting is timed for transient errors and permanent for con
     row({ error: "Gemini پاسخ 503 داد", transient: true }, 7),
     row({ error: "network timeout" }, 8),
     row({ error: "خروجی خبر کمتر از حداقل ۲۵۰ واژه است", transient: false }, 100),
-  ], now), 2);
+  ], now), 1); // خروجی کوتاه پس از پنجره ۲۴ ساعته دیگر سقف بازتولید را نمی‌بندد
 });
 
 test("unverifiable retry is bounded with backoff and false claims never retry", () => {
