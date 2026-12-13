@@ -850,17 +850,21 @@ async function api(req, env, ctx) {
   if (path === "/api/assignments" && method === "GET") {
     const limit = Math.min(Math.max(Number(url.searchParams.get("limit") || 50), 1), 100);
     const canSeeAll=hasRole(actor,["admin","media_manager","chief_editor","desk_editor"]),ids=actor.departmentDeskIds||[];
-    const base="SELECT a.*,u.display_name assignee_name,d.title desk_title,s.title story_title FROM assignments a JOIN users u ON u.id=a.assigned_to LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 LEFT JOIN story_ideas s ON s.id=a.story_idea_id";
+    const base="SELECT a.*,COALESCE(u.display_name,a.assignee_name) assignee_name,d.title desk_title,s.title story_title FROM assignments a LEFT JOIN users u ON u.id=a.assigned_to LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 LEFT JOIN story_ideas s ON s.id=a.story_idea_id";
     const rows=canSeeAll?await env.DB.prepare(base+" ORDER BY a.created_at DESC LIMIT ?").bind(limit).all():ids.length?await env.DB.prepare(base+" WHERE a.desk_id IN ("+ids.map(()=>"?").join(",")+") ORDER BY a.created_at DESC LIMIT ?").bind(...ids,limit).all():await env.DB.prepare(base+" WHERE a.assigned_to=? ORDER BY a.created_at DESC LIMIT ?").bind(actor.id,limit).all();
     return json({ assignments: rows.results || [] });
   }
   if (path === "/api/assignments" && method === "POST") {
-    const b = await bodyOf(req), assignedTo = text(b.assigned_to, 80), brief = text(b.brief, 4000), storyId = text(b.story_idea_id, 80), deskId = text(b.desk_id, 80), dueAt = text(b.due_at, 40);
+    const b = await bodyOf(req), assignedTo = text(b.assigned_to, 80), assigneeName = text(b.assignee_name, 120), brief = text(b.brief, 4000), storyId = text(b.story_idea_id, 80), deskId = text(b.desk_id, 80), dueAt = text(b.due_at, 40);
+    const title = text(b.title, 300), province = text(b.province, 80);
+    const assigneeType = ["desk_editor","provincial_liaison","reporter"].includes(text(b.assignee_type,40)) ? text(b.assignee_type,40) : "reporter";
+    const priority = ["low","normal","high","urgent"].includes(text(b.priority,20)) ? text(b.priority,20) : "normal";
     const globalAssigner=hasRole(actor, ["admin","media_manager","chief_editor","desk_editor"]), departmentIds=actor.departmentDeskIds||[];
     if (!globalAssigner && (!deskId || !departmentIds.includes(deskId))) return json({ error: "ارجاع مأموریت فقط در دپارتمان منصوب‌شده شما مجاز است." }, 403);
-    if (!assignedTo || !brief) return json({ error: "انتخاب خبرنگار و شرح مأموریت الزامی است." }, 400);
-    if (!(await env.DB.prepare("SELECT id FROM users WHERE id=? AND status='active'").bind(assignedTo).first())) return json({ error: "کاربر فعال پیدا نشد." }, 400);
-    if(!globalAssigner){
+    if ((!assignedTo && !assigneeName) || !brief) return json({ error: "گیرنده مأموریت (کاربر پنل یا نام گیرنده) و شرح مأموریت الزامی است." }, 400);
+    if (assigneeType === "provincial_liaison" && !province) return json({ error: "برای رابط استانی، انتخاب استان الزامی است." }, 400);
+    if (assignedTo && !(await env.DB.prepare("SELECT id FROM users WHERE id=? AND status='active'").bind(assignedTo).first())) return json({ error: "کاربر فعال پیدا نشد." }, 400);
+    if(assignedTo && !globalAssigner){
       const member=await env.DB.prepare("SELECT m.user_id FROM org_unit_members m JOIN org_units o ON o.id=m.org_unit_id WHERE m.user_id=? AND o.is_active=1 AND o.unit_type='editorial' AND o.linked_desk_id=? LIMIT 1").bind(assignedTo,deskId).first();
       if(!member)return json({error:"خبرنگار انتخاب‌شده عضو دپارتمان شما نیست."},403);
     }
@@ -869,15 +873,15 @@ async function api(req, env, ctx) {
     if (!globalAssigner && story && story.desk_id !== deskId) return json({ error: "سوژه خارج از دپارتمان منصوب‌شده شماست." }, 403);
     if (deskId && !(await env.DB.prepare("SELECT id FROM desks WHERE id=? AND is_active=1 AND code IN ('rights','society','education-public','economy','multimedia','world')").bind(deskId).first())) return json({ error: "فقط یکی از شش دپارتمان خبری فصل سوم قابل انتخاب است." }, 400);
     const id = uid();
-    await env.DB.prepare("INSERT INTO assignments (id,story_idea_id,desk_id,assigned_to,assigned_by,brief,due_at) VALUES (?,?,?,?,?,?,?)").bind(id,storyId || null,deskId || null,assignedTo,actor.id,brief,dueAt || null).run();
+    await env.DB.prepare("INSERT INTO assignments (id,story_idea_id,desk_id,assigned_to,assigned_by,title,assignee_type,assignee_name,province,priority,brief,due_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)").bind(id,storyId || null,deskId || null,assignedTo || null,actor.id,title || null,assigneeType,assigneeName || null,province || null,priority,brief,dueAt || null).run();
     if (storyId) await env.DB.prepare("UPDATE story_ideas SET status='assigned',assigned_editor_id=?,updated_at=? WHERE id=?").bind(actor.id,stamp(),storyId).run();
-    await audit(env.DB,actor.id,"assignment_created","assignment",id,{assigned_to:assignedTo,story_idea_id:storyId || null});
-    return json({ ok:true, assignment:{id,story_idea_id:storyId || null,desk_id:deskId || null,assigned_to:assignedTo,brief,due_at:dueAt || null,status:"assigned"} },201);
+    await audit(env.DB,actor.id,"assignment_created","assignment",id,{assigned_to:assignedTo || null,assignee_name:assigneeName || null,assignee_type:assigneeType,province:province || null,priority,story_idea_id:storyId || null});
+    return json({ ok:true, assignment:{id,story_idea_id:storyId || null,desk_id:deskId || null,assigned_to:assignedTo || null,assignee_name:assigneeName || null,assignee_type:assigneeType,province:province || null,priority,title:title || null,brief,due_at:dueAt || null,status:"assigned"} },201);
   }
   const am = path.match(/^\/api\/assignments\/([^/]+)$/);
   if (am && method === "PATCH") {
     const id = decodeURIComponent(am[1]);
-    const old = await env.DB.prepare("SELECT id,assigned_to,status FROM assignments WHERE id=?").bind(id).first();
+    const old = await env.DB.prepare("SELECT id,assigned_to,desk_id,status FROM assignments WHERE id=?").bind(id).first();
     if (!old) return json({ error: "مأموریت پیدا نشد." },404);
     const editor=hasRole(actor,["admin","media_manager","chief_editor","desk_editor"]),deptEditor=(actor.departmentDeskIds||[]).includes(old.desk_id);
     if(!editor&&!deptEditor&&old.assigned_to!==actor.id)return json({error:"اجازه تغییر این مأموریت را ندارید."},403);
