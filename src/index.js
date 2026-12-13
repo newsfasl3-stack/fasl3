@@ -484,11 +484,11 @@ async function api(req, env, ctx) {
   if (path === "/api/dashboard/summary" && method === "GET") {
     const ids=actor.departmentDeskIds||[],global=hasRole(actor,["admin","media_manager","chief_editor","desk_editor"]);
     // شمارنده رادار باید دقیقاً همان فهرست فعال بانک سوژه باشد
-    // (/api/radar/items?active=1): تازه‌های ۲۴ ساعت اخیرِ واجد شرایط
+    // (/api/radar/items?active=1): تازه‌های ۴۸ ساعت اخیرِ واجد شرایط
     // (امتیاز دست‌کم ۷۵، دپارتمان و ترجمه آماده) و انتخاب‌شده‌های
     // منتشرنشده. شمارش همه ردیف‌های status='new' عددی کهنه و گمراه‌کننده
     // می‌داد (۱٬۴۵۵) که با فهرست مقصد نمی‌خواند.
-    const radarActiveWhere="(s.desk_id IS NULL OR s.desk_id!='desk-world' OR i.translated_at IS NOT NULL) AND (i.status='new' OR (i.status='promoted' AND NOT EXISTS (SELECT 1 FROM articles ax WHERE ax.story_idea_id=i.story_idea_id AND ax.status IN ('published','archived')) AND NOT EXISTS (SELECT 1 FROM editorial_review_queue qx WHERE qx.radar_item_id=i.id AND qx.status='published'))) AND i.ai_score>=75 AND i.ai_desk_code IS NOT NULL AND i.translated_at IS NOT NULL AND (i.status!='new' OR i.discovered_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-24 hours'))";
+    const radarActiveWhere="(s.desk_id IS NULL OR s.desk_id!='desk-world' OR i.translated_at IS NOT NULL) AND (i.status='new' OR (i.status='promoted' AND NOT EXISTS (SELECT 1 FROM articles ax WHERE ax.story_idea_id=i.story_idea_id AND ax.status IN ('published','archived')) AND NOT EXISTS (SELECT 1 FROM editorial_review_queue qx WHERE qx.radar_item_id=i.id AND qx.status='published'))) AND i.ai_score>=75 AND i.ai_desk_code IS NOT NULL AND i.translated_at IS NOT NULL AND (i.status!='new' OR COALESCE(NULLIF(i.published_at,''),i.discovered_at) >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-48 hours'))";
     if(ids.length&&!global){const q=ids.map(()=>"?").join(",");
       const aiMap={"rights":"citizenship","society":"society","education-public":"education","economy":"business","multimedia":"multimedia","world":"international"},aiCodes=(actor.departmentDeskCodes||[]).map(x=>aiMap[x]).filter(Boolean),aiMarks=aiCodes.map(()=>"?").join(",");
       const radarSql="SELECT COUNT(*) count FROM radar_items i JOIN radar_sources s ON s.id=i.source_id WHERE "+radarActiveWhere+" AND (s.desk_id IN ("+q+")"+(aiMarks?" OR i.ai_desk_code IN ("+aiMarks+")":"")+")";

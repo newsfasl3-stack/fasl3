@@ -5,22 +5,25 @@ import { readFileSync } from "node:fs";
 const home = readFileSync(new URL("../src/home.js", import.meta.url), "utf8");
 const worker = readFileSync(new URL("../src/worker.js", import.meta.url), "utf8");
 const freshness = "published_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-24 hours')";
+const freshness48 = "published_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-48 hours')";
 
-// قاعده درست (دستور شهرام، ۸ دسامبر ۲۰۲۶): قانون ۲۴ ساعته فقط برای
-// سوژه‌های خام و استفاده‌نشده رادار در پنل مدیریت است؛ خبر منتشرشده
-// باید روی سایت عمومی بماند و هرگز به‌خاطر گذشت ۲۴ ساعت پنهان یا
+// قاعده درست (دستور شهرام، ۸ دسامبر ۲۰۲۶): قانون انقضا فقط برای
+// سوژه‌های خام و استفاده‌نشده رادار در پنل مدیریت است (پنجره نمایش و
+// انقضا از ۲۲ آذر ۱۴۰۵ چهل‌وهشت ساعت است)؛ خبر منتشرشده
+// باید روی سایت عمومی بماند و هرگز به‌خاطر گذشت زمان پنهان یا
 // بایگانی نشود.
 
-test("published news stays public regardless of age (no 24-hour window on articles)", () => {
+test("published news stays public regardless of age (no freshness window on articles)", () => {
   assert.ok(!home.includes(freshness), "homepage/article/desk queries must not filter published articles by 24 hours");
   assert.ok(!worker.includes(freshness), "sitemap/feed/share/analytics must not filter published articles by 24 hours");
+  assert.ok(!home.includes(freshness48) && !worker.includes(freshness48), "the 48-hour radar window must never hide published articles");
   assert.doesNotMatch(worker, /UPDATE articles SET status='archived'/);
   assert.doesNotMatch(worker, /article_auto_archived/);
 });
 
-test("unused radar subjects older than 24 hours are deleted with an audit record", () => {
+test("unused radar subjects older than 48 hours are deleted with an audit record", () => {
   assert.match(worker, /DELETE FROM radar_items WHERE status='new'/);
-  assert.match(worker, /discovered_at < strftime\('%Y-%m-%dT%H:%M:%fZ','now','-24 hours'\)/);
+  assert.match(worker, /discovered_at < strftime\('%Y-%m-%dT%H:%M:%fZ','now','-48 hours'\)/);
   assert.match(worker, /radar_item_auto_deleted/);
   // فقط سوژه خامِ استفاده‌نشده: نه سوژه انتخاب‌شده، نه وارد گردش کار شده.
   assert.match(worker, /story_idea_id IS NULL/);

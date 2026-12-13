@@ -10,7 +10,7 @@ const worker = readFileSync(new URL("../src/worker.js", import.meta.url), "utf8"
 // «بانک سوژه‌ها و رادار خبری» با دکمه عادی انتخاب دیده می‌شد و سوژه‌های
 // زیر آن ۲ تا ۳ روز قدیمی بودند. علت: فهرست بانک طبقه‌بندی تحریریه را
 // اعمال نمی‌کرد، مرتب‌سازی فقط با امتیاز بود، فیلتر تازگی نداشت و
-// پاک‌سازی ۲۴ ساعته هر سوژه دارای ردیف صف را برای همیشه نگه می‌داشت.
+// پاک‌سازی آن زمان هر سوژه دارای ردیف صف را برای همیشه نگه می‌داشت.
 
 test("subject bank classifies every listed item at read time", () => {
   assert.ok(radar.includes("item.editorial_classification=risk.classification"));
@@ -23,8 +23,12 @@ test("blocked subjects sort last in the bank, never as top priority", () => {
   assert.ok(radar.includes("classificationRank[a.editorial_classification]"));
 });
 
-test("active bank only shows fresh radar subjects (24-hour expiry in list)", () => {
-  assert.ok(radar.includes("(i.status!='new' OR i.discovered_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-24 hours'))"));
+test("active bank shows radar subjects from the last 48 hours by source time", () => {
+  // دستور شهرام (۲۲ آذر ۱۴۰۵): سوژه‌های ۴۸ ساعت اخیر در رادار؛ مبنا زمان
+  // انتشار منبع است و نبود آن با زمان ورود به رادار جایگزین می‌شود.
+  assert.ok(radar.includes("(i.status!='new' OR COALESCE(NULLIF(i.published_at,''),i.discovered_at) >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-48 hours'))"));
+  assert.ok(!radar.includes("'-24 hours'"), "the old 24-hour radar window must be gone");
+  assert.ok(radar.includes("سوژه‌های ۴۸ ساعت اخیر رادار"), "telegram fresh list uses the same 48-hour window");
   assert.ok(radar.includes("ORDER BY COALESCE(i.published_at,i.discovered_at) DESC,i.discovered_at DESC"));
 });
 
@@ -40,13 +44,17 @@ test("panel marks sensitive subjects as dual-approval, distinct from blocked", (
   assert.ok(panel.includes("حساس — تأیید دوگانه سردبیر و مدیر سایت"));
 });
 
-test("24-hour cleanup expires stale raw subjects even with a queue row", () => {
+test("48-hour cleanup expires stale raw subjects even with a queue row", () => {
   // فقط تصمیم گرفته‌شده یا گردش فعال سوژه را نگه می‌دارد؛ مسدود و حساس
   // بی‌تصمیم هم منقضی می‌شوند و ردیف صفشان پیش از خود سوژه حذف می‌شود.
   assert.ok(worker.includes("q.status IN ('approved','published')"));
   assert.ok(worker.includes("NOT EXISTS (SELECT 1 FROM publication_workflows w WHERE w.radar_item_id=radar_items.id)"));
   assert.ok(worker.includes("DELETE FROM editorial_review_queue WHERE radar_item_id IN"));
   assert.ok(worker.includes("story_idea_id IS NULL"));
+  assert.ok(worker.includes("discovered_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-48 hours')"));
+  assert.ok(worker.includes("COALESCE(NULLIF(published_at,''),discovered_at) < strftime('%Y-%m-%dT%H:%M:%fZ','now','-48 hours')"), "an item still inside the displayed source-time window is never purged");
+  assert.ok(worker.includes("radar-cleanup-48h-"));
+  assert.ok(!worker.includes("'-24 hours'"), "cleanup must not purge at 24 hours anymore");
   assert.doesNotMatch(worker, /DELETE\s+FROM\s+articles/i);
 });
 
