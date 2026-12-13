@@ -171,7 +171,10 @@ export default {
     if (pathname.startsWith("/img/") && (request.method === "GET" || request.method === "HEAD")) return handleImageProxy(request, env, ctx);
     if (pathname.startsWith("/api/publication-workflows")) return publicationWorkflowFetch(request, env);
     if (pathname === "/api/telegram/webhook" && request.method === "POST") return telegramWebhook(request, env, ctx);
-    if (pathname.startsWith("/api/radar/")) return radarFetch(request, env, ctx);
+    // گفت‌وگوی پیگیری صف بازبینی نشانی /api/editorial-review/<queue>/comments
+    // دارد و هندلرش در radar.js است؛ بدون این مسیر، کارت تأیید دوگانه
+    // با پیام «مسیر موردنظر پیدا نشد» روبه‌رو می‌شد.
+    if (pathname.startsWith("/api/radar/") || pathname.startsWith("/api/editorial-review/")) return radarFetch(request, env, ctx);
     if (pathname === "/api/drafts/run") return draftsFetch(request, env, ctx);
     if (pathname === "/robots.txt" && (request.method === "GET" || request.method === "HEAD")) {
       const response = new Response("User-agent: *\nAllow: /\nDisallow: /panel\nDisallow: /api/\nSitemap: https://faslesevom.ir/sitemap.xml\n", {
