@@ -24,18 +24,23 @@ INSERT OR IGNORE INTO roles (id, code, title) VALUES
 
 -- ثبت اشخاص اعلام‌شده بر پایه ایمیل؛ حساب موجود دوباره ساخته نمی‌شود.
 INSERT INTO users (id, display_name, email, password_hash, status)
-SELECT p.id, p.display_name, p.email, NULL, 'invited'
-FROM (
-  SELECT 'user-hossein-askari-rad' AS id, 'حسین عسکری‌راد' AS display_name, 'askariradd@gmail.com' AS email
-  UNION ALL SELECT 'user-shahram-mokhtari', 'شهرام مختاری', 'mokhtari.sh@gmail.com'
-  UNION ALL SELECT 'user-nazari-nejad', 'دکتر نظری‌نژاد', 'm.nazarinejad@gmail.com'
-  UNION ALL SELECT 'user-ali-khajoee-rad', 'علی خواجویی‌راد', 'khajoee.ali@gmail.com'
-  UNION ALL SELECT 'user-sirous-shahryari', 'سیروس شهریاری', 'sirousshahryari@gmail.com'
-  UNION ALL SELECT 'user-mohammad-rahmani', 'محمد رحمانی', 'rahmani.mohammad@gmail.com'
-) p
-WHERE NOT EXISTS (
-  SELECT 1 FROM users existing WHERE lower(trim(existing.email)) = p.email
-);
+SELECT 'user-hossein-askari-rad', 'حسین عسکری‌راد', 'askariradd@gmail.com', NULL, 'invited'
+WHERE NOT EXISTS (SELECT 1 FROM users existing WHERE lower(trim(existing.email)) = 'askariradd@gmail.com');
+INSERT INTO users (id, display_name, email, password_hash, status)
+SELECT 'user-shahram-mokhtari', 'شهرام مختاری', 'mokhtari.sh@gmail.com', NULL, 'invited'
+WHERE NOT EXISTS (SELECT 1 FROM users existing WHERE lower(trim(existing.email)) = 'mokhtari.sh@gmail.com');
+INSERT INTO users (id, display_name, email, password_hash, status)
+SELECT 'user-nazari-nejad', 'دکتر نظری‌نژاد', 'm.nazarinejad@gmail.com', NULL, 'invited'
+WHERE NOT EXISTS (SELECT 1 FROM users existing WHERE lower(trim(existing.email)) = 'm.nazarinejad@gmail.com');
+INSERT INTO users (id, display_name, email, password_hash, status)
+SELECT 'user-ali-khajoee-rad', 'علی خواجویی‌راد', 'khajoee.ali@gmail.com', NULL, 'invited'
+WHERE NOT EXISTS (SELECT 1 FROM users existing WHERE lower(trim(existing.email)) = 'khajoee.ali@gmail.com');
+INSERT INTO users (id, display_name, email, password_hash, status)
+SELECT 'user-sirous-shahryari', 'سیروس شهریاری', 'sirousshahryari@gmail.com', NULL, 'invited'
+WHERE NOT EXISTS (SELECT 1 FROM users existing WHERE lower(trim(existing.email)) = 'sirousshahryari@gmail.com');
+INSERT INTO users (id, display_name, email, password_hash, status)
+SELECT 'user-mohammad-rahmani', 'محمد رحمانی', 'rahmani.mohammad@gmail.com', NULL, 'invited'
+WHERE NOT EXISTS (SELECT 1 FROM users existing WHERE lower(trim(existing.email)) = 'rahmani.mohammad@gmail.com');
 
 -- نام نمایشی اعلام‌شده برای همان حساب ایمیلی ثبت می‌شود؛ وضعیت و
 -- گذرواژه حساب موجود دست نمی‌خورد.
@@ -58,32 +63,61 @@ INSERT OR IGNORE INTO org_unit_members
   (id, org_unit_id, user_id, role_id, appointed_by, note)
 SELECT
   'appointment-20261214-' || o.code || '-' || r.code,
-  o.id,
-  u.id,
-  r.id,
-  appointer.id,
-  p.note
-FROM (
-  SELECT 'askariradd@gmail.com' AS email, 'managing-director' AS org_code,
-         'managing_director' AS role_code,
-         'انتصاب مدیرمسئول پایگاه خبری فصل سوم؛ فهرست اعلامی شهرام مختاری، ۲۳ آذر ۱۴۰۵.' AS note
-  UNION ALL SELECT 'mokhtari.sh@gmail.com', 'development-planning', 'development_manager',
-         'انتصاب مدیر توسعه و برنامه‌ریزی پایگاه و مدیر ارشد سایت؛ فهرست اعلامی شهرام مختاری، ۲۳ آذر ۱۴۰۵.'
-  UNION ALL SELECT 'm.nazarinejad@gmail.com', 'research-evaluation', 'research_evaluation_manager',
-         'انتصاب مدیر پژوهش و ارزیابی پایگاه خبری فصل سوم؛ فهرست اعلامی شهرام مختاری، ۲۳ آذر ۱۴۰۵.'
-) p
-JOIN users u ON lower(trim(u.email)) = p.email
-JOIN org_units o ON o.code = p.org_code AND o.is_active = 1
-JOIN roles r ON r.code = p.role_code
+  o.id, u.id, r.id, appointer.id,
+  'انتصاب مدیرمسئول پایگاه خبری فصل سوم؛ فهرست اعلامی شهرام مختاری، ۲۳ آذر ۱۴۰۵.'
+FROM users u
+JOIN org_units o ON o.code = 'managing-director' AND o.is_active = 1
+JOIN roles r ON r.code = 'managing_director'
 JOIN users appointer ON lower(trim(appointer.email)) = 'mokhtari.sh@gmail.com'
-WHERE NOT EXISTS (
-  SELECT 1
-  FROM org_unit_members existing
-  JOIN users existing_user ON existing_user.id = existing.user_id
-  WHERE existing.org_unit_id = o.id
-    AND existing.role_id = r.id
-    AND lower(trim(existing_user.email)) <> p.email
-);
+WHERE lower(trim(u.email)) = 'askariradd@gmail.com'
+  AND NOT EXISTS (
+    SELECT 1
+    FROM org_unit_members existing
+    JOIN users existing_user ON existing_user.id = existing.user_id
+    WHERE existing.org_unit_id = o.id
+      AND existing.role_id = r.id
+      AND lower(trim(existing_user.email)) <> 'askariradd@gmail.com'
+  );
+
+INSERT OR IGNORE INTO org_unit_members
+  (id, org_unit_id, user_id, role_id, appointed_by, note)
+SELECT
+  'appointment-20261214-' || o.code || '-' || r.code,
+  o.id, u.id, r.id, appointer.id,
+  'انتصاب مدیر توسعه و برنامه‌ریزی پایگاه و مدیر ارشد سایت؛ فهرست اعلامی شهرام مختاری، ۲۳ آذر ۱۴۰۵.'
+FROM users u
+JOIN org_units o ON o.code = 'development-planning' AND o.is_active = 1
+JOIN roles r ON r.code = 'development_manager'
+JOIN users appointer ON lower(trim(appointer.email)) = 'mokhtari.sh@gmail.com'
+WHERE lower(trim(u.email)) = 'mokhtari.sh@gmail.com'
+  AND NOT EXISTS (
+    SELECT 1
+    FROM org_unit_members existing
+    JOIN users existing_user ON existing_user.id = existing.user_id
+    WHERE existing.org_unit_id = o.id
+      AND existing.role_id = r.id
+      AND lower(trim(existing_user.email)) <> 'mokhtari.sh@gmail.com'
+  );
+
+INSERT OR IGNORE INTO org_unit_members
+  (id, org_unit_id, user_id, role_id, appointed_by, note)
+SELECT
+  'appointment-20261214-' || o.code || '-' || r.code,
+  o.id, u.id, r.id, appointer.id,
+  'انتصاب مدیر پژوهش و ارزیابی پایگاه خبری فصل سوم؛ فهرست اعلامی شهرام مختاری، ۲۳ آذر ۱۴۰۵.'
+FROM users u
+JOIN org_units o ON o.code = 'research-evaluation' AND o.is_active = 1
+JOIN roles r ON r.code = 'research_evaluation_manager'
+JOIN users appointer ON lower(trim(appointer.email)) = 'mokhtari.sh@gmail.com'
+WHERE lower(trim(u.email)) = 'm.nazarinejad@gmail.com'
+  AND NOT EXISTS (
+    SELECT 1
+    FROM org_unit_members existing
+    JOIN users existing_user ON existing_user.id = existing.user_id
+    WHERE existing.org_unit_id = o.id
+      AND existing.role_id = r.id
+      AND lower(trim(existing_user.email)) <> 'm.nazarinejad@gmail.com'
+  );
 
 -- نقش مدیریتی فقط همراه عضویت سازمانی همان سمت اعطا می‌شود؛
 -- شهرام مختاری علاوه بر مدیریت توسعه، مدیر ارشد سایت (admin) است.
@@ -111,44 +145,169 @@ INSERT OR IGNORE INTO org_unit_members
   (id, org_unit_id, user_id, role_id, appointed_by, note)
 SELECT
   'appointment-20261214-' || o.code || '-' || r.code,
-  o.id,
-  u.id,
-  r.id,
-  appointer.id,
-  p.note
-FROM (
-  SELECT 'mokhtari.sh@gmail.com' AS email, 'department-citizenship' AS org_code,
-         'dept_citizenship_editor' AS role_code,
-         'انتصاب دبیر دپارتمان حقوق شهروندی؛ فهرست اعلامی شهرام مختاری، ۲۳ آذر ۱۴۰۵.' AS note
-  UNION ALL SELECT 'khajoee.ali@gmail.com', 'department-law-society', 'dept_society_editor',
-         'انتصاب دبیر دپارتمان حقوق و جامعه؛ فهرست اعلامی شهرام مختاری، ۲۳ آذر ۱۴۰۵.'
-  UNION ALL SELECT 'sirousshahryari@gmail.com', 'department-public-education', 'dept_education_editor',
-         'انتصاب دبیر دپارتمان آموزش حقوقی؛ فهرست اعلامی شهرام مختاری، ۲۳ آذر ۱۴۰۵.'
-  UNION ALL SELECT 'rahmani.mohammad@gmail.com', 'department-business-innovation-economy', 'dept_business_editor',
-         'انتصاب دبیر دپارتمان حقوق کسب‌وکار و اقتصاد؛ فهرست اعلامی شهرام مختاری، ۲۳ آذر ۱۴۰۵.'
-  UNION ALL SELECT 'mokhtari.sh@gmail.com', 'department-multimedia-social', 'dept_multimedia_editor',
-         'پوشش دپارتمان چندرسانه‌ای توسط مدیر ارشد سایت تا تأیید دبیر؛ فهرست اعلامی شهرام مختاری، ۲۳ آذر ۱۴۰۵.'
-  UNION ALL SELECT 'mokhtari.sh@gmail.com', 'department-international', 'dept_international_editor',
-         'پوشش دپارتمان بین‌الملل توسط مدیر ارشد سایت تا تأیید دبیر؛ فهرست اعلامی شهرام مختاری، ۲۳ آذر ۱۴۰۵.'
-  UNION ALL SELECT 'mokhtari.sh@gmail.com', 'department-other', 'dept_other_editor',
-         'انتصاب دبیر دپارتمان سایر در صورت فقدان دبیر قبلی؛ فهرست اعلامی شهرام مختاری، ۲۳ آذر ۱۴۰۵.'
-) p
-JOIN users u ON lower(trim(u.email)) = p.email
-JOIN org_units o ON o.code = p.org_code AND o.is_active = 1 AND o.unit_type = 'editorial'
-JOIN roles r ON r.code = p.role_code
+  o.id, u.id, r.id, appointer.id,
+  'انتصاب دبیر دپارتمان حقوق شهروندی؛ فهرست اعلامی شهرام مختاری، ۲۳ آذر ۱۴۰۵.'
+FROM users u
+JOIN org_units o ON o.code = 'department-citizenship' AND o.is_active = 1 AND o.unit_type = 'editorial'
+JOIN roles r ON r.code = 'dept_citizenship_editor'
 JOIN users appointer ON lower(trim(appointer.email)) = 'mokhtari.sh@gmail.com'
-WHERE NOT EXISTS (
-  SELECT 1
-  FROM org_unit_members existing
-  JOIN users existing_user ON existing_user.id = existing.user_id
-  WHERE existing.org_unit_id = o.id
-    AND existing.role_id = r.id
-    AND lower(trim(existing_user.email)) <> p.email
+WHERE lower(trim(u.email)) = 'mokhtari.sh@gmail.com'
+  AND NOT EXISTS (
+    SELECT 1
+    FROM org_unit_members existing
+    JOIN users existing_user ON existing_user.id = existing.user_id
+    WHERE existing.org_unit_id = o.id
+      AND existing.role_id = r.id
+      AND lower(trim(existing_user.email)) <> 'mokhtari.sh@gmail.com'
     AND NOT (
-      p.email <> 'mokhtari.sh@gmail.com'
+      'mokhtari.sh@gmail.com' <> 'mokhtari.sh@gmail.com'
       AND lower(trim(existing_user.email)) = 'mokhtari.sh@gmail.com'
     )
-);
+  );
+
+INSERT OR IGNORE INTO org_unit_members
+  (id, org_unit_id, user_id, role_id, appointed_by, note)
+SELECT
+  'appointment-20261214-' || o.code || '-' || r.code,
+  o.id, u.id, r.id, appointer.id,
+  'انتصاب دبیر دپارتمان حقوق و جامعه؛ فهرست اعلامی شهرام مختاری، ۲۳ آذر ۱۴۰۵.'
+FROM users u
+JOIN org_units o ON o.code = 'department-law-society' AND o.is_active = 1 AND o.unit_type = 'editorial'
+JOIN roles r ON r.code = 'dept_society_editor'
+JOIN users appointer ON lower(trim(appointer.email)) = 'mokhtari.sh@gmail.com'
+WHERE lower(trim(u.email)) = 'khajoee.ali@gmail.com'
+  AND NOT EXISTS (
+    SELECT 1
+    FROM org_unit_members existing
+    JOIN users existing_user ON existing_user.id = existing.user_id
+    WHERE existing.org_unit_id = o.id
+      AND existing.role_id = r.id
+      AND lower(trim(existing_user.email)) <> 'khajoee.ali@gmail.com'
+    AND NOT (
+      'khajoee.ali@gmail.com' <> 'mokhtari.sh@gmail.com'
+      AND lower(trim(existing_user.email)) = 'mokhtari.sh@gmail.com'
+    )
+  );
+
+INSERT OR IGNORE INTO org_unit_members
+  (id, org_unit_id, user_id, role_id, appointed_by, note)
+SELECT
+  'appointment-20261214-' || o.code || '-' || r.code,
+  o.id, u.id, r.id, appointer.id,
+  'انتصاب دبیر دپارتمان آموزش حقوقی؛ فهرست اعلامی شهرام مختاری، ۲۳ آذر ۱۴۰۵.'
+FROM users u
+JOIN org_units o ON o.code = 'department-public-education' AND o.is_active = 1 AND o.unit_type = 'editorial'
+JOIN roles r ON r.code = 'dept_education_editor'
+JOIN users appointer ON lower(trim(appointer.email)) = 'mokhtari.sh@gmail.com'
+WHERE lower(trim(u.email)) = 'sirousshahryari@gmail.com'
+  AND NOT EXISTS (
+    SELECT 1
+    FROM org_unit_members existing
+    JOIN users existing_user ON existing_user.id = existing.user_id
+    WHERE existing.org_unit_id = o.id
+      AND existing.role_id = r.id
+      AND lower(trim(existing_user.email)) <> 'sirousshahryari@gmail.com'
+    AND NOT (
+      'sirousshahryari@gmail.com' <> 'mokhtari.sh@gmail.com'
+      AND lower(trim(existing_user.email)) = 'mokhtari.sh@gmail.com'
+    )
+  );
+
+INSERT OR IGNORE INTO org_unit_members
+  (id, org_unit_id, user_id, role_id, appointed_by, note)
+SELECT
+  'appointment-20261214-' || o.code || '-' || r.code,
+  o.id, u.id, r.id, appointer.id,
+  'انتصاب دبیر دپارتمان حقوق کسب‌وکار و اقتصاد؛ فهرست اعلامی شهرام مختاری، ۲۳ آذر ۱۴۰۵.'
+FROM users u
+JOIN org_units o ON o.code = 'department-business-innovation-economy' AND o.is_active = 1 AND o.unit_type = 'editorial'
+JOIN roles r ON r.code = 'dept_business_editor'
+JOIN users appointer ON lower(trim(appointer.email)) = 'mokhtari.sh@gmail.com'
+WHERE lower(trim(u.email)) = 'rahmani.mohammad@gmail.com'
+  AND NOT EXISTS (
+    SELECT 1
+    FROM org_unit_members existing
+    JOIN users existing_user ON existing_user.id = existing.user_id
+    WHERE existing.org_unit_id = o.id
+      AND existing.role_id = r.id
+      AND lower(trim(existing_user.email)) <> 'rahmani.mohammad@gmail.com'
+    AND NOT (
+      'rahmani.mohammad@gmail.com' <> 'mokhtari.sh@gmail.com'
+      AND lower(trim(existing_user.email)) = 'mokhtari.sh@gmail.com'
+    )
+  );
+
+INSERT OR IGNORE INTO org_unit_members
+  (id, org_unit_id, user_id, role_id, appointed_by, note)
+SELECT
+  'appointment-20261214-' || o.code || '-' || r.code,
+  o.id, u.id, r.id, appointer.id,
+  'پوشش دپارتمان چندرسانه‌ای توسط مدیر ارشد سایت تا تأیید دبیر؛ فهرست اعلامی شهرام مختاری، ۲۳ آذر ۱۴۰۵.'
+FROM users u
+JOIN org_units o ON o.code = 'department-multimedia-social' AND o.is_active = 1 AND o.unit_type = 'editorial'
+JOIN roles r ON r.code = 'dept_multimedia_editor'
+JOIN users appointer ON lower(trim(appointer.email)) = 'mokhtari.sh@gmail.com'
+WHERE lower(trim(u.email)) = 'mokhtari.sh@gmail.com'
+  AND NOT EXISTS (
+    SELECT 1
+    FROM org_unit_members existing
+    JOIN users existing_user ON existing_user.id = existing.user_id
+    WHERE existing.org_unit_id = o.id
+      AND existing.role_id = r.id
+      AND lower(trim(existing_user.email)) <> 'mokhtari.sh@gmail.com'
+    AND NOT (
+      'mokhtari.sh@gmail.com' <> 'mokhtari.sh@gmail.com'
+      AND lower(trim(existing_user.email)) = 'mokhtari.sh@gmail.com'
+    )
+  );
+
+INSERT OR IGNORE INTO org_unit_members
+  (id, org_unit_id, user_id, role_id, appointed_by, note)
+SELECT
+  'appointment-20261214-' || o.code || '-' || r.code,
+  o.id, u.id, r.id, appointer.id,
+  'پوشش دپارتمان بین‌الملل توسط مدیر ارشد سایت تا تأیید دبیر؛ فهرست اعلامی شهرام مختاری، ۲۳ آذر ۱۴۰۵.'
+FROM users u
+JOIN org_units o ON o.code = 'department-international' AND o.is_active = 1 AND o.unit_type = 'editorial'
+JOIN roles r ON r.code = 'dept_international_editor'
+JOIN users appointer ON lower(trim(appointer.email)) = 'mokhtari.sh@gmail.com'
+WHERE lower(trim(u.email)) = 'mokhtari.sh@gmail.com'
+  AND NOT EXISTS (
+    SELECT 1
+    FROM org_unit_members existing
+    JOIN users existing_user ON existing_user.id = existing.user_id
+    WHERE existing.org_unit_id = o.id
+      AND existing.role_id = r.id
+      AND lower(trim(existing_user.email)) <> 'mokhtari.sh@gmail.com'
+    AND NOT (
+      'mokhtari.sh@gmail.com' <> 'mokhtari.sh@gmail.com'
+      AND lower(trim(existing_user.email)) = 'mokhtari.sh@gmail.com'
+    )
+  );
+
+INSERT OR IGNORE INTO org_unit_members
+  (id, org_unit_id, user_id, role_id, appointed_by, note)
+SELECT
+  'appointment-20261214-' || o.code || '-' || r.code,
+  o.id, u.id, r.id, appointer.id,
+  'انتصاب دبیر دپارتمان سایر در صورت فقدان دبیر قبلی؛ فهرست اعلامی شهرام مختاری، ۲۳ آذر ۱۴۰۵.'
+FROM users u
+JOIN org_units o ON o.code = 'department-other' AND o.is_active = 1 AND o.unit_type = 'editorial'
+JOIN roles r ON r.code = 'dept_other_editor'
+JOIN users appointer ON lower(trim(appointer.email)) = 'mokhtari.sh@gmail.com'
+WHERE lower(trim(u.email)) = 'mokhtari.sh@gmail.com'
+  AND NOT EXISTS (
+    SELECT 1
+    FROM org_unit_members existing
+    JOIN users existing_user ON existing_user.id = existing.user_id
+    WHERE existing.org_unit_id = o.id
+      AND existing.role_id = r.id
+      AND lower(trim(existing_user.email)) <> 'mokhtari.sh@gmail.com'
+    AND NOT (
+      'mokhtari.sh@gmail.com' <> 'mokhtari.sh@gmail.com'
+      AND lower(trim(existing_user.email)) = 'mokhtari.sh@gmail.com'
+    )
+  );
 
 -- سند پایان پوشش موقت شهرام در دپارتمان‌هایی که دبیر نام‌برده
 -- آن‌ها اکنون عضو شده است.
@@ -166,21 +325,69 @@ SELECT
     'editor_email', lower(trim(editor.email)),
     'note', 'پوشش موقت مدیر ارشد سایت با ثبت دبیر نام‌برده دپارتمان پایان یافت.'
   )
-FROM (
-  SELECT 'department-law-society' AS org_code, 'dept_society_editor' AS role_code, 'khajoee.ali@gmail.com' AS editor_email
-  UNION ALL SELECT 'department-public-education', 'dept_education_editor', 'sirousshahryari@gmail.com'
-  UNION ALL SELECT 'department-business-innovation-economy', 'dept_business_editor', 'rahmani.mohammad@gmail.com'
-) p
-JOIN org_units o ON o.code = p.org_code
-JOIN roles r ON r.code = p.role_code
-JOIN users editor ON lower(trim(editor.email)) = p.editor_email
+FROM org_units o
+JOIN roles r ON r.code = 'dept_society_editor'
+JOIN users editor ON lower(trim(editor.email)) = 'khajoee.ali@gmail.com'
 JOIN org_unit_members editor_member
   ON editor_member.org_unit_id = o.id AND editor_member.role_id = r.id AND editor_member.user_id = editor.id
 JOIN users appointer ON lower(trim(appointer.email)) = 'mokhtari.sh@gmail.com'
-WHERE EXISTS (
-  SELECT 1 FROM org_unit_members cover
-  WHERE cover.org_unit_id = o.id AND cover.role_id = r.id AND cover.user_id = appointer.id
-);
+WHERE o.code = 'department-law-society'
+  AND EXISTS (
+    SELECT 1 FROM org_unit_members cover
+    WHERE cover.org_unit_id = o.id AND cover.role_id = r.id AND cover.user_id = appointer.id
+  );
+
+INSERT OR IGNORE INTO audit_logs (id, actor_user_id, action, entity_type, entity_id, details_json)
+SELECT
+  'appointment-cover-retired-20261214-' || o.code,
+  appointer.id,
+  'department_editor_temporary_cover_retired',
+  'org_unit',
+  o.id,
+  json_object(
+    'org_unit', o.code,
+    'role', r.code,
+    'retired_email', 'mokhtari.sh@gmail.com',
+    'editor_email', lower(trim(editor.email)),
+    'note', 'پوشش موقت مدیر ارشد سایت با ثبت دبیر نام‌برده دپارتمان پایان یافت.'
+  )
+FROM org_units o
+JOIN roles r ON r.code = 'dept_education_editor'
+JOIN users editor ON lower(trim(editor.email)) = 'sirousshahryari@gmail.com'
+JOIN org_unit_members editor_member
+  ON editor_member.org_unit_id = o.id AND editor_member.role_id = r.id AND editor_member.user_id = editor.id
+JOIN users appointer ON lower(trim(appointer.email)) = 'mokhtari.sh@gmail.com'
+WHERE o.code = 'department-public-education'
+  AND EXISTS (
+    SELECT 1 FROM org_unit_members cover
+    WHERE cover.org_unit_id = o.id AND cover.role_id = r.id AND cover.user_id = appointer.id
+  );
+
+INSERT OR IGNORE INTO audit_logs (id, actor_user_id, action, entity_type, entity_id, details_json)
+SELECT
+  'appointment-cover-retired-20261214-' || o.code,
+  appointer.id,
+  'department_editor_temporary_cover_retired',
+  'org_unit',
+  o.id,
+  json_object(
+    'org_unit', o.code,
+    'role', r.code,
+    'retired_email', 'mokhtari.sh@gmail.com',
+    'editor_email', lower(trim(editor.email)),
+    'note', 'پوشش موقت مدیر ارشد سایت با ثبت دبیر نام‌برده دپارتمان پایان یافت.'
+  )
+FROM org_units o
+JOIN roles r ON r.code = 'dept_business_editor'
+JOIN users editor ON lower(trim(editor.email)) = 'rahmani.mohammad@gmail.com'
+JOIN org_unit_members editor_member
+  ON editor_member.org_unit_id = o.id AND editor_member.role_id = r.id AND editor_member.user_id = editor.id
+JOIN users appointer ON lower(trim(appointer.email)) = 'mokhtari.sh@gmail.com'
+WHERE o.code = 'department-business-innovation-economy'
+  AND EXISTS (
+    SELECT 1 FROM org_unit_members cover
+    WHERE cover.org_unit_id = o.id AND cover.role_id = r.id AND cover.user_id = appointer.id
+  );
 
 -- پایان پوشش موقت شهرام فقط در همان سه دپارتمان دارای دبیر نام‌برده.
 DELETE FROM org_unit_members
@@ -272,41 +479,242 @@ WHERE
 -- بررسی مدیر ارشد ثبت می‌شود؛ انتصاب اعلامی روی او نوشته نمی‌شود.
 INSERT OR IGNORE INTO audit_logs (id, actor_user_id, action, entity_type, entity_id, details_json)
 SELECT
-  'appointment-conflict-20261214-' || p.org_code || '-' || p.role_code,
+  'appointment-conflict-20261214-managing-director-managing_director',
   appointer.id,
   'manager_or_department_editor_appointment_conflict',
   'org_unit',
   o.id,
   json_object(
-    'declared_email', p.email,
-    'org_unit', p.org_code,
-    'role', p.role_code,
+    'declared_email', 'askariradd@gmail.com',
+    'org_unit', 'managing-director',
+    'role', 'managing_director',
     'existing_editor_email', lower(trim(existing_user.email)),
     'note', 'سمت در اختیار شخص دیگری است؛ عضو فعلی حفظ شد و انتصاب اعلامی جایگزین او نشد.'
   )
-FROM (
-  SELECT 'askariradd@gmail.com' AS email, 'managing-director' AS org_code, 'managing_director' AS role_code
-  UNION ALL SELECT 'mokhtari.sh@gmail.com', 'development-planning', 'development_manager'
-  UNION ALL SELECT 'm.nazarinejad@gmail.com', 'research-evaluation', 'research_evaluation_manager'
-  UNION ALL SELECT 'mokhtari.sh@gmail.com', 'department-citizenship', 'dept_citizenship_editor'
-  UNION ALL SELECT 'khajoee.ali@gmail.com', 'department-law-society', 'dept_society_editor'
-  UNION ALL SELECT 'sirousshahryari@gmail.com', 'department-public-education', 'dept_education_editor'
-  UNION ALL SELECT 'rahmani.mohammad@gmail.com', 'department-business-innovation-economy', 'dept_business_editor'
-  UNION ALL SELECT 'mokhtari.sh@gmail.com', 'department-other', 'dept_other_editor'
-) p
-JOIN org_units o ON o.code = p.org_code
-JOIN roles r ON r.code = p.role_code
+FROM org_units o
+JOIN roles r ON r.code = 'managing_director'
 JOIN org_unit_members existing ON existing.org_unit_id = o.id AND existing.role_id = r.id
 JOIN users existing_user ON existing_user.id = existing.user_id
 JOIN users appointer ON lower(trim(appointer.email)) = 'mokhtari.sh@gmail.com'
-WHERE lower(trim(existing_user.email)) <> p.email
+WHERE o.code = 'managing-director'
+  AND lower(trim(existing_user.email)) <> 'askariradd@gmail.com'
   AND NOT EXISTS (
     SELECT 1
     FROM org_unit_members declared
     JOIN users declared_user ON declared_user.id = declared.user_id
     WHERE declared.org_unit_id = o.id
       AND declared.role_id = r.id
-      AND lower(trim(declared_user.email)) = p.email
+      AND lower(trim(declared_user.email)) = 'askariradd@gmail.com'
+  );
+
+INSERT OR IGNORE INTO audit_logs (id, actor_user_id, action, entity_type, entity_id, details_json)
+SELECT
+  'appointment-conflict-20261214-development-planning-development_manager',
+  appointer.id,
+  'manager_or_department_editor_appointment_conflict',
+  'org_unit',
+  o.id,
+  json_object(
+    'declared_email', 'mokhtari.sh@gmail.com',
+    'org_unit', 'development-planning',
+    'role', 'development_manager',
+    'existing_editor_email', lower(trim(existing_user.email)),
+    'note', 'سمت در اختیار شخص دیگری است؛ عضو فعلی حفظ شد و انتصاب اعلامی جایگزین او نشد.'
+  )
+FROM org_units o
+JOIN roles r ON r.code = 'development_manager'
+JOIN org_unit_members existing ON existing.org_unit_id = o.id AND existing.role_id = r.id
+JOIN users existing_user ON existing_user.id = existing.user_id
+JOIN users appointer ON lower(trim(appointer.email)) = 'mokhtari.sh@gmail.com'
+WHERE o.code = 'development-planning'
+  AND lower(trim(existing_user.email)) <> 'mokhtari.sh@gmail.com'
+  AND NOT EXISTS (
+    SELECT 1
+    FROM org_unit_members declared
+    JOIN users declared_user ON declared_user.id = declared.user_id
+    WHERE declared.org_unit_id = o.id
+      AND declared.role_id = r.id
+      AND lower(trim(declared_user.email)) = 'mokhtari.sh@gmail.com'
+  );
+
+INSERT OR IGNORE INTO audit_logs (id, actor_user_id, action, entity_type, entity_id, details_json)
+SELECT
+  'appointment-conflict-20261214-research-evaluation-research_evaluation_manager',
+  appointer.id,
+  'manager_or_department_editor_appointment_conflict',
+  'org_unit',
+  o.id,
+  json_object(
+    'declared_email', 'm.nazarinejad@gmail.com',
+    'org_unit', 'research-evaluation',
+    'role', 'research_evaluation_manager',
+    'existing_editor_email', lower(trim(existing_user.email)),
+    'note', 'سمت در اختیار شخص دیگری است؛ عضو فعلی حفظ شد و انتصاب اعلامی جایگزین او نشد.'
+  )
+FROM org_units o
+JOIN roles r ON r.code = 'research_evaluation_manager'
+JOIN org_unit_members existing ON existing.org_unit_id = o.id AND existing.role_id = r.id
+JOIN users existing_user ON existing_user.id = existing.user_id
+JOIN users appointer ON lower(trim(appointer.email)) = 'mokhtari.sh@gmail.com'
+WHERE o.code = 'research-evaluation'
+  AND lower(trim(existing_user.email)) <> 'm.nazarinejad@gmail.com'
+  AND NOT EXISTS (
+    SELECT 1
+    FROM org_unit_members declared
+    JOIN users declared_user ON declared_user.id = declared.user_id
+    WHERE declared.org_unit_id = o.id
+      AND declared.role_id = r.id
+      AND lower(trim(declared_user.email)) = 'm.nazarinejad@gmail.com'
+  );
+
+INSERT OR IGNORE INTO audit_logs (id, actor_user_id, action, entity_type, entity_id, details_json)
+SELECT
+  'appointment-conflict-20261214-department-citizenship-dept_citizenship_editor',
+  appointer.id,
+  'manager_or_department_editor_appointment_conflict',
+  'org_unit',
+  o.id,
+  json_object(
+    'declared_email', 'mokhtari.sh@gmail.com',
+    'org_unit', 'department-citizenship',
+    'role', 'dept_citizenship_editor',
+    'existing_editor_email', lower(trim(existing_user.email)),
+    'note', 'سمت در اختیار شخص دیگری است؛ عضو فعلی حفظ شد و انتصاب اعلامی جایگزین او نشد.'
+  )
+FROM org_units o
+JOIN roles r ON r.code = 'dept_citizenship_editor'
+JOIN org_unit_members existing ON existing.org_unit_id = o.id AND existing.role_id = r.id
+JOIN users existing_user ON existing_user.id = existing.user_id
+JOIN users appointer ON lower(trim(appointer.email)) = 'mokhtari.sh@gmail.com'
+WHERE o.code = 'department-citizenship'
+  AND lower(trim(existing_user.email)) <> 'mokhtari.sh@gmail.com'
+  AND NOT EXISTS (
+    SELECT 1
+    FROM org_unit_members declared
+    JOIN users declared_user ON declared_user.id = declared.user_id
+    WHERE declared.org_unit_id = o.id
+      AND declared.role_id = r.id
+      AND lower(trim(declared_user.email)) = 'mokhtari.sh@gmail.com'
+  );
+
+INSERT OR IGNORE INTO audit_logs (id, actor_user_id, action, entity_type, entity_id, details_json)
+SELECT
+  'appointment-conflict-20261214-department-law-society-dept_society_editor',
+  appointer.id,
+  'manager_or_department_editor_appointment_conflict',
+  'org_unit',
+  o.id,
+  json_object(
+    'declared_email', 'khajoee.ali@gmail.com',
+    'org_unit', 'department-law-society',
+    'role', 'dept_society_editor',
+    'existing_editor_email', lower(trim(existing_user.email)),
+    'note', 'سمت در اختیار شخص دیگری است؛ عضو فعلی حفظ شد و انتصاب اعلامی جایگزین او نشد.'
+  )
+FROM org_units o
+JOIN roles r ON r.code = 'dept_society_editor'
+JOIN org_unit_members existing ON existing.org_unit_id = o.id AND existing.role_id = r.id
+JOIN users existing_user ON existing_user.id = existing.user_id
+JOIN users appointer ON lower(trim(appointer.email)) = 'mokhtari.sh@gmail.com'
+WHERE o.code = 'department-law-society'
+  AND lower(trim(existing_user.email)) <> 'khajoee.ali@gmail.com'
+  AND NOT EXISTS (
+    SELECT 1
+    FROM org_unit_members declared
+    JOIN users declared_user ON declared_user.id = declared.user_id
+    WHERE declared.org_unit_id = o.id
+      AND declared.role_id = r.id
+      AND lower(trim(declared_user.email)) = 'khajoee.ali@gmail.com'
+  );
+
+INSERT OR IGNORE INTO audit_logs (id, actor_user_id, action, entity_type, entity_id, details_json)
+SELECT
+  'appointment-conflict-20261214-department-public-education-dept_education_editor',
+  appointer.id,
+  'manager_or_department_editor_appointment_conflict',
+  'org_unit',
+  o.id,
+  json_object(
+    'declared_email', 'sirousshahryari@gmail.com',
+    'org_unit', 'department-public-education',
+    'role', 'dept_education_editor',
+    'existing_editor_email', lower(trim(existing_user.email)),
+    'note', 'سمت در اختیار شخص دیگری است؛ عضو فعلی حفظ شد و انتصاب اعلامی جایگزین او نشد.'
+  )
+FROM org_units o
+JOIN roles r ON r.code = 'dept_education_editor'
+JOIN org_unit_members existing ON existing.org_unit_id = o.id AND existing.role_id = r.id
+JOIN users existing_user ON existing_user.id = existing.user_id
+JOIN users appointer ON lower(trim(appointer.email)) = 'mokhtari.sh@gmail.com'
+WHERE o.code = 'department-public-education'
+  AND lower(trim(existing_user.email)) <> 'sirousshahryari@gmail.com'
+  AND NOT EXISTS (
+    SELECT 1
+    FROM org_unit_members declared
+    JOIN users declared_user ON declared_user.id = declared.user_id
+    WHERE declared.org_unit_id = o.id
+      AND declared.role_id = r.id
+      AND lower(trim(declared_user.email)) = 'sirousshahryari@gmail.com'
+  );
+
+INSERT OR IGNORE INTO audit_logs (id, actor_user_id, action, entity_type, entity_id, details_json)
+SELECT
+  'appointment-conflict-20261214-department-business-innovation-economy-dept_business_editor',
+  appointer.id,
+  'manager_or_department_editor_appointment_conflict',
+  'org_unit',
+  o.id,
+  json_object(
+    'declared_email', 'rahmani.mohammad@gmail.com',
+    'org_unit', 'department-business-innovation-economy',
+    'role', 'dept_business_editor',
+    'existing_editor_email', lower(trim(existing_user.email)),
+    'note', 'سمت در اختیار شخص دیگری است؛ عضو فعلی حفظ شد و انتصاب اعلامی جایگزین او نشد.'
+  )
+FROM org_units o
+JOIN roles r ON r.code = 'dept_business_editor'
+JOIN org_unit_members existing ON existing.org_unit_id = o.id AND existing.role_id = r.id
+JOIN users existing_user ON existing_user.id = existing.user_id
+JOIN users appointer ON lower(trim(appointer.email)) = 'mokhtari.sh@gmail.com'
+WHERE o.code = 'department-business-innovation-economy'
+  AND lower(trim(existing_user.email)) <> 'rahmani.mohammad@gmail.com'
+  AND NOT EXISTS (
+    SELECT 1
+    FROM org_unit_members declared
+    JOIN users declared_user ON declared_user.id = declared.user_id
+    WHERE declared.org_unit_id = o.id
+      AND declared.role_id = r.id
+      AND lower(trim(declared_user.email)) = 'rahmani.mohammad@gmail.com'
+  );
+
+INSERT OR IGNORE INTO audit_logs (id, actor_user_id, action, entity_type, entity_id, details_json)
+SELECT
+  'appointment-conflict-20261214-department-other-dept_other_editor',
+  appointer.id,
+  'manager_or_department_editor_appointment_conflict',
+  'org_unit',
+  o.id,
+  json_object(
+    'declared_email', 'mokhtari.sh@gmail.com',
+    'org_unit', 'department-other',
+    'role', 'dept_other_editor',
+    'existing_editor_email', lower(trim(existing_user.email)),
+    'note', 'سمت در اختیار شخص دیگری است؛ عضو فعلی حفظ شد و انتصاب اعلامی جایگزین او نشد.'
+  )
+FROM org_units o
+JOIN roles r ON r.code = 'dept_other_editor'
+JOIN org_unit_members existing ON existing.org_unit_id = o.id AND existing.role_id = r.id
+JOIN users existing_user ON existing_user.id = existing.user_id
+JOIN users appointer ON lower(trim(appointer.email)) = 'mokhtari.sh@gmail.com'
+WHERE o.code = 'department-other'
+  AND lower(trim(existing_user.email)) <> 'mokhtari.sh@gmail.com'
+  AND NOT EXISTS (
+    SELECT 1
+    FROM org_unit_members declared
+    JOIN users declared_user ON declared_user.id = declared.user_id
+    WHERE declared.org_unit_id = o.id
+      AND declared.role_id = r.id
+      AND lower(trim(declared_user.email)) = 'mokhtari.sh@gmail.com'
   );
 
 -- بازرس پایگاه: آقای علیرضا حسینی (اعلام شهرام مختاری، ۲۳ آذر ۱۴۰۵).
