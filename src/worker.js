@@ -283,10 +283,17 @@ export async function runScheduledEditorialCycle(controller, env) {
   }
 
   // پاک‌سازی فقط سوژه خام و استفاده‌نشده؛ هرگز workflow یا خبر ساخته‌شده حذف نمی‌شود.
+  // ردیف صف بازبینی به‌تنهایی سوژه را جاودانه نمی‌کند: تریاژ برای هر سوژه
+  // با امتیاز بالا ردیف صف می‌سازد و شرط قبلی (نبود هر ردیف صف) یعنی
+  // دقیقاً همان سوژه‌های بالای بانک هرگز منقضی نمی‌شدند و خبر تازه را
+  // دفن می‌کردند. فقط تصمیم گرفته‌شده (approved/published) یا گردش فعال
+  // سوژه را نگه می‌دارد؛ مسدود و حساسِ بی‌تصمیم هم با همان انقضای ۲۴
+  // ساعته می‌روند و برای هر حذف سند حسابرسی ثبت می‌شود.
   try {
-    const staleAudit = await env.DB.prepare("INSERT OR IGNORE INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) SELECT 'radar-cleanup-24h-' || id,NULL,'radar_item_auto_deleted','radar_item',id,json_object('reason','سوژه خام رادار ظرف ۲۴ ساعت استفاده نشد','discovered_at',discovered_at) FROM radar_items WHERE status='new' AND story_idea_id IS NULL AND discovered_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-24 hours') AND NOT EXISTS (SELECT 1 FROM editorial_review_queue q WHERE q.radar_item_id=radar_items.id)").run();
-    const stale = await env.DB.prepare("DELETE FROM radar_items WHERE status='new' AND story_idea_id IS NULL AND discovered_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-24 hours') AND NOT EXISTS (SELECT 1 FROM editorial_review_queue q WHERE q.radar_item_id=radar_items.id)").run();
-    if (Number(stale.meta?.changes || 0) > 0) console.log("سوژه‌های استفاده‌نشده رادار پس از ۲۴ ساعت حذف شدند:", JSON.stringify({deleted:stale.meta.changes,audit:staleAudit.meta?.changes || 0}));
+    const staleAudit = await env.DB.prepare("INSERT OR IGNORE INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) SELECT 'radar-cleanup-24h-' || id,NULL,'radar_item_auto_deleted','radar_item',id,json_object('reason','سوژه خام رادار ظرف ۲۴ ساعت استفاده نشد','discovered_at',discovered_at) FROM radar_items WHERE status='new' AND story_idea_id IS NULL AND discovered_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-24 hours') AND NOT EXISTS (SELECT 1 FROM editorial_review_queue q WHERE q.radar_item_id=radar_items.id AND q.status IN ('approved','published')) AND NOT EXISTS (SELECT 1 FROM publication_workflows w WHERE w.radar_item_id=radar_items.id)").run();
+    const staleQueue = await env.DB.prepare("DELETE FROM editorial_review_queue WHERE radar_item_id IN (SELECT id FROM radar_items WHERE status='new' AND story_idea_id IS NULL AND discovered_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-24 hours') AND NOT EXISTS (SELECT 1 FROM editorial_review_queue q WHERE q.radar_item_id=radar_items.id AND q.status IN ('approved','published')) AND NOT EXISTS (SELECT 1 FROM publication_workflows w WHERE w.radar_item_id=radar_items.id))").run();
+    const stale = await env.DB.prepare("DELETE FROM radar_items WHERE status='new' AND story_idea_id IS NULL AND discovered_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-24 hours') AND NOT EXISTS (SELECT 1 FROM editorial_review_queue q WHERE q.radar_item_id=radar_items.id AND q.status IN ('approved','published')) AND NOT EXISTS (SELECT 1 FROM publication_workflows w WHERE w.radar_item_id=radar_items.id)").run();
+    if (Number(stale.meta?.changes || 0) > 0) console.log("سوژه‌های استفاده‌نشده رادار پس از ۲۴ ساعت حذف شدند:", JSON.stringify({deleted:stale.meta.changes,queueRows:staleQueue.meta?.changes || 0,audit:staleAudit.meta?.changes || 0}));
   } catch (error) {
     errors.cleanup = String(error?.message || error).slice(0, 240);
     console.error("پاک‌سازی سوژه‌های خام رادار ناموفق بود:", error);
