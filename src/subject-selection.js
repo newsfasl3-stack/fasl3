@@ -6,6 +6,7 @@
  * تولید متن، پیوست تصویر یا انتشار در این مرحله انجام نمی‌شود.
  */
 import { ARTICLE_WORKFLOW_STATUS, ARTICLE_WORKFLOW_STAGES } from "./workflow-core.js";
+import { classifyEditorialRisk } from "./editorial-policy.js";
 
 const uid = () => crypto.randomUUID();
 const stamp = () => new Date().toISOString();
@@ -63,7 +64,7 @@ export async function startRadarSubjectSelection(env, options = {}) {
   if (!radarItemId) throw new Error("شناسه سوژه رادار معتبر نیست.");
 
   const item = await env.DB.prepare(
-    "SELECT i.id,i.title,i.summary,i.item_url,i.status,i.story_idea_id,i.ai_desk_code,i.translated_at," +
+    "SELECT i.id,i.title,i.summary,i.item_url,i.status,i.story_idea_id,i.ai_desk_code,i.ai_geography,i.translated_at," +
     "s.desk_id AS source_desk_id FROM radar_items i LEFT JOIN radar_sources s ON s.id=i.source_id WHERE i.id=?"
   ).bind(radarItemId).first();
 
@@ -99,6 +100,29 @@ export async function startRadarSubjectSelection(env, options = {}) {
       !(actor.departmentDeskIds || []).includes(desk.id) &&
       !(actor.departmentDeskCodes || []).includes(desk.code)) {
     throw new Error("این سوژه خارج از دپارتمان منصوب‌شده شماست.");
+  }
+
+  // دسته ممنوعه پس از تعیین دپارتمان و با جغرافیای سوژه طبقه‌بندی می‌شود؛
+  // سوژه مسدود وارد تولید نمی‌شود، اما بی‌صدا هم ناپدید نمی‌شود: ردیف صف
+  // با علت دقیق ثبت و انتخاب در پنل و تلگرام رد می‌شود.
+  const selectionRisk = classifyEditorialRisk({
+    title: item.title, summary: item.summary,
+    deskTitle: desk.title, deskCode: desk.code, geography: item.ai_geography || null
+  });
+  if (selectionRisk.classification === "blocked") {
+    await env.DB.prepare(
+      "INSERT INTO editorial_review_queue (id,radar_item_id,classification,status,reason) VALUES (?,?,'blocked','blocked',?) " +
+      "ON CONFLICT(radar_item_id) DO UPDATE SET classification='blocked',status='blocked',reason=excluded.reason," +
+      "decision_by=NULL,decision_at=NULL,decision_note=NULL,chief_decision_by=NULL,chief_decision_at=NULL," +
+      "site_manager_decision_by=NULL,site_manager_decision_at=NULL,dept_editor_approved_by=NULL," +
+      "dept_editor_approved_at=NULL,dept_editor_approval_note=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')"
+    ).bind(uid(), radarItemId, selectionRisk.reason).run();
+    await env.DB.prepare(
+      "UPDATE publication_workflows SET status='blocked',current_step='مسدود بر اساس سیاست تحریریه'," +
+      "input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason',?,'$.stop_code','EDITORIAL_POLICY_BLOCKED'),updated_at=? " +
+      "WHERE radar_item_id=? AND mode='automatic' AND status NOT IN ('completed','cancelled')"
+    ).bind(selectionRisk.reason, stamp(), radarItemId).run();
+    throw new Error(selectionRisk.reason);
   }
 
   // انتخاب قبلی را بازمی‌گردانیم؛ وضعیت گردش فعال را هرگز به selected برنمی‌گردانیم.

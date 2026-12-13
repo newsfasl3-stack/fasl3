@@ -1,5 +1,5 @@
 // International radar translation deployment trigger.
-import { classifyEditorialRisk } from "./editorial-policy.js";
+import { classifyEditorialRisk, evaluateDualApproval, DUAL_APPROVAL_SLOTS } from "./editorial-policy.js";
 import { startRadarSubjectSelection, beginRadarSubjectDrafting } from "./subject-selection.js";
 import { resolveFinalUrl, runDrafts } from "./drafts.js";
 import { publishAutomaticArticle } from "./index.js";
@@ -210,12 +210,17 @@ async function triageRadarItems(env) {
  let standard=0,managerReview=0,blocked=0,errors=0;
  for(const item of rows.results||[]) {
   const queueId=uid();
+  // طبقه‌بندی پیش از شاخه نامطمئن انجام می‌شود: دسته ممنوعه با جغرافیای
+  // نامشخص هم blocked است و به صف تأیید دوگانه نمی‌رود.
+  const risk=classifyEditorialRisk({title:item.title,summary:item.summary,deskTitle:item.desk_title||"",geography:item.ai_geography||null});
+  if(risk.classification==="blocked"){
+   await env.DB.prepare("INSERT INTO editorial_review_queue (id,radar_item_id,classification,status,reason) VALUES (?,?,'blocked','blocked',?)").bind(queueId,item.id,risk.reason).run();
+   blocked++;continue;
+  }
   if(!item.desk_id||!item.ai_geography||item.ai_geography==="uncertain"||!item.ai_desk_code||item.ai_desk_code==="uncertain"){
-   await env.DB.prepare("INSERT INTO editorial_review_queue (id,radar_item_id,classification,status,reason) VALUES (?,?,'manager_review','manager_review',?)").bind(queueId,item.id,"دسته‌بندی دپارتمان یا جغرافیای خبر با اطمینان کافی انجام نشده است؛ بررسی مدیر لازم است.").run();
+   await env.DB.prepare("INSERT INTO editorial_review_queue (id,radar_item_id,classification,status,reason) VALUES (?,?,'manager_review','manager_review',?)").bind(queueId,item.id,"دسته‌بندی دپارتمان یا جغرافیای خبر با اطمینان کافی انجام نشده است؛ تأیید دوگانه سردبیر و مدیر سایت لازم است.").run();
    managerReview++;continue;
   }
-  const riskDeskTitle=item.ai_geography==="international"?"بین‌الملل":(item.desk_title||"حقوق شهروندی");
-  const risk=classifyEditorialRisk({title:item.title,summary:item.summary,deskTitle:riskDeskTitle});
   try {
    if(risk.classification==="standard") {
     const storyId=uid();
@@ -685,34 +690,67 @@ export async function radarFetch(request,env,ctx){
   const allowed=["manager_review","blocked","awaiting_fact_check","approved","rejected","published"];
   const effectiveStatus=allowed.includes(status)?status:"manager_review";
   const filter=" AND q.status=?";
-  const query="SELECT q.id,q.classification,q.status,q.reason,q.created_at,q.updated_at,q.decision_at,q.decision_note,i.title AS radar_title,i.summary AS radar_summary,i.item_url,i.published_at,a.id AS article_id,a.title AS article_title,a.slug,a.status AS article_status,d.title AS desk_title,s.title AS source_title FROM editorial_review_queue q LEFT JOIN radar_items i ON i.id=q.radar_item_id LEFT JOIN articles a ON a.id=q.article_id LEFT JOIN radar_sources s ON s.id=i.source_id LEFT JOIN desks d ON d.id=s.desk_id WHERE 1=1"+filter+" AND (a.id IS NULL OR a.status NOT IN ('published','corrected','archived')) ORDER BY CASE q.status WHEN 'manager_review' THEN 0 WHEN 'blocked' THEN 1 WHEN 'awaiting_fact_check' THEN 2 ELSE 3 END,q.created_at DESC LIMIT 200";
+  const query="SELECT q.id,q.classification,q.status,q.reason,q.created_at,q.updated_at,q.decision_by,q.decision_at,q.decision_note,q.chief_decision_by,q.chief_decision_at,q.site_manager_decision_by,q.site_manager_decision_at,q.dept_editor_approved_by,q.dept_editor_approved_at,q.dept_editor_approval_note,cu.display_name AS chief_decision_name,su.display_name AS site_manager_decision_name,du.display_name AS dept_editor_approved_name,i.title AS radar_title,i.summary AS radar_summary,i.item_url,i.published_at,a.id AS article_id,a.title AS article_title,a.slug,a.status AS article_status,d.title AS desk_title,s.title AS source_title FROM editorial_review_queue q LEFT JOIN radar_items i ON i.id=q.radar_item_id LEFT JOIN articles a ON a.id=q.article_id LEFT JOIN radar_sources s ON s.id=i.source_id LEFT JOIN desks d ON d.id=s.desk_id LEFT JOIN users cu ON cu.id=q.chief_decision_by LEFT JOIN users su ON su.id=q.site_manager_decision_by LEFT JOIN users du ON du.id=q.dept_editor_approved_by WHERE 1=1"+filter+" AND (a.id IS NULL OR a.status NOT IN ('published','corrected','archived')) ORDER BY CASE q.status WHEN 'manager_review' THEN 0 WHEN 'blocked' THEN 1 WHEN 'awaiting_fact_check' THEN 2 ELSE 3 END,q.created_at DESC LIMIT 200";
   const rows=await env.DB.prepare(query).bind(effectiveStatus).all();
   const counts=await env.DB.prepare("SELECT q.status,COUNT(*) AS count FROM editorial_review_queue q LEFT JOIN articles a ON a.id=q.article_id WHERE a.id IS NULL OR a.status NOT IN ('published','corrected','archived') GROUP BY q.status").all();
   return json({items:rows.results||[],counts:counts.results||[]});
  }
  const reviewDecision=path.match(/^\/api\/radar\/editorial-review\/([^/]+)\/decision$/);
  if(reviewDecision&&method==="POST"){
-  if(!actor.roles.some(x=>["admin","media_manager","chief_editor"].includes(x)))return json({error:"فقط مدیران می‌توانند درباره موارد حساس تصمیم بگیرند."},403);
+  // تصمیم خبر حساس فقط با تأیید دوگانه سردبیر و مدیر سایت (admin) ممکن است؛
+  // media_manager صف را می‌بیند ولی حق تصمیم ندارد.
+  if(!actor.roles.some(x=>["admin","chief_editor"].includes(x)))return json({error:"فقط سردبیر و مدیر سایت می‌توانند درباره خبر حساس تصمیم بگیرند؛ تأیید دوگانه هر دو لازم است."},403);
   let body;try{body=await request.json()}catch{return json({error:"درخواست معتبر نیست."},400)}
-  const decision=clean(body.decision,30),note=clean(body.note,500),id=decodeURIComponent(reviewDecision[1]);
+  const decision=clean(body.decision,30),note=clean(body.note,500),requestedSlot=clean(body.slot,40)||null,id=decodeURIComponent(reviewDecision[1]);
   if(!["approve","reject"].includes(decision))return json({error:"تصمیم معتبر نیست."},400);
-  const item=await env.DB.prepare("SELECT id,radar_item_id,article_id,classification,status FROM editorial_review_queue WHERE id=?").bind(id).first();
+  const item=await env.DB.prepare("SELECT q.id,q.radar_item_id,q.article_id,q.classification,q.status,q.decision_by,q.chief_decision_by,q.chief_decision_at,q.site_manager_decision_by,q.site_manager_decision_at,i.title AS radar_title,i.summary AS radar_summary,i.ai_geography,i.ai_desk_code,a.title AS article_title,a.lead AS article_lead,ad.title AS article_desk_title,ad.code AS article_desk_code,sd.title AS source_desk_title FROM editorial_review_queue q LEFT JOIN radar_items i ON i.id=q.radar_item_id LEFT JOIN articles a ON a.id=q.article_id LEFT JOIN desks ad ON ad.id=a.desk_id LEFT JOIN radar_sources s ON s.id=i.source_id LEFT JOIN desks sd ON sd.id=s.desk_id WHERE q.id=?").bind(id).first();
   if(!item)return json({error:"مورد بازبینی پیدا نشد."},404);
-  if(item.classification==="blocked")return json({error:"این مورد مشمول خط قرمز قطعی محتوایی است و قابل تأیید برای انتشار نیست."},409);
-  if(item.classification!=="manager_review"||item.status!=="manager_review")return json({error:"این مورد در صف تصمیم مدیر قرار ندارد."},409);
+  if(item.classification==="blocked"||item.status==="blocked")return json({error:"این مورد مشمول خط قرمز قطعی محتوایی است و قابل تأیید برای انتشار نیست.",classification:"blocked",complete:false,pending_slot:null},409);
+  // بازطبقه‌بندی پیش از هر تأیید: ردیف‌های قدیمی manager_review (مهاجرت
+  // ۰۰۴۹) که واقعاً در دسته ممنوعه‌اند مسدود می‌شوند و ایده خبر ساخته نمی‌شود.
+  const currentRisk=item.article_id
+   ?classifyEditorialRisk({title:item.article_title,lead:item.article_lead,deskTitle:item.article_desk_title||"",deskCode:item.article_desk_code||"",geography:item.ai_geography||null})
+   :classifyEditorialRisk({title:item.radar_title,summary:item.radar_summary,deskTitle:item.source_desk_title||"",deskCode:item.ai_desk_code||"",geography:item.ai_geography||null});
+  if(currentRisk.classification==="blocked"){
+   await env.DB.prepare("UPDATE editorial_review_queue SET classification='blocked',status='blocked',reason=?,decision_by=NULL,decision_at=NULL,decision_note=NULL,chief_decision_by=NULL,chief_decision_at=NULL,site_manager_decision_by=NULL,site_manager_decision_at=NULL,dept_editor_approved_by=NULL,dept_editor_approved_at=NULL,dept_editor_approval_note=NULL,updated_at=? WHERE id=?").bind(currentRisk.reason,stamp(),id).run();
+   if(item.article_id)await env.DB.prepare("UPDATE publication_workflows SET status='blocked',current_step='مسدود بر اساس سیاست تحریریه',input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason',?,'$.stop_code','EDITORIAL_POLICY_BLOCKED'),updated_at=? WHERE article_id=? AND status NOT IN ('completed','cancelled')").bind(currentRisk.reason,stamp(),item.article_id).run();
+   if(item.radar_item_id)await env.DB.prepare("UPDATE publication_workflows SET status='blocked',current_step='مسدود بر اساس سیاست تحریریه',input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason',?,'$.stop_code','EDITORIAL_POLICY_BLOCKED'),updated_at=? WHERE radar_item_id=? AND status NOT IN ('completed','cancelled')").bind(currentRisk.reason,stamp(),item.radar_item_id).run();
+   if(item.article_id)await env.DB.prepare("UPDATE smart_publication_items SET status='blocked',decision_reason=?,processed_at=? WHERE article_id=?").bind(currentRisk.reason,stamp(),item.article_id).run();
+   await env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,?,'editorial_policy_blocked','editorial_review',?,?)").bind(uid(),actor.id,id,JSON.stringify({decision,classification:"blocked",reason:currentRisk.reason})).run();
+   return json({error:currentRisk.reason,classification:"blocked",status:"blocked",complete:false,pending_slot:null},409);
+  }
+  if(item.classification!=="manager_review"||item.status!=="manager_review")return json({error:"این مورد در صف تصمیم سردبیر و مدیر سایت قرار ندارد."},409);
+  const dual=evaluateDualApproval({queue:item,actorId:actor.id,roles:actor.roles,decision,requestedSlot});
+  if(!dual.ok)return json({error:dual.error,complete:false,pending_slot:null},dual.status||409);
+  const slotColumns=DUAL_APPROVAL_SLOTS[dual.slot];
+  if(decision==="approve"&&!dual.complete){
+   // تأیید نخست فقط ستون جایگاه خودش را می‌نویسد؛ وضعیت manager_review
+   // می‌ماند و هیچ ایده، گذار هوشمند یا انتشاری انجام نمی‌شود.
+   if(!dual.idempotent){
+    await env.DB.prepare("UPDATE editorial_review_queue SET "+slotColumns.by+"=?,"+slotColumns.at+"=?,decision_note=COALESCE(?,decision_note),updated_at=? WHERE id=? AND status='manager_review' AND "+slotColumns.by+" IS NULL")
+     .bind(actor.id,stamp(),note||null,stamp(),id).run();
+    await env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,?,'editorial_manager_decision','editorial_review',?,?)")
+     .bind(uid(),actor.id,id,JSON.stringify({decision,note,slot:dual.slot,pending_slot:dual.pendingSlot,complete:false})).run();
+   }
+   const pendingLabel=DUAL_APPROVAL_SLOTS[dual.pendingSlot]?.label||"کاربر دوم";
+   return json({ok:true,status:"manager_review",complete:false,slot:dual.slot,pending_slot:dual.pendingSlot,message:"تأیید جایگاه «"+slotColumns.label+"» ثبت شد؛ خبر حساس هنوز در انتظار تأیید «"+pendingLabel+"» است و منتشر نمی‌شود."});
+  }
   const next=decision==="approve"?"approved":"rejected";
   const persistedNext=decision==="approve"&&item.article_id?"awaiting_fact_check":next;
   if(decision==="approve"&&item.radar_item_id){
-   const radar=await env.DB.prepare("SELECT i.id,i.title,i.summary,i.item_url,s.desk_id FROM radar_items i JOIN radar_sources s ON s.id=i.source_id WHERE i.id=?").bind(item.radar_item_id).first();
-   if(radar){
+   const radar=await env.DB.prepare("SELECT i.id,i.title,i.summary,i.item_url,i.story_idea_id,i.ai_desk_code,s.desk_id FROM radar_items i JOIN radar_sources s ON s.id=i.source_id WHERE i.id=?").bind(item.radar_item_id).first();
+   if(radar&&!radar.story_idea_id){
+    const deskByAiCode={citizenship:"desk-rights",society:"desk-society",education:"desk-education-public",business:"desk-economy",multimedia:"desk-multimedia",international:"desk-world"};
     const storyId=uid();
     await env.DB.prepare("INSERT INTO story_ideas (id,title,summary,desk_id,priority,source_url,created_by) VALUES (?,?,?,?,?,?,?)")
-     .bind(storyId,radar.title,radar.summary||null,radar.desk_id||null,3,radar.item_url,actor.id).run();
+     .bind(storyId,radar.title,radar.summary||null,deskByAiCode[radar.ai_desk_code]||radar.desk_id||null,3,radar.item_url,actor.id).run();
     await env.DB.prepare("UPDATE radar_items SET status='promoted',story_idea_id=? WHERE id=? AND status='new'").bind(storyId,radar.id).run();
    }
   }
-  await env.DB.prepare("UPDATE editorial_review_queue SET status=?,decision_by=?,decision_at=?,decision_note=?,updated_at=? WHERE id=? AND status='manager_review'")
-   .bind(persistedNext,actor.id,stamp(),note||null,stamp(),id).run();
+  // decision_by فقط با تکمیل هر دو جایگاه ثبت می‌شود؛ در رد نهایی، تصمیم‌گیرنده
+  // در audit ثبت می‌شود و decision_by تهی می‌ماند.
+  await env.DB.prepare("UPDATE editorial_review_queue SET status=?,decision_by=?,decision_at=?,decision_note=?,"+slotColumns.by+"=COALESCE("+slotColumns.by+",?),"+slotColumns.at+"=COALESCE("+slotColumns.at+",?),dept_editor_approved_by=NULL,dept_editor_approved_at=NULL,dept_editor_approval_note=NULL,updated_at=? WHERE id=? AND status='manager_review'")
+   .bind(persistedNext,decision==="approve"?actor.id:null,stamp(),note||null,actor.id,stamp(),stamp(),id).run();
   if(item.article_id){
    const smartFlow=await env.DB.prepare("SELECT id FROM publication_workflows WHERE article_id=? AND mode='smart' ORDER BY updated_at DESC LIMIT 1").bind(item.article_id).first();
    if(smartFlow&&decision==="approve"){
@@ -720,38 +758,38 @@ export async function radarFetch(request,env,ctx){
     if(Number(pendingClaims?.count||0)===0){
      await env.DB.prepare("UPDATE editorial_review_queue SET status='approved',updated_at=? WHERE id=?").bind(stamp(),id).run();
      await env.DB.prepare("UPDATE articles SET status='approved',updated_at=? WHERE id=?").bind(stamp(),item.article_id).run();
-     await env.DB.prepare("UPDATE smart_publication_items SET status='awaiting_final_review',decision_reason='تأیید مدیر ثبت شد؛ در انتظار بازبینی نهایی کاربر.' WHERE article_id=?").bind(item.article_id).run();
+     await env.DB.prepare("UPDATE smart_publication_items SET status='awaiting_final_review',decision_reason='تأیید دوگانه سردبیر و مدیر سایت ثبت شد؛ در انتظار بازبینی نهایی کاربر.' WHERE article_id=?").bind(item.article_id).run();
      const finalSteps=["تطبیق منابع مستقل","دریافت متن منابع","تدوین خبر","راستی‌آزمایی ادعاها","کنترل حساسیت و سیاست","انتشار یا ارجاع مدیریتی"].map((label,index)=>({key:String(index+1),label,status:index<5?"completed": "waiting_user"}));
      await env.DB.prepare("UPDATE publication_workflows SET status='waiting_user',current_step='بازبینی نهایی کاربر',progress=85,steps_json=?,updated_at=? WHERE article_id=? AND mode='smart'").bind(JSON.stringify(finalSteps),stamp(),item.article_id).run();
     }else{
-     await env.DB.prepare("UPDATE smart_publication_items SET status='awaiting_verification',decision_reason='تأیید مدیر ثبت شد؛ تکمیل راستی‌آزمایی ادعاها همچنان الزامی است.' WHERE article_id=?").bind(item.article_id).run();
+     await env.DB.prepare("UPDATE smart_publication_items SET status='awaiting_verification',decision_reason='تأیید دوگانه سردبیر و مدیر سایت ثبت شد؛ تکمیل راستی‌آزمایی ادعاها همچنان الزامی است.' WHERE article_id=?").bind(item.article_id).run();
      await env.DB.prepare("UPDATE publication_workflows SET status='in_progress',current_step='راستی‌آزمایی ادعاها',progress=65,updated_at=? WHERE article_id=? AND mode='smart'").bind(stamp(),item.article_id).run();
     }
    }else{
     const workflowStatus=decision==="approve"?"in_progress":"blocked";
     const workflowSteps=["انتخاب سوژه","بررسی منابع","راستی‌آزمایی","بررسی تصویر","تدوین خبر","بازبینی نهایی","انتشار"].map((label,index)=>({key:String(index+1),label,status:index<4?"completed":decision==="approve"&&index===4?"in_progress":decision==="reject"&&index>=4?"blocked":"pending"}));
     await env.DB.prepare("UPDATE publication_workflows SET status=?,current_step=?,progress=?,steps_json=?,updated_at=? WHERE article_id=?")
-     .bind(workflowStatus,decision==="approve"?"تکمیل راستی‌آزمایی و بازبینی نهایی":"ردشده در تصمیم مدیر",decision==="approve"?75:70,JSON.stringify(workflowSteps),stamp(),item.article_id).run();
-    if(decision==="reject")await env.DB.prepare("UPDATE smart_publication_items SET status='rejected',decision_reason=? WHERE article_id=?").bind(note||"در تصمیم مدیر رد شد.",item.article_id).run();
+     .bind(workflowStatus,decision==="approve"?"تکمیل راستی‌آزمایی و بازبینی نهایی":"ردشده در تصمیم سردبیر یا مدیر سایت",decision==="approve"?75:70,JSON.stringify(workflowSteps),stamp(),item.article_id).run();
+    if(decision==="reject")await env.DB.prepare("UPDATE smart_publication_items SET status='rejected',decision_reason=? WHERE article_id=?").bind(note||"در تصمیم سردبیر یا مدیر سایت رد شد.",item.article_id).run();
    }
   }
   await env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,?,'editorial_manager_decision','editorial_review',?,?)")
-   .bind(uid(),actor.id,id,JSON.stringify({decision,note})).run();
+   .bind(uid(),actor.id,id,JSON.stringify({decision,note,slot:dual.slot,pending_slot:null,complete:true})).run();
   let publication=null;
-  if(decision==="approve"&&item.article_id){try{publication=await publishAutomaticArticle(env,{articleId:item.article_id})}catch(error){console.error("Manager-approved publication retry failed",clean(error.message,200))}}
+  if(decision==="approve"&&item.article_id){try{publication=await publishAutomaticArticle(env,{articleId:item.article_id})}catch(error){console.error("Dual-approved publication retry failed",clean(error.message,200))}}
   if(item.article_id&&item.radar_item_id){
    try{
     const selected=await env.DB.prepare("SELECT chat_id FROM telegram_item_responses WHERE radar_item_id=? AND action='take' ORDER BY created_at DESC LIMIT 1").bind(item.radar_item_id).first();
     if(selected?.chat_id){
-     const article=await env.DB.prepare("SELECT id,title FROM articles WHERE id=?").bind(item.article_id).first();
+     const article=await env.DB.prepare("SELECT id,title,status FROM articles WHERE id=?").bind(item.article_id).first();
      const message=decision==="approve"
-      ?article?.status==="editing"?"تأیید مدیر یا سردبیر ثبت شد. خبر اکنون برای تأیید نهایی یا اصلاح دبیر دپارتمان آماده است؛ انتشار همچنان با دستور انسانی انجام می‌شود.":"تأیید مدیر یا سردبیر ثبت شد؛ راستی‌آزمایی خودکار هنوز در جریان است. پس از آماده‌شدن نسخه نهایی برای بررسی، اطلاع می‌دهیم."
-      :"خبر در مرحله تصمیم مدیر یا سردبیر رد شد."+(note?"\\nتوضیح: "+note:"");
-     await tgSend(env,selected.chat_id,message+(article?"\n"+article.title+"\\nhttps://faslesevom.ir/panel/articles/"+encodeURIComponent(article.id):""));
+      ?article?.status==="editing"?"تأیید دوگانه سردبیر و مدیر سایت ثبت شد. خبر اکنون برای تأیید نهایی یا اصلاح دبیر دپارتمان آماده است؛ انتشار همچنان با دستور انسانی انجام می‌شود.":"تأیید دوگانه سردبیر و مدیر سایت ثبت شد؛ راستی‌آزمایی خودکار هنوز در جریان است. پس از آماده‌شدن نسخه نهایی برای بررسی، اطلاع می‌دهیم."
+      :"خبر در مرحله تصمیم سردبیر یا مدیر سایت رد شد."+(note?"\nتوضیح: "+note:"");
+     await tgSend(env,selected.chat_id,message+(article?"\n"+article.title+"\nhttps://faslesevom.ir/panel/articles/"+encodeURIComponent(article.id):""));
     }
    }catch(notifyError){console.error("Telegram manager decision notification failed",item.article_id,clean(notifyError.message,180))}
   }
-  return json({ok:true,status:persistedNext,publication});
+  return json({ok:true,status:persistedNext,complete:true,slot:dual.slot,pending_slot:null,publication});
  }
  if(path==="/api/radar/organization"&&method==="GET"){
   if(!actor.roles.some(x=>["admin","media_manager","chief_editor","auditor"].includes(x)))return json({error:"اجازه مشاهده ساختار سازمانی را ندارید."},403);

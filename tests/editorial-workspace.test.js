@@ -81,13 +81,14 @@ test("sensitive news requires manager approval and immediate publication still p
   assert.match(index, /publicationBody/);
   assert.match(index, /!hasRole\(actor,\["admin","chief_editor"\]\) && !departmentEditor/);
   assert.match(index, /status==="approved" && departmentEditor && currentRisk\.classification === "manager_review" && !editorialQueue\?\.decision_by/);
-  assert.match(index, /SELECT id,classification,status,decision_by FROM editorial_review_queue WHERE article_id=\? ORDER BY updated_at DESC LIMIT 1/);
+  assert.match(index, /SELECT id,classification,status,decision_by,chief_decision_by,site_manager_decision_by,dept_editor_approved_by FROM editorial_review_queue WHERE article_id=\? ORDER BY updated_at DESC LIMIT 1/);
   assert.match(panel, /تأیید بازبینی دپارتمان/);
   assert.match(panel, /انتشار خبر/);
   assert.match(panel, /a\.manager_approved_by/);
   assert.doesNotMatch(index, /if \(departmentEditor\) return json\(\{error:"دستور انتشار خبرهای امنیتی/);
   assert.match(index, /editorialTextChanged && editorialQueue/);
-  assert.match(index, /classification='manager_review',status='manager_review',decision_by=NULL/);
+  assert.match(index, /QUEUE_MANAGER_TRANSITION/);
+  assert.match(index, /chief_decision_by=CASE WHEN classification<>'manager_review' THEN NULL ELSE chief_decision_by END/);
   assert.match(index, /q\.classification editorial_classification/);
   assert.doesNotMatch(drafts, /autoPublishVerifiedArticles|runAutoPublication/);
 });

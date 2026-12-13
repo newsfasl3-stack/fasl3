@@ -148,7 +148,24 @@ async function smartSourceRecord(env,item){
  }
  return row?{source_id:row.id,title:clean(item.source_title,180)||"منبع خبری",url:row.url,host:parsed.hostname.toLowerCase(),source_type:row.source_type,summary:clean(item.summary,1800)}:null;
 }
+async function markSmartBlocked(env,{itemId,articleId=null,workflowId=null,reason}){
+ await env.DB.prepare("UPDATE smart_publication_items SET classification='blocked',status='blocked',article_id=COALESCE(?,article_id),decision_reason=?,processed_at=? WHERE id=?").bind(articleId,reason,stamp(),itemId).run();
+ if(articleId){
+  const existing=await env.DB.prepare("SELECT id FROM editorial_review_queue WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(articleId).first();
+  if(existing)await env.DB.prepare("UPDATE editorial_review_queue SET classification='blocked',status='blocked',reason=?,decision_by=NULL,decision_at=NULL,decision_note=NULL,chief_decision_by=NULL,chief_decision_at=NULL,site_manager_decision_by=NULL,site_manager_decision_at=NULL,dept_editor_approved_by=NULL,dept_editor_approved_at=NULL,dept_editor_approval_note=NULL,updated_at=? WHERE id=?").bind(reason,stamp(),existing.id).run();
+  else await env.DB.prepare("INSERT INTO editorial_review_queue (id,article_id,classification,status,reason) VALUES (?,?,'blocked','blocked',?)").bind(uid(),articleId,reason).run();
+ }
+ if(workflowId)await env.DB.prepare("UPDATE publication_workflows SET status='blocked',current_step='مسدود بر اساس سیاست تحریریه',progress=65,article_id=COALESCE(?,article_id),updated_at=? WHERE id=?").bind(articleId,stamp(),workflowId).run();
+ else if(articleId)await env.DB.prepare("UPDATE publication_workflows SET status='blocked',current_step='مسدود بر اساس سیاست تحریریه',progress=65,updated_at=? WHERE article_id=? AND mode='smart' AND status NOT IN ('completed','cancelled')").bind(stamp(),articleId).run();
+}
 async function processSmartCandidate(env,policy,primary,related){
+ // پیش‌بررسی دسته ممنوعه پیش از هر تولیدی انجام می‌شود تا Gemini هدر نرود؛
+ // مورد مسدود با علت در فهرست هوشمند باقی می‌ماند و ناپدید نمی‌شود.
+ const preRisk=classifyEditorialRisk({title:primary.title,summary:primary.summary,deskTitle:primary.desk_title||"",geography:primary.geography||null});
+ if(preRisk.classification==="blocked"){
+  await markSmartBlocked(env,{itemId:primary.id,reason:preRisk.reason});
+  return {processed:true,status:"blocked"};
+ }
  if(await sharedDailyDraftCapReached(env))return {processed:false,skipped:"daily_cap"};
  const lock=await env.DB.prepare("UPDATE smart_publication_items SET status='processing' WHERE id=? AND status='eligible'").bind(primary.id).run();
  if(!Number(lock.meta?.changes||0))return {processed:false};
@@ -165,13 +182,23 @@ async function processSmartCandidate(env,policy,primary,related){
   const item={item_id:primary.id,item_url:primary.item_url,title:primary.title,summary:primary.summary,published_at:primary.published_at||null,source_id:primary.source_id,source_title:primary.source_title,desk_id:policy.desk_id||null,desk_title:primary.desk_title||"گزارش"};
   const editorialInstructions=policy.policy_text+"\nنمونه‌های نگارشی مدیر:\n"+JSON.parse(policy.style_examples_json||"[]").join("\n");
   const draft=await generate(env,item,clean(env.GEMINI_MODEL,80)||"gemini-3.5-flash-lite",related.map(x=>({...x,item_url:x.item_url,source_title:x.source_title})),editorialInstructions);
+  const risk=classifyEditorialRisk({title:draft.title,lead:draft.lead,body:draft.body,deskTitle:item.desk_title||"گزارش",geography:primary.geography||null});
+  if(risk.classification==="blocked"){
+   // پیش‌نویس فقط برای ممیزی ذخیره می‌شود؛ تصویر و راستی‌آزمایی اجرا نمی‌شود.
+   const blockedArticleId=uid(),blockedSlug="smart-"+primary.id.slice(0,8)+"-"+Date.now().toString(36);
+   await env.DB.prepare("INSERT INTO articles (id,desk_id,story_idea_id,author_id,editor_id,title,slug,lead,body,status,seo_title,meta_description) VALUES (?,?,NULL,NULL,NULL,?,?,?,?,'draft',?,?)")
+    .bind(blockedArticleId,policy.desk_id||null,draft.title,blockedSlug,draft.lead,draft.body,draft.seo_title,draft.meta_description).run();
+   await env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,NULL,?,?,?,?)")
+    .bind(uid(),"ai_draft_created","article",blockedArticleId,JSON.stringify({trigger:"smart",policy_id:policy.id,smart_item_id:primary.id,classification:"blocked",auto_publish:false})).run();
+   await markSmartBlocked(env,{itemId:primary.id,articleId:blockedArticleId,workflowId,reason:risk.reason});
+   return {processed:true,articleId:blockedArticleId,status:"blocked"};
+  }
   const compliance=await checkSmartPolicyCompliance(env,policy,draft);
   if(!compliance.compliant){
    await env.DB.prepare("UPDATE smart_publication_items SET classification='blocked',status='blocked',decision_reason=?,processed_at=? WHERE id=?").bind(compliance.reason||"متن با سیاست مدیر منطبق نیست.",stamp(),primary.id).run();
    await env.DB.prepare("UPDATE publication_workflows SET status='blocked',current_step='مغایرت با سیاست مدیر',progress=65,updated_at=? WHERE id=?").bind(stamp(),workflowId).run();
    return {processed:true,status:"blocked"};
   }
-  const risk=classifyEditorialRisk({title:draft.title,lead:draft.lead,body:draft.body,deskTitle:item.desk_title||"گزارش"});
   const articleId=uid(),slug="smart-"+primary.id.slice(0,8)+"-"+Date.now().toString(36),body=draft.body;
   if(countEditorialWords(body)<250)throw new Error("حجم متن تولیدشده کمتر از حداقل انتشار است.");
   const snapshot=JSON.stringify({title:draft.title,slug,lead:draft.lead,body,status:"draft",seo_title:draft.seo_title,meta_description:draft.meta_description});
@@ -217,26 +244,30 @@ async function processSmartCandidate(env,policy,primary,related){
  }
 }
 async function verifySmartPendingItems(env){
- const rows=(await env.DB.prepare("SELECT i.id item_id,i.policy_id,i.article_id,p.auto_publish,a.title,a.lead,a.body,a.slug,a.desk_id,d.title desk_title,q.id queue_id,q.decision_by,q.status queue_status FROM smart_publication_items i JOIN smart_publication_policies p ON p.id=i.policy_id JOIN articles a ON a.id=i.article_id LEFT JOIN desks d ON d.id=a.desk_id LEFT JOIN editorial_review_queue q ON q.article_id=a.id WHERE i.status='awaiting_verification' AND p.is_active=1 ORDER BY i.discovered_at ASC LIMIT 4").all()).results||[];
+ const rows=(await env.DB.prepare("SELECT i.id item_id,i.policy_id,i.article_id,i.geography,p.auto_publish,a.title,a.lead,a.body,a.slug,a.desk_id,d.title desk_title,q.id queue_id,q.decision_by,q.status queue_status FROM smart_publication_items i JOIN smart_publication_policies p ON p.id=i.policy_id JOIN articles a ON a.id=i.article_id LEFT JOIN desks d ON d.id=a.desk_id LEFT JOIN editorial_review_queue q ON q.article_id=a.id WHERE i.status='awaiting_verification' AND p.is_active=1 ORDER BY i.discovered_at ASC LIMIT 4").all()).results||[];
  let checked=0,verifiedCount=0,errors=0;
  for(const row of rows){
   checked++;
   try{
+   const preRisk=classifyEditorialRisk({title:row.title,lead:row.lead,body:row.body,deskTitle:row.desk_title||"",geography:row.geography||null});
+   if(preRisk.classification==="blocked"){
+    await markSmartBlocked(env,{itemId:row.item_id,articleId:row.article_id,reason:preRisk.reason});
+    continue;
+   }
    const claims=(await env.DB.prepare("SELECT id,claim_text FROM article_claims WHERE article_id=? ORDER BY rowid").bind(row.article_id).all()).results||[];
    const rawSources=(await env.DB.prepare("SELECT s.id source_id,s.title,s.url,s.source_type FROM article_sources x JOIN sources s ON s.id=x.source_id WHERE x.article_id=?").bind(row.article_id).all()).results||[];
    const sources=rawSources.map(x=>{let host="";try{host=new URL(x.url).hostname.toLowerCase()}catch{}return {...x,host}});
    const result=await verifyArticleClaims(env,{id:row.article_id,title:row.title,lead:row.lead,body:row.body},claims.map((x,index)=>({...x,index})),sources,clean(env.GEMINI_MODEL,80)||"gemini-3.5-flash-lite");
    if(!result.verified)continue;
-   const risk=classifyEditorialRisk({title:row.title,lead:row.lead,body:row.body,deskTitle:row.desk_title||""});
+   const risk=preRisk;
    if(risk.classification==="blocked"){
-    await env.DB.prepare("UPDATE smart_publication_items SET status='blocked',decision_reason=?,processed_at=? WHERE id=?").bind(risk.reason,stamp(),row.item_id).run();
-    await env.DB.prepare("UPDATE publication_workflows SET status='blocked',current_step='مسدود بر اساس سیاست تحریریه',progress=70,updated_at=? WHERE article_id=? AND mode='smart'").bind(stamp(),row.article_id).run();
+    await markSmartBlocked(env,{itemId:row.item_id,articleId:row.article_id,reason:risk.reason});
     continue;
    }
    const managerApproved=Boolean(row.decision_by);
    if(risk.classification==="manager_review"&&!managerApproved){
     await env.DB.prepare("UPDATE smart_publication_items SET status='manager_review',decision_reason=?,processed_at=? WHERE id=?").bind(risk.reason,stamp(),row.item_id).run();
-    await env.DB.prepare("UPDATE editorial_review_queue SET classification='manager_review',status='manager_review',reason=?,updated_at=? WHERE article_id=?").bind(risk.reason,stamp(),row.article_id).run();
+    await env.DB.prepare("UPDATE editorial_review_queue SET decision_by=CASE WHEN classification<>'manager_review' THEN NULL ELSE decision_by END,decision_at=CASE WHEN classification<>'manager_review' THEN NULL ELSE decision_at END,decision_note=CASE WHEN classification<>'manager_review' THEN NULL ELSE decision_note END,chief_decision_by=CASE WHEN classification<>'manager_review' THEN NULL ELSE chief_decision_by END,chief_decision_at=CASE WHEN classification<>'manager_review' THEN NULL ELSE chief_decision_at END,site_manager_decision_by=CASE WHEN classification<>'manager_review' THEN NULL ELSE site_manager_decision_by END,site_manager_decision_at=CASE WHEN classification<>'manager_review' THEN NULL ELSE site_manager_decision_at END,dept_editor_approved_by=NULL,dept_editor_approved_at=NULL,dept_editor_approval_note=NULL,classification='manager_review',status='manager_review',reason=?,updated_at=? WHERE article_id=?").bind(risk.reason,stamp(),row.article_id).run();
     await env.DB.prepare("UPDATE publication_workflows SET status='waiting_manager',current_step='در انتظار تأیید مدیر یا سردبیر',progress=75,updated_at=? WHERE article_id=? AND mode='smart'").bind(stamp(),row.article_id).run();
     continue;
    }
@@ -337,6 +368,11 @@ export async function runSmartPublicationMonitor(env){
    for(const candidate of candidates){
     if(budget.candidates>=budget.candidateCap)break;
     if(await sharedDailyDraftCapReached(env))break;
+    const candidateRisk=classifyEditorialRisk({title:candidate.title,summary:candidate.summary,deskTitle:candidate.desk_title||"",geography:candidate.geography||null});
+    if(candidateRisk.classification==="blocked"){
+     await markSmartBlocked(env,{itemId:candidate.id,reason:candidateRisk.reason});
+     continue;
+    }
     budget.candidates++;
     try{
      const others=(await env.DB.prepare("SELECT i.*,s.title AS source_title FROM smart_publication_items i JOIN smart_publication_sources s ON s.id=i.source_id WHERE i.policy_id=? AND i.id<>? AND i.source_id<>? AND i.status='eligible' AND i.discovered_at>=datetime('now','-72 hours') ORDER BY i.discovered_at DESC LIMIT 12").bind(policy.id,candidate.id,candidate.source_id).all()).results||[];

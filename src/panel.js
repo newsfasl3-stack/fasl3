@@ -1269,13 +1269,15 @@ function editorialReviewView(box){
     }
     if(x.status==="manager_review"){
      var approve=h("button",{class:"btn",type:"button",onclick:function(){
-      if(!confirm(x.article_id?"این خبر حساس پس از تکمیل کنترل‌های انتشار با مجوز مدیر/سردبیر منتشر شود؟":"این سوژه حساس برای ادامه تدوین تأیید شود؟"))return;
+      if(!confirm("تأیید شما در جایگاه سردبیر یا مدیر سایت ثبت شود؟ خبر حساس به تأیید جداگانه هر دو جایگاه نیاز دارد و این تأیید به‌تنهایی انتشار نیست."))return;
       approve.disabled=true;
-      api("/api/radar/editorial-review/"+encodeURIComponent(x.id)+"/decision","POST",{decision:"approve",note:"مدیر اجازه ادامه فرایند تحریریه را صادر کرد."})
-       .then(function(){return api("/api/drafts/run","POST",{}).catch(function(){return null})})
-       .then(function(){toast("تصمیم ثبت شد؛ مطلب برای راستی‌آزمایی و تکمیل به تحریریه رفت.");load()})
+      api("/api/radar/editorial-review/"+encodeURIComponent(x.id)+"/decision","POST",{decision:"approve",note:"تأیید جایگاه سردبیر/مدیر سایت ثبت شد."})
+       .then(function(d){
+        if(d&&d.complete===false){toast(d.message||"تأیید نخست ثبت شد؛ در انتظار تأیید دوم است.");load();return null}
+        return api("/api/drafts/run","POST",{}).catch(function(){return null}).then(function(){toast("تأیید دوگانه کامل شد؛ مطلب برای راستی‌آزمایی و تکمیل به تحریریه رفت.");load()});
+       })
        .catch(function(e){approve.disabled=false;fail(e)});
-     }},[x.article_id?"تأیید انتشار خبر":"تأیید سوژه برای تدوین"]);
+     }},["ثبت تأیید (سردبیر/مدیر سایت)"]);
      var reject=h("button",{class:"btn ghost",type:"button",onclick:function(){
       if(!confirm("این مورد رد و از مسیر تولید مطلب خارج شود؟"))return;
       reject.disabled=true;
