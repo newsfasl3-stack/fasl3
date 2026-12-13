@@ -1,4 +1,5 @@
 import { classifyEditorialRisk, countEditorialWords, countPublicationWords, AUTO_DRAFT_BANNER, trustedSourceAssessment, editorialApprovalEligibility } from "./editorial-policy.js";
+import { applyRoleView, requestedActiveRole } from "./role-view.js";
 import { attachRelevantImageWithResult, draftImageQuerySteps, imageMetadataRelevant } from "./images.js";
 import { beginRadarSubjectDrafting } from "./subject-selection.js";
 import { publishAutomaticArticle } from "./index.js";
@@ -227,7 +228,7 @@ async function auth(req, env) {
     const user=await env.DB.prepare("SELECT id,status FROM users WHERE id=?").bind(payload.sub).first();if(!user||user.status!=="active")return null;
     const roles=await env.DB.prepare("SELECT r.code FROM roles r JOIN user_roles u ON u.role_id=r.id WHERE u.user_id=?").bind(user.id).all();
     const depts=await env.DB.prepare("SELECT DISTINCT o.linked_desk_id desk_id,d.code desk_code FROM org_unit_members m JOIN roles r ON r.id=m.role_id JOIN org_units o ON o.id=m.org_unit_id JOIN desks d ON d.id=o.linked_desk_id WHERE m.user_id=? AND o.is_active=1 AND o.unit_type='editorial' AND ((r.code='dept_citizenship_editor' AND o.code='department-citizenship') OR (r.code='dept_society_editor' AND o.code='department-law-society') OR (r.code='dept_education_editor' AND o.code='department-public-education') OR (r.code='dept_business_editor' AND o.code='department-business-innovation-economy') OR (r.code='dept_multimedia_editor' AND o.code='department-multimedia-social') OR (r.code='dept_international_editor' AND o.code='department-international'))").bind(user.id).all();
-    return {id:user.id,roles:(roles.results||[]).map(x=>x.code),departmentDeskIds:(depts.results||[]).map(x=>x.desk_id),departmentDeskCodes:(depts.results||[]).map(x=>x.desk_code)};
+    return applyRoleView({id:user.id,roles:(roles.results||[]).map(x=>x.code),departmentDeskIds:(depts.results||[]).map(x=>x.desk_id),departmentDeskCodes:(depts.results||[]).map(x=>x.desk_code)},requestedActiveRole(req));
   }catch{return null}
 }
 const canManage = (a) => a && a.roles.some((x) => ["admin", "media_manager", "chief_editor", "desk_editor"].includes(x));

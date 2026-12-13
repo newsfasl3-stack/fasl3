@@ -3,6 +3,7 @@ import { classifyEditorialRisk, evaluateDualApproval, DUAL_APPROVAL_SLOTS } from
 import { startRadarSubjectSelection, beginRadarSubjectDrafting } from "./subject-selection.js";
 import { resolveFinalUrl, runDrafts } from "./drafts.js";
 import { publishAutomaticArticle } from "./index.js";
+import { applyRoleView, requestedActiveRole } from "./role-view.js";
 // Radar UI and scoring coverage improvements merged in December 2026.
 const HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" };
 const json = (data,status=200)=>new Response(JSON.stringify(data),{status,headers:HEADERS});
@@ -46,7 +47,7 @@ async function auth(req,env){
   if(!user||user.status!=="active")return null;
   const roles=await env.DB.prepare("SELECT r.code FROM roles r JOIN user_roles u ON u.role_id=r.id WHERE u.user_id=?").bind(user.id).all();
   const depts=await env.DB.prepare("SELECT DISTINCT o.linked_desk_id desk_id,d.code desk_code FROM org_unit_members m JOIN roles r ON r.id=m.role_id JOIN org_units o ON o.id=m.org_unit_id JOIN desks d ON d.id=o.linked_desk_id WHERE m.user_id=? AND o.is_active=1 AND o.unit_type='editorial' AND ((r.code='dept_citizenship_editor' AND o.code='department-citizenship') OR (r.code='dept_society_editor' AND o.code='department-law-society') OR (r.code='dept_education_editor' AND o.code='department-public-education') OR (r.code='dept_business_editor' AND o.code='department-business-innovation-economy') OR (r.code='dept_multimedia_editor' AND o.code='department-multimedia-social') OR (r.code='dept_international_editor' AND o.code='department-international') OR (r.code='dept_other_editor' AND o.code='department-other'))").bind(user.id).all();
-  return {id:user.id,roles:(roles.results||[]).map(x=>x.code),departmentDeskIds:(depts.results||[]).map(x=>x.desk_id),departmentDeskCodes:(depts.results||[]).map(x=>x.desk_code)};
+  return applyRoleView({id:user.id,roles:(roles.results||[]).map(x=>x.code),departmentDeskIds:(depts.results||[]).map(x=>x.desk_id),departmentDeskCodes:(depts.results||[]).map(x=>x.desk_code)},requestedActiveRole(req));
  }catch{return null}
 }
 const canManage=a=>a&&a.roles.some(x=>["admin","media_manager","chief_editor","desk_editor"].includes(x));

@@ -6,6 +6,7 @@ import { startRadarSubjectSelection, beginRadarSubjectDrafting } from "./subject
 import { closeAwaitingApprovalItem } from "./workflow-watchdog.js";
 import { acceptInvitation, createInvitation, listInvitations, markInviteEmailResult, previewInvitation, resendInvitation, revokeInvitation } from "./invitations.js";
 import { emailConfigured, inviteEmailSendingEnabled, sendInviteEmail } from "./email.js";
+import { applyRoleView, requestedActiveRole, DEPT_ROLE_DESK } from "./role-view.js";
 const HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" };
 const json = (data, status = 200, extra = {}) => new Response(JSON.stringify(data), { status, headers: { ...HEADERS, ...extra } });
 const uid = () => crypto.randomUUID();
@@ -81,8 +82,10 @@ async function loginLimit(db, key, limit, now, increment = false) {
   return row && Number(row.blocked_until) > now ? Number(row.blocked_until) - now : 0;
 }
 async function audit(db, actor, action, type, entity, details = {}) {
+  const actorId = actor && typeof actor === "object" ? actor.id : actor;
+  const activeRole = actor && typeof actor === "object" ? actor.activeRole : null;
   await db.prepare("INSERT INTO audit_logs (id, actor_user_id, action, entity_type, entity_id, details_json) VALUES (?, ?, ?, ?, ?, ?)")
-    .bind(uid(), actor || null, action, type, entity || null, JSON.stringify(details)).run();
+    .bind(uid(), actorId || null, action, type, entity || null, JSON.stringify(activeRole ? { ...details, active_role: activeRole } : details)).run();
 }
 // حذف پیش‌نویس/بایگانی از فهرست خبرها (دستور شهرام): تکی و گروهی از
 // همین مسیر می‌گذرند. خبر منتشرشده/اصلاح‌شده هرگز حذف نمی‌شود؛ گردش
@@ -125,7 +128,7 @@ async function deleteUnpublishedArticle(env, actor, id, options = {}) {
   if (!Number(deleted.meta?.changes || 0)) {
     return { ok: false, id, status: 409, error: "حذف انجام نشد؛ وضعیت خبر هم‌زمان تغییر کرده است. فهرست را تازه کنید." };
   }
-  await audit(env.DB, actor.id, "article_draft_deleted", "article", id, {
+  await audit(env.DB, actor, "article_draft_deleted", "article", id, {
     title: article.title, slug: article.slug, status: article.status,
     desk_id: article.desk_id, bulk: Boolean(options.bulk),
     workflows_cancelled: Number(workflows.meta?.changes || 0)
@@ -139,9 +142,13 @@ async function actorOf(req, env) {
   if (!p) return null;
   const user = await env.DB.prepare("SELECT id, display_name, email, username, status FROM users WHERE id = ?").bind(p.sub).first();
   if (!user || user.status !== "active") return null;
-  const rs = await env.DB.prepare("SELECT r.code FROM roles r JOIN user_roles ur ON ur.role_id = r.id WHERE ur.user_id = ?").bind(user.id).all();
+  const rs = await env.DB.prepare("SELECT r.code,r.title FROM roles r JOIN user_roles ur ON ur.role_id = r.id WHERE ur.user_id = ? ORDER BY r.title").bind(user.id).all();
   const departments = await env.DB.prepare("SELECT DISTINCT o.linked_desk_id AS desk_id,d.code AS desk_code FROM org_unit_members m JOIN roles r ON r.id=m.role_id JOIN org_units o ON o.id=m.org_unit_id JOIN desks d ON d.id=o.linked_desk_id WHERE m.user_id=? AND o.is_active=1 AND o.unit_type='editorial' AND o.linked_desk_id IS NOT NULL AND ((r.code='dept_citizenship_editor' AND o.code='department-citizenship') OR (r.code='dept_society_editor' AND o.code='department-law-society') OR (r.code='dept_education_editor' AND o.code='department-public-education') OR (r.code='dept_business_editor' AND o.code='department-business-innovation-economy') OR (r.code='dept_multimedia_editor' AND o.code='department-multimedia-social') OR (r.code='dept_international_editor' AND o.code='department-international') OR (r.code='dept_other_editor' AND o.code='department-other'))").bind(user.id).all();
-  return { ...user, roles: (rs.results || []).map(x => x.code), departmentDeskIds: (departments.results || []).map(x => x.desk_id), departmentDeskCodes: (departments.results || []).map(x => x.desk_code) };
+  const roleRows = rs.results || [];
+  const deskCodes = (departments.results || []).map(x => x.desk_code);
+  const actor = { ...user, roles: roleRows.map(x => x.code), departmentDeskIds: (departments.results || []).map(x => x.desk_id), departmentDeskCodes: deskCodes,
+    roleOptions: roleRows.map(x => ({ code: x.code, title: x.title || x.code, desk_code: DEPT_ROLE_DESK[x.code] && deskCodes.includes(DEPT_ROLE_DESK[x.code]) ? DEPT_ROLE_DESK[x.code] : null })) };
+  return applyRoleView(actor, requestedActiveRole(req));
 }
 const hasRole = (a, roles) => a && a.roles.some(r => roles.includes(r));
 
@@ -434,9 +441,9 @@ async function api(req, env, ctx) {
       return json({ error: "نام کاربری/ایمیل یا گذرواژه نادرست است." }, 401);
     }
     await env.DB.prepare("DELETE FROM auth_login_limits WHERE bucket_key IN (?,?)").bind(pairKey, ipKey).run();
-    const rs = await env.DB.prepare("SELECT r.code FROM roles r JOIN user_roles ur ON ur.role_id=r.id WHERE ur.user_id=?").bind(u.id).all();
-    const a = { id: u.id, display_name: u.display_name, email: u.email, username: u.username || null, roles: (rs.results || []).map(x => x.code) };
-    return json({ ok: true, user: a, token: await issue(a, env) });
+    const token = await issue(u, env);
+    const currentActor = await actorOf(new Request(req.url, { headers: { Authorization: "Bearer " + token } }), env);
+    return json({ ok: true, user: currentActor || { id: u.id, display_name: u.display_name, email: u.email, username: u.username || null, roles: [] }, token });
   }
 
   // The session probe is intentionally public: an expired or missing session
@@ -631,7 +638,7 @@ async function api(req, env, ctx) {
     const row = await env.DB.prepare("SELECT password_hash FROM users WHERE id=?").bind(actor.id).first();
     if (!row || !(await passwordMatches(current,row.password_hash))) return json({ error: "گذرواژه فعلی صحیح نیست." },401);
     await env.DB.prepare("UPDATE users SET password_hash=?,updated_at=? WHERE id=?").bind(await passwordHash(next),stamp(),actor.id).run();
-    await audit(env.DB,actor.id,"password_changed","user",actor.id);
+    await audit(env.DB,actor,"password_changed","user",actor.id);
     return json({ok:true,message:"گذرواژه با موفقیت تغییر کرد."});
   }
 
@@ -650,7 +657,7 @@ async function api(req, env, ctx) {
       const allowed=global?await env.DB.prepare("SELECT id FROM users WHERE id=? AND status='active'").bind(peer).first():ids.length?await env.DB.prepare("SELECT u.id FROM users u WHERE u.id=? AND u.status='active' AND (EXISTS(SELECT 1 FROM org_unit_members m JOIN org_units o ON o.id=m.org_unit_id WHERE m.user_id=u.id AND o.linked_desk_id IN ("+ids.map(()=>"?").join(",")+")) OR EXISTS(SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=u.id AND r.code IN ('admin','media_manager','chief_editor')))").bind(peer,...ids).first():null;
       if(!allowed)return json({error:"این همکار در فهرست مجاز گفت‌وگوی شما نیست."},403);
       const id=uid(),created=stamp();await env.DB.prepare("INSERT INTO editorial_messages(id,sender_id,recipient_id,body,created_at) VALUES(?,?,?,?,?)").bind(id,actor.id,peer,body,created).run();
-      await audit(env.DB,actor.id,"editorial_message_sent","message",id,{recipient_id:peer});return json({ok:true,message:{id,sender_id:actor.id,recipient_id:peer,body,created_at:created}},201);
+      await audit(env.DB,actor,"editorial_message_sent","message",id,{recipient_id:peer});return json({ok:true,message:{id,sender_id:actor.id,recipient_id:peer,body,created_at:created}},201);
     }
     const peer=text(url.searchParams.get("with"),80);if(!peer||peer===actor.id)return json({error:"مخاطب گفت‌وگو معتبر نیست."},400);
     const allowed=global?await env.DB.prepare("SELECT id FROM users WHERE id=? AND status='active'").bind(peer).first():ids.length?await env.DB.prepare("SELECT u.id FROM users u WHERE u.id=? AND u.status='active' AND (EXISTS(SELECT 1 FROM org_unit_members m JOIN org_units o ON o.id=m.org_unit_id WHERE m.user_id=u.id AND o.linked_desk_id IN ("+ids.map(()=>"?").join(",")+")) OR EXISTS(SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=u.id AND r.code IN ('admin','media_manager','chief_editor')))").bind(peer,...ids).first():null;
@@ -691,7 +698,7 @@ async function api(req, env, ctx) {
     });
     if (!created.ok) return json({ error: created.error }, created.status);
     const inviteUrl = (text(env.PUBLIC_SITE_URL, 200) || "https://faslesevom.ir").replace(/\/+$/, "") + "/panel/invite/" + created.token;
-    await audit(env.DB, actor.id, "department_editor_invite_created", "user_invitation", created.invite.id, {
+    await audit(env.DB, actor, "department_editor_invite_created", "user_invitation", created.invite.id, {
       email, department: departmentCode, role: created.invite.role_code, email_status: created.invite.email_status
     });
     return json({
@@ -707,7 +714,7 @@ async function api(req, env, ctx) {
     if (inviteAction[2] === "revoke") {
       const revoked = await revokeInvitation(env.DB, inviteId);
       if (!revoked.ok) return json({ error: revoked.error }, revoked.status);
-      await audit(env.DB, actor.id, "department_editor_invite_revoked", "user_invitation", inviteId, {
+      await audit(env.DB, actor, "department_editor_invite_revoked", "user_invitation", inviteId, {
         email: revoked.invite.email, department: revoked.invite.department_code
       });
       return json({ ok: true, invite: revoked.invite, message: "دعوت لغو شد و پیوند آن دیگر کار نمی‌کند." });
@@ -731,7 +738,7 @@ async function api(req, env, ctx) {
         inviteUrl, expiresAt: rotated.invite.expires_at
       });
       const invite = await markInviteEmailResult(env.DB, inviteId, emailResult);
-      await audit(env.DB, actor.id, "department_editor_invite_email_sent", "user_invitation", inviteId, {
+      await audit(env.DB, actor, "department_editor_invite_email_sent", "user_invitation", inviteId, {
         email: invite.email, department: invite.department_code, email_status: invite.email_status
       });
       return json({
@@ -745,7 +752,7 @@ async function api(req, env, ctx) {
     const resent = await resendInvitation(env.DB, inviteId);
     if (!resent.ok) return json({ error: resent.error }, resent.status);
     const inviteUrl = (text(env.PUBLIC_SITE_URL, 200) || "https://faslesevom.ir").replace(/\/+$/, "") + "/panel/invite/" + resent.token;
-    await audit(env.DB, actor.id, "department_editor_invite_link_rotated", "user_invitation", inviteId, {
+    await audit(env.DB, actor, "department_editor_invite_link_rotated", "user_invitation", inviteId, {
       email: resent.invite.email, department: resent.invite.department_code
     });
     return json({
@@ -776,7 +783,7 @@ async function api(req, env, ctx) {
     const userId = uid();
     await env.DB.prepare("INSERT INTO users (id,display_name,email,password_hash,status) VALUES (?,?,?,?,'active')").bind(userId, name, email, await passwordHash(password)).run();
     for (const r of rs.results) await env.DB.prepare("INSERT INTO user_roles (user_id,role_id) VALUES (?,?)").bind(userId, r.id).run();
-    await audit(env.DB, actor.id, "user_created", "user", userId, { roles: codes });
+    await audit(env.DB, actor, "user_created", "user", userId, { roles: codes });
     return json({ ok: true, user: { id: userId, display_name: name, email, status: "active", roles: codes } }, 201);
   }
   const um = path.match(/^\/api\/users\/([^/]+)\/(roles|status)$/);
@@ -790,7 +797,7 @@ async function api(req, env, ctx) {
       if (!["active","suspended","invited"].includes(b.status)) return json({ error: "وضعیت کاربر معتبر نیست." }, 400);
       if (userId === actor.id && b.status !== "active") return json({ error: "نمی‌توانید حساب خودتان را غیرفعال کنید." }, 400);
       await env.DB.prepare("UPDATE users SET status=?,updated_at=? WHERE id=?").bind(b.status, stamp(), userId).run();
-      await audit(env.DB, actor.id, "user_status_changed", "user", userId, { status: b.status });
+      await audit(env.DB, actor, "user_status_changed", "user", userId, { status: b.status });
       return json({ ok: true });
     }
     const codes = Array.isArray(b.roles) ? [...new Set(b.roles.map(x => text(x, 40)))] : [];
@@ -799,7 +806,7 @@ async function api(req, env, ctx) {
     if ((rs.results || []).length !== codes.length) return json({ error: "یکی از نقش‌ها معتبر نیست." }, 400);
     await env.DB.prepare("DELETE FROM user_roles WHERE user_id=?").bind(userId).run();
     for (const r of rs.results) await env.DB.prepare("INSERT INTO user_roles (user_id,role_id) VALUES (?,?)").bind(userId, r.id).run();
-    await audit(env.DB, actor.id, "user_roles_changed", "user", userId, { roles: codes });
+    await audit(env.DB, actor, "user_roles_changed", "user", userId, { roles: codes });
     return json({ ok: true, roles: codes });
   }
 
@@ -814,7 +821,7 @@ async function api(req, env, ctx) {
     if (!code || !title) return json({ error: "کد و عنوان بخش خبری الزامی است." }, 400);
     const deskId = uid();
     await env.DB.prepare("INSERT INTO desks (id,code,title,description) VALUES (?,?,?,?)").bind(deskId, code, title, desc || null).run();
-    await audit(env.DB, actor.id, "desk_created", "desk", deskId, { code, title });
+    await audit(env.DB, actor, "desk_created", "desk", deskId, { code, title });
     return json({ ok: true, desk: { id: deskId, code, title, description: desc, is_active: 1 } }, 201);
   }
   const dm = path.match(/^\/api\/desks\/([^/]+)$/);
@@ -830,7 +837,7 @@ async function api(req, env, ctx) {
     if (!title || active < 0) return json({ error: "عنوان یا وضعیت دپارتمان معتبر نیست." }, 400);
     if (active !== 1 || title !== old.title) return json({ error: "نام و وضعیت شش دپارتمان مصوب ثابت است." }, 409);
     await env.DB.prepare("UPDATE desks SET title=?,description=?,is_active=? WHERE id=?").bind(title, desc || null, active, deskId).run();
-    await audit(env.DB, actor.id, "desk_updated", "desk", deskId, { title, is_active: active });
+    await audit(env.DB, actor, "desk_updated", "desk", deskId, { title, is_active: active });
     return json({ ok: true });
   }
 
@@ -854,7 +861,7 @@ async function api(req, env, ctx) {
     if(deptIds.length&&!hasRole(actor,["admin","media_manager","chief_editor","desk_editor"])&&(!deskId||!deptIds.includes(deskId)))return json({error:"دبیر فقط می‌تواند سوژه را به دپارتمان منصوب‌شده خود متصل کند."},403);
     const storyId = uid();
     await env.DB.prepare("INSERT INTO story_ideas (id,title,summary,desk_id,priority,source_url,created_by) VALUES (?,?,?,?,?,?,?)").bind(storyId, title, summary || null, deskId || null, priority, sourceUrl || null, actor.id).run();
-    await audit(env.DB, actor.id, "story_idea_created", "story_idea", storyId, { title, desk_id: deskId || null });
+    await audit(env.DB, actor, "story_idea_created", "story_idea", storyId, { title, desk_id: deskId || null });
     return json({ ok: true, story_idea: { id: storyId, title, summary, desk_id: deskId || null, priority, status: "new" } }, 201);
   }
   const sm = path.match(/^\/api\/story-ideas\/([^/]+)$/);
@@ -880,7 +887,7 @@ async function api(req, env, ctx) {
     // سوژه ردشده مستقیم وارد تولید نمی‌شود؛ نخست باید به بررسی بازگردانده شود.
     if (old.status === "rejected" && status === "approved") return json({ error: "این سوژه رد شده است؛ برای تولید، نخست آن را به بررسی بازگردانید." }, 409);
     await env.DB.prepare("UPDATE story_ideas SET status=?,priority=?,desk_id=?,updated_at=? WHERE id=?").bind(status, priority, deskId, stamp(), storyId).run();
-    await audit(env.DB, actor.id, status === "rejected" && old.status !== "rejected" ? "story_idea_rejected" : "story_idea_updated", "story_idea", storyId, { status, previous_status: old.status, priority, desk_id: deskId });
+    await audit(env.DB, actor, status === "rejected" && old.status !== "rejected" ? "story_idea_rejected" : "story_idea_updated", "story_idea", storyId, { status, previous_status: old.status, priority, desk_id: deskId });
     // تأیید سوژه در پرونده سوژه باید همان لحظه تولید خبر را شروع کند؛
     // پیش‌تر فقط وضعیت عوض می‌شد و هیچ تولیدی آغاز نمی‌شد و کاربر پیامی نمی‌دید.
     let production = null;
@@ -924,7 +931,7 @@ async function api(req, env, ctx) {
           const slug = "khabar-" + Date.now().toString(36) + "-" + articleId.slice(0, 6);
           await env.DB.prepare("INSERT INTO articles (id,desk_id,author_id,story_idea_id,title,slug,lead,body,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)")
             .bind(articleId, deskId || idea?.desk_id || null, actor.id, storyId, idea?.title || "", slug, idea?.summary || "", "", "draft", stamp(), stamp()).run();
-          await audit(env.DB, actor.id, "article_created_from_story_idea", "article", articleId, { story_idea_id: storyId });
+          await audit(env.DB, actor, "article_created_from_story_idea", "article", articleId, { story_idea_id: storyId });
           production = { started: true, manual: true, article_id: articleId };
         }
       }
@@ -946,7 +953,7 @@ async function api(req, env, ctx) {
     if (sourceUrl && !/^https?:\/\//i.test(sourceUrl)) return json({ error: "نشانی منبع باید با http یا https آغاز شود." }, 400);
     const id = uid();
     await env.DB.prepare("INSERT INTO sources (id,title,source_type,url,reliability_note,created_by) VALUES (?,?,?,?,?,?)").bind(id,title,type,sourceUrl || null,note || null,actor.id).run();
-    await audit(env.DB, actor.id, "source_created", "source", id, { source_type: type });
+    await audit(env.DB, actor, "source_created", "source", id, { source_type: type });
     return json({ ok: true, source: { id,title,source_type:type,url:sourceUrl || null,reliability_note:note || null } }, 201);
   }
 
@@ -964,7 +971,7 @@ async function api(req, env, ctx) {
     await env.DB.prepare("UPDATE sources SET title=?,url=?,reliability_note=? WHERE id=?").bind(title,sourceUrl,note || null,sourceId).run();
     await env.DB.prepare("UPDATE article_claims SET status='unverified',assessment=NULL,checked_by=NULL,checked_at=NULL,updated_at=? WHERE article_id IN (SELECT article_id FROM article_sources WHERE source_id=?)").bind(stamp(),sourceId).run();
     await env.DB.prepare("UPDATE editorial_review_queue SET dept_editor_approved_by=NULL,dept_editor_approved_at=NULL,dept_editor_approval_note=NULL,updated_at=? WHERE article_id IN (SELECT article_id FROM article_sources WHERE source_id=?)").bind(stamp(),sourceId).run();
-    await audit(env.DB,actor.id,"source_verification_updated","source",sourceId,{url:sourceUrl});
+    await audit(env.DB,actor,"source_verification_updated","source",sourceId,{url:sourceUrl});
     return json({ok:true,id:sourceId,reliability_note:note || null});
   }
 
@@ -996,7 +1003,7 @@ async function api(req, env, ctx) {
     const id = uid();
     await env.DB.prepare("INSERT INTO assignments (id,story_idea_id,desk_id,assigned_to,assigned_by,title,assignee_type,assignee_name,province,priority,brief,due_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)").bind(id,storyId || null,deskId || null,assignedTo || null,actor.id,title || null,assigneeType,assigneeName || null,province || null,priority,brief,dueAt || null).run();
     if (storyId) await env.DB.prepare("UPDATE story_ideas SET status='assigned',assigned_editor_id=?,updated_at=? WHERE id=?").bind(actor.id,stamp(),storyId).run();
-    await audit(env.DB,actor.id,"assignment_created","assignment",id,{assigned_to:assignedTo || null,assignee_name:assigneeName || null,assignee_type:assigneeType,province:province || null,priority,story_idea_id:storyId || null});
+    await audit(env.DB,actor,"assignment_created","assignment",id,{assigned_to:assignedTo || null,assignee_name:assigneeName || null,assignee_type:assigneeType,province:province || null,priority,story_idea_id:storyId || null});
     return json({ ok:true, assignment:{id,story_idea_id:storyId || null,desk_id:deskId || null,assigned_to:assignedTo || null,assignee_name:assigneeName || null,assignee_type:assigneeType,province:province || null,priority,title:title || null,brief,due_at:dueAt || null,status:"assigned"} },201);
   }
   const am = path.match(/^\/api\/assignments\/([^/]+)$/);
@@ -1010,7 +1017,7 @@ async function api(req, env, ctx) {
     const status = text(b.status,40);
     if (!status || !(editor ? allowedEditor : allowedReporter).includes(status)) return json({ error: "تغییر وضعیت مجاز نیست." },400);
     await env.DB.prepare("UPDATE assignments SET status=?,updated_at=? WHERE id=?").bind(status,stamp(),id).run();
-    await audit(env.DB,actor.id,"assignment_status_changed","assignment",id,{status});
+    await audit(env.DB,actor,"assignment_status_changed","assignment",id,{status});
     return json({ok:true,status});
   }
 
@@ -1031,7 +1038,7 @@ async function api(req, env, ctx) {
     const statements=[env.DB.prepare("DELETE FROM featured_articles")];
     ids.forEach((articleId,position)=>statements.push(env.DB.prepare("INSERT INTO featured_articles (article_id,position,selected_by,updated_at) VALUES (?,?,?,?)").bind(articleId,position+1,actor.id,stamp())));
     await env.DB.batch(statements);
-    await audit(env.DB,actor.id,"featured_news_updated","featured_news",null,{count:ids.length});
+    await audit(env.DB,actor,"featured_news_updated","featured_news",null,{count:ids.length});
     return json({ok:true,count:ids.length});
   }
   if (path === "/api/articles" && method === "GET") {
@@ -1076,7 +1083,7 @@ async function api(req, env, ctx) {
     const id=uid();
     await env.DB.prepare("INSERT INTO articles (id,desk_id,story_idea_id,author_id,title,slug,lead,body,seo_title,meta_description,status) VALUES (?,?,?,?,?,?,?,?,?,?,'fact_check')").bind(id,deskId || null,storyIdeaId || null,actor.id,title,slug,lead || null,body,seoTitle || null,metaDescription || null).run();
     await env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,1,?,?,?)").bind(uid(),id,JSON.stringify({title,slug,lead,body,seo_title:seoTitle || null,meta_description:metaDescription || null,status:"fact_check"}),actor.id,"نسخه نخست").run();
-    await audit(env.DB,actor.id,"article_created","article",id,{slug});
+    await audit(env.DB,actor,"article_created","article",id,{slug});
     const riskDesk=deskId?await env.DB.prepare("SELECT title,code FROM desks WHERE id=?").bind(deskId).first():null;
     const risk=classifyEditorialRisk({title,lead,body,deskTitle:riskDesk?.title||"",deskCode:riskDesk?.code||""});
     const queueStatus=risk.classification==="blocked"?"blocked":risk.classification==="manager_review"?"manager_review":"awaiting_fact_check";
@@ -1132,7 +1139,7 @@ async function api(req, env, ctx) {
       .bind(imageUrl,alt||null,credit||null,license||null,/^https:\/\//i.test(sourceUrl)?sourceUrl:null,globalEditor||departmentEditor?actor.id:null,stamp(),articleId).run();
     const previousKey = mediaStorageKey(article.image_url);
     if (previousKey && previousKey !== key) await env.DB.prepare("DELETE FROM article_images WHERE storage_key=?").bind(previousKey).run();
-    await audit(env.DB,actor.id,"article_image_uploaded","article",articleId,{mime,size:file.size});
+    await audit(env.DB,actor,"article_image_uploaded","article",articleId,{mime,size:file.size});
     return json({ok:true,image_url:imageUrl,image_alt:alt});
   }
   const qualityMatch = path.match(/^\/api\/articles\/([^/]+)\/quality$/);
@@ -1263,7 +1270,7 @@ async function api(req, env, ctx) {
       await env.DB.prepare("INSERT INTO editorial_review_queue (id,article_id,classification,status,reason,dept_editor_approved_by,dept_editor_approved_at,dept_editor_approval_note) VALUES (?,?,'standard','awaiting_fact_check',?,?,?,?)")
         .bind(uid(),id,risk.reason,actor.id,approvedAt,note||null).run();
     }
-    await audit(env.DB,actor.id,"editorial_department_approval","article",id,{note:note||null,desk_id:article.desk_id,role:departmentEditor?"department_editor":"chief_or_admin"});
+    await audit(env.DB,actor,"editorial_department_approval","article",id,{note:note||null,desk_id:article.desk_id,role:departmentEditor?"department_editor":"chief_or_admin"});
     return json({ok:true,editorial_approval:{eligible:true,approved_by:actor.id,approved_at:approvedAt,note:note||null}});
   }
 
@@ -1409,7 +1416,7 @@ async function api(req, env, ctx) {
       }
       await env.DB.prepare("UPDATE publication_workflows SET status=?,current_step=?,input_json=json_set(COALESCE(input_json,'{}'),'$.last_publish_error',''),updated_at=? WHERE article_id=? AND status NOT IN ('completed','blocked','image_blocked')")
         .bind(restoredClassification==="manager_review"?"waiting_manager":"waiting_user",restoredClassification==="manager_review"?"در انتظار تأیید مدیر یا سردبیر":"ویرایش خبر",stamp(),id).run();
-      await audit(env.DB,actor.id,"article_restored_from_archive","article",id,{classification:restoredClassification});
+      await audit(env.DB,actor,"article_restored_from_archive","article",id,{classification:restoredClassification});
     }
     if(status==="published"){
       const finalSteps=["ثبت خبر","تدوین","راستی‌آزمایی","کنترل تحریریه","تصمیم مدیر","آماده انتشار","منتشرشده"].map((label,index)=>({key:String(index+1),label,status:"completed"}));
@@ -1454,7 +1461,7 @@ async function api(req, env, ctx) {
     if (currentRisk.classification === "blocked" && status === "archived" && !editorialTextChanged) {
       await markArticleEditorialBlocked(env, id, currentRisk.reason);
     }
-    await audit(env.DB,actor.id,"article_updated","article",id,{status,workflow_status:savedWorkflowState?.status||null});
+    await audit(env.DB,actor,"article_updated","article",id,{status,workflow_status:savedWorkflowState?.status||null});
     if(status==="published"&&old.story_idea_id){
       await env.DB.prepare("UPDATE story_ideas SET status='published',updated_at=? WHERE id=?").bind(stamp(),old.story_idea_id).run();
     }
@@ -1485,7 +1492,7 @@ async function api(req, env, ctx) {
     await env.DB.prepare("UPDATE publication_workflows SET status='in_progress',current_step='راستی‌آزمایی ادعاها',progress=55,updated_at=? WHERE article_id=? AND mode='manual'").bind(stamp(),articleId).run();
     await env.DB.prepare("UPDATE article_claims SET status='unverified',assessment=NULL,checked_by=NULL,checked_at=NULL,updated_at=? WHERE article_id=?").bind(stamp(),articleId).run();
     await env.DB.prepare("UPDATE editorial_review_queue SET dept_editor_approved_by=NULL,dept_editor_approved_at=NULL,dept_editor_approval_note=NULL,updated_at=? WHERE article_id=?").bind(stamp(),articleId).run();
-    await audit(env.DB,actor.id,"article_source_linked","article",articleId,{source_id:sourceId});
+    await audit(env.DB,actor,"article_source_linked","article",articleId,{source_id:sourceId});
     return json({ok:true});
   }
   const claimsForArticle = path.match(/^\/api\/articles\/([^/]+)\/claims$/);
@@ -1504,7 +1511,7 @@ async function api(req, env, ctx) {
     const claimId = uid();
     await env.DB.prepare("INSERT INTO article_claims (id,article_id,claim_text,created_by) VALUES (?,?,?,?)").bind(claimId,articleId,claim,actor.id).run();
     await env.DB.prepare("UPDATE publication_workflows SET status='in_progress',current_step='ثبت و بررسی ادعاها',progress=65,updated_at=? WHERE article_id=? AND mode='manual'").bind(stamp(),articleId).run();
-    await audit(env.DB,actor.id,"claim_created","article_claim",claimId,{article_id:articleId});
+    await audit(env.DB,actor,"claim_created","article_claim",claimId,{article_id:articleId});
     return json({ ok:true, claim:{id:claimId,article_id:articleId,claim_text:claim,status:"unverified"} },201);
   }
   const claimMatch = path.match(/^\/api\/claims\/([^/]+)$/);
@@ -1523,7 +1530,7 @@ async function api(req, env, ctx) {
     if (!["unverified","verified","false","misleading","unverifiable"].includes(status)) return json({ error: "نتیجه راستی‌آزمایی معتبر نیست." }, 400);
     const checkedAt = status === "unverified" ? null : stamp();
     await env.DB.prepare("UPDATE article_claims SET status=?,assessment=?,checked_by=?,checked_at=?,updated_at=? WHERE id=?").bind(status,assessment || null,status === "unverified" ? null : actor.id,checkedAt,stamp(),claimId).run();
-    await audit(env.DB,actor.id,"claim_assessed","article_claim",claimId,{status});
+    await audit(env.DB,actor,"claim_assessed","article_claim",claimId,{status});
     const pendingClaims=await env.DB.prepare("SELECT COUNT(*) AS count FROM article_claims WHERE article_id=? AND status<>'verified'").bind(claim.article_id).first();
     if(Number(pendingClaims?.count||0)===0){
       const manualSteps=["ثبت سوژه","تکمیل اطلاعات","بررسی منابع","راستی‌آزمایی","بررسی تصویر","تدوین و بازبینی","تأیید و انتشار"].map((label,index)=>({key:String(index+1),label,status:index<6?"completed": "waiting_user"}));
@@ -1549,7 +1556,7 @@ async function api(req, env, ctx) {
     await env.DB.prepare("INSERT INTO claim_evidence (id,claim_id,source_id,evidence_title,evidence_url,excerpt,relation,created_by) VALUES (?,?,?,?,?,?,?,?)").bind(evidenceId,claimId,sourceId || null,title,urlValue || null,excerpt || null,relation,actor.id).run();
     await env.DB.prepare("UPDATE article_claims SET status='unverified',assessment=NULL,checked_by=NULL,checked_at=NULL,updated_at=? WHERE id=?").bind(stamp(),claimId).run();
     await env.DB.prepare("UPDATE editorial_review_queue SET dept_editor_approved_by=NULL,dept_editor_approved_at=NULL,dept_editor_approval_note=NULL,updated_at=? WHERE article_id=?").bind(stamp(),claim.article_id).run();
-    await audit(env.DB,actor.id,"claim_evidence_added","claim_evidence",evidenceId,{claim_id:claimId,relation});
+    await audit(env.DB,actor,"claim_evidence_added","claim_evidence",evidenceId,{claim_id:claimId,relation});
     return json({ok:true,id:evidenceId},201);
   }
   return json({ error: "مسیر موردنظر پیدا نشد." }, 404);
