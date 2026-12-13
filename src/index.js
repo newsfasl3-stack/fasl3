@@ -54,6 +54,17 @@ async function passwordMatches(password, stored) {
   return diff === 0;
 }
 const text = (v, max = 500) => typeof v === "string" ? v.trim().slice(0, max) : "";
+// نتیجه بررسی بصری جلد از سند حسابرسی خوانده می‌شود و فقط وقتی معتبر است
+// که منشأ ثبت‌شده همان منشأ فعلی عکس باشد؛ عکس جایگزین‌شده وضعیت کهنه نمی‌گیرد.
+const imageVisualSql = (field) =>
+  "(SELECT json_extract(al.details_json,'$.visual." + field + "') FROM audit_logs al " +
+  "WHERE al.entity_type='article' AND al.entity_id=a.id AND al.action='article_image_auto_attached' " +
+  "AND json_valid(al.details_json) AND json_extract(al.details_json,'$.source')=a.image_source_url " +
+  "ORDER BY al.created_at DESC LIMIT 1)";
+const IMAGE_VISUAL_COLUMNS =
+  imageVisualSql("status") + " AS image_visual_status," +
+  imageVisualSql("description") + " AS image_visual_description," +
+  imageVisualSql("reason") + " AS image_visual_reason";
 async function bodyOf(req) {
   const n = Number(req.headers.get("content-length") || 0);
   if (n > 65536) throw new Error("درخواست بیش از اندازه مجاز است.");
@@ -1050,7 +1061,7 @@ async function api(req, env, ctx) {
     const departmentDeskIds = actor.departmentDeskIds || [];
     // بازرس پنل را می‌بیند (مشاهده همه مطالب) اما ویرایش/حذف/تأیید ندارد.
     const canSeeAll = globalArticleEditor || hasRole(actor,["auditor"]);
-    let sql = "SELECT a.id,a.title,a.slug,a.lead,a.body,substr(COALESCE(a.lead,''),1,190) AS lead_excerpt,a.status,a.seo_title,a.meta_description,a.image_url,a.image_alt,a.image_credit,a.image_license,a.image_source_url,a.desk_id,a.author_id,a.editor_id,a.published_at,a.created_at,a.updated_at,d.title desk_title,u.display_name author_name,q.status editorial_status,q.classification editorial_classification,q.reason editorial_reason,q.decision_note manager_decision_note,(SELECT COUNT(*) FROM editorial_review_comments ec WHERE ec.queue_id=q.id) editorial_comment_count FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 LEFT JOIN users u ON u.id=a.author_id LEFT JOIN editorial_review_queue q ON q.id=(SELECT q2.id FROM editorial_review_queue q2 WHERE q2.article_id=a.id ORDER BY q2.updated_at DESC LIMIT 1)";
+    let sql = "SELECT a.id,a.title,a.slug,a.lead,a.body,substr(COALESCE(a.lead,''),1,190) AS lead_excerpt,a.status,a.seo_title,a.meta_description,a.image_url,a.image_alt,a.image_credit,a.image_license,a.image_source_url,"+IMAGE_VISUAL_COLUMNS+",a.desk_id,a.author_id,a.editor_id,a.published_at,a.created_at,a.updated_at,d.title desk_title,u.display_name author_name,q.status editorial_status,q.classification editorial_classification,q.reason editorial_reason,q.decision_note manager_decision_note,(SELECT COUNT(*) FROM editorial_review_comments ec WHERE ec.queue_id=q.id) editorial_comment_count FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 LEFT JOIN users u ON u.id=a.author_id LEFT JOIN editorial_review_queue q ON q.id=(SELECT q2.id FROM editorial_review_queue q2 WHERE q2.article_id=a.id ORDER BY q2.updated_at DESC LIMIT 1)";
     const where=[], values=[];
     if (status === "workflow") { where.push("a.status NOT IN ('published','corrected','archived')"); } else if (status) { where.push("a.status=?"); values.push(status); }
     if (requestedDeskId) { const allowed = canSeeAll || departmentDeskIds.includes(requestedDeskId); if (!allowed) return json({error:"اجازه مشاهده مطالب این دپارتمان را ندارید."},403); const desk = await env.DB.prepare("SELECT id FROM desks WHERE id=? AND is_active=1").bind(requestedDeskId).first(); if (!desk) return json({error:"دپارتمان معتبر نیست."},404); where.push("a.desk_id=?"); values.push(requestedDeskId); }
@@ -1222,7 +1233,7 @@ async function api(req, env, ctx) {
   const readinessMatch = path.match(/^\/api\/articles\/([^/]+)\/readiness$/);
   if (readinessMatch && method === "GET") {
     const id=decodeURIComponent(readinessMatch[1]);
-    const article=await env.DB.prepare("SELECT a.*,d.title desk_title,d.code desk_code,q.status editorial_status,q.classification editorial_classification,q.decision_by manager_approved_by,q.dept_editor_approved_by,q.dept_editor_approved_at FROM articles a LEFT JOIN desks d ON d.id=a.desk_id LEFT JOIN editorial_review_queue q ON q.id=(SELECT q2.id FROM editorial_review_queue q2 WHERE q2.article_id=a.id ORDER BY q2.updated_at DESC LIMIT 1) WHERE a.id=?").bind(id).first();
+    const article=await env.DB.prepare("SELECT a.*,"+IMAGE_VISUAL_COLUMNS+",d.title desk_title,d.code desk_code,q.status editorial_status,q.classification editorial_classification,q.decision_by manager_approved_by,q.dept_editor_approved_by,q.dept_editor_approved_at FROM articles a LEFT JOIN desks d ON d.id=a.desk_id LEFT JOIN editorial_review_queue q ON q.id=(SELECT q2.id FROM editorial_review_queue q2 WHERE q2.article_id=a.id ORDER BY q2.updated_at DESC LIMIT 1) WHERE a.id=?").bind(id).first();
     if(!article)return json({error:"مطلب پیدا نشد."},404);
     const globalReader=hasRole(actor,["admin","media_manager","chief_editor","desk_editor","seo_editor","fact_checker","auditor"]);
     if(!globalReader&&!(actor.departmentDeskIds||[]).includes(article.desk_id)&&article.author_id!==actor.id)return json({error:"اجازه بررسی این مطلب را ندارید."},403);
@@ -1277,7 +1288,7 @@ async function api(req, env, ctx) {
   const articleDetailMatch = path.match(/^\/api\/articles\/([^/]+)$/);
   if (articleDetailMatch && method === "GET") {
     const id=decodeURIComponent(articleDetailMatch[1]);
-    const article=await env.DB.prepare("SELECT a.*,d.title desk_title,u.display_name author_name,q.status editorial_status,q.classification editorial_classification,q.reason editorial_reason,q.decision_by manager_approved_by,q.decision_note manager_decision_note,q.chief_decision_by,q.chief_decision_at,q.site_manager_decision_by,q.site_manager_decision_at,q.dept_editor_approved_by,q.dept_editor_approved_at,(SELECT COUNT(*) FROM editorial_review_comments ec WHERE ec.queue_id=q.id) editorial_comment_count FROM articles a LEFT JOIN desks d ON d.id=a.desk_id LEFT JOIN users u ON u.id=a.author_id LEFT JOIN editorial_review_queue q ON q.id=(SELECT q2.id FROM editorial_review_queue q2 WHERE q2.article_id=a.id ORDER BY q2.updated_at DESC LIMIT 1) WHERE a.id=?").bind(id).first();
+    const article=await env.DB.prepare("SELECT a.*,"+IMAGE_VISUAL_COLUMNS+",d.title desk_title,u.display_name author_name,q.status editorial_status,q.classification editorial_classification,q.reason editorial_reason,q.decision_by manager_approved_by,q.decision_note manager_decision_note,q.chief_decision_by,q.chief_decision_at,q.site_manager_decision_by,q.site_manager_decision_at,q.dept_editor_approved_by,q.dept_editor_approved_at,(SELECT COUNT(*) FROM editorial_review_comments ec WHERE ec.queue_id=q.id) editorial_comment_count FROM articles a LEFT JOIN desks d ON d.id=a.desk_id LEFT JOIN users u ON u.id=a.author_id LEFT JOIN editorial_review_queue q ON q.id=(SELECT q2.id FROM editorial_review_queue q2 WHERE q2.article_id=a.id ORDER BY q2.updated_at DESC LIMIT 1) WHERE a.id=?").bind(id).first();
     if (!article) return json({error:"مطلب پیدا نشد."},404);
     const globalReader=hasRole(actor,["admin","media_manager","chief_editor","desk_editor","seo_editor","fact_checker","auditor"]);
     const inDepartment=(actor.departmentDeskIds||[]).includes(article.desk_id);
@@ -1289,7 +1300,7 @@ async function api(req, env, ctx) {
   const artm = path.match(/^\/api\/articles\/([^/]+)$/);
   if (artm && method === "GET") {
     const id=decodeURIComponent(artm[1]);
-    const article=await env.DB.prepare("SELECT a.id,a.title,a.slug,a.lead,a.body,a.status,a.seo_title,a.meta_description,a.image_url,a.image_alt,a.image_credit,a.image_license,a.image_source_url,a.desk_id,a.author_id,a.editor_id,a.published_at,a.created_at,a.updated_at,d.title desk_title,u.display_name author_name,q.status editorial_status,q.reason editorial_reason,q.decision_note manager_decision_note,(SELECT COUNT(*) FROM editorial_review_comments ec WHERE ec.queue_id=q.id) editorial_comment_count FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 LEFT JOIN users u ON u.id=a.author_id LEFT JOIN editorial_review_queue q ON q.id=(SELECT q2.id FROM editorial_review_queue q2 WHERE q2.article_id=a.id ORDER BY q2.updated_at DESC LIMIT 1) WHERE a.id=?").bind(id).first();
+    const article=await env.DB.prepare("SELECT a.id,a.title,a.slug,a.lead,a.body,a.status,a.seo_title,a.meta_description,a.image_url,a.image_alt,a.image_credit,a.image_license,a.image_source_url,"+IMAGE_VISUAL_COLUMNS+",a.desk_id,a.author_id,a.editor_id,a.published_at,a.created_at,a.updated_at,d.title desk_title,u.display_name author_name,q.status editorial_status,q.reason editorial_reason,q.decision_note manager_decision_note,(SELECT COUNT(*) FROM editorial_review_comments ec WHERE ec.queue_id=q.id) editorial_comment_count FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 LEFT JOIN users u ON u.id=a.author_id LEFT JOIN editorial_review_queue q ON q.id=(SELECT q2.id FROM editorial_review_queue q2 WHERE q2.article_id=a.id ORDER BY q2.updated_at DESC LIMIT 1) WHERE a.id=?").bind(id).first();
     if (!article) return json({error:"مطلب پیدا نشد."},404);
     const globalArticleEditor=hasRole(actor,["admin","media_manager","chief_editor","desk_editor","seo_editor","fact_checker","auditor"]);
     const departmentDeskIds=actor.departmentDeskIds||[];

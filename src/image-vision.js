@@ -1,0 +1,210 @@
+// بررسی بصری نامزد جلد خبر با Gemini رایگان.
+//
+// علت وجود این ماژول: انتخاب فقط با فراداده، چهار جلد نامربوط در یک شب
+// ساخت (اسکرین‌شات PACER برای تعرفه اینترنت، نتانیاهو برای لغو کنسرت،
+// نمای ساختمان عمومی برای تالار کنسرت و سکه پهلوی برای زمین‌خواری).
+// نامزد مستند/مفهومی دیگر فقط وقتی پذیرفته می‌شود که خود تصویر دیده شده
+// باشد: مرتبط با موضوع اصلی، در نگاه اول تشخیص‌پذیر و پاک از شخص، متن
+// برجسته، اسکرین‌شات/سند و محتوای حساس؛ برای خبر داخلی پرچم هم رد است.
+// شکست، سهمیه یا پاسخ نامعتبر Gemini هرگز به پذیرش بدون بررسی نمی‌رسد؛
+// زنجیره به تصویر تولیدشده مرتبط و سپس تصویر عمومی اختصاصی می‌رود.
+
+export const VISUAL_IMAGE_DEFAULT_MAX_CHECKS = 6;
+export const VISUAL_IMAGE_TIMEOUT_MS = 12000;
+export const VISUAL_THUMBNAIL_WIDTH = 512;
+export const VISUAL_THUMBNAIL_MAX_BYTES = 512 * 1024;
+
+const clampInt = (value, fallback, min, max) => {
+  const n = Number(value);
+  return Number.isFinite(n) && n >= min ? Math.min(Math.floor(n), max) : fallback;
+};
+const clean = (value, max = 500) => String(value || "").replace(/\s+/g, " ").trim().slice(0, max);
+
+export function visualImageMaxChecks(env = {}) {
+  return clampInt(env.IMAGE_VISUAL_MAX_CHECKS, VISUAL_IMAGE_DEFAULT_MAX_CHECKS, 1, 8);
+}
+
+export function visualThumbnailUrl(url) {
+  const value = String(url || "");
+  return value
+    .replace(/\/(?:640|800|1024|1280)px-/, "/" + VISUAL_THUMBNAIL_WIDTH + "px-")
+    .replace(/([?&]width=)(?:640|800|1024|1280)\b/, "$1" + VISUAL_THUMBNAIL_WIDTH);
+}
+
+function signatureMime(bytes) {
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
+  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return "image/png";
+  const riff = String.fromCharCode(...bytes.slice(0, 4));
+  const webp = String.fromCharCode(...bytes.slice(8, 12));
+  if (riff === "RIFF" && webp === "WEBP") return "image/webp";
+  return "";
+}
+
+// بندانگشتی کوچک فقط برای دیدن نامزد است، نه فایل نهایی جلد؛ سقف حجم و
+// قالب همان کنترل‌های فایل اصلی را دارد تا پاسخ غیرتصویری وارد مدل نشود.
+export async function downloadVisualThumbnail(url) {
+  const response = await fetch(visualThumbnailUrl(url), {
+    headers: { "user-agent": "Fasl3ImageBot/1.0 (https://faslesevom.ir/)" },
+    signal: AbortSignal.timeout(8000)
+  });
+  if (!response.ok) throw new Error("دریافت بندانگشتی بررسی بصری " + response.status);
+  const declared = (response.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+  if (!["image/jpeg", "image/png", "image/webp"].includes(declared)) {
+    throw new Error("قالب بندانگشتی بررسی بصری پشتیبانی نمی‌شود");
+  }
+  if (Number(response.headers.get("content-length") || 0) > VISUAL_THUMBNAIL_MAX_BYTES) {
+    throw new Error("حجم بندانگشتی بررسی بصری زیاد است");
+  }
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  if (bytes.length < 3000 || bytes.length > VISUAL_THUMBNAIL_MAX_BYTES) {
+    throw new Error("حجم بندانگشتی بررسی بصری مجاز نیست");
+  }
+  const mime = signatureMime(bytes);
+  if (!mime || mime !== declared) throw new Error("محتوای بندانگشتی با قالب آن مطابقت ندارد");
+  return { mime, bytes };
+}
+
+function bytesToBase64(bytes) {
+  let binary = "";
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+  }
+  return btoa(binary);
+}
+
+const BOOLEAN_FIELDS = [
+  "relevant",
+  "recognizable_at_glance",
+  "persons_present",
+  "flags_present",
+  "prominent_text_present",
+  "screenshot_or_document",
+  "sensitive_content"
+];
+
+export function normalizeVisualVerdict(raw, { domestic = false } = {}) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  if (BOOLEAN_FIELDS.some((field) => typeof raw[field] !== "boolean")) return null;
+  const verdict = {
+    status: "rejected",
+    description: clean(raw.description_fa, 300),
+    reason: clean(raw.reason_fa, 300),
+    relevant: raw.relevant,
+    recognizableAtGlance: raw.recognizable_at_glance,
+    personsPresent: raw.persons_present,
+    flagsPresent: raw.flags_present,
+    prominentTextPresent: raw.prominent_text_present,
+    screenshotOrDocument: raw.screenshot_or_document,
+    sensitiveContent: raw.sensitive_content
+  };
+  if (!verdict.description) return null;
+  const rejection =
+    verdict.screenshotOrDocument ? "visual_screenshot" :
+    verdict.personsPresent ? "visual_person" :
+    domestic && verdict.flagsPresent ? "visual_foreign_flag" :
+    verdict.prominentTextPresent ? "visual_text" :
+    verdict.sensitiveContent ? "visual_sensitive" :
+    !verdict.relevant ? "visual_irrelevant" :
+    !verdict.recognizableAtGlance ? "visual_not_recognizable" :
+    null;
+  verdict.accepted = !rejection;
+  verdict.rejection = rejection;
+  if (verdict.accepted) verdict.status = "verified";
+  return verdict;
+}
+
+function visualPrompt(article, { domestic = false, stageKind = "" } = {}) {
+  return [
+    "شما بازبین بصری جلد خبر پایگاه خبری فصل سوم هستید.",
+    "فقط پیکسل‌های تصویر پیوست را قضاوت کنید؛ نام فایل، فراداده و حدس منبع را مبنا قرار ندهید.",
+    "عنوان خبر: " + clean(article?.title, 300),
+    "لید خبر: " + clean(article?.lead, 700),
+    "جغرافیای خبر: " + (domestic ? "داخلی ایران" : "بین‌المللی"),
+    "مرحله نامزد: " + clean(stageKind, 80),
+    "relevant فقط وقتی true است که موضوعِ دیده‌شده مستقیماً موضوع اصلی خبر باشد، نه فقط همان حوزه کلی.",
+    "recognizable_at_glance فقط وقتی true است که خواننده در نگاه اول و بدون خواندن عنوان بفهمد تصویر درباره چیست.",
+    "نمای ساختمان عمومی برای سالن کنسرت، سکه برای زمین‌خواری، چهره سیاسی خارجی برای خبر داخلی و فهرست اسناد برای اینترنت، مرتبط یا تشخیص‌پذیر نیستند.",
+    "persons_present برای هر شخص، چهره یا بدن دیده‌شده true است.",
+    "flags_present برای هر پرچم ملی دیده‌شده true است.",
+    "prominent_text_present برای نوشته، تابلو، لوگو یا عدد برجسته و خوانا true است؛ نوشته بسیار کوچک و اتفاقی false است.",
+    "screenshot_or_document برای اسکرین‌شات، سند، جدول، فهرست پرونده یا نمای رابط کاربری true است.",
+    "sensitive_content برای برهنگی، خشونت، جسد یا محتوای آزاردهنده true است.",
+    "description_fa شرح کوتاه و دقیقِ آنچه واقعاً در تصویر دیده می‌شود و reason_fa علت کوتاه داوری باشد.",
+    "خروجی فقط JSON با کلیدهای خواسته‌شده باشد."
+  ].join("\n");
+}
+
+// نتیجه همیشه یکی از دو حالت است: verdict ساخت‌یافته، یا unavailable.
+// unavailable یعنی نامزد پذیرفته نمی‌شود و زنجیره به جایگزین تولیدی می‌رود.
+export async function verifyImageVisually(env, article, file, options = {}) {
+  if (!env?.GEMINI_API_KEY) {
+    return { unavailable: true, code: "visual_unavailable", reason: "کلید Gemini برای بررسی بصری در دسترس نیست." };
+  }
+  const model = clean(env.GEMINI_VISION_MODEL || env.GEMINI_MODEL, 80) || "gemini-3.5-flash-lite";
+  let response;
+  try {
+    response = await fetch(
+      "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-goog-api-key": env.GEMINI_API_KEY },
+        body: JSON.stringify({
+          contents: [{
+            role: "user",
+            parts: [
+              { text: visualPrompt(article, options) },
+              { inline_data: { mime_type: file.mime, data: bytesToBase64(file.bytes) } }
+            ]
+          }],
+          generationConfig: {
+            temperature: 0,
+            maxOutputTokens: 500,
+            responseMimeType: "application/json",
+            responseSchema: {
+              type: "OBJECT",
+              properties: {
+                description_fa: { type: "STRING" },
+                reason_fa: { type: "STRING" },
+                relevant: { type: "BOOLEAN" },
+                recognizable_at_glance: { type: "BOOLEAN" },
+                persons_present: { type: "BOOLEAN" },
+                flags_present: { type: "BOOLEAN" },
+                prominent_text_present: { type: "BOOLEAN" },
+                screenshot_or_document: { type: "BOOLEAN" },
+                sensitive_content: { type: "BOOLEAN" }
+              },
+              required: ["description_fa", "reason_fa", ...BOOLEAN_FIELDS]
+            }
+          }
+        }),
+        signal: AbortSignal.timeout(VISUAL_IMAGE_TIMEOUT_MS)
+      }
+    );
+  } catch (error) {
+    return {
+      unavailable: true,
+      code: "visual_unavailable",
+      reason: "بررسی بصری تصویر انجام نشد: " + clean(error?.message || error, 180)
+    };
+  }
+  if (!response.ok) {
+    return {
+      unavailable: true,
+      code: response.status === 429 ? "visual_quota" : "visual_unavailable",
+      reason: "بررسی بصری تصویر با پاسخ " + response.status + " متوقف شد."
+    };
+  }
+  let raw;
+  try {
+    const data = await response.json();
+    const text = (data.candidates?.[0]?.content?.parts || []).map((part) => part.text || "").join("");
+    raw = JSON.parse(text);
+  } catch {
+    return { unavailable: true, code: "visual_unavailable", reason: "پاسخ بررسی بصری تصویر خوانا نبود." };
+  }
+  const verdict = normalizeVisualVerdict(raw, options);
+  if (!verdict) {
+    return { unavailable: true, code: "visual_unavailable", reason: "پاسخ بررسی بصری تصویر ساختار معتبر نداشت." };
+  }
+  return { unavailable: false, model, verdict };
+}
