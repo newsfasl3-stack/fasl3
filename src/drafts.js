@@ -1215,6 +1215,45 @@ export async function resumeImageBlockedArticle(env, articleId) {
 // می‌شود تا دکمه بازتولید/ادامه در پنل مسیر بعدی باشد. هیچ دروازه
 // تحریریه‌ای در این مسیر دور زده نمی‌شود: همان runDrafts و
 // راستی‌آزمایی معمول با همه کنترل‌ها اجرا می‌شوند.
+// توقف‌های غیرسیاستی (سقف روزانه، خطای تدوین، نبود سوژه واجد شرایط و
+// مانند آن) نباید تا کلیک دستی بمانند: چرخه ۱۵ دقیقه‌ای آن‌ها را با
+// سقف تلاش و فاصله زمانی خودکار از سر می‌گیرد. توقف سیاستی، ادعای
+// متناقض و نبود منبع اصلی هرگز خودکار باز نمی‌شوند.
+export const NON_RESUMABLE_STOP_CODES = ["EDITORIAL_POLICY_BLOCKED","FACT_CHECK_CONTRADICTED","FACT_CHECK_NO_CLAIMS","VOKALAPRESS_ORIGINAL_SOURCE_REQUIRED","STALE_NO_TARGET","DRAFT_DELETED"];
+export async function resumeStoppedAutomaticWorkflows(env, options = {}) {
+  if (!env.DB) return { checked: 0, resumed: 0, skipped: 0, errors: 0 };
+  const now = Number.isFinite(options.now) ? options.now : Date.now();
+  const cutoff = new Date(now - 15 * 60 * 1000).toISOString();
+  const limit = clamp(options.limit, 2, 1, 5);
+  const rows = await env.DB.prepare(
+    "SELECT id,radar_item_id,article_id,status,input_json,updated_at FROM publication_workflows " +
+    "WHERE mode='automatic' AND status IN ('blocked','failed') AND radar_item_id IS NOT NULL AND updated_at<=? " +
+    "ORDER BY updated_at ASC LIMIT ?"
+  ).bind(cutoff, limit * 3).all();
+  let resumed = 0, skipped = 0, errors = 0, checked = 0;
+  for (const row of rows.results || []) {
+    if (resumed >= limit) break;
+    let input = {};
+    try { input = JSON.parse(row.input_json || "{}"); } catch {}
+    if (NON_RESUMABLE_STOP_CODES.includes(input.stop_code)) { skipped++; continue; }
+    if (Number(input.auto_resume_attempts || 0) >= 3) { skipped++; continue; }
+    checked++;
+    const claimedAt = stamp();
+    const claim = await env.DB.prepare(
+      "UPDATE publication_workflows SET status='in_progress',current_step='بررسی منابع مکمل',progress=?,steps_json=?,input_json=json_set(json_remove(COALESCE(input_json,'{}'),'$.stop_reason','$.stop_code'),'$.auto_resume_attempts',?,'$.auto_resume_last_at',?),updated_at=? WHERE id=? AND status IN ('blocked','failed') AND updated_at=?"
+    ).bind(automaticWorkflowProgress(1), JSON.stringify(automaticWorkflowStepRows(1)), Number(input.auto_resume_attempts || 0) + 1, claimedAt, claimedAt, row.id, row.updated_at).run();
+    if (Number(claim.meta?.changes || 0) === 0) { skipped++; continue; }
+    try {
+      const result = await runDrafts(env, { radarItemId: row.radar_item_id, workflowId: row.id, targetArticleId: row.article_id || null, suppressTelegramNotificationForRadarItemId: row.radar_item_id });
+      if (Number(result?.locked || 0) > 0) skipped++; else resumed++;
+    } catch (error) {
+      errors++;
+      console.error("Auto-resume of stopped workflow failed", row.id, line(error && error.message, 220));
+    }
+  }
+  return { checked, resumed, skipped, errors };
+}
+
 export async function recoverStaleAutomaticWorkflows(env, options = {}) {
   if (!env.DB) return { checked: 0, recovered: 0, skipped: 0, failed: 0, errors: 0 };
   const now = Number.isFinite(options.now) ? options.now : Date.now();
@@ -1476,13 +1515,14 @@ export async function draftsFetch(request, env, ctx) {
   try {
     const workflowId=line(body.workflow_id,100)||null;
     if(workflowId){
-      const w=await env.DB.prepare("SELECT id,actor_user_id,mode,status,radar_item_id,article_id,updated_at FROM publication_workflows WHERE id=?").bind(workflowId).first();
-      if(!w||w.mode!=="automatic"||!["selected","in_progress","failed"].includes(w.status)||w.radar_item_id!==radarItemId||(w.actor_user_id!==actor.id&&!manager))return json({error:"گردش انتخاب سوژه معتبر یا متعلق به شما نیست."},409);
-      if(w.status==="failed"){
+      const w=await env.DB.prepare("SELECT id,actor_user_id,mode,status,radar_item_id,article_id,updated_at,json_extract(input_json,'$.stop_code') AS stop_code FROM publication_workflows WHERE id=?").bind(workflowId).first();
+      if(!w||w.mode!=="automatic"||!["selected","in_progress","failed","blocked","image_blocked"].includes(w.status)||w.radar_item_id!==radarItemId||(w.actor_user_id!==actor.id&&!manager))return json({error:"گردش انتخاب سوژه معتبر یا متعلق به شما نیست."},409);
+      if(w.status==="blocked"&&NON_RESUMABLE_STOP_CODES.includes(w.stop_code))return json({error:"این گردش به دلیل کنترل سیاستی یا مانع قطعی متوقف است و با ادامه پردازش باز نمی‌شود."},409);
+      if(["failed","blocked","image_blocked"].includes(w.status)){
         // بازتولید صریح گردش ناموفق (مثل خروجی کوتاه): گردش دوباره فعال و
         // علت توقف پاک می‌شود تا همان پرونده تدوین شود؛ گردش مسدود سیاستی
         // هرگز از این مسیر باز نمی‌شود.
-        const reset=await env.DB.prepare("UPDATE publication_workflows SET status='in_progress',current_step='بررسی منابع مکمل',progress=?,steps_json=?,input_json=json_remove(COALESCE(input_json,'{}'),'$.stop_reason','$.stop_code'),updated_at=? WHERE id=? AND status='failed'").bind(automaticWorkflowProgress(1),JSON.stringify(automaticWorkflowStepRows(1)),stamp(),workflowId).run();
+        const reset=await env.DB.prepare("UPDATE publication_workflows SET status='in_progress',current_step='بررسی منابع مکمل',progress=?,steps_json=?,input_json=json_remove(COALESCE(input_json,'{}'),'$.stop_reason','$.stop_code'),updated_at=? WHERE id=? AND status IN ('failed','blocked','image_blocked')").bind(automaticWorkflowProgress(1),JSON.stringify(automaticWorkflowStepRows(1)),stamp(),workflowId).run();
         if(Number(reset.meta?.changes||0)===0)return json({error:"این گردش هم‌اکنون در حال پردازش یا بسته است."},409);
       }
       if(w.status==="selected"){

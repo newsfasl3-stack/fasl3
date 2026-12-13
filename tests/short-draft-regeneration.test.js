@@ -39,10 +39,10 @@ test("generation expands a short draft in a bounded loop before failing", () => 
   assert.match(drafts, /countPublicationWords\(draftBodyToHtml\(body\)\) < 250/);
 });
 
-test("failed workflow retry resets only failed workflows, never blocked ones", () => {
-  assert.match(drafts, /\["selected","in_progress","failed"\]\.includes\(w\.status\)/);
-  assert.match(drafts, /WHERE id=\? AND status='failed'/);
-  assert.doesNotMatch(drafts, /\["selected","in_progress","failed","blocked"\]/);
+test("stopped workflow retry resets failed and non-policy blocked, never policy-blocked", () => {
+  assert.match(drafts, /\["selected","in_progress","failed","blocked","image_blocked"\]\.includes\(w\.status\)/);
+  assert.match(drafts, /NON_RESUMABLE_STOP_CODES\.includes\(w\.stop_code\)/);
+  assert.match(drafts, /EDITORIAL_POLICY_BLOCKED/);
 });
 
 test("stopped card button regenerates the same subject instead of looping", () => {

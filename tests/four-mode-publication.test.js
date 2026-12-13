@@ -61,7 +61,7 @@ test("automatic mode exposes only subject selection, news editing and publicatio
  assert.ok(panel.includes("workflow_id:selection.workflowId"),"the shared selection response ID must be attached to draft generation");
  assert.ok(smart.includes('method==="DELETE"'));
  assert.ok(smart.includes('["cancelled","blocked","failed","completed"].includes(old.status)'));
- assert.ok(drafts.includes("SELECT id,actor_user_id,mode,status,radar_item_id,article_id,updated_at FROM publication_workflows"));
+ assert.ok(drafts.includes("SELECT id,actor_user_id,mode,status,radar_item_id,article_id,updated_at,json_extract(input_json,'$.stop_code') AS stop_code FROM publication_workflows"));
  assert.ok(drafts.includes("workflow_id"));
  assert.ok(drafts.includes("workflowActive"));
  assert.ok(drafts.includes("suppressTelegramNotificationForRadarItemId:body.retry_of?radarItemId:null"));

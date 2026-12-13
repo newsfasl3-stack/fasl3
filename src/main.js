@@ -1,6 +1,6 @@
 import base, { runScheduledEditorialCycle } from "./worker.js";
 import { runScheduledArticlePublication } from "./index.js";
-import { draftsFetch, recoverStaleAutomaticWorkflows, resumeImageBlockedArticle } from "./drafts.js";
+import { draftsFetch, recoverStaleAutomaticWorkflows, resumeImageBlockedArticle, resumeStoppedAutomaticWorkflows } from "./drafts.js";
 import { runImagePlan, imagesFetch } from "./images.js";
 import { runSmartPublicationMonitor } from "./publication-workflows.js";
 import { sendPendingPublishedArticlesToTelegram } from "./telegram-publication.js";
@@ -39,6 +39,10 @@ export default {
       } catch (error) { console.error("Workflow watchdog failed", error); }
       // بازیابی گردش تولیدی که ضربانش قطع شده، پیش از نجات تصویر اجرا
       // می‌شود تا گردش قطع‌شده در مرحله تصویر هم در همان چرخه کامل شود.
+      try {
+        const resumed = await resumeStoppedAutomaticWorkflows(env, { limit: 2 });
+        if (resumed.checked) console.log("ازسرگیری خودکار گردش‌های متوقف غیرسیاستی:", JSON.stringify(resumed));
+      } catch (error) { console.error("Stopped workflow auto-resume failed", error); }
       try {
         const recovered = await recoverStaleAutomaticWorkflows(env, { limit: 4 });
         if (recovered.checked) console.log("بازیابی گردش‌های متوقف تولید:", JSON.stringify(recovered));
