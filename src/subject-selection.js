@@ -170,6 +170,20 @@ export async function startRadarSubjectSelection(env, options = {}) {
     }
   }
 
+  // سوژه منتشرشده دوباره وارد تولید نمی‌شود؛ انتخاب قبلیِ دارای گردش
+  // در بالا به‌صورت idempotent برگشته است و این نگهبان فقط مسیر ساخت
+  // گردش تازه را می‌بندد.
+  if (item.story_idea_id) {
+    const published = await env.DB.prepare(
+      "SELECT a.id FROM articles a WHERE a.story_idea_id=? AND a.status IN ('published','archived') LIMIT 1"
+    ).bind(item.story_idea_id).first();
+    const idea = await env.DB.prepare(
+      "SELECT status FROM story_ideas WHERE id=? LIMIT 1"
+    ).bind(item.story_idea_id).first();
+    if (published || ["published", "archived"].includes(idea?.status)) {
+      throw new Error("این سوژه قبلاً منتشر شده است و دوباره وارد تولید نمی‌شود.");
+    }
+  }
   const storyIdeaId = item.story_idea_id || uid();
   const workflowId = uid();
   const selectedAt = stamp();
