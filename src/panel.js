@@ -996,7 +996,11 @@ function radarView(box){
   wrap.textContent="در حال دریافت سوژه‌های فعال رادار…";items.textContent="";sourceList.textContent="";
   Promise.all([api("/api/radar/sources"),api("/api/radar/items?active=1&limit=100&offset=0")]).then(function(r){
    var recent=r[1].items||[],radarCounts=r[1].countsByDesk||{},totalActive=Number(r[1].total||recent.length),nextOffset=Number(r[1].nextOffset||recent.length);
-   recent.sort(function(a,b){return Number(b.radar_priority||0)-Number(a.radar_priority||0)||String(b.discovered_at||"").localeCompare(String(a.discovered_at||""))});
+   // مرتب‌سازی بر پایه زمان انتشار منبع، تازه‌ترین اول (دستور شهرام)؛
+   // اگر زمان انتشار نباشد زمان ورود به رادار مبناست. مسدود آخر فهرست
+   // می‌ماند و حساس نشان تأیید دوگانه دارد؛ امتیاز فقط نشان کارت است.
+   var classificationRank={standard:0,manager_review:1,blocked:2},itemTime=function(x){return Date.parse(x.published_at||x.discovered_at||"")||0};
+   recent.sort(function(a,b){return (classificationRank[a.editorial_classification]||0)-(classificationRank[b.editorial_classification]||0)||itemTime(b)-itemTime(a)||String(b.discovered_at||"").localeCompare(String(a.discovered_at||""))});
    wrap.textContent="";tabs.textContent="";items.textContent="";
    var deskFor=function(x){if(x.ai_desk_code==="other")return "other";if(x.ai_desk_code==="uncertain")return "";var sourceIdMap={"desk-rights":"rights","desk-society":"society","desk-education-public":"education-public","desk-economy":"economy","desk-multimedia":"multimedia","desk-world":"world"},sourceCodeMap={"rights":"rights","citizenship":"rights","department-citizenship":"rights","society":"society","law-society":"society","education-public":"education-public","education":"education-public","public-education":"education-public","economy":"economy","business":"economy","business-economy":"economy","multimedia":"multimedia","multimedia-social":"multimedia","world":"world","international":"world"};var found=departments.find(function(d){return d.ai===x.ai_desk_code});if(found)return found.id;var byId=sourceIdMap[x.source_desk_id];if(byId&&departments.some(function(d){return d.id===byId}))return byId;var byCode=sourceCodeMap[x.source_desk_code];if(byCode&&departments.some(function(d){return d.id===byCode}))return byCode;return ""};
    var draw=function(){tabs.textContent="";items.textContent="";

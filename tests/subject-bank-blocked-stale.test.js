@@ -25,7 +25,7 @@ test("blocked subjects sort last in the bank, never as top priority", () => {
 
 test("active bank only shows fresh radar subjects (24-hour expiry in list)", () => {
   assert.ok(radar.includes("(i.status!='new' OR i.discovered_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-24 hours'))"));
-  assert.ok(radar.includes("ORDER BY i.discovered_at DESC,i.ai_score DESC"));
+  assert.ok(radar.includes("ORDER BY COALESCE(i.published_at,i.discovered_at) DESC,i.discovered_at DESC"));
 });
 
 test("panel marks blocked subjects with reason and no production selection", () => {
