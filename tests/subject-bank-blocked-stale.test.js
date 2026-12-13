@@ -75,7 +75,9 @@ test("publication-choice radios are normal size and aligned with labels", () => 
 });
 
 test("scheduled publish time sits full-width under its option", () => {
-  assert.ok(panel.includes('h("div",{class:"pub-schedule"},[h("span",{},["زمان انتشار"]),scheduled])'));
-  assert.ok(panel.includes(".pub-schedule input{width:100%}"));
-  assert.ok(panel.includes("scheduled.disabled=!scheduledChoice.checked"));
+  // انتخابگر شمسی داخل پنل جای ورودی بومی میلادی را گرفت؛ همچنان تمام‌عرض
+  // زیر گزینه خودش است و فقط با انتخاب «انتشار در زمان مشخص» فعال می‌شود.
+  assert.ok(panel.includes('h("div",{class:"pub-schedule"},[h("span",{},["زمان انتشار (شمسی، ساعت تهران)"]),scheduled.node])'));
+  assert.ok(panel.includes(".jdt-field{width:100%"));
+  assert.ok(panel.includes("scheduled.setDisabled(!scheduledChoice.checked)"));
 });
