@@ -20,7 +20,8 @@ export const INVITE_TARGETS = Object.freeze({
   "department-business-innovation-economy": "dept_business_editor",
   "department-multimedia-social": "dept_multimedia_editor",
   "department-international": "dept_international_editor",
-  "department-other": "dept_other_editor"
+  "department-other": "dept_other_editor",
+  "auditor-office": "auditor"
 });
 export const DEPARTMENT_EDITOR_ROLES = INVITE_TARGETS;
 

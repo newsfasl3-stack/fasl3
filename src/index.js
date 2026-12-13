@@ -587,7 +587,7 @@ async function api(req, env, ctx) {
     return json({days,period:{from:since,to:stamp()},totals:totals||{views:0,visitors:0,sessions:0,countries:0,article_views:0},daily:daily.results||[],countries:countries.results||[],sources:sources.results||[],referrers:referrers.results||[],devices:devices.results||[],pages:pages.results||[],articles:articles.results||[],desks:desks.results||[],content:content||{}});
   }
   if (path === "/api/dashboard/summary" && method === "GET") {
-    const ids=actor.departmentDeskIds||[],global=hasRole(actor,["admin","media_manager","chief_editor","desk_editor"]);
+    const ids=actor.departmentDeskIds||[],global=hasRole(actor,["admin","media_manager","chief_editor","desk_editor","auditor"]);
     // شمارنده رادار باید دقیقاً همان فهرست فعال بانک سوژه باشد
     // (/api/radar/items?active=1): تازه‌های ۴۸ ساعت اخیرِ واجد شرایط
     // (امتیاز دست‌کم ۷۵، دپارتمان و ترجمه آماده) و انتخاب‌شده‌های
@@ -1041,7 +1041,8 @@ async function api(req, env, ctx) {
     const requestedDeskId = text(url.searchParams.get("desk_id"),80);
     const globalArticleEditor = hasRole(actor,["admin","media_manager","chief_editor","desk_editor","seo_editor","fact_checker"]);
     const departmentDeskIds = actor.departmentDeskIds || [];
-    const canSeeAll = globalArticleEditor;
+    // بازرس پنل را می‌بیند (مشاهده همه مطالب) اما ویرایش/حذف/تأیید ندارد.
+    const canSeeAll = globalArticleEditor || hasRole(actor,["auditor"]);
     let sql = "SELECT a.id,a.title,a.slug,a.lead,a.body,substr(COALESCE(a.lead,''),1,190) AS lead_excerpt,a.status,a.seo_title,a.meta_description,a.image_url,a.image_alt,a.image_credit,a.image_license,a.image_source_url,a.desk_id,a.author_id,a.editor_id,a.published_at,a.created_at,a.updated_at,d.title desk_title,u.display_name author_name,q.status editorial_status,q.classification editorial_classification,q.reason editorial_reason,q.decision_note manager_decision_note,(SELECT COUNT(*) FROM editorial_review_comments ec WHERE ec.queue_id=q.id) editorial_comment_count FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 LEFT JOIN users u ON u.id=a.author_id LEFT JOIN editorial_review_queue q ON q.id=(SELECT q2.id FROM editorial_review_queue q2 WHERE q2.article_id=a.id ORDER BY q2.updated_at DESC LIMIT 1)";
     const where=[], values=[];
     if (status === "workflow") { where.push("a.status NOT IN ('published','corrected','archived')"); } else if (status) { where.push("a.status=?"); values.push(status); }
@@ -1058,7 +1059,7 @@ async function api(req, env, ctx) {
     const departmentDeskIds = actor.departmentDeskIds || [];
     const globalArticleEditor = hasRole(actor,["admin","media_manager","chief_editor","desk_editor"]);
     const departmentEditor = !globalArticleEditor && departmentDeskIds.length > 0;
-    if (!globalArticleEditor && !departmentEditor && !hasRole(actor,["reporter","researcher"])) return json({error:"اجازه ایجاد مطلب ندارید."},403);
+    if (!globalArticleEditor && !departmentEditor && !hasRole(actor,["reporter","researcher","auditor"])) return json({error:"اجازه ایجاد مطلب ندارید."},403);
     const b = await bodyOf(req), title=text(b.title,240), slug=text(b.slug,180).toLowerCase().replace(/[^a-z0-9-]/g,"-").replace(/-+/g,"-").replace(/^-|-$/g,""), lead=text(b.lead,1200), body=text(b.body,50000), deskId=text(b.desk_id,80), seoTitle=text(b.seo_title,240), metaDescription=text(b.meta_description,320);
     if (!title || !slug) return json({error:"عنوان و نشانی یکتای مطلب الزامی است."},400);
     if (departmentEditor && (!deskId || !departmentDeskIds.includes(deskId))) return json({error:"هر دپارتمان فقط می‌تواند مطلب را در بخش خبری اختصاصی خود ثبت کند."},403);
@@ -1216,7 +1217,7 @@ async function api(req, env, ctx) {
     const id=decodeURIComponent(readinessMatch[1]);
     const article=await env.DB.prepare("SELECT a.*,d.title desk_title,d.code desk_code,q.status editorial_status,q.classification editorial_classification,q.decision_by manager_approved_by,q.dept_editor_approved_by,q.dept_editor_approved_at FROM articles a LEFT JOIN desks d ON d.id=a.desk_id LEFT JOIN editorial_review_queue q ON q.id=(SELECT q2.id FROM editorial_review_queue q2 WHERE q2.article_id=a.id ORDER BY q2.updated_at DESC LIMIT 1) WHERE a.id=?").bind(id).first();
     if(!article)return json({error:"مطلب پیدا نشد."},404);
-    const globalReader=hasRole(actor,["admin","media_manager","chief_editor","desk_editor","seo_editor","fact_checker"]);
+    const globalReader=hasRole(actor,["admin","media_manager","chief_editor","desk_editor","seo_editor","fact_checker","auditor"]);
     if(!globalReader&&!(actor.departmentDeskIds||[]).includes(article.desk_id)&&article.author_id!==actor.id)return json({error:"اجازه بررسی این مطلب را ندارید."},403);
     const risk=classifyEditorialRisk({title:article.title,lead:article.lead,body:article.body,deskTitle:article.desk_title||"",deskCode:article.desk_code||""});
     const approvalContext=await editorialApprovalContext(env.DB,id);
@@ -1271,7 +1272,7 @@ async function api(req, env, ctx) {
     const id=decodeURIComponent(articleDetailMatch[1]);
     const article=await env.DB.prepare("SELECT a.*,d.title desk_title,u.display_name author_name,q.status editorial_status,q.classification editorial_classification,q.reason editorial_reason,q.decision_by manager_approved_by,q.decision_note manager_decision_note,q.chief_decision_by,q.chief_decision_at,q.site_manager_decision_by,q.site_manager_decision_at,q.dept_editor_approved_by,q.dept_editor_approved_at,(SELECT COUNT(*) FROM editorial_review_comments ec WHERE ec.queue_id=q.id) editorial_comment_count FROM articles a LEFT JOIN desks d ON d.id=a.desk_id LEFT JOIN users u ON u.id=a.author_id LEFT JOIN editorial_review_queue q ON q.id=(SELECT q2.id FROM editorial_review_queue q2 WHERE q2.article_id=a.id ORDER BY q2.updated_at DESC LIMIT 1) WHERE a.id=?").bind(id).first();
     if (!article) return json({error:"مطلب پیدا نشد."},404);
-    const globalReader=hasRole(actor,["admin","media_manager","chief_editor","desk_editor","seo_editor","fact_checker"]);
+    const globalReader=hasRole(actor,["admin","media_manager","chief_editor","desk_editor","seo_editor","fact_checker","auditor"]);
     const inDepartment=(actor.departmentDeskIds||[]).includes(article.desk_id);
     if (!globalReader && !inDepartment && article.author_id!==actor.id) return json({error:"اجازه مشاهده این مطلب را ندارید."},403);
     article.word_count=countPublicationWords(article.body||"");
@@ -1283,7 +1284,7 @@ async function api(req, env, ctx) {
     const id=decodeURIComponent(artm[1]);
     const article=await env.DB.prepare("SELECT a.id,a.title,a.slug,a.lead,a.body,a.status,a.seo_title,a.meta_description,a.image_url,a.image_alt,a.image_credit,a.image_license,a.image_source_url,a.desk_id,a.author_id,a.editor_id,a.published_at,a.created_at,a.updated_at,d.title desk_title,u.display_name author_name,q.status editorial_status,q.reason editorial_reason,q.decision_note manager_decision_note,(SELECT COUNT(*) FROM editorial_review_comments ec WHERE ec.queue_id=q.id) editorial_comment_count FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 LEFT JOIN users u ON u.id=a.author_id LEFT JOIN editorial_review_queue q ON q.id=(SELECT q2.id FROM editorial_review_queue q2 WHERE q2.article_id=a.id ORDER BY q2.updated_at DESC LIMIT 1) WHERE a.id=?").bind(id).first();
     if (!article) return json({error:"مطلب پیدا نشد."},404);
-    const globalArticleEditor=hasRole(actor,["admin","media_manager","chief_editor","desk_editor","seo_editor","fact_checker"]);
+    const globalArticleEditor=hasRole(actor,["admin","media_manager","chief_editor","desk_editor","seo_editor","fact_checker","auditor"]);
     const departmentDeskIds=actor.departmentDeskIds||[];
     if (!globalArticleEditor && !departmentDeskIds.includes(article.desk_id) && article.author_id!==actor.id) return json({error:"اجازه مشاهده این مطلب را ندارید."},403);
     return json({article});

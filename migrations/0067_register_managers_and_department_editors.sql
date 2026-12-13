@@ -308,3 +308,63 @@ WHERE lower(trim(existing_user.email)) <> p.email
       AND declared.role_id = r.id
       AND lower(trim(declared_user.email)) = p.email
   );
+
+-- بازرس پایگاه: آقای علیرضا حسینی (اعلام شهرام مختاری، ۲۳ آذر ۱۴۰۵).
+-- دسترسی: مشاهده پنل مدیریت و ارسال خبر خودش؛ بدون حذف خبر، بدون
+-- ویرایش خبر دیگران و بدون تأیید نهایی/انتشار. حساب invited و بدون
+-- گذرواژه است و هیچ ایمیلی ارسال نمی‌شود.
+INSERT OR IGNORE INTO roles (id, code, title) VALUES
+  ('role-auditor', 'auditor', 'بازرس');
+
+INSERT INTO users (id, display_name, email, password_hash, status)
+SELECT 'user-alireza-hosseini', 'علیرضا حسینی', 'alirezahosseini60@gmail.com', NULL, 'invited'
+WHERE NOT EXISTS (
+  SELECT 1 FROM users existing
+  WHERE lower(trim(existing.email)) = 'alirezahosseini60@gmail.com'
+);
+
+UPDATE users SET display_name = 'علیرضا حسینی',
+  updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+WHERE lower(trim(email)) = 'alirezahosseini60@gmail.com';
+
+INSERT OR IGNORE INTO org_unit_members
+  (id, org_unit_id, user_id, role_id, appointed_by, note)
+SELECT
+  'appointment-20261214-auditor-office-auditor',
+  o.id, u.id, r.id, appointer.id,
+  'انتصاب بازرس پایگاه خبری فصل سوم؛ مشاهده پنل و ارسال خبر، بدون حذف یا ویرایش خبر دیگران. اعلام شهرام مختاری، ۲۳ آذر ۱۴۰۵.'
+FROM users u
+JOIN org_units o ON o.code = 'auditor-office' AND o.is_active = 1
+JOIN roles r ON r.code = 'auditor'
+JOIN users appointer ON lower(trim(appointer.email)) = 'mokhtari.sh@gmail.com'
+WHERE lower(trim(u.email)) = 'alirezahosseini60@gmail.com';
+
+INSERT OR IGNORE INTO user_roles (user_id, role_id)
+SELECT m.user_id, m.role_id
+FROM org_unit_members m
+JOIN org_units o ON o.id = m.org_unit_id AND o.code = 'auditor-office'
+JOIN roles r ON r.id = m.role_id AND r.code = 'auditor'
+JOIN users u ON u.id = m.user_id
+WHERE lower(trim(u.email)) = 'alirezahosseini60@gmail.com';
+
+INSERT OR IGNORE INTO audit_logs (id, actor_user_id, action, entity_type, entity_id, details_json)
+SELECT
+  'appointment-registered-20261214-auditor-office-auditor',
+  appointer.id,
+  'inspector_appointment_registered',
+  'org_unit',
+  o.id,
+  json_object(
+    'name', u.display_name,
+    'email', lower(trim(u.email)),
+    'org_unit', o.code,
+    'role', r.code,
+    'permissions', 'مشاهده پنل مدیریت و ارسال خبر خودش؛ بدون حذف، بدون ویرایش خبر دیگران، بدون تأیید نهایی و انتشار',
+    'note', 'انتصاب بازرس بر پایه اعلام شهرام مختاری، ۲۳ آذر ۱۴۰۵؛ هیچ ایمیلی ارسال نشده است.'
+  )
+FROM org_unit_members m
+JOIN org_units o ON o.id = m.org_unit_id AND o.code = 'auditor-office'
+JOIN roles r ON r.id = m.role_id AND r.code = 'auditor'
+JOIN users u ON u.id = m.user_id
+JOIN users appointer ON lower(trim(appointer.email)) = 'mokhtari.sh@gmail.com'
+WHERE lower(trim(u.email)) = 'alirezahosseini60@gmail.com';

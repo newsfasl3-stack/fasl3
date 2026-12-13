@@ -52,7 +52,8 @@ function makeDb({ conflictingSocietyEditor = false } = {}) {
       ('org-dept-business','department-business-innovation-economy','دپارتمان حقوق کسب‌وکار و اقتصاد','editorial','desk-economy'),
       ('org-dept-multimedia','department-multimedia-social','دپارتمان چندرسانه‌ای','editorial','desk-multimedia'),
       ('org-dept-international','department-international','دپارتمان بین‌الملل','editorial','desk-world'),
-      ('org-dept-other','department-other','دپارتمان سایر','editorial','desk-other');
+      ('org-dept-other','department-other','دپارتمان سایر','editorial','desk-other'),
+      ('org-auditor','auditor-office','بازرس','oversight',NULL);
     INSERT INTO roles (id,code,title) VALUES
       ('role-admin','admin','مدیر سامانه'),
       ('role-development-manager','development_manager','مدیر توسعه و برنامه‌ریزی'),
@@ -132,6 +133,7 @@ test("0067 registers managers and editors, retires only temporary cover, and is 
     "SELECT display_name, lower(email) email, status, password_hash FROM users ORDER BY email"
   ).all();
   assert.deepEqual(users.map((u) => [u.display_name, u.email, u.status, u.password_hash]), [
+    ["علیرضا حسینی", "alirezahosseini60@gmail.com", "invited", null],
     ["حسین عسکری‌راد", "askariradd@gmail.com", "invited", null],
     ["علی خواجویی‌راد", "khajoee.ali@gmail.com", "invited", null],
     ["دکتر نظری‌نژاد", "m.nazarinejad@gmail.com", "invited", null],
@@ -148,6 +150,7 @@ test("0067 registers managers and editors, retires only temporary cover, and is 
     "mokhtari.sh@gmail.com|department-multimedia-social|dept_multimedia_editor",
     "mokhtari.sh@gmail.com|department-other|dept_other_editor",
     "sirousshahryari@gmail.com|department-public-education|dept_education_editor",
+    "alirezahosseini60@gmail.com|auditor-office|auditor",
     "mokhtari.sh@gmail.com|development-planning|development_manager",
     "askariradd@gmail.com|managing-director|managing_director",
     "m.nazarinejad@gmail.com|research-evaluation|research_evaluation_manager"
@@ -169,6 +172,9 @@ test("0067 registers managers and editors, retires only temporary cover, and is 
     "SELECT COUNT(*) n FROM audit_logs WHERE action='department_editor_temporary_cover_retired'"
   ).get().n, 3);
   assert.equal(sqlite.prepare("SELECT COUNT(*) n FROM user_invitations").get().n, 0);
+  assert.equal(sqlite.prepare(
+    "SELECT COUNT(*) n FROM audit_logs WHERE action='inspector_appointment_registered'"
+  ).get().n, 1);
 });
 
 test("0067 preserves a different current department editor and records the conflict", () => {
