@@ -1,0 +1,41 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const panel = fs.readFileSync("src/panel.js", "utf8");
+const index = fs.readFileSync("src/index.js", "utf8");
+
+test("منتظر تأیید انتشار menu sits in editorial queues with count badge and icon", () => {
+  assert.ok(panel.includes('label:"صف‌های تحریریه",items:["articles","ideas","radar","factcheck","finalapproval","editorialreview"]'));
+  assert.ok(panel.includes('var awaitingPublishLabel="منتظر تأیید انتشار"'));
+  assert.ok(panel.includes('["finalapproval",awaitingPublishLabel]'));
+  assert.ok(panel.includes("finalapproval:'<circle"));
+});
+
+test("dashboard card shows awaiting-publish count and links to the list", () => {
+  assert.ok(panel.includes('data.push(["منتظر تأیید انتشار",s.awaiting_publish,"finalapproval"'));
+  assert.ok(panel.includes('x[2]==="finalapproval")openPage(x[2],"view")'));
+  assert.ok(index.includes("awaiting_publish:+awaitingPublish.count||0"));
+  assert.ok(index.includes("awaiting_publish:+ap.count||0"));
+  assert.ok(index.includes("w.status IN ('waiting_user','waiting_manager','ready_to_publish')"));
+});
+
+test("list is numbered, oldest waiting first, with approver and waiting-since", () => {
+  assert.ok(panel.includes('"خبر "+fa(index+1)'));
+  assert.ok(panel.includes("rows.sort(function(x,y){return String(x.waitingSince"));
+  assert.ok(panel.includes('"در انتظار "+waitingFor'));
+  assert.ok(panel.includes('"از "+fdateTime(it.waitingSince'));
+  assert.ok(panel.includes("مطلبی منتظر تأیید انتشار نیست."));
+});
+
+test("one-tap final approve publishes through shared gate; sensitive records seat first", () => {
+  assert.ok(panel.includes('"تأیید نهایی و انتشار"'));
+  assert.ok(panel.includes('api("/api/articles/"+encodeURIComponent(a.id),"PATCH",{status:"published",explicit_publish:true})'));
+  assert.ok(panel.includes('"/decision","POST",{decision:"approve",slot:slot'));
+  assert.ok(panel.includes("d.complete===false"));
+  assert.ok(panel.includes("https://faslesevom.ir/news/"));
+});
+
+test("incomplete items cannot publish and show regeneration instead", () => {
+  assert.ok(panel.includes("ناقص — در انتظار تولید مجدد"));
+  assert.ok(panel.includes('action:"complete_short_draft",article_id:a.id'));
+});
