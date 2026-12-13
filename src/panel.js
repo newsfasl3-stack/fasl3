@@ -92,7 +92,7 @@ main{min-width:0;max-width:1160px;margin:0 auto}.workspace{display:grid;grid-tem
 body{background:linear-gradient(180deg,#edf5ff 0,#f6f9fd 240px,var(--bg) 100%);color:var(--ink)}
 #app{max-width:1680px;padding:0 30px 42px}
 header{padding:18px 22px;margin:18px 0 22px;background:rgba(255,255,255,.92);border:1px solid #e3ecf8;border-radius:20px;box-shadow:0 8px 26px rgba(28,74,130,.06)}
-.brand-mark{background:linear-gradient(145deg,#2684ee,#1455b5);border-radius:14px;box-shadow:0 7px 16px rgba(23,105,210,.22)}
+.brand-mark{background:#22668d;border-radius:14px;box-shadow:0 7px 16px rgba(34,102,141,.25);padding:5px;box-sizing:border-box;flex:0 0 auto}.brand-mark img{width:100%;height:100%;object-fit:contain;display:block}
 header h1{font-size:19px;color:#18365f}
 .user-chip{background:#f7faff;border-color:#e4edf8;color:#49617f}
 .user-dot{background:#27966b}
@@ -244,6 +244,7 @@ window.addEventListener("popstate",function(){S.page=pageFromPath();S.tab=tabFro
 
 function faText(v){return String(v==null?"":v).replace(/[0-9]/g,function(d){return "۰۱۲۳۴۵۶۷۸۹"[Number(d)]})}
  function imgSrc(u){u=String(u||"").trim();if(!u)return "";if(u.charAt(0)==="/"&&u.charAt(1)!=="/")return u;try{var x=new URL(u);if(["faslesevom.ir","www.faslesevom.ir","dlf.ir","www.dlf.ir"].indexOf(x.hostname.toLowerCase())>=0)return x.pathname+x.search;if(x.protocol!=="https:"&&x.protocol!=="http:")return "/og-image.jpg";var b=new TextEncoder().encode(x.toString()),bin="";b.forEach(function(c){bin+=String.fromCharCode(c)});return "/img/"+btoa(bin).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"")}catch(e){return "/og-image.jpg"}}
+ function brandMark(){return h("div",{class:"brand-mark"},[h("img",{src:"/advocate-scales.png",alt:"فصل سوم",width:"42",height:"42"})])}
  function h(t,a,k){var e=document.createElement(t);a=a||{};for(var n in a){if(n==="class")e.className=a[n];else if(n.slice(0,2)==="on")e.addEventListener(n.slice(2),a[n]);else if(a[n]!==null&&a[n]!==undefined)e.setAttribute(n,a[n])}
  (k||[]).forEach(function(c){if(c===null||c===undefined)return;e.appendChild(typeof c==="string"?document.createTextNode(faText(c)):c)});return e}
  function fa(n){try{return Number(n).toLocaleString("fa-IR-u-nu-arabext",{numberingSystem:"arabext"})}catch(e){return faText(n)}}
@@ -396,7 +397,7 @@ function deskSel(allLabel,withInactive){
 var inviteToken=(window.location.pathname.match(/^\/panel\/invite\/([^/]+)\/?$/)||[])[1]||null;
 var inviteState={loading:true,invite:null,error:""};
 function inviteView(){
- var shell=h("div",{class:"auth-shell"},[h("div",{class:"auth-brand"},[h("div",{class:"brand-mark"},["ف"]),h("h1",{},["فصل سوم"]),h("span",{class:"mut"},["پنل فصل سوم"])])]);
+ var shell=h("div",{class:"auth-shell"},[h("div",{class:"auth-brand"},[brandMark(),h("h1",{},["فصل سوم"]),h("span",{class:"mut"},["پنل فصل سوم"])])]);
  root.appendChild(shell);
  if(S.user){
   shell.appendChild(h("div",{class:"card"},[h("strong",{},["دعوت‌نامه دبیر دپارتمان"]),h("p",{},["در این مرورگر هم‌اکنون با حساب «"+S.user.display_name+"» وارد هستید. برای پذیرش این دعوت، نخست از حساب فعلی خارج شوید؛ سپس همین پیوند، صفحه تعیین نام کاربری و گذرواژه دبیر را نشان می‌دهد."]),h("button",{class:"btn",type:"button",onclick:function(){logout();render()}},["خروج و ادامه پذیرش دعوت"])]));
@@ -460,7 +461,7 @@ function authView(){
   f=h("form",{class:"card"},[h("strong",{},["ساخت مدیر اولیه"]),h("span",{class:"mut"},["فقط یک‌بار، پیش از وجود هر مدیری، قابل استفاده است."]),field("نام",nm),field("ایمیل",em2),field("گذرواژه",pw2),field("توکن راه‌اندازی",tk),h("button",{class:"btn",type:"submit"},["ساخت مدیر"])]);
   f.addEventListener("submit",function(e){e.preventDefault();api("/api/auth/bootstrap","POST",{display_name:nm.value,email:em2.value,password:pw2.value},{"X-Bootstrap-Token":tk.value}).then(enter).catch(fail)});
  }
- root.appendChild(h("div",{class:"auth-shell"},[h("div",{class:"auth-brand"},[h("div",{class:"brand-mark"},["ف"]),h("h1",{},["فصل سوم"]),h("span",{class:"mut"},["سامانه مدیریت و سردبیری رسانه"])]),f]));
+ root.appendChild(h("div",{class:"auth-shell"},[h("div",{class:"auth-brand"},[brandMark(),h("h1",{},["فصل سوم"]),h("span",{class:"mut"},["سامانه مدیریت و سردبیری رسانه"])]),f]));
  root.appendChild(h("button",{class:"btn ghost",type:"button",onclick:function(){S.auth=boot?"login":"boot";render()}},[boot?"بازگشت به ورود":"راه‌اندازی مدیر اولیه"]));
 }
 
@@ -2204,7 +2205,7 @@ function appView(){
   nav.appendChild(details);
  });
  var sidebar=h("aside",{class:"sidebar"},[h("div",{class:"sidebar-label"},["فضای کاری"]),nav]);
- root.appendChild(h("header",{},[h("div",{class:"brand"},[h("div",{class:"brand-mark"},["ف"]),h("div",{class:"brand-text"},[h("h1",{},["فصل سوم"]),h("span",{class:"mut"},[deptUser?(S.desks.find(function(d){return (S.user.departmentDeskIds||[]).includes(d.id)} )||{}).title||"فضای اختصاصی دپارتمان":"سامانه مدیریت و سردبیری رسانه"])])]),h("div",{class:"header-actions"},[roleViewSwitcher(),h("div",{class:"user-chip"},[h("span",{class:"user-dot"}),S.user.display_name]),h("button",{class:"btn ghost",type:"button",onclick:logout},["خروج"])])]));
+ root.appendChild(h("header",{},[h("div",{class:"brand"},[brandMark(),h("div",{class:"brand-text"},[h("h1",{},["فصل سوم"]),h("span",{class:"mut"},[deptUser?(S.desks.find(function(d){return (S.user.departmentDeskIds||[]).includes(d.id)} )||{}).title||"فضای اختصاصی دپارتمان":"سامانه مدیریت و سردبیری رسانه"])])]),h("div",{class:"header-actions"},[roleViewSwitcher(),h("div",{class:"user-chip"},[h("span",{class:"user-dot"}),S.user.display_name]),h("button",{class:"btn ghost",type:"button",onclick:logout},["خروج"])])]));
  var section=h("section",{});
  var pageTitle=page?(page.type==="workflow"?({automatic:"تولید خبر",manual:"تولید خبر",radar:"تولید خبر",smart:"تنظیمات انتشار هوشمند"}[page.mode]||"تولید خبر"):page.type==="articles"?(page.action==="new"?"ثبت دستی خبر":page.action==="edit"?"ویرایش خبر":page.action==="detail"?"پرونده خبر":"فهرست خبرها"):page.type==="ideas"?(page.action==="new"?"ثبت سوژه":page.action==="detail"?"پرونده سوژه":"فهرست سوژه‌ها"):({radar:"رادار خبری",factcheck:"راستی‌آزمایی",finalapproval:"منتظر تأیید انتشار",editorialreview:"صف مدیر"}[page.type]||"فضای کاری")):(titleMap[S.tab]||"پنل تحریریه");section.appendChild(h("div",{class:"content-head"},[h("div",{},[h("h2",{},[pageTitle])])]));section.appendChild(main);
  root.appendChild(h("div",{class:"workspace"},[sidebar,section]));
