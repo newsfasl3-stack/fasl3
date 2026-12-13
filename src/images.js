@@ -118,7 +118,7 @@ async function searchCommons(query) {
     prop: "imageinfo", iiprop: "url|size|mime|extmetadata", iiurlwidth: "1024",
     iiextmetadatafilter: "LicenseShortName|Artist|ImageDescription|ObjectName|Restrictions|Categories"
   }).toString();
-  const response = await fetch(url, { headers: { "user-agent": UA, accept: "application/json" }, signal: AbortSignal.timeout(15000) });
+  const response = await fetch(url, { headers: { "user-agent": UA, accept: "application/json" }, signal: AbortSignal.timeout(8000) });
   if (!response.ok) throw new Error("Commons پاسخ " + response.status + " داد.");
   const data = await response.json();
   return (data.query && data.query.pages ? data.query.pages : []).slice().sort((a, b) => (a.index || 0) - (b.index || 0));
@@ -143,7 +143,7 @@ export async function fetchCommonsFile(pinUrl) {
     titles: title, prop: "imageinfo", iiprop: "url|size|mime|extmetadata", iiurlwidth: "1024",
     iiextmetadatafilter: "LicenseShortName|Artist|ImageDescription|ObjectName|Restrictions|Categories"
   }).toString();
-  const response = await fetch(url, { headers: { "user-agent": UA, accept: "application/json" }, signal: AbortSignal.timeout(15000) });
+  const response = await fetch(url, { headers: { "user-agent": UA, accept: "application/json" }, signal: AbortSignal.timeout(8000) });
   if (!response.ok) throw new Error("Commons پاسخ " + response.status + " داد.");
   const data = await response.json();
   const pages = (data.query && data.query.pages) || [];
@@ -198,7 +198,7 @@ export async function downloadImageFile(url) {
   let lastError = null;
   for (const variant of thumbnailUrlVariants(url)) {
     try {
-      const response = await fetch(variant, { headers: { "user-agent": UA }, signal: AbortSignal.timeout(20000) });
+      const response = await fetch(variant, { headers: { "user-agent": UA }, signal: AbortSignal.timeout(10000) });
       if (!response.ok) throw new Error("دریافت تصویر " + response.status);
       const mime = (response.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
       if (!EXT[mime]) throw new Error("قالب تصویر پشتیبانی نمی‌شود");
@@ -364,14 +364,20 @@ export async function attachRelevantImageWithResult(env, article, queries, alt, 
   const rejected = {};
   let foundPages = 0, eligibleFiles = 0, searchError = "", lastFileError = "", downloads = 0;
   for (const stage of plan) {
-    for (const query of stage.queries) {
+    // جست‌وجوهای یک مرحله هم‌زمان‌اند؛ ترتیبی‌بودن آن‌ها مرحله تصویر را
+    // چند دقیقه کش می‌داد. ارزیابی و اولویت عبارت‌ها همان ترتیب قبلی است.
+    const stageSearches = await Promise.all(stage.queries.map(async (query) => {
+      try { return { query, pages: await searchCommons(query) }; }
+      catch (error) { return { query, pages: null, error: String(error && error.message || error).slice(0, 180) }; }
+    }));
+    for (const search of stageSearches) {
+      const query = search.query;
       if (downloads >= DOWNLOADS_PER_ARTICLE) break;
       const terms = query.split(/\s+/).filter((x) => x.length > 2).slice(0, 8);
       if (!terms.length) continue;
       const re = termsRe(terms);
-      let pages;
-      try { pages = await searchCommons(query); }
-      catch (error) { searchError = String(error && error.message || error).slice(0, 180); continue; }
+      if (!search.pages) { searchError = search.error; continue; }
+      const pages = search.pages;
       foundPages += pages.length;
       try {
         for (const url of await usedImageSourceUrls(env, pages.map((page) => page.imageinfo?.[0]?.descriptionurl))) used.add(url);

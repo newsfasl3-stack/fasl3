@@ -161,7 +161,7 @@ test("all final publication entry points converge on the backend explicit flag",
  assert.ok(index.includes("EXPLICIT_PUBLISH_REQUIRED"));
  assert.ok(editor.includes("explicit_publish:true"));
  assert.ok(!automatic.includes('["انتشار"]'));
- assert.ok(panel.includes('["ویرایش/تأیید نهایی"]'));
+ assert.ok(panel.includes('["تأیید نهایی و انتشار"]'));
  assert.ok(finalApproval.includes('openPage("articles","edit",a.id)'));
  assert.ok(finalApproval.includes('{status:"published",explicit_publish:true}'));
  assert.ok(workflows.includes("autoPublish=b.auto_publish===undefined?Number(old.auto_publish||0)"));

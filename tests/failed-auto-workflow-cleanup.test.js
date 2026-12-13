@@ -20,7 +20,7 @@ test("automatic workflow panel omits cleanup controls and run card shows one nex
  assert.ok(!view.includes("پاک‌سازی گردش‌های ناموفق"));
  assert.ok(!view.includes('/api/publication-workflows/failed-automatic'));
  assert.ok(card.includes('["waiting_user","ready_to_publish","approved"].includes(w.status)'));
- assert.ok(card.includes('["ویرایش/تأیید نهایی"]'));
+ assert.ok(card.includes('["تأیید نهایی و انتشار"]'));
  assert.ok(!view.includes('["ویرایش و انتشار"]'));
 });
 

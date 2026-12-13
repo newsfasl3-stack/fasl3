@@ -55,7 +55,7 @@ test("automatic publication starts from the searchable paginated radar bank",()=
 test("automatic mode exposes only subject selection, news editing and publication actions",()=>{
  const view=panel.slice(panel.indexOf("function automaticWorkflowView(box,sharedControls)"),panel.indexOf("function workflowModeView"));
  assert.ok(view.includes("انتخاب سوژه"));
- assert.ok(panel.includes("ویرایش/تأیید نهایی"));
+ assert.ok(panel.includes("تأیید نهایی و انتشار"));
  assert.ok(view.includes("انتشار"));
  for(const label of ["لغو گردش","اجرای مجدد","حذف گردش"])assert.ok(!view.includes(label),label);
  assert.ok(panel.includes("workflow_id:selection.workflowId"),"the shared selection response ID must be attached to draft generation");

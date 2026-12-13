@@ -197,15 +197,16 @@ export async function publicationReadiness(db, articleId, article, opts = {}) {
       return { sourceName, failure:"منبع «"+sourceName+"» نشانی امن (HTTPS) ندارد؛ نشانی ثبت‌شده "+(source.url||"نامشخص")+" است. نشانی را به HTTPS اصلاح کنید." };
     }
     if (!parsed.hostname) return { sourceName, failure:"منبع «"+sourceName+"» میزبان معتبر ندارد." };
-    if (!source.reliability_note?.trim()) {
+    const trusted = trustedSourceAssessment(source.url) != null;
+    if (!source.reliability_note?.trim() && !(editorialApproval && trusted)) {
       return { sourceName, failure:"برای منبع «"+sourceName+"» ارزیابی اعتبار ثبت نشده است؛ از بخش منابع، «ثبت/اصلاح ارزیابی اعتبار» را تکمیل کنید." };
     }
     const host = parsed.hostname.toLowerCase();
     domains.add(host.startsWith("www.") ? host.slice(4) : host);
-    if (/not independently verified|unverified|تأیید نشده|بررسی نشده/i.test(source.reliability_note)) {
+    if (/not independently verified|unverified|تأیید نشده|بررسی نشده/i.test(source.reliability_note || "") && !(editorialApproval && trusted)) {
       return { sourceName, failure:"اعتبار منبع «"+sourceName+"» هنوز مستقلاً بررسی نشده است؛ ارزیابی اعتبار آن را به‌روزرسانی کنید." };
     }
-    return { sourceName, url: parsed.toString() };
+    return { sourceName, url: parsed.toString(), trusted };
   });
   const sourceLive = live
     ? await Promise.all(sourceChecks.map((check) => check.url ? reachableCached(check.url) : null))
@@ -213,7 +214,7 @@ export async function publicationReadiness(db, articleId, article, opts = {}) {
   for (let i = 0; i < sourceChecks.length; i++) {
     const check = sourceChecks[i];
     if (check.failure) return { ok:false, reason:check.failure };
-    if (live && sourceLive[i] && !sourceLive[i].reachable) {
+    if (live && sourceLive[i] && !sourceLive[i].reachable && !(editorialApproval && check.trusted)) {
       return { ok:false, reason: sourceLive[i].threw
         ? "دسترسی خودکار به منبع «"+check.sourceName+"» ممکن نشد؛ بررسی دستی لازم است."
         : "پیوند منبع «"+check.sourceName+"» در دسترس نیست یا به نشانی امن هدایت نمی‌شود." };
@@ -503,7 +504,7 @@ async function api(req, env, ctx) {
         env.DB.prepare("SELECT COUNT(*) count FROM assignments WHERE desk_id IN ("+q+") AND status IN ('assigned','accepted','in_progress','submitted','revision_requested')").bind(...ids).first(),
         env.DB.prepare("SELECT d.id,d.title,COUNT(a.id) article_count FROM desks d LEFT JOIN articles a ON a.desk_id=d.id WHERE d.is_active=1 AND d.id IN ("+q+") GROUP BY d.id,d.title").bind(...ids).all(),
         env.DB.prepare("SELECT COUNT(*) count FROM editorial_review_queue qq LEFT JOIN articles aa ON aa.id=qq.article_id LEFT JOIN radar_items ri ON ri.id=qq.radar_item_id LEFT JOIN radar_sources rs ON rs.id=ri.source_id WHERE qq.status='manager_review' AND (aa.desk_id IN ("+q+") OR rs.desk_id IN ("+q+"))").bind(...ids,...ids).first(),
-        env.DB.prepare("SELECT COUNT(*) count FROM articles a WHERE a.status NOT IN ('published','corrected','archived') AND a.desk_id IN ("+q+") AND (a.status='approved' OR EXISTS (SELECT 1 FROM publication_workflows w WHERE w.article_id=a.id AND w.status IN ('waiting_user','waiting_manager','ready_to_publish')) OR EXISTS (SELECT 1 FROM editorial_review_queue qq WHERE qq.article_id=a.id AND qq.status='manager_review'))").bind(...ids).first()
+        env.DB.prepare("SELECT COUNT(*) count FROM articles a WHERE a.status NOT IN ('published','corrected','archived') AND a.desk_id IN ("+q+") AND (a.status='approved' OR EXISTS (SELECT 1 FROM publication_workflows w WHERE w.article_id=a.id AND w.status IN ('waiting_user','waiting_manager','ready_to_publish')) OR EXISTS (SELECT 1 FROM editorial_review_queue qq WHERE qq.article_id=a.id AND (qq.status='manager_review' OR (qq.status='awaiting_fact_check' AND qq.classification='standard'))))").bind(...ids).first()
       ]);
       return json({summary:{published:+p.count||0,drafts:+d.count||0,in_review:+r.count||0,open_ideas:+i.count||0,radar_new:+ra.count||0,my_assignments:+a.count||0,manager_review:+mr.count||0,awaiting_publish:+ap.count||0,by_desk:by.results||[],department_only:true}});
     }
@@ -516,7 +517,7 @@ async function api(req, env, ctx) {
       env.DB.prepare("SELECT COUNT(*) count FROM assignments WHERE assigned_to=? AND status IN ('assigned','accepted','in_progress','submitted','revision_requested')").bind(actor.id).first(),
       env.DB.prepare("SELECT d.id,d.title,COUNT(a.id) article_count FROM desks d LEFT JOIN articles a ON a.desk_id=d.id WHERE d.is_active=1 AND d.code IN ('rights','society','education-public','economy','multimedia','world') GROUP BY d.id,d.title ORDER BY CASE d.code WHEN 'rights' THEN 1 WHEN 'society' THEN 2 WHEN 'education-public' THEN 3 WHEN 'economy' THEN 4 WHEN 'multimedia' THEN 5 WHEN 'world' THEN 6 END").all(),
       env.DB.prepare("SELECT COUNT(*) count FROM editorial_review_queue WHERE status='manager_review'").first(),
-      env.DB.prepare("SELECT COUNT(*) count FROM articles a WHERE a.status NOT IN ('published','corrected','archived') AND (a.status='approved' OR EXISTS (SELECT 1 FROM publication_workflows w WHERE w.article_id=a.id AND w.status IN ('waiting_user','waiting_manager','ready_to_publish')) OR EXISTS (SELECT 1 FROM editorial_review_queue qq WHERE qq.article_id=a.id AND qq.status='manager_review'))").first()
+      env.DB.prepare("SELECT COUNT(*) count FROM articles a WHERE a.status NOT IN ('published','corrected','archived') AND (a.status='approved' OR EXISTS (SELECT 1 FROM publication_workflows w WHERE w.article_id=a.id AND w.status IN ('waiting_user','waiting_manager','ready_to_publish')) OR EXISTS (SELECT 1 FROM editorial_review_queue qq WHERE qq.article_id=a.id AND (qq.status='manager_review' OR (qq.status='awaiting_fact_check' AND qq.classification='standard'))))").first()
     ]);
     return json({summary:{published:+published.count||0,drafts:+drafts.count||0,in_review:+review.count||0,open_ideas:+ideas.count||0,radar_new:+radar.count||0,my_assignments:+assignments.count||0,manager_review:+managerReview.count||0,awaiting_publish:+awaitingPublish.count||0,by_desk:deskCounts.results||[]}});
   }
