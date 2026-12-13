@@ -1615,12 +1615,14 @@ function workflowRunCard(w){
   var titleNode=(w.article_id||w.story_idea_id)?h("button",{class:"workflow-card-title",type:"button",onclick:function(){if(w.article_id){mem("returnWorkflowMode","automatic");openPage("articles","edit",w.article_id)}else openPage("ideas","detail",w.story_idea_id)}},[stoppedTitle]):h("strong",{},[stoppedTitle]);
   card.appendChild(h("div",{class:"row"},[titleNode,h("span",{class:"tag"},[statusLabels[w.status]||"متوقف"])]));
   card.appendChild(h("p",{class:"workflow-stop-reason"},["علت توقف: "+workflowStopReason(w)]));
+  if(w.status==="waiting_manager"){var wmInput={};try{wmInput=JSON.parse(w.input_json||"{}")}catch(_){}card.appendChild(h("p",{class:"workflow-stop-reason"},["در انتظار "+(wmInput.waiting_for||"تأیید دوگانه سردبیر و مدیر سایت")+" از "+fdateTime(wmInput.waiting_since||w.updated_at)]))}
   var stoppedAction=nextAction();if(stoppedAction)card.appendChild(stoppedAction);
   return card;
  }
  card.appendChild(h("div",{class:"row"},[h("strong",{},[w.current_step||"در حال پردازش"]),h("span",{class:"tag"},[fa(percent)+"٪ · "+(statusLabels[w.status]||"نامشخص")])]));
  card.appendChild(unifiedEditorialProgress({id:w.article_id||w.radar_item_id,status:w.article_status||"",idea_status:w.idea_status||""},w,"workflow"));
  if(w.status==="in_progress"){var runBadge=liveActivityBadge(w.created_at,w.updated_at);if(runBadge)card.appendChild(runBadge)}
+ if(["waiting_user","waiting_manager"].includes(w.status)){var wInput={};try{wInput=JSON.parse(w.input_json||"{}")}catch(_){}card.appendChild(h("p",{class:"workflow-stop-reason"},["در انتظار "+(wInput.waiting_for||(w.status==="waiting_manager"?"تأیید دوگانه سردبیر و مدیر سایت":"تأیید ویراستار یا مدیر برای انتشار"))+" از "+fdateTime(wInput.waiting_since||w.updated_at)]))}
  var publicationNote=workflowPublicationNote(w);if(publicationNote)card.appendChild(publicationNote);
  var action=nextAction();if(action)card.appendChild(action);
  return card;
