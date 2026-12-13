@@ -101,14 +101,12 @@ header h1{font-size:19px;color:#18365f}
 .sidebar nav{gap:6px}
 .sidebar nav>button,.sidebar .nav-group-items button{min-height:43px;padding:9px 12px;border-radius:12px;color:#60748f;transition:background .16s ease,color .16s ease,transform .16s ease}
 .sidebar nav>button:hover,.sidebar .nav-group-items button:hover{background:#f1f6fd;color:#1b65bd}
-.sidebar nav>button:before,.sidebar .nav-group-items button:before{content:"";width:28px;height:28px;flex:0 0 28px;border-radius:9px;background:#f0f5fc;display:inline-grid;place-items:center;color:#5480b6;font-size:15px}
-.sidebar nav>button:nth-of-type(1):before{content:"⌂"}
-.sidebar .nav-group:nth-of-type(1) summary:before{content:"▦"}
-.sidebar .nav-group:nth-of-type(2) summary:before{content:"✎"}
-.sidebar .nav-group:nth-of-type(3) summary:before{content:"◉"}
-.sidebar .nav-group:nth-of-type(4) summary:before{content:"▤"}
+.sidebar nav>button:before,.sidebar .nav-group-items button:before,.sidebar .nav-group summary:before{content:none}
+.nav-ico{width:28px;height:28px;flex:0 0 28px;border-radius:9px;background:#f0f5fc;display:inline-grid;place-items:center;color:#5480b6}
+.nav-ico svg{width:17px;height:17px;display:block}
+.sidebar nav>button.on .nav-ico,.sidebar .nav-group-items button.on .nav-ico{background:#dcecff;color:#1769d2}
 .sidebar .nav-group summary{justify-content:flex-start;min-height:44px;padding:8px 10px;border-radius:12px;color:#415a7a}
-.sidebar .nav-group summary:before{width:28px;height:28px;display:grid;place-items:center;border-radius:9px;background:#f0f5fc;color:#5480b6;font-size:15px}
+.sidebar .nav-group[open] summary .nav-ico{background:#dcecff;color:#1769d2}
 .sidebar .nav-group summary:after{margin-right:auto}
 .sidebar .nav-group{border:1px solid #edf1f7;border-radius:14px;background:#fff;margin:3px 0}
 .sidebar .nav-group[open] summary{background:#f5f9ff;color:#1769d2}
@@ -157,7 +155,7 @@ input,select,textarea{border-color:#dfe8f3!important;border-radius:11px!importan
  .workspace{gap:12px}
  .sidebar{padding:9px;border-radius:15px}
  .sidebar nav>button,.sidebar .nav-group-items button{min-height:40px;padding:7px 8px;font-size:11px}
- .sidebar nav>button:before,.sidebar .nav-group-items button:before,.sidebar .nav-group summary:before{width:25px;height:25px;flex-basis:25px}
+ .nav-ico{width:25px;height:25px;flex-basis:25px}.nav-ico svg{width:15px;height:15px}
  .dashboard-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
  .dashboard-metric{min-height:105px;padding:13px 12px 12px 48px}
  .dashboard-metric:before{left:10px;top:13px;width:30px;height:30px;border-radius:9px}
@@ -201,6 +199,8 @@ var US={active:"فعال",suspended:"تعلیق‌شده",invited:"دعوت‌ش
 var S={token:null,user:null,tab:"dashboard",page:null,auth:"login",desks:[],roles:[],history:[],renderedTab:null,chatTimer:null,workflowTimer:null,managerReviewCount:null,managerCountLoading:false};
 
 function mem(k,v){try{if(v===undefined)return sessionStorage.getItem(k);if(v===null)sessionStorage.removeItem(k);else sessionStorage.setItem(k,v)}catch(e){return null}}
+function themePref(v){try{if(v===undefined){var t=localStorage.getItem("fasl3-panel-theme")||mem("theme");return t==="graphite"?"graphite":"navy"}localStorage.setItem("fasl3-panel-theme",v);mem("theme",null)}catch(e){}return v}
+function applyTheme(){document.documentElement.setAttribute("data-theme",themePref())}
 var PANEL_TABS=["dashboard","publication","ideas","radar","articles","factcheck","finalapproval","editorialreview","smart","telegram","assignments","sources","desks","account","users","analytics","organization","chat"];
 function pageFromPath(){
  var w=window.location.pathname.match(/^\/panel\/workflow\/(automatic|manual|radar|smart)\/?$/);if(w)return {type:"workflow",mode:w[1],action:"view"};
@@ -871,13 +871,10 @@ function dashboardView(box){
   wrap.appendChild(h("p",{class:"mut"},["آمار متناسب با سطح دسترسی حساب نمایش داده می‌شود."]));
  }).catch(fail)}
  refresh.addEventListener("click",load);
- if(canUse)box.appendChild(h("div",{class:"bar"},[
-  h("button",{class:"btn",type:"button",onclick:function(){openPage("articles","new")}},["+ ثبت دستی خبر"]),
-  h("button",{class:"btn ghost",type:"button",onclick:function(){openPage("ideas","new")}},["+ ثبت سوژه"]),
-  h("button",{class:"btn ghost",type:"button",onclick:function(){openPage("articles","list")}},["فهرست خبرها"]),
-  h("button",{class:"btn ghost",type:"button",onclick:function(){openPage("ideas","list")}},["فهرست سوژه‌ها"])
- ]));
- box.appendChild(h("div",{class:"bar"},[refresh]));box.appendChild(wrap);load();
+ var actions=h("div",{class:"bar"},[]);
+ if(canUse)actions.appendChild(h("button",{class:"btn",type:"button",onclick:function(){setTab("publication")}},["تولید خبر"]));
+ actions.appendChild(refresh);
+ box.appendChild(actions);box.appendChild(wrap);load();
 }
 
 function analyticsView(box){
@@ -1239,6 +1236,10 @@ function accountView(box){
  var f=h("form",{class:"card"},[h("strong",{},["تغییر گذرواژه"]),field("گذرواژه فعلی",old),field("گذرواژه جدید",next),field("تکرار گذرواژه جدید",again),h("button",{class:"btn",type:"submit"},["ذخیره گذرواژه جدید"])]);
  f.addEventListener("submit",function(e){e.preventDefault();if(next.value!==again.value){toast("تکرار گذرواژه با مقدار جدید یکسان نیست.",true);return}api("/api/auth/change-password","POST",{current_password:old.value,new_password:next.value}).then(function(){toast("گذرواژه تغییر کرد.");old.value="";next.value="";again.value=""}).catch(fail)});
  box.appendChild(f);
+ var themeSel=h("select",{"aria-label":"انتخاب پوسته پنل"},[h("option",{value:"navy"},["سرمه‌ای"]),h("option",{value:"graphite"},["مدادی"])]);
+ themeSel.value=themePref();
+ themeSel.addEventListener("change",function(){themePref(themeSel.value);applyTheme();toast("پوسته پنل تغییر کرد.")});
+ box.appendChild(h("div",{class:"card"},[h("strong",{},["پوسته پنل"]),h("p",{class:"mut"},["رنگ‌بندی پنل روی همین دستگاه ذخیره می‌شود."]),field("پوسته",themeSel)]));
 }
 
 function editorialReviewView(box){
@@ -1334,6 +1335,33 @@ function publicationWorkspaceView(box){
   ]));
  }
 }
+var NAV_ICONS={
+ dashboard:'<path d="M4 11.5 12 4l8 7.5"/><path d="M6.5 9.5V20h11V9.5"/><path d="M10 20v-5h4v5"/>',
+ publication:'<path d="M5 19.5 6.2 15 16.5 4.7a2.1 2.1 0 0 1 3 3L9.2 18z"/><path d="m14.5 6.7 3 3"/>',
+ desks:'<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>',
+ articles:'<path d="M5 4h11v16H5z"/><path d="M16 8h3v10a2 2 0 0 1-2 2"/><path d="M8 8h5M8 12h5M8 16h3"/>',
+ ideas:'<path d="M9.5 18h5M10.5 21h3"/><path d="M12 3a6 6 0 0 1 3.5 10.9c-.7.5-1 1.2-1 2.1h-5c0-.9-.3-1.6-1-2.1A6 6 0 0 1 12 3z"/>',
+ radar:'<circle cx="12" cy="12" r="2"/><path d="M12 12 18.5 5.5"/><path d="M7.5 7.5a6.4 6.4 0 1 0 9 0"/><path d="M4.8 4.8a10.2 10.2 0 1 0 14.4 0"/>',
+ factcheck:'<circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/><path d="m8 10.5 1.8 1.8 3.4-3.6"/>',
+ finalapproval:'<circle cx="12" cy="12" r="8.5"/><path d="m8.2 12.4 2.6 2.6 5-5.4"/>',
+ editorialreview:'<path d="M12 3.5 5 6v5c0 4.6 3 7.8 7 9.5 4-1.7 7-4.9 7-9.5V6z"/><path d="m9 11.8 2.2 2.2 4-4.2"/>',
+ sources:'<ellipse cx="12" cy="5.5" rx="7" ry="2.8"/><path d="M5 5.5v13c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8v-13"/><path d="M5 12c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8"/>',
+ telegram:'<path d="M21 4 3.5 11.2l6.8 2.5L12.8 20l3-4.3 4.7 3.4z"/><path d="M10.3 13.7 21 4"/>',
+ assignments:'<rect x="5.5" y="4.5" width="13" height="17" rx="2"/><path d="M9.5 4.5a2.5 2.5 0 0 1 5 0"/><path d="m9 13 2 2 4-4.2"/>',
+ chat:'<path d="M4.5 5.5h15v10h-9l-4.5 3.8v-3.8H4.5z"/><path d="M8 9.5h8M8 12.5h5"/>',
+ analytics:'<path d="M4.5 20V9.5M10 20V4.5M15.5 20v-8M21 20H3.5"/>',
+ organization:'<path d="M4.5 20.5v-15h9v15"/><path d="M13.5 9.5h6v11"/><path d="M3 20.5h18"/><path d="M7.5 9h3M7.5 13h3M7.5 17h3"/>',
+ smart:'<path d="M5 7h9M18 7h1M5 12h3M12 12h7M5 17h11M20 17h-1"/><circle cx="16" cy="7" r="2.2"/><circle cx="10" cy="12" r="2.2"/><circle cx="18" cy="17" r="2.2"/>',
+ account:'<circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c1.4-3.4 4.2-5 7.5-5s6.1 1.6 7.5 5"/>',
+ users:'<circle cx="9" cy="8.5" r="3.5"/><path d="M3 20c1.1-3 3.3-4.5 6-4.5s4.9 1.5 6 4.5"/><path d="M16 5.6a3.5 3.5 0 0 1 0 6.3M17.8 15.9c1.7.7 2.8 2 3.4 4.1"/>',
+ editorial:'<path d="M5 19.5 6.2 15 16.5 4.7a2.1 2.1 0 0 1 3 3L9.2 18z"/><path d="m14.5 6.7 3 3"/>',
+ queues:'<path d="M4 13.5 6.2 5h11.6L20 13.5V19a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19z"/><path d="M4 13.5h5l1.2 2h3.6l1.2-2h5"/>',
+ monitoring:'<path d="M2.8 12S6 5.5 12 5.5 21.2 12 21.2 12 18 18.5 12 18.5 2.8 12 2.8 12z"/><circle cx="12" cy="12" r="3.2"/>',
+ communications:'<path d="M4.5 5.5h15v10h-9l-4.5 3.8v-3.8H4.5z"/><path d="M8 9.5h8M8 12.5h5"/>',
+ management:'<circle cx="12" cy="12" r="3.2"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/>'
+};
+function navIcon(id){var span=h("span",{class:"nav-ico","aria-hidden":"true"},[]);span.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false">'+(NAV_ICONS[id]||NAV_ICONS.dashboard)+"</svg>";return span}
+
 function appView(){
  var page=S.page||pageFromPath();S.page=page;
  var deptUser=(S.user.departmentDeskIds||[]).length>0&&!has(["admin","media_manager","chief_editor","desk_editor"]);
@@ -1358,26 +1386,26 @@ function appView(){
  ];
  var nav=h("nav",{"aria-label":"منوی اصلی"});
  var overview=tabs.find(function(t){return t[0]==="dashboard"});
- if(overview)nav.appendChild(h("button",{class:S.tab==="dashboard"?"on":"",type:"button",onclick:function(){setTab("dashboard")}},[overview[1]]));
+ if(overview)nav.appendChild(h("button",{class:S.tab==="dashboard"?"on":"",type:"button",onclick:function(){setTab("dashboard")}},[navIcon("dashboard"),overview[1]]));
  navGroups.forEach(function(group){
   var items=group.items.map(function(id){return tabs.find(function(t){return t[0]===id})}).filter(Boolean);
   if(!items.length)return;
   var active=items.some(function(t){return t[0]===S.tab});
   var details=h("details",{class:"nav-group",open:active});
-  var summary=h("summary",{},[group.label]);
+  var summary=h("summary",{},[navIcon(group.id),group.label]);
   details.appendChild(summary);
   var links=h("div",{class:"nav-group-items"});
-  items.forEach(function(t){links.appendChild(h("button",{class:S.tab===t[0]?"on":"",type:"button",onclick:function(){setTab(t[0])}},[t[1]]))});
+  items.forEach(function(t){links.appendChild(h("button",{class:S.tab===t[0]?"on":"",type:"button",onclick:function(){setTab(t[0])}},[navIcon(t[0]),t[1]]))});
   details.appendChild(links);
   details.addEventListener("toggle",function(){if(details.open)nav.querySelectorAll("details.nav-group").forEach(function(other){if(other!==details)other.open=false})});
   nav.appendChild(details);
  });
- var sidebar=h("aside",{class:"sidebar"},[h("div",{class:"sidebar-label"},["فضای کاری"]),nav,h("div",{class:"sidebar-label"},["پوسته پنل"]),h("select",{"aria-label":"انتخاب پوسته",onchange:function(e){document.documentElement.setAttribute("data-theme",e.target.value);mem("theme",e.target.value)}},[h("option",{value:"navy"},["سرمه‌ای"]),h("option",{value:"graphite"},["مدادی"])])]);
+ var sidebar=h("aside",{class:"sidebar"},[h("div",{class:"sidebar-label"},["فضای کاری"]),nav]);
  root.appendChild(h("header",{},[h("div",{class:"brand"},[h("div",{class:"brand-mark"},["ف"]),h("div",{},[h("h1",{},["فصل سوم"]),h("span",{class:"mut"},[deptUser?(S.desks.find(function(d){return (S.user.departmentDeskIds||[]).includes(d.id)} )||{}).title||"فضای اختصاصی دپارتمان":"سامانه مدیریت و سردبیری رسانه"])])]),h("div",{class:"header-actions"},[h("div",{class:"user-chip"},[h("span",{class:"user-dot"}),S.user.display_name]),h("button",{class:"btn ghost",type:"button",onclick:logout},["خروج"])])]));
  var section=h("section",{});
  var pageTitle=page?(page.type==="workflow"?({automatic:"تولید خبر",manual:"تولید خبر",radar:"تولید خبر",smart:"تنظیمات انتشار هوشمند"}[page.mode]||"تولید خبر"):page.type==="articles"?(page.action==="new"?"ثبت دستی خبر":page.action==="edit"?"ویرایش خبر":page.action==="detail"?"پرونده خبر":"فهرست خبرها"):page.type==="ideas"?(page.action==="new"?"ثبت سوژه":page.action==="detail"?"پرونده سوژه":"فهرست سوژه‌ها"):({radar:"رادار خبری",factcheck:"راستی‌آزمایی",finalapproval:"تأیید نهایی",editorialreview:"صف مدیر"}[page.type]||"فضای کاری")):(titleMap[S.tab]||"پنل تحریریه");section.appendChild(h("div",{class:"content-head"},[h("div",{},[h("h2",{},[pageTitle])])]));section.appendChild(main);
  root.appendChild(h("div",{class:"workspace"},[sidebar,section]));
- var theme=mem("theme");if(theme!=="navy"&&theme!=="graphite")theme="navy";document.documentElement.setAttribute("data-theme",theme);var themeSelect=sidebar.querySelector("select");if(themeSelect)themeSelect.value=theme;
+ applyTheme();
  if(has(["admin","media_manager","chief_editor"])&&S.managerReviewCount===null&&!S.managerCountLoading){S.managerCountLoading=true;api("/api/dashboard/summary").then(function(d){S.managerReviewCount=Number((d.summary||{}).manager_review||0)}).catch(function(){S.managerReviewCount=0}).finally(function(){S.managerCountLoading=false;render()})}
  loadDesks().then(function(){var sub=root.querySelector("header .brand span");if(sub&&(S.user.departmentDeskIds||[]).length){var d=S.desks.find(function(x){return S.user.departmentDeskIds.includes(x.id)});sub.textContent=d?d.title:"فضای اختصاصی دپارتمان"}if(page){if(page.type==="workflow")workflowModeView(main,page.mode);else if(page.type==="articles"&&page.action==="list")articlesView(main);else if(page.type==="articles"&&page.action==="new")articleEditorView(main,null);else if(page.type==="articles"&&page.action==="edit")articleEditorView(main,page.id);else if(page.type==="articles"&&page.action==="detail")articleDetailView(main,page.id);else if(page.type==="ideas"&&page.action==="list")ideasView(main);else if(page.type==="ideas"&&page.action==="new")ideaCreateView(main);else if(page.type==="ideas"&&page.action==="detail")ideaDetailView(main,page.id);else if(page.type==="radar")radarView(main);else if(page.type==="factcheck")factCheckView(main);else if(page.type==="finalapproval")finalApprovalView(main);else if(page.type==="editorialreview")editorialReviewView(main);else publicationWorkspaceView(main)}else if(S.tab==="publication")publicationWorkspaceView(main);else if(S.tab==="analytics")analyticsView(main);else if(S.tab==="dashboard")dashboardView(main);else if(S.tab==="ideas")ideasView(main);else if(S.tab==="radar")radarView(main);else if(S.tab==="articles")articlesView(main);else if(S.tab==="factcheck")factCheckView(main);else if(S.tab==="finalapproval")finalApprovalView(main);else if(S.tab==="editorialreview")editorialReviewView(main);else if(S.tab==="telegram")telegramView(main);else if(S.tab==="assignments")assignmentsView(main,false);else if(S.tab==="sources")sourcesView(main);else if(S.tab==="desks")desksView(main);else if(S.tab==="account")accountView(main);else if(S.tab==="organization")organizationView(main);else if(S.tab==="chat")chatView(main);else usersView(main)}).catch(fail)
 }
