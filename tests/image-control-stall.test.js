@@ -65,7 +65,7 @@ test("Persian football article expands to English no-person documentary and conc
   );
   assert.deepEqual(plan.map((stage) => stage.kind), ["documentary-iranian", "documentary-broad", "conceptual"]);
   assert.ok(plan[1].queries.includes("soccer goal empty field"));
-  assert.ok(plan[1].queries.includes("empty football stadium seats"));
+  assert.ok(plan[1].queries.includes("empty football stadium seats pitch"));
   assert.equal(plan[2].allowConceptual, true);
 });
 
