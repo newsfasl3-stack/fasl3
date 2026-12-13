@@ -178,7 +178,7 @@ test("freshness wiring: newest-first stages, terminal story ideas excluded, sele
   assert.ok(!radar.includes("ORDER BY i.discovered_at ASC LIMIT 30"));
   assert.ok(!radar.includes("ORDER BY i.discovered_at ASC LIMIT 40"));
   assert.ok(!radar.includes("ORDER BY i.discovered_at ASC LIMIT 10"));
-  assert.ok(radar.includes("six.status IN ('published','archived','rejected')"));
+  assert.ok(radar.includes("six.status IN ('new','reviewing')"));
   assert.ok(radar.includes("reconcilePublishedRadarSubjects(env)"));
   assert.ok(selection.includes("این سوژه قبلاً منتشر شده است"));
 });

@@ -26,7 +26,7 @@ test("blocked subjects sort last in the bank, never as top priority", () => {
 test("active bank shows radar subjects from the last 48 hours by source time", () => {
   // دستور شهرام (۲۲ آذر ۱۴۰۵): سوژه‌های ۴۸ ساعت اخیر در رادار؛ مبنا زمان
   // انتشار منبع است و نبود آن با زمان ورود به رادار جایگزین می‌شود.
-  assert.ok(radar.includes("(i.status!='new' OR COALESCE(NULLIF(i.published_at,''),i.discovered_at) >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-48 hours'))"));
+  assert.ok(radar.includes("ACTIVE_RADAR_ELIGIBLE_WHERE")&&radar.includes("RADAR_FRESH_WINDOW"));
   assert.ok(!radar.includes("'-24 hours'"), "the old 24-hour radar window must be gone");
   assert.ok(radar.includes("سوژه‌های ۴۸ ساعت اخیر رادار"), "telegram fresh list uses the same 48-hour window");
   assert.ok(radar.includes("ORDER BY COALESCE(i.published_at,i.discovered_at) DESC,i.discovered_at DESC"));

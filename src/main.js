@@ -1,6 +1,6 @@
 import base, { runScheduledEditorialCycle } from "./worker.js";
 import { runScheduledArticlePublication } from "./index.js";
-import { draftsFetch, resumeImageBlockedArticle } from "./drafts.js";
+import { draftsFetch, recoverStaleAutomaticWorkflows, resumeImageBlockedArticle } from "./drafts.js";
 import { runImagePlan, imagesFetch } from "./images.js";
 import { runSmartPublicationMonitor } from "./publication-workflows.js";
 import { sendPendingPublishedArticlesToTelegram } from "./telegram-publication.js";
@@ -30,6 +30,12 @@ export default {
     // مرحله‌های سنگین هوش مصنوعی بماند یا با پایان مهلت اجرا از دست برود.
     await sendFreshPublishedToTelegram(env);
     if (controller.cron === "*/15 * * * *") {
+      // بازیابی گردش تولیدی که ضربانش قطع شده، پیش از نجات تصویر اجرا
+      // می‌شود تا گردش قطع‌شده در مرحله تصویر هم در همان چرخه کامل شود.
+      try {
+        const recovered = await recoverStaleAutomaticWorkflows(env, { limit: 2 });
+        if (recovered.checked) console.log("بازیابی گردش‌های متوقف تولید:", JSON.stringify(recovered));
+      } catch (error) { console.error("Stale workflow recovery failed", error); }
       // نجات تصویر هر ۱۵ دقیقه و پیش از انتشار زمان‌بندی‌شده اجرا می‌شود تا
       // خبر image_blocked حداکثر یک چرخه منتظر بماند، نه تا کرون ساعتی.
       try {

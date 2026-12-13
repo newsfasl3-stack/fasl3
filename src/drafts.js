@@ -27,6 +27,52 @@ const NOTE_PREFIX = "پیش‌نویس خودکار هوش مصنوعی";
 const BANNER = "[پیش‌نویس تولیدشده خودکار؛ تا تکمیل راستی‌آزمایی و کنترل‌های انتشار عمومی نیست.]";
 const MAX_FAILURES = 3;
 const MAX_REVERIFY_ATTEMPTS_24H = 3;
+// مرحله منابع مکمل و تدوین در بدترین حالت مشروع (چند فراخوانی Gemini با
+// مهلت ۴۰ ثانیه و خواندن متن منابع) می‌تواند چند دقیقه طول بکشد و تا
+// ساخته‌شدن مقاله هیچ گذار معناداری در گردش ثبت نمی‌شود. بدون ضربان،
+// پنل همان پردازش سالم را «متوقف» نشان می‌داد و اگر پردازش پس‌زمینه
+// واقعاً قطع می‌شد، قفل ۱۵ دقیقه‌ای و نبود بازیابی تا چرخه ساعتی،
+// گردش را در وضعیت فعالِ دروغین نگه می‌داشت.
+export const STALE_WORKFLOW_MS = 5 * 60 * 1000;
+const WORKFLOW_HEARTBEAT_MS = 45 * 1000;
+const DRAFT_LOCK_LEASE_MS = 3 * 60 * 1000;
+const MAX_STALE_RECOVERY_ATTEMPTS = 3;
+
+export function isStaleWorkflow(updatedAt, now = Date.now()) {
+  const updated = Date.parse(updatedAt || "");
+  return Number.isFinite(updated) && now - updated >= STALE_WORKFLOW_MS;
+}
+
+// ضربان پیشرفت: هر ۴۵ ثانیه updated_at گردش و اجاره قفل تدوین تمدید
+// می‌شود. اگر پردازش قطع شود، ضربان و قفل هر دو ظرف چند دقیقه منقضی
+// می‌شوند و بازیابی خودکار می‌تواند همان مرحله را از سر بگیرد؛ اگر
+// پردازش سالم باشد، پنل هشدار توقف نمی‌دهد.
+function startWorkflowHeartbeat(env, { workflowId = null, radarItemId = null, articleId = null, lockKey = null, lockOwner = null } = {}) {
+  const beat = async () => {
+    const now = stamp();
+    try {
+      if (workflowId) {
+        await env.DB.prepare("UPDATE publication_workflows SET updated_at=? WHERE id=? AND mode='automatic' AND status='in_progress'")
+          .bind(now, workflowId).run();
+      } else if (radarItemId) {
+        await env.DB.prepare("UPDATE publication_workflows SET updated_at=? WHERE radar_item_id=? AND mode='automatic' AND status='in_progress'")
+          .bind(now, radarItemId).run();
+      } else if (articleId) {
+        await env.DB.prepare("UPDATE publication_workflows SET updated_at=? WHERE article_id=? AND mode='automatic' AND status='in_progress'")
+          .bind(now, articleId).run();
+      }
+      if (lockKey && lockOwner) {
+        await env.DB.prepare("UPDATE radar_execution_locks SET expires_at=? WHERE lock_key=? AND owner_token=?")
+          .bind(new Date(Date.now() + DRAFT_LOCK_LEASE_MS).toISOString(), lockKey, lockOwner).run();
+      }
+    } catch (error) {
+      console.error("Workflow heartbeat failed", workflowId || radarItemId || articleId, line(error && error.message, 160));
+    }
+  };
+  const timer = setInterval(() => { beat(); }, WORKFLOW_HEARTBEAT_MS);
+  if (timer && typeof timer.unref === "function") timer.unref();
+  return () => clearInterval(timer);
+}
 
 // شکست گذرا (429/5xx/شبکه/Gemini) با شکست محتوایی/سیاستی فرق دارد: اولی فقط
 // تا ۶ ساعت در سقف سه شکست شمرده می‌شود تا سوژه پس از رفع اختلال دوباره
@@ -234,14 +280,15 @@ export async function generate(env, item, model, corroboratingSources = [], edit
   // متن کامل منبع اصلی و منابع مکمل را هم به مدل می‌دهیم تا جزئیات و ارقام در
   // پیش‌نویس بیاید، نه فقط تیتر و خلاصه. خواندن متن کامل اختیاری است؛ اگر ناموفق
   // بود، خلاصه جایگزین می‌شود و تولید متوقف نمی‌شود.
-  let fullText = null;
-  try { fullText = await fetchArticleEvidence(item.item_url); } catch { fullText = null; }
-  const corroborating = [];
-  for (const src of corroboratingSources || []) {
-    let srcFull = null;
-    try { srcFull = await fetchArticleEvidence(src.item_url); } catch { srcFull = null; }
-    corroborating.push({ source_name: src.source_title, source_url: src.item_url, published_at: src.published_at, title: src.title, summary: String(src.summary || "").slice(0, 1600), full_text: srcFull ? srcFull.slice(0, 2500) : null });
-  }
+  // متن منبع اصلی و منابع مکمل هم‌زمان خوانده می‌شوند؛ خواندن ترتیبی
+  // هرکدام با مهلت ۱۲ ثانیه، مرحله تدوین را بی‌دلیل چند دقیقه کش می‌داد.
+  const [fullText, corroborating] = await Promise.all([
+    fetchArticleEvidence(item.item_url).catch(() => null),
+    Promise.all((corroboratingSources || []).map(async (src) => {
+      const srcFull = await fetchArticleEvidence(src.item_url).catch(() => null);
+      return { source_name: src.source_title, source_url: src.item_url, published_at: src.published_at, title: src.title, summary: String(src.summary || "").slice(0, 1600), full_text: srcFull ? srcFull.slice(0, 2500) : null };
+    }))
+  ]);
   const payload = {
     source_name: item.source_title,
     source_url: item.item_url,
@@ -405,12 +452,16 @@ async function findCorroboratingSources(env, item, model) {
 async function attachEvidenceSources(env, articleId, primaryItem, relatedItems) {
   const all = [primaryItem, ...(relatedItems || [])];
   const mapped = [];
-  for (const item of all) {
-    // نشانی تغییرمسیر (گوگل‌نیوز) را یک بار دنبال می‌کنیم تا منبع با نشانی نهایی
-    // ناشر ثبت شود؛ در غیر این صورت همه منابع «news.google.com» دیده می‌شوند و
-    // راستی‌آزمایی هیچ‌وقت دو میزبان مستقل پیدا نمی‌کند.
-    let finalUrl = String(item.item_url || "");
-    try { finalUrl = await resolveFinalUrl(finalUrl); } catch {}
+  // نشانی تغییرمسیر (گوگل‌نیوز) را یک بار دنبال می‌کنیم تا منبع با نشانی نهایی
+  // ناشر ثبت شود؛ در غیر این صورت همه منابع «news.google.com» دیده می‌شوند و
+  // راستی‌آزمایی هیچ‌وقت دو میزبان مستقل پیدا نمی‌کند. دنبال‌کردن‌ها
+  // هم‌زمان‌اند تا مهلت هرکدام روی هم انباشته نشود.
+  const finalUrls = await Promise.all(all.map(async (item) => {
+    try { return await resolveFinalUrl(String(item.item_url || "")); }
+    catch { return String(item.item_url || ""); }
+  }));
+  for (const [index, item] of all.entries()) {
+    const finalUrl = finalUrls[index];
     const host = evidenceHost(finalUrl);
     if (!host) continue;
     let source = await env.DB.prepare("SELECT id,source_type FROM sources WHERE url=? LIMIT 1").bind(finalUrl).first();
@@ -594,6 +645,7 @@ async function retryPendingVerifications(env, model, preferredRadarItemId = null
   const autoPublish = { published: 0, held: 0, errors: 0 };
   for (const row of rows.results || []) {
     checked++;
+    const stopHeartbeat = startWorkflowHeartbeat(env, { articleId: row.id, radarItemId: row.item_id });
     try {
       const retryRisk = classifyEditorialRisk({ title: row.title, lead: row.lead, deskTitle: row.desk_title || "", geography: row.ai_geography || null });
       if (retryRisk.classification === "blocked") {
@@ -674,6 +726,8 @@ async function retryPendingVerifications(env, model, preferredRadarItemId = null
     } catch (error) {
       errors++;
       console.error("Automatic claim verification failed", row.id, line(error.message, 220));
+    } finally {
+      stopHeartbeat();
     }
   }
   return { checked, verified, held, errors, autoPublish };
@@ -762,7 +816,7 @@ export async function runDrafts(env, options = {}) {
     orderedItems.push(item);
   }
 
-  let created = 0, failed = 0, skipped = 0, imagesAttached = 0, imagesMissing = 0;
+  let created = 0, failed = 0, skipped = 0, locked = 0, imagesAttached = 0, imagesMissing = 0;
   for (const item of orderedItems) {
     let activeStage = 1;
     if (!(await workflowActive())) return { enabled:true, created, cancelled:true, daily_limit_reached:false };
@@ -787,10 +841,11 @@ export async function runDrafts(env, options = {}) {
     await env.DB.prepare("UPDATE publication_workflows SET status='in_progress',current_step='بررسی منابع مکمل',progress=?,steps_json=?,input_json=json_remove(COALESCE(input_json,'{}'),'$.stop_reason','$.stop_code'),updated_at=? WHERE radar_item_id=? AND mode='automatic' AND status='failed' AND (? IS NULL OR id=?)")
       .bind(automaticWorkflowProgress(1), JSON.stringify(automaticWorkflowStepRows(1)), stamp(), item.item_id, workflowId, workflowId).run();
     const lockKey = "draft:" + item.item_id, lockOwner = uid(), lockStarted = stamp();
-    const lockExpiry = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+    const lockExpiry = new Date(Date.now() + DRAFT_LOCK_LEASE_MS).toISOString();
     const lock = await env.DB.prepare("INSERT INTO radar_execution_locks (lock_key,owner_token,acquired_at,expires_at) VALUES (?,?,?,?) ON CONFLICT(lock_key) DO UPDATE SET owner_token=excluded.owner_token,acquired_at=excluded.acquired_at,expires_at=excluded.expires_at WHERE radar_execution_locks.expires_at<=excluded.acquired_at")
       .bind(lockKey, lockOwner, lockStarted, lockExpiry).run();
-    if (Number(lock.meta?.changes || 0) === 0) { skipped++; continue; }
+    if (Number(lock.meta?.changes || 0) === 0) { skipped++; locked++; continue; }
+    const stopHeartbeat = startWorkflowHeartbeat(env, { workflowId, radarItemId: item.item_id, lockKey, lockOwner });
     try {
       let corroboratingSources = [];
       try {
@@ -887,13 +942,14 @@ export async function runDrafts(env, options = {}) {
           .bind(uid(), item.story_idea_id, JSON.stringify({ error: message, transient: isTransientDraftError(message) })).run();
       } catch {}
     } finally {
+      stopHeartbeat();
       try { await env.DB.prepare("DELETE FROM radar_execution_locks WHERE lock_key=? AND owner_token=?").bind(lockKey, lockOwner).run(); }
       catch (lockError) { console.error("Draft execution lock release failed", item.item_id, line(lockError.message, 160)); }
     }
   }
   const verification = skipBackground ? noBackground : await retryPendingVerifications(env, model, targetRadarItemId, options.suppressTelegramNotificationForRadarItemId || null);
   const autoPublish = verification.autoPublish || noAutoPublish;
-  return { enabled: true, eligible: (rows.results || []).length, created, failed, skipped, imagesAttached, imagesMissing, verification, autoPublish, model };
+  return { enabled: true, eligible: (rows.results || []).length, created, failed, skipped, locked, imagesAttached, imagesMissing, verification, autoPublish, model };
 }
 
 // گذار نجات پس از پیوست تصویر (دستی یا کرون): مقاله draft→editing، صف به
@@ -917,6 +973,90 @@ export async function resumeImageBlockedArticle(env, articleId) {
   ).bind(automaticWorkflowProgress(4), JSON.stringify(automaticWorkflowStepRows(4)), stamp(), articleId).run();
   const model = line(env.GEMINI_MODEL, 80) || "gemini-3.8-flash";
   return retryPendingVerifications(env, model, null, null, articleId);
+}
+
+// بازیابی گردش تولیدی که ضربانش قطع شده است. چرخه ۱۵ دقیقه‌ای این را
+// صدا می‌زند؛ پیش‌تر تنها واکنش، ناموفق‌کردن گردش پس از ۲۰ دقیقه در
+// خواندن فهرست پنل بود و ادامه کار تا چرخه ساعتی یا کلیک دستی می‌ماند.
+// ادعای بازیابی با updated_at قبلی اتمیک است و قفل تدوینِ زنده هرگز
+// شکسته نمی‌شود؛ تلاش‌ها محدودند و پس از آن گردش با علت روشن ناموفق
+// می‌شود تا دکمه بازتولید/ادامه در پنل مسیر بعدی باشد. هیچ دروازه
+// تحریریه‌ای در این مسیر دور زده نمی‌شود: همان runDrafts و
+// راستی‌آزمایی معمول با همه کنترل‌ها اجرا می‌شوند.
+export async function recoverStaleAutomaticWorkflows(env, options = {}) {
+  if (!env.DB) return { checked: 0, recovered: 0, skipped: 0, failed: 0, errors: 0 };
+  const now = Number.isFinite(options.now) ? options.now : Date.now();
+  const cutoff = new Date(now - STALE_WORKFLOW_MS).toISOString();
+  const limit = clamp(options.limit, 2, 1, 5);
+  const workflowId = line(options.workflowId, 100) || null;
+  const rows = await env.DB.prepare(
+    "SELECT w.id,w.radar_item_id,w.article_id,w.current_step,w.progress,w.steps_json,w.input_json,w.updated_at," +
+    "a.status AS article_status,a.body AS article_body,a.image_url AS article_image_url " +
+    "FROM publication_workflows w LEFT JOIN articles a ON a.id=w.article_id " +
+    "WHERE w.mode='automatic' AND w.status='in_progress' AND w.updated_at<=? AND (? IS NULL OR w.id=?) " +
+    "ORDER BY w.updated_at ASC LIMIT ?"
+  ).bind(cutoff, workflowId, workflowId, limit).all();
+  let recovered = 0, skipped = 0, failed = 0, errors = 0;
+  for (const row of rows.results || []) {
+    let input = {};
+    try { input = JSON.parse(row.input_json || "{}"); } catch {}
+    const attempts = Number(input.stall_recovery_attempts || 0);
+    if (attempts >= MAX_STALE_RECOVERY_ATTEMPTS && options.manual !== true) {
+      let steps = [];
+      try { steps = JSON.parse(row.steps_json || "[]"); } catch {}
+      if (!Array.isArray(steps) || !steps.length) steps = automaticWorkflowStepRows(1, "failed");
+      else steps = steps.map((step) => ({ ...step, status: step.status === "completed" ? "completed" : step.status === "in_progress" ? "failed" : "blocked" }));
+      const marked = await env.DB.prepare(
+        "UPDATE publication_workflows SET status='failed',steps_json=?,input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason','پردازش چند بار متوقف شد و بازیابی خودکار به نتیجه نرسید؛ با دکمه ادامه پردازش یا بازتولید خبر دوباره تلاش کنید.','$.stop_code','STALE_RECOVERY_EXHAUSTED'),updated_at=? WHERE id=? AND status='in_progress' AND updated_at=?"
+      ).bind(JSON.stringify(steps), stamp(), row.id, row.updated_at).run();
+      if (Number(marked.meta?.changes || 0) > 0) failed++; else skipped++;
+      continue;
+    }
+    if (row.radar_item_id) {
+      const lock = await env.DB.prepare(
+        "SELECT expires_at FROM radar_execution_locks WHERE lock_key=? AND expires_at>?"
+      ).bind("draft:" + row.radar_item_id, new Date(now).toISOString()).first();
+      if (lock) { skipped++; continue; }
+    }
+    const claimedAt = stamp();
+    const claim = await env.DB.prepare(
+      "UPDATE publication_workflows SET updated_at=?,input_json=json_set(COALESCE(input_json,'{}'),'$.stall_recovery_attempts',?,'$.stall_recovery_last_at',?) WHERE id=? AND status='in_progress' AND updated_at=?"
+    ).bind(claimedAt, options.manual === true ? 1 : attempts + 1, claimedAt, row.id, row.updated_at).run();
+    if (Number(claim.meta?.changes || 0) === 0) { skipped++; continue; }
+    try {
+      const hasBody = Boolean(String(row.article_body || "").trim());
+      if (row.article_id && hasBody && !String(row.article_image_url || "").trim()) {
+        // مرحله تصویر قطع شده است: گردش به image_blocked می‌رود تا همان
+        // چرخه ۱۵ دقیقه‌ای زنجیره تصویر را کامل کند.
+        await env.DB.prepare(
+          "UPDATE publication_workflows SET status='image_blocked',current_step='کنترل تصویر',progress=?,steps_json=?,input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason','پردازش کنترل تصویر متوقف شده بود؛ زنجیره تصویر در چرخه بعدی خودکار ادامه می‌یابد.','$.stop_code','IMAGE_RECOVERY_PENDING','$.image_status','blocked'),updated_at=? WHERE id=? AND status='in_progress'"
+        ).bind(automaticWorkflowProgress(3), JSON.stringify(automaticWorkflowStepRows(3, "blocked")), stamp(), row.id).run();
+        recovered++;
+      } else if (row.article_id && hasBody) {
+        const model = line(env.GEMINI_MODEL, 80) || "gemini-3.8-flash";
+        await retryPendingVerifications(env, model, row.radar_item_id || null, null, row.article_id);
+        recovered++;
+      } else if (row.radar_item_id) {
+        const result = await runDrafts(env, {
+          radarItemId: row.radar_item_id,
+          workflowId: row.id,
+          targetArticleId: row.article_id || null,
+          suppressTelegramNotificationForRadarItemId: row.radar_item_id
+        });
+        if (Number(result?.locked || 0) > 0) skipped++;
+        else recovered++;
+      } else {
+        await env.DB.prepare(
+          "UPDATE publication_workflows SET status='failed',input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason','گردش متوقف‌شده به سوژه یا خبر قابل ادامه متصل نیست.','$.stop_code','STALE_NO_TARGET'),updated_at=? WHERE id=? AND status='in_progress'"
+        ).bind(stamp(), row.id).run();
+        failed++;
+      }
+    } catch (error) {
+      errors++;
+      console.error("Stale workflow recovery failed", row.id, line(error && error.message, 220));
+    }
+  }
+  return { checked: (rows.results || []).length, recovered, skipped, failed, errors };
 }
 
 export async function draftsFetch(request, env, ctx) {
@@ -1004,7 +1144,7 @@ export async function draftsFetch(request, env, ctx) {
   try {
     const workflowId=line(body.workflow_id,100)||null;
     if(workflowId){
-      const w=await env.DB.prepare("SELECT id,actor_user_id,mode,status,radar_item_id FROM publication_workflows WHERE id=?").bind(workflowId).first();
+      const w=await env.DB.prepare("SELECT id,actor_user_id,mode,status,radar_item_id,article_id,updated_at FROM publication_workflows WHERE id=?").bind(workflowId).first();
       if(!w||w.mode!=="automatic"||!["selected","in_progress","failed"].includes(w.status)||w.radar_item_id!==radarItemId||(w.actor_user_id!==actor.id&&!manager))return json({error:"گردش انتخاب سوژه معتبر یا متعلق به شما نیست."},409);
       if(w.status==="failed"){
         // بازتولید صریح گردش ناموفق (مثل خروجی کوتاه): گردش دوباره فعال و
@@ -1016,7 +1156,16 @@ export async function draftsFetch(request, env, ctx) {
       if(w.status==="selected"){
         const handoff=await beginRadarSubjectDrafting(env,{workflowId,radarItemId});
         if(!handoff.started)return json({error:handoff.reason||"این گردش قبلاً آغاز شده یا توسط درخواست دیگری دریافت شده است.",status:handoff.status},409);
-      }else{
+      }else if(w.status==="in_progress"&&body.action==="resume_stalled"){
+        // دکمه «ادامه پردازش» فقط وقتی ضربان گردش واقعاً قطع شده باشد
+        // بازیابی را همان لحظه شروع می‌کند؛ گردش زنده دست‌نخورده می‌ماند.
+        if(!isStaleWorkflow(w.updated_at))return json({ok:true,queued:true,alreadyStarted:true,status:w.status,radar_item_id:radarItemId,message:"پردازش این خبر هنوز زنده است و ضربان آن تازه ثبت شده است."},202);
+        const task=recoverStaleAutomaticWorkflows(env,{workflowId,limit:1,manual:true})
+          .catch(error=>console.error("Manual stale workflow recovery failed",workflowId,line(error&&error.message,220)));
+        if(ctx&&typeof ctx.waitUntil==="function"){ctx.waitUntil(task);return json({ok:true,queued:true,resumed:true,status:w.status,radar_item_id:radarItemId,message:"ادامه پردازش آغاز شد؛ پیشرفت آن در همین کارت دیده می‌شود."},202)}
+        const result=await task;
+        return json({ok:true,queued:false,resumed:true,result,radar_item_id:radarItemId,message:"ادامه پردازش انجام شد؛ وضعیت تازه در کارت گردش دیده می‌شود."});
+      }else if(w.status==="in_progress"){
         // انتخاب سوژه خودش تدوین را آغاز می‌کند؛ درخواست بعدی پنل idempotent
         // است و به‌جای خطا، در حال انجام بودن همان تدوین را گزارش می‌کند.
         return json({ok:true,queued:true,alreadyStarted:true,status:w.status,radar_item_id:radarItemId,message:"تدوین این سوژه از لحظه انتخاب آغاز شده و در پس‌زمینه ادامه دارد."},202);
@@ -1037,6 +1186,7 @@ export async function draftsFetch(request, env, ctx) {
         }
       };
       const task = runDrafts(env, options).then(async (result) => {
+        if (Number(result?.locked||0)>0) return result;
         if (Number(result?.created||0)===0) {
           const state=Number(result?.skipped||0)>0?"blocked":"failed";
           const reason=result?.daily_limit_reached?"سقف روزانه تولید خبر تکمیل شده است":Number(result?.eligible||0)===0?"سوژه واجد شرایط تدوین پیدا نشد":Number(result?.skipped||0)>0?"سوژه از کنترل‌های اولیه عبور نکرد یا اجرای دیگری آن را در اختیار دارد":"تولید خودکار خبر ناموفق بود";
