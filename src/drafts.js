@@ -111,11 +111,14 @@ async function geminiJson(env,system,user,{temperature=0.1,maxOutputTokens=4096,
   const apiKey=env.GEMINI_API_KEY;
   if(!apiKey)throw new Error("کلید GEMINI_API_KEY در تنظیمات امن Worker ثبت نشده است.");
   const model=line(requestedModel,80)||line(env.GEMINI_MODEL,80)||"gemini-3.8-flash";
-  const response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+encodeURIComponent(model)+":generateContent",{
+  const request=()=>fetch("https://generativelanguage.googleapis.com/v1beta/models/"+encodeURIComponent(model)+":generateContent",{
     method:"POST",headers:{"content-type":"application/json","x-goog-api-key":apiKey},
     body:JSON.stringify({systemInstruction:{parts:[{text:system}]},contents:[{role:"user",parts:[{text:user}]}],generationConfig:{temperature,maxOutputTokens,responseMimeType:"application/json"}}),
     signal:AbortSignal.timeout(40000)
   });
+  // خطاهای گذرای مدل (۴۲۹ و ۵xx، مثل «تقاضای زیاد») یک بار پس از وقفه‌ای کوتاه دوباره تلاش می‌شوند.
+  let response=await request();
+  if([429,500,502,503,504].includes(response.status)){await new Promise(resolve=>setTimeout(resolve,1500));response=await request()}
   if(!response.ok)throw new Error("Gemini پاسخ "+response.status+" داد: "+line(await response.text(),500));
   const data=await response.json(),content=(data.candidates?.[0]?.content?.parts||[]).map(p=>p.text||"").join("").trim();
   if(!content)throw new Error("پاسخ Gemini فاقد متن قابل‌خواندن است.");
@@ -428,7 +431,7 @@ async function retryPendingVerifications(env, model, preferredRadarItemId = null
     "SELECT a.id,a.title,a.lead,a.body,q.id AS queue_id,q.status AS review_status,i.id AS item_id,i.title AS item_title,i.summary AS item_summary,i.item_url,i.published_at,s.id AS source_id,s.title AS source_title " +
     "FROM articles a JOIN editorial_review_queue q ON q.article_id=a.id JOIN radar_items i ON i.id=q.radar_item_id JOIN radar_sources s ON s.id=i.source_id " +
     "WHERE a.status IN ('draft','editing') AND q.classification IN ('standard','manager_review') AND q.status IN ('awaiting_fact_check','manager_review') " +
-    "AND EXISTS (SELECT 1 FROM article_claims pending_claim WHERE pending_claim.article_id=a.id AND pending_claim.status='unverified') AND (? IS NULL OR a.id=?) " +
+    "AND EXISTS (SELECT 1 FROM article_claims pending_claim WHERE pending_claim.article_id=a.id AND pending_claim.status='unverified') AND (? IS NULL OR a.id=?) AND TRIM(COALESCE(a.image_url,''))<>'' " +
     "ORDER BY CASE WHEN i.id=? THEN 0 ELSE 1 END,q.updated_at ASC LIMIT 5"
   ).bind(targetArticleId,targetArticleId,preferredRadarItemId || "").all();
   let checked = 0, verified = 0, held = 0, errors = 0;
@@ -613,8 +616,8 @@ export async function runDrafts(env, options = {}) {
         const finalClassification = item.review_status === "manager_review" || item.review_classification === "manager_review" ? "manager_review" : finalRisk.classification;
         const queueReason = "کنترل تصویر مانع ادامه گردش شد: " + imageReason;
         await env.DB.prepare(
-          "INSERT INTO editorial_review_queue (id,radar_item_id,article_id,classification,status,reason) VALUES (?,?,?,?, 'image_blocked',?) " +
-          "ON CONFLICT(radar_item_id) DO UPDATE SET article_id=excluded.article_id,classification=excluded.classification,status='image_blocked',decision_by=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.decision_by END,decision_at=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.decision_at END,decision_note=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.decision_note END,reason=excluded.reason,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')"
+          "INSERT INTO editorial_review_queue (id,radar_item_id,article_id,classification,status,reason) VALUES (?,?,?,?, 'awaiting_fact_check',?) " +
+          "ON CONFLICT(radar_item_id) DO UPDATE SET article_id=excluded.article_id,classification=excluded.classification,status=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN 'manager_review' ELSE editorial_review_queue.status END,decision_by=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.decision_by END,decision_at=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.decision_at END,decision_note=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.decision_note END,reason=excluded.reason,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')"
         ).bind(uid(), item.item_id, articleId, finalClassification, queueReason).run();
         await env.DB.prepare(
           "INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,NULL,'article_image_blocked','article',?,?)"
@@ -683,7 +686,7 @@ export async function draftsFetch(request, env, ctx) {
         await env.DB.prepare("UPDATE articles SET status='editing',updated_at=? WHERE id=? AND status='draft'").bind(stamp(),articleId).run();
         const queue=await env.DB.prepare("SELECT classification,decision_by FROM editorial_review_queue WHERE article_id=? LIMIT 1").bind(articleId).first();
         const reviewStatus=queue?.classification==="manager_review"&&!queue?.decision_by?"manager_review":"awaiting_fact_check";
-        await env.DB.prepare("UPDATE editorial_review_queue SET status=?,reason='تصویر معتبر پیوست شد؛ راستی‌آزمایی ادعاها از سر گرفته می‌شود.',updated_at=? WHERE article_id=? AND status='image_blocked'")
+        await env.DB.prepare("UPDATE editorial_review_queue SET status=?,reason='تصویر معتبر پیوست شد؛ راستی‌آزمایی ادعاها از سر گرفته می‌شود.',updated_at=? WHERE article_id=? AND status IN ('awaiting_fact_check','manager_review')")
           .bind(reviewStatus,stamp(),articleId).run();
         await env.DB.prepare(
           "UPDATE publication_workflows SET status='in_progress',current_step='راستی‌آزمایی ادعاها',progress=?,steps_json=?,input_json=json_remove(COALESCE(input_json,'{}'),'$.stop_reason','$.stop_code','$.image_error','$.image_status'),updated_at=? " +
