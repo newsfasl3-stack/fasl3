@@ -18,6 +18,7 @@ header h1{font-size:20px;line-height:1.4;margin:0;font-weight:800}.mut,.meta{col
 .card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:17px;margin-bottom:13px;display:flex;flex-direction:column;gap:10px;box-shadow:var(--shadow)}.card p{margin:0}.row{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}.bar{display:flex;gap:9px;flex-wrap:wrap;margin-bottom:16px;align-items:center}
 .btn{background:var(--accent);color:var(--accent-ink);border:1px solid var(--accent);border-radius:10px;padding:9px 16px;font-weight:650;cursor:pointer}.btn:hover{filter:brightness(.96)}.btn:disabled{opacity:.55;cursor:wait}.btn.ghost{background:var(--surface);color:var(--accent);border:1px solid var(--line)}.btn.danger{background:var(--surface);color:#b3261e;border:1px solid #e5b4b0;min-height:44px}.btn.danger:hover{background:#fdf1f0;filter:none}
 input,select,textarea{font:inherit;color:var(--ink);background:var(--surface2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;width:100%;outline:none;min-height:42px}input[type="checkbox"]{appearance:auto;-webkit-appearance:checkbox;width:20px;min-width:20px;height:20px;min-height:20px;padding:0;margin:0;flex:0 0 20px;accent-color:var(--accent);cursor:pointer}input[type="radio"]{appearance:auto;-webkit-appearance:radio;width:20px;min-width:20px;height:20px;min-height:20px;padding:0;margin:0;flex:0 0 20px;accent-color:var(--accent);cursor:pointer}.pub-choices{display:flex;flex-direction:column;gap:8px}.pub-choice{display:flex;align-items:center;gap:10px;width:100%;min-height:48px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--surface2);cursor:pointer;line-height:1.7}.pub-choice:has(input:checked){border-color:var(--accent);background:var(--accent-soft);font-weight:700}.pub-schedule{display:flex;flex-direction:column;gap:5px;width:100%;padding-inline-start:42px}.pub-schedule span{font-size:12px;color:var(--mut);font-weight:650}.pub-schedule input{width:100%}.pub-schedule input:disabled{opacity:.55}label.row{justify-content:flex-start;align-items:center;gap:9px;cursor:pointer}input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}textarea{resize:vertical}.bar select{width:auto;flex:1;min-width:145px}.f{display:flex;flex-direction:column;gap:5px}.f span{font-size:12px;color:var(--mut);font-weight:650}.role-picker{position:relative}.role-picker>summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface2);cursor:pointer;color:var(--ink)}.role-picker>summary::-webkit-details-marker{display:none}.role-picker>summary:after{content:"⌄";color:var(--mut);font-size:16px}.role-picker[open]>summary{border-color:var(--accent);border-radius:10px 10px 0 0}.role-picker-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;padding:9px;border:1px solid var(--line);border-top:0;border-radius:0 0 10px 10px;background:var(--surface);max-height:230px;overflow:auto}.role-picker-options label{display:flex;align-items:center;gap:8px;min-width:0;padding:7px 8px;border-radius:8px;cursor:pointer}.role-picker-options label:hover{background:var(--surface2)}.role-picker-options input{width:18px;min-width:18px;min-height:18px;height:18px;padding:0;accent-color:var(--accent)}.role-selected{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.role-selected:empty{display:none}.role-selected .tag{background:var(--accent-soft);color:var(--accent);border-color:transparent}.role-picker-help{font-size:11px;color:var(--mut);margin-top:5px}@media(max-width:560px){.role-picker-options{grid-template-columns:1fr}}
+.jdt{width:100%}.jdt-field{width:100%;min-height:48px;display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--surface2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;color:var(--ink);font:inherit;cursor:pointer;text-align:right}.jdt-field:disabled{opacity:.55;cursor:not-allowed}.jdt-field .jdt-ph{color:var(--mut)}.jdt-pop{margin-top:8px;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:12px;box-shadow:var(--shadow)}.jdt-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}.jdt-title{font-weight:800}.jdt-nav{width:44px;height:44px;border:1px solid var(--line);border-radius:10px;background:var(--surface2);color:var(--accent);font-size:18px;cursor:pointer}.jdt-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}.jdt-dow{text-align:center;font-size:11px;color:var(--mut);font-weight:700;padding:4px 0}.jdt-day{min-height:44px;border:1px solid transparent;border-radius:10px;background:transparent;color:var(--ink);font:inherit;cursor:pointer;padding:0}.jdt-day:hover{border-color:var(--line)}.jdt-day.today{border-color:var(--accent);color:var(--accent);font-weight:800}.jdt-day.sel{background:var(--accent);color:var(--accent-ink);font-weight:800}.jdt-day:disabled{opacity:.35;cursor:not-allowed}.jdt-time{display:flex;align-items:center;gap:8px;margin-top:10px}.jdt-time select{flex:1;min-height:48px;text-align:center}.jdt-time span{color:var(--mut);font-size:12px;font-weight:650}.jdt-actions{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}.jdt-actions .btn{flex:1;min-height:48px}.jdt-err{color:var(--danger);font-size:12px;margin-top:8px;min-height:1em}
 .tag{font-size:11px;border:1px solid var(--line);background:var(--surface2);border-radius:999px;padding:3px 10px;color:var(--mut);white-space:nowrap}
 main{min-width:0;max-width:1160px;margin:0 auto}.workspace{display:grid;grid-template-columns:224px minmax(0,1fr);gap:22px;align-items:start}.sidebar{position:sticky;top:18px;background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:12px;box-shadow:var(--shadow)}.sidebar-label{font-size:11px;color:var(--mut);font-weight:800;padding:9px 12px 7px}.sidebar nav{display:flex;flex-direction:column;gap:4px}.sidebar nav button{width:100%;display:flex;align-items:center;gap:10px;text-align:right;padding:10px 12px;border:0;border-radius:10px;background:transparent;color:var(--mut);font:inherit;cursor:pointer}.sidebar nav button:before{content:"";width:7px;height:7px;border-radius:50%;background:var(--line);flex:0 0 7px}.sidebar nav button.on{background:var(--accent-soft);color:var(--accent);font-weight:800}.sidebar nav button.on:before{background:var(--accent)}
 .content-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:0 0 16px}.journey{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:12px;margin:0 0 14px;box-shadow:var(--shadow)}.journey-path{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:11px;color:var(--mut);margin-bottom:10px}.journey-steps{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}.journey-step{border:1px solid var(--line);background:var(--surface2);color:var(--mut);border-radius:9px;padding:7px 5px;text-align:center;font-size:11px;line-height:1.6}.journey-step.done{border-color:var(--accent);color:var(--accent)}.journey-step.current{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:800}.journey-step:disabled{opacity:.55}.chat-layout{display:grid;grid-template-columns:230px minmax(0,1fr);gap:12px}.chat-contacts{display:flex;flex-direction:column;gap:6px}.chat-thread{min-height:320px;max-height:55vh;overflow:auto;display:flex;flex-direction:column;gap:8px;padding:12px;background:var(--surface2);border:1px solid var(--line);border-radius:12px}.chat-msg{max-width:85%;padding:9px 12px;border-radius:12px;background:var(--surface);border:1px solid var(--line);white-space:pre-wrap;overflow-wrap:anywhere}.chat-msg.mine{align-self:flex-start;background:var(--accent-soft);border-color:var(--accent-soft)}.chat-compose{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}.chat-compose textarea{min-height:48px}@media(max-width:650px){.journey-steps{grid-template-columns:repeat(3,minmax(0,1fr))}.chat-layout{grid-template-columns:1fr}.chat-contacts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}}.content-head h2{font-size:19px;margin:0;font-weight:800}.content-head p{margin:3px 0 0;color:var(--mut);font-size:12px}
@@ -240,7 +241,100 @@ function faText(v){return String(v==null?"":v).replace(/[0-9]/g,function(d){retu
  function liveTick(){liveBadges=liveBadges.filter(function(b){return b.node.isConnected});liveBadges.forEach(function(b){livePaint(b)});if(!liveBadges.length&&liveTimer){clearInterval(liveTimer);liveTimer=null}}
  function liveActivityBadge(startedAt,updatedAt){var started=serverTimeMs(startedAt),updated=serverTimeMs(updatedAt);if(!isFinite(started)&&!isFinite(updated))return null;if(!isFinite(started))started=updated;if(!isFinite(updated))updated=started;var text=h("span",{},[]),node=h("div",{class:"live-activity",role:"status","aria-live":"off"},[h("span",{class:"live-dot","aria-hidden":"true"}),text]),b={node:node,text:text,started:started,updated:updated};livePaint(b);liveBadges.push(b);if(!liveTimer)liveTimer=setInterval(liveTick,1000);return node}
  function shamsiToIso(value){var raw=String(value||"").replace(/[۰-۹]/g,function(d){return String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))}).replace(/[٠-٩]/g,function(d){return String("٠١٢٣٤٥٦٧٨٩".indexOf(d))}).trim(),m=raw.match(/^(\d{4})[\/.-](\d{1,2})[\/.-](\d{1,2})$/);if(!m)return "";var jy=+m[1],jm=+m[2],jd=+m[3];if(jm<1||jm>12||jd<1||jd>31)return "";var fmt=new Intl.DateTimeFormat("en-u-ca-persian-nu-latn",{calendar:"persian",numberingSystem:"latn",timeZone:"UTC",year:"numeric",month:"numeric",day:"numeric"}),base=Date.UTC(jy+621,0,1);for(var n=-3;n<370;n++){var dt=new Date(base+n*86400000),parts=fmt.formatToParts(dt),o={};parts.forEach(function(x){o[x.type]=x.value});if(+o.year===jy&&+o.month===jm&&+o.day===jd)return dt.getUTCFullYear()+"-"+String(dt.getUTCMonth()+1).padStart(2,"0")+"-"+String(dt.getUTCDate()).padStart(2,"0")}return ""}
- function toast(m,bad){var message=String(m||"");var now=Date.now();if(tz.dataset.message===message&&now-Number(tz.dataset.at||0)<900)return;tz.dataset.message=message;tz.dataset.at=String(now);tz.textContent=faText(message);tz.className=bad?"bad":"";tz.style.display="block";clearTimeout(tzTimer);tzTimer=setTimeout(function(){tz.style.display="none"},3500)}
+ /* تقویم شمسی پنل: تبدیل جلالی و تهران بدون وابستگی بیرونی */
+var JALALI_MONTHS=["فروردین","اردیبهشت","خرداد","تیر","مرداد","شهریور","مهر","آبان","آذر","دی","بهمن","اسفند"];
+var JALALI_WEEKDAYS=["شنبه","یکشنبه","دوشنبه","سه‌شنبه","چهارشنبه","پنجشنبه","جمعه"];
+function jalaliPartsFromMs(ms){var fmt=new Intl.DateTimeFormat("en-u-ca-persian-nu-latn",{calendar:"persian",numberingSystem:"latn",timeZone:"Asia/Tehran",year:"numeric",month:"numeric",day:"numeric",hour:"numeric",minute:"numeric",hourCycle:"h23"}),o={};fmt.formatToParts(new Date(ms)).forEach(function(x){o[x.type]=x.value});return {jy:+o.year,jm:+o.month,jd:+o.day,hh:+o.hour%24,mm:+o.minute}}
+function jalaliToGregorianMs(jy,jm,jd){if(jm<1||jm>12||jd<1||jd>31)return null;var fmt=new Intl.DateTimeFormat("en-u-ca-persian-nu-latn",{calendar:"persian",numberingSystem:"latn",timeZone:"UTC",year:"numeric",month:"numeric",day:"numeric"}),base=Date.UTC(jy+621,0,1);for(var n=-3;n<500;n++){var dt=new Date(base+n*86400000),o={};fmt.formatToParts(dt).forEach(function(x){o[x.type]=x.value});if(+o.year===jy&&+o.month===jm&&+o.day===jd)return dt.getTime()}return null}
+function jalaliMonthDays(jy,jm){var first=jalaliToGregorianMs(jy,jm,1),next=jm===12?jalaliToGregorianMs(jy+1,1,1):jalaliToGregorianMs(jy,jm+1,1);if(first===null||next===null)return 0;return Math.round((next-first)/86400000)}
+function tehranOffsetMs(ms){var fmt=new Intl.DateTimeFormat("en-US",{timeZone:"Asia/Tehran",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"}),o={};fmt.formatToParts(new Date(ms)).forEach(function(x){o[x.type]=x.value});return Date.UTC(+o.year,+o.month-1,+o.day,+o.hour%24,+o.minute,+o.second)-Math.floor(ms/1000)*1000}
+function jalaliDateTimeToIso(jy,jm,jd,hh,mm){var g=jalaliToGregorianMs(jy,jm,jd);if(g===null||hh<0||hh>23||mm<0||mm>59)return "";var d=new Date(g),guess=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate(),hh,mm);return new Date(guess-tehranOffsetMs(guess)).toISOString()}
+function jalaliDateToIsoDate(jy,jm,jd){var g=jalaliToGregorianMs(jy,jm,jd);if(g===null)return "";var d=new Date(g);return d.getUTCFullYear()+"-"+String(d.getUTCMonth()+1).padStart(2,"0")+"-"+String(d.getUTCDate()).padStart(2,"0")}
+function jalaliLabel(jy,jm,jd,hh,mm,withTime){var base=fa(jd)+" "+JALALI_MONTHS[jm-1]+" "+fa(jy);return withTime?base+" ساعت "+faText(String(hh).padStart(2,"0")+":"+String(mm).padStart(2,"0")):base}
+function jalaliDateTimePicker(options){
+ options=options||{};var withTime=options.withTime!==false,requireFuture=!!options.requireFuture;
+ var selected=null,view=null,open=false;
+ var today=jalaliPartsFromMs(Date.now());
+ var label=h("span",{class:"jdt-ph"},[options.placeholder||"انتخاب تاریخ و ساعت شمسی"]);
+ var fieldBtn=h("button",{class:"jdt-field",type:"button","aria-haspopup":"dialog","aria-expanded":"false"},[label,h("span",{"aria-hidden":"true"},["▾"])]);
+ var pop=h("div",{class:"jdt-pop",role:"dialog","aria-label":"تقویم شمسی"});pop.hidden=true;
+ var node=h("div",{class:"jdt"},[fieldBtn,pop]);
+ function paintLabel(){if(selected){label.className="";label.textContent=jalaliLabel(selected.jy,selected.jm,selected.jd,selected.hh,selected.mm,withTime)}else{label.className="jdt-ph";label.textContent=options.placeholder||"انتخاب تاریخ و ساعت شمسی"}}
+ function draft(){return view.draft}
+ function paint(){
+  pop.textContent="";
+  var d=draft();
+  var prev=h("button",{class:"jdt-nav",type:"button","aria-label":"ماه قبل"},["›"]);
+  var next=h("button",{class:"jdt-nav",type:"button","aria-label":"ماه بعد"},["‹"]);
+  prev.addEventListener("click",function(){view.jm--;if(view.jm<1){view.jm=12;view.jy--}paint()});
+  next.addEventListener("click",function(){view.jm++;if(view.jm>12){view.jm=1;view.jy++}paint()});
+  pop.appendChild(h("div",{class:"jdt-head"},[prev,h("span",{class:"jdt-title"},[JALALI_MONTHS[view.jm-1]+" "+fa(view.jy)]),next]));
+  var grid=h("div",{class:"jdt-grid"});
+  JALALI_WEEKDAYS.forEach(function(w){grid.appendChild(h("span",{class:"jdt-dow"},[w.slice(0,1)]))});
+  var firstMs=jalaliToGregorianMs(view.jy,view.jm,1);
+  var lead=(new Date(firstMs).getUTCDay()+1)%7;
+  for(var i=0;i<lead;i++)grid.appendChild(h("span",{}));
+  var days=jalaliMonthDays(view.jy,view.jm);
+  for(var day=1;day<=days;day++)(function(day){
+   var isToday=view.jy===today.jy&&view.jm===today.jm&&day===today.jd;
+   var isSel=d&&d.jy===view.jy&&d.jm===view.jm&&d.jd===day;
+   var isPast=view.jy<today.jy||(view.jy===today.jy&&(view.jm<today.jm||(view.jm===today.jm&&day<today.jd)));
+   var btn=h("button",{class:"jdt-day"+(isToday?" today":"")+(isSel?" sel":""),type:"button","aria-label":jalaliLabel(view.jy,view.jm,day,0,0,false)},[fa(day)]);
+   if(requireFuture&&isPast)btn.disabled=true;
+   btn.addEventListener("click",function(){view.draft={jy:view.jy,jm:view.jm,jd:day,hh:d?d.hh:view.hh,mm:d?d.mm:view.mm};paint()});
+   grid.appendChild(btn);
+  })(day);
+  pop.appendChild(grid);
+  var err=h("div",{class:"jdt-err",role:"alert"});
+  if(withTime){
+   var hourSel=h("select",{"aria-label":"ساعت"}),minSel=h("select",{"aria-label":"دقیقه"});
+   for(var hh=0;hh<24;hh++)hourSel.appendChild(h("option",{value:String(hh)},[faText(String(hh).padStart(2,"0"))]));
+   for(var mm=0;mm<60;mm++)minSel.appendChild(h("option",{value:String(mm)},[faText(String(mm).padStart(2,"0"))]));
+   hourSel.value=String(d?d.hh:view.hh);minSel.value=String(d?d.mm:view.mm);
+   hourSel.addEventListener("change",function(){view.hh=+hourSel.value;if(view.draft)view.draft.hh=view.hh});
+   minSel.addEventListener("change",function(){view.mm=+minSel.value;if(view.draft)view.draft.mm=view.mm});
+   pop.appendChild(h("div",{class:"jdt-time"},[h("span",{},["ساعت"]),hourSel,h("span",{},[":"]),minSel,h("span",{},["دقیقه"])]));
+  }
+  var todayBtn=h("button",{class:"btn ghost",type:"button"},["امروز"]);
+  var clearBtn=h("button",{class:"btn ghost",type:"button"},["پاک‌کردن"]);
+  var okBtn=h("button",{class:"btn",type:"button"},["تأیید"]);
+  todayBtn.addEventListener("click",function(){today=jalaliPartsFromMs(Date.now());view.jy=today.jy;view.jm=today.jm;view.draft={jy:today.jy,jm:today.jm,jd:today.jd,hh:view.hh,mm:view.mm};paint()});
+  clearBtn.addEventListener("click",function(){selected=null;view.draft=null;paintLabel();toggle(false)});
+  okBtn.addEventListener("click",function(){
+   var cur=draft();
+   if(!cur){err.textContent="نخست یک روز را از تقویم شمسی انتخاب کنید.";return}
+   cur.hh=view.hh;cur.mm=view.mm;
+   if(withTime&&requireFuture){
+    var iso=jalaliDateTimeToIso(cur.jy,cur.jm,cur.jd,cur.hh,cur.mm);
+    if(!iso||Date.parse(iso)<=Date.now()){err.textContent="زمان انتشار باید در آینده باشد.";return}
+   }
+   selected={jy:cur.jy,jm:cur.jm,jd:cur.jd,hh:cur.hh,mm:cur.mm};paintLabel();toggle(false);
+  });
+  pop.appendChild(err);
+  pop.appendChild(h("div",{class:"jdt-actions"},[todayBtn,clearBtn,okBtn]));
+ }
+ function toggle(show){
+  open=show;pop.hidden=!show;fieldBtn.setAttribute("aria-expanded",show?"true":"false");
+  if(show){
+   today=jalaliPartsFromMs(Date.now());
+   var base=selected||today;
+   var nextHour=new Date(Date.now()+3600000);
+   var nh=jalaliPartsFromMs(nextHour.getTime());
+   view={jy:base.jy,jm:base.jm,hh:selected?selected.hh:nh.hh,mm:selected?selected.mm:0,
+         draft:selected?{jy:selected.jy,jm:selected.jm,jd:selected.jd,hh:selected.hh,mm:selected.mm}:null};
+   paint();
+  }
+ }
+ fieldBtn.addEventListener("click",function(){toggle(!open)});
+ paintLabel();
+ return {node:node,
+  valueIso:function(){return selected?jalaliDateTimeToIso(selected.jy,selected.jm,selected.jd,selected.hh,selected.mm):""},
+  valueDate:function(){return selected?jalaliDateToIsoDate(selected.jy,selected.jm,selected.jd):""},
+  setIso:function(iso){var ms=Date.parse(iso||"");if(!isFinite(ms)){selected=null}else{var p=jalaliPartsFromMs(ms);selected={jy:p.jy,jm:p.jm,jd:p.jd,hh:p.hh,mm:p.mm}}paintLabel()},
+  clear:function(){selected=null;paintLabel()},
+  setDisabled:function(disabled){fieldBtn.disabled=!!disabled;if(disabled&&open)toggle(false)}};
+}
+function toast(m,bad){var message=String(m||"");var now=Date.now();if(tz.dataset.message===message&&now-Number(tz.dataset.at||0)<900)return;tz.dataset.message=message;tz.dataset.at=String(now);tz.textContent=faText(message);tz.className=bad?"bad":"";tz.style.display="block";clearTimeout(tzTimer);tzTimer=setTimeout(function(){tz.style.display="none"},3500)}
 function fail(e){toast(e&&e.message?e.message:"خطای ناشناخته",true)}
 function has(r){return !!S.user&&S.user.roles.some(function(x){return r.indexOf(x)>-1})}
 function field(l,i){return h("label",{class:"f"},[h("span",{},[l]),i])}
@@ -824,14 +918,14 @@ function sourcesView(box){
  box.appendChild(form);box.appendChild(list);load()
 }
 function assignmentsView(box,allowCreate){
- var user=h("select",{}),story=h("select",{}),desk=deskSel("بدون بخش"),brief=h("textarea",{rows:"4",placeholder:"شرح مأموریت و خروجی مورد انتظار"}),due=inp("text","نمونه: ۱۴۰۵/۰۹/۱۶");
+ var user=h("select",{}),story=h("select",{}),desk=deskSel("بدون بخش"),brief=h("textarea",{rows:"4",placeholder:"شرح مأموریت و خروجی مورد انتظار"}),due=jalaliDateTimePicker({withTime:false,placeholder:"انتخاب مهلت شمسی"});
  var canAssign=has(["admin","media_manager","chief_editor","desk_editor"]);
- var form=h("form",{class:"card"},[h("strong",{},["ارجاع مأموریت"]),field("خبرنگار",user),field("سوژه مرتبط",story),field("میز",desk),field("شرح مأموریت",brief),field("مهلت",due),h("button",{class:"btn",type:"submit"},["ثبت مأموریت"])]);
+ var form=h("form",{class:"card"},[h("strong",{},["ارجاع مأموریت"]),field("خبرنگار",user),field("سوژه مرتبط",story),field("میز",desk),field("شرح مأموریت",brief),field("مهلت (شمسی)",due.node),h("button",{class:"btn",type:"submit"},["ثبت مأموریت"])]);
  var list=h("div",{});
  function load(){api("/api/assignments?limit=100").then(function(d){list.textContent="";(d.assignments||[]).forEach(function(a){var st=h("select",{},[["assigned","ارجاع‌شده"],["accepted","پذیرفته‌شده"],["in_progress","در حال انجام"],["submitted","تحویل‌شده"],["revision_requested","نیازمند اصلاح"],["completed","تکمیل‌شده"],["cancelled","لغوشده"]].map(function(x){return h("option",{value:x[0]},[x[1]])}));st.value=a.status;st.addEventListener("change",function(){api("/api/assignments/"+encodeURIComponent(a.id),"PATCH",{status:st.value}).then(function(){toast("وضعیت مأموریت به‌روز شد.")}).catch(fail)});list.appendChild(h("div",{class:"card"},[h("strong",{},[a.story_title||"مأموریت تحریریه"]),h("p",{},[a.brief]),h("div",{class:"meta"},[a.assignee_name||a.assigned_to,a.desk_title||"بدون میز",(a.due_at?fdate(a.due_at):"بدون مهلت")]),st]))})}).catch(fail)}
  if(canAssign&&allowCreate){
   Promise.all([api("/api/users?limit=100"),api("/api/story-ideas?limit=100")]).then(function(r){user.appendChild(h("option",{value:""},["انتخاب خبرنگار"]));(r[0].users||[]).forEach(function(x){user.appendChild(h("option",{value:x.id},[x.display_name+" — "+x.email]))});story.appendChild(h("option",{value:""},["بدون سوژه مرتبط"]));(r[1].story_ideas||[]).forEach(function(x){story.appendChild(h("option",{value:x.id},[x.title]))});}).catch(fail);
-  form.addEventListener("submit",function(e){e.preventDefault();if(due.value&&!shamsiToIso(due.value)){toast("تاریخ را به شکل سال/ماه/روز شمسی وارد کنید.",true);return}api("/api/assignments","POST",{assigned_to:user.value,story_idea_id:story.value,desk_id:desk.value,brief:brief.value,due_at:due.value?shamsiToIso(due.value):null}).then(function(){toast("مأموریت ثبت شد.");brief.value="";load()}).catch(fail)});
+  form.addEventListener("submit",function(e){e.preventDefault();api("/api/assignments","POST",{assigned_to:user.value,story_idea_id:story.value,desk_id:desk.value,brief:brief.value,due_at:due.valueDate()||null}).then(function(){toast("مأموریت ثبت شد.");brief.value="";due.clear();load()}).catch(fail)});
   box.appendChild(form);
  }
  box.appendChild(list);load()
@@ -1514,19 +1608,19 @@ function publicationAutomationControls(){
  var draft=h("input",{type:"radio",name:"publication-choice",value:"draft",checked:true}),
      automatic=h("input",{type:"radio",name:"publication-choice",value:"automatic"}),
      scheduledChoice=h("input",{type:"radio",name:"publication-choice",value:"scheduled"}),
-     scheduled=h("input",{type:"datetime-local"});
- scheduled.disabled=true;
- [draft,automatic,scheduledChoice].forEach(function(r){r.addEventListener("change",function(){scheduled.disabled=!scheduledChoice.checked})});
+     scheduled=jalaliDateTimePicker({withTime:true,requireFuture:true,placeholder:"انتخاب تاریخ و ساعت شمسی انتشار"});
+ scheduled.setDisabled(true);
+ [draft,automatic,scheduledChoice].forEach(function(r){r.addEventListener("change",function(){scheduled.setDisabled(!scheduledChoice.checked)})});
  var node=h("div",{class:"card"},[h("strong",{},["انتخاب انتشار"]),h("div",{class:"pub-choices"},[
   h("label",{class:"pub-choice"},[draft,"فقط پیش‌نویس"]),
   h("label",{class:"pub-choice"},[automatic,"انتشار خودکار پس از کنترل‌ها — اجازه انتشار خودکار پس از عبور از کنترل نهایی"]),
   h("label",{class:"pub-choice"},[scheduledChoice,"انتشار در زمان مشخص"]),
-  h("div",{class:"pub-schedule"},[h("span",{},["زمان انتشار"]),scheduled])
+  h("div",{class:"pub-schedule"},[h("span",{},["زمان انتشار (شمسی، ساعت تهران)"]),scheduled.node])
  ]),h("p",{class:"mut"},["انتشار خودکار و زمان‌بندی‌شده فقط پس از عبور از همه کنترل‌های نهایی انجام می‌شود؛ خبر حساس همچنان تأیید دوگانه می‌خواهد و دسته ممنوعه منتشر نمی‌شود."])]);
  return {node:node,payload:function(){
   if(scheduledChoice.checked){
-   if(!scheduled.value)throw new Error("برای انتشار در زمان مشخص، زمان انتشار الزامی است.");
-   var target=new Date(scheduled.value);
+   if(!scheduled.valueIso())throw new Error("برای انتشار در زمان مشخص، زمان انتشار الزامی است.");
+   var target=new Date(scheduled.valueIso());
    if(!Number.isFinite(target.getTime()))throw new Error("زمان هدف انتشار معتبر نیست.");
    if(target.getTime()<=Date.now())throw new Error("زمان انتشار باید در آینده باشد.");
    return {auto_publish:true,publication_mode:"scheduled",scheduled_publish_at:target.toISOString()};
