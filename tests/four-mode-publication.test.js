@@ -80,7 +80,7 @@ test("automatic draft workflow records real stages and never leaves empty runs a
  assert.ok(drafts.includes('automaticWorkflowStepRows(1,state)'));
  assert.ok(panel.includes('statusLabels[w.status]||"نامشخص"'));
  assert.ok(!panel.includes('[(w.current_step||"در حال پردازش")+" · "+fa(w.progress||0)+"٪"]'));
- assert.ok(smart.includes("a.title AS article_title,a.status AS article_status,a.slug AS article_slug,a.desk_id AS article_desk_id"));
+ assert.ok(smart.includes("a.title AS article_title,a.status AS article_status,a.slug AS article_slug,a.created_at AS article_created_at,a.published_at AS article_published_at,a.desk_id AS article_desk_id"));
 });
 
 test("smart monitoring has its own schedule and does not replace the radar schedule",()=>{
