@@ -89,7 +89,7 @@ test("queue comments GET/POST work through worker routing; availability lists ap
         ('admin-1','شهرام مختاری','admin@example.com','x','active');
       INSERT INTO user_roles (user_id,role_id) VALUES ('admin-1','role-admin');
       INSERT INTO articles (id,desk_id,title,slug,lead,body,status,created_at,updated_at) VALUES
-        ('art-1','desk-rights','خبر حساس','sensitive-one','لید','متن','editing','${now}','${now}');
+        ('art-1','desk-rights','اعتراض خیابانی مردم در تهران','sensitive-one','اعتراض خیابانی مردم برگزار شد.','متن','editing','${now}','${now}');
       INSERT INTO editorial_review_queue (id,article_id,classification,status,reason,site_manager_decision_by,site_manager_decision_at,created_at,updated_at)
         VALUES ('q-1','art-1','manager_review','manager_review','خبر حساس','admin-1','${now}','${now}','${now}');
     `);

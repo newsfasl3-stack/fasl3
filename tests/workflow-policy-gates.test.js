@@ -310,6 +310,33 @@ test("decision endpoint: first approval only fills its slot, second completes", 
   assert.ok(secondDb.writes.some((w) => w.sql.includes("decision_by=?") && w.args.includes("admin-1")));
 });
 
+test("decision endpoint releases administrative-objection false positive immediately", async () => {
+  const db = fakeRadarDb({
+    rolesByUser: { "admin-1": ["admin"] },
+    item: {
+      id: "q1", radar_item_id: "r1", article_id: "a1",
+      classification: "manager_review", status: "manager_review",
+      chief_decision_by: null, site_manager_decision_by: "admin-1",
+      site_manager_decision_at: "2026-12-13T22:04:00.000Z",
+      radar_title: "لقمانی: مهلت اعتراض به کالابرگ الکترونیکی تمدید نمی‌شود",
+      radar_summary: "مهلت اعتراض به کالابرگ الکترونیکی تمدید نمی‌شود.",
+      ai_geography: "domestic", ai_desk_code: "society", radar_status: "promoted", story_idea_id: "story-1",
+      article_title: "لقمانی: مهلت اعتراض به کالابرگ الکترونیکی تمدید نمی‌شود",
+      article_lead: "مهلت اعتراض به کالابرگ الکترونیکی تمدید نمی‌شود.",
+      article_status: "editing", article_desk_title: "حقوق و جامعه",
+      article_desk_code: "society", source_desk_title: "حقوق و جامعه"
+    }
+  });
+  const response = await decisionRequest(db, "admin-1", { decision: "approve" });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.classification, "standard");
+  assert.equal(body.status, "awaiting_fact_check");
+  assert.match(body.message, /تأیید دوگانه نمی‌خواهد/);
+  assert.ok(db.writes.some((w) => w.sql.includes("classification='standard'") && w.args.includes("admin-1")));
+  assert.ok(db.writes.some((w) => w.sql.includes("sensitive_false_positive_released")));
+});
+
 test("subject selection rejects banned domestic subjects and records the queue reason", async () => {
   const writes = [];
   const db = {

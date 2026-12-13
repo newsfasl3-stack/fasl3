@@ -39,9 +39,36 @@ test("the Mehr detention subject from the panel screenshot is blocked, not selec
   }).classification, "manager_review");
 });
 
-test("elections and national-security topics require dual approval", () => {
-  assert.equal(classifyEditorialRisk({ title: "تحولات انتخابات و احزاب سیاسی ایران" }).classification, "manager_review");
+test("election disputes and national-security topics require dual approval", () => {
+  assert.equal(classifyEditorialRisk({ title: "تحولات انتخابات و احزاب سیاسی ایران" }).classification, "standard");
+  assert.equal(classifyEditorialRisk({ title: "اعتراض به نتایج انتخابات و درخواست ابطال انتخابات" }).classification, "manager_review");
   assert.equal(classifyEditorialRisk({ title: "گزارش درباره امنیت ملی ایران" }).classification, "manager_review");
+});
+
+test("administrative objection is ordinary news, not a protest", () => {
+  // اسکرین‌شات شهرام، ۲۳ آذر ۱۴۰۵: «اعتراض» در این تیتر مهر یعنی اعتراض
+  // اداری به کالابرگ الکترونیکی، نه اعتراض خیابانی؛ تأیید دو نفر نمی‌خواهد.
+  for (const title of [
+    "لقمانی: مهلت اعتراض به کالابرگ الکترونیکی تمدید نمی‌شود",
+    "مهلت ثبت اعتراض به حذف یارانه اعلام شد",
+    "رسیدگی به اعتراض مالیاتی مؤدیان آغاز شد",
+    "اعتراض به نتایج آزمون استخدامی بررسی می‌شود",
+    "اعتراض به رأی دادگاه در دیوان عالی کشور ثبت شد",
+    "امنیت غذایی و امنیت شغلی کارگران در بودجه ۱۴۰۶",
+    "ثبت‌نام انتخابات مجلس از هفته آینده آغاز می‌شود",
+    "تیم سپاهان در لیگ برتر پیروز شد"
+  ]) {
+    assert.equal(classifyEditorialRisk({ title }).classification, "standard", title);
+  }
+  for (const title of [
+    "اعتراض خیابانی مردم به گرانی در تهران",
+    "تجمع اعتراضی بازنشستگان مقابل مجلس",
+    "اعتراض کارگران به تأخیر حقوق",
+    "عملیات امنیتی سپاه پاسداران در مرز",
+    "شبکه جاسوسی و اقدام تروریستی شناسایی شد"
+  ]) {
+    assert.equal(classifyEditorialRisk({ title }).classification, "manager_review", title);
+  }
 });
 
 test("ordinary topics are not automatically considered publishable", () => {
@@ -136,8 +163,8 @@ test("ordinary government announcements remain under department-editor publicati
     title: "وام ودیعه مسکن به ۳۰۰ همت رسید",
     lead: "سخنگوی دولت اعلام کرد سقف وام ودیعه مسکن در تهران ۳۶۵ میلیون تومان شد."
   }).classification, "standard");
-  // انتخابات خبر حساس است؛ استثنای تقنینی فقط نشانه‌های مجازات را پوشش می‌دهد.
-  assert.equal(classifyEditorialRisk({ title: "طرح اصلاح قانون انتخابات به مجلس رفت" }).classification, "manager_review");
+  // قانون انتخابات به‌تنهایی مناقشه انتخاباتی نیست و خبر عادی است.
+  assert.equal(classifyEditorialRisk({ title: "طرح اصلاح قانون انتخابات به مجلس رفت" }).classification, "standard");
 });
 
 test("radar requires a high public-impact score", () => {
