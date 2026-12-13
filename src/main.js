@@ -26,12 +26,14 @@ export default {
     return base.fetch(request, env, ctx);
   },
   async scheduled(controller, env, ctx) {
+    // ارسال تلگرام اول اجرا می‌شود: سریع و مستقل است و نباید پشت
+    // مرحله‌های سنگین هوش مصنوعی بماند یا با پایان مهلت اجرا از دست برود.
+    await sendFreshPublishedToTelegram(env);
     if (controller.cron === "*/15 * * * *") {
       try { const result = await runSmartPublicationMonitor(env); console.log("پایش انتشار هوشمند:", JSON.stringify(result)); }
       catch (error) { console.error("Smart publication monitoring failed", error); }
       try { const result = await runScheduledArticlePublication(env); console.log("انتشار زمان‌بندی‌شده خبرها:", JSON.stringify(result)); }
       catch (error) { console.error("Scheduled article publication failed", error); }
-      await sendFreshPublishedToTelegram(env);
       return;
     }
     // چرخه تحریریه به‌ترتیب و پشت سر هم اجرا می‌شود: رادار → پیش‌نویس → پاک‌سازی،
@@ -48,6 +50,5 @@ export default {
     } catch (error) {
       console.error("Image plan failed", error);
     }
-    await sendFreshPublishedToTelegram(env);
   }
 };
