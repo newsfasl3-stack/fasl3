@@ -376,6 +376,122 @@ export async function attachGenericBrandedImage(env, article) {
   return { imageUrl: GENERIC_BRANDED_IMAGE.imageUrl, file: "تصویر عمومی اختصاصی فصل سوم", license: GENERIC_BRANDED_IMAGE.license, fallbackKind: "generic_branded" };
 }
 
+
+// ── تولید تصویر مرتبط با هوش مصنوعی (جایگزین نهایی پیش از تصویر عمومی) ──
+// سرویس: Cloudflare Workers AI با بایندینگ [ai]؛ سهمیه رایگان روزانه
+// ۱۰٬۰۰۰ نورون برای هر حساب و مدل FLUX.2 [klein] 4B برای تصویر افقی
+// ۱۲۸۰×۷۶۸ حدود ۱۵۶ نورون مصرف می‌کند، یعنی ده‌ها تصویر در روز بدون هزینه
+// و بدون کلید API. Pollinations رایگان روی خروجی لوگو می‌گذارد و با دستور
+// «برچسب نمی‌خواهد» ناسازگار است؛ Gemini تصویری هم سهمیه رایگان ندارد.
+// تولید فقط وقتی انجام می‌شود که هیچ تصویر مجاز مرتبطی پیدا نشده باشد،
+// برای هر خبر حداکثر یک بار و با سقف روزانه، تا سهمیه رایگان تمام نشود و
+// در صورت اتمام سهمیه، زنجیره به تصویر عمومی اختصاصی می‌رسد و خبر نمی‌ماند.
+export const AI_IMAGE_MODEL = "@cf/black-forest-labs/flux-2-klein-4b";
+export const AI_IMAGE_FALLBACK_MODEL = "@cf/black-forest-labs/flux-1-schnell";
+const AI_IMAGE_MAX_BYTES = 3 * 1024 * 1024;
+const AI_IMAGE_TIMEOUT_MS = 45000;
+
+export function buildAiImagePrompt(article = {}, queries = []) {
+  const supplied = (Array.isArray(queries) ? queries : [queries])
+    .map((q) => strip(q).slice(0, 120)).filter((q) => /[a-z]/i.test(q));
+  const plan = buildImageSearchPlan(article, queries);
+  const broad = plan.find((stage) => stage.kind === "documentary-broad");
+  const subject = (supplied[0] || (broad && broad.queries[0]) || "scales of justice and law books")
+    .replace(/\b(empty|exterior|illustration|photo|image)\b/gi, " ").replace(/\s+/g, " ").trim();
+  return ("Editorial news cover image of " + subject +
+    ", wide landscape composition, photorealistic, natural light, high detail, " +
+    "no people, no faces, no hands, no text, no letters, no numbers, no logos, no watermark").slice(0, 500);
+}
+
+function decodeGeneratedImage(result) {
+  const b64 = result && typeof result.image === "string" ? result.image : "";
+  if (!b64) throw new Error("خروجی مدل تصویر خالی است");
+  const binary = atob(b64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  const mime = signatureOK("image/jpeg", bytes) ? "image/jpeg"
+    : signatureOK("image/png", bytes) ? "image/png"
+    : signatureOK("image/webp", bytes) ? "image/webp" : "";
+  if (!mime) throw new Error("قالب تصویر تولیدشده معتبر نیست");
+  if (bytes.length < MIN_BYTES || bytes.length > AI_IMAGE_MAX_BYTES) throw new Error("حجم تصویر تولیدشده مجاز نیست");
+  return { mime, bytes };
+}
+
+const withTimeout = (promise, ms) => {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("مهلت تولید تصویر تمام شد")), ms); })
+  ]).finally(() => clearTimeout(timer));
+};
+
+export async function generateAiImageFile(env, prompt) {
+  if (!env || !env.AI || typeof env.AI.run !== "function") return null;
+  let lastError = null;
+  // تلاش نخست: FLUX.2 [klein] 4B با ابعاد افقی (ورودی multipart).
+  try {
+    const form = new FormData();
+    form.append("prompt", prompt);
+    form.append("width", "1280");
+    form.append("height", "768");
+    const formResponse = new Response(form);
+    const result = await withTimeout(env.AI.run(AI_IMAGE_MODEL, {
+      multipart: { body: formResponse.body, contentType: formResponse.headers.get("content-type") }
+    }), AI_IMAGE_TIMEOUT_MS);
+    return { ...decodeGeneratedImage(result), model: AI_IMAGE_MODEL };
+  } catch (error) { lastError = error; }
+  // تلاش دوم: FLUX.1 [schnell] با ورودی JSON ساده.
+  try {
+    const result = await withTimeout(env.AI.run(AI_IMAGE_FALLBACK_MODEL, { prompt, steps: 4 }), AI_IMAGE_TIMEOUT_MS);
+    return { ...decodeGeneratedImage(result), model: AI_IMAGE_FALLBACK_MODEL };
+  } catch (error) { lastError = error; }
+  throw lastError || new Error("تولید تصویر ناموفق بود");
+}
+
+export async function attachGeneratedImage(env, article, file, prompt) {
+  const key = "articles/" + article.id + "/" + uid() + "." + EXT[file.mime];
+  const imageUrl = "https://faslesevom.ir/media/" + key;
+  const data = bytesToArrayBuffer(file.bytes);
+  if (!data) throw new Error("داده تصویر تولیدشده خالی است؛ ذخیره نمی‌شود.");
+  const alt = ("تصویر مرتبط با موضوع خبر: " + strip(article.title)).slice(0, 240);
+  const next = await env.DB.prepare("SELECT COALESCE(MAX(version_number),0)+1 n FROM article_versions WHERE article_id=?").bind(article.id).first();
+  const snapshot = JSON.stringify({ title: article.title, slug: article.slug, lead: article.lead, body: article.body, status: article.status, seo_title: article.seo_title, meta_description: article.meta_description, image_url: article.image_url, image_alt: article.image_alt, image_credit: article.image_credit, image_license: article.image_license, image_source_url: article.image_source_url });
+  const replacing = article.image_url && String(article.image_url).trim() !== "";
+  const stmts = [
+    env.DB.prepare("INSERT INTO article_images (storage_key,article_id,mime_type,image_data,byte_size,created_at,created_by) VALUES (?,?,?,?,?,?,NULL)").bind(key, article.id, file.mime, data, file.bytes.length, stamp()),
+    env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,?,?,NULL,?)").bind(uid(), article.id, Number(next.n), snapshot, "ثبت نسخه پیش از پیوست تصویر تولیدشده مرتبط"),
+    // بدون برچسب نمایشی روی صفحه (دستور شهرام)؛ منشأ تولید در فراداده داخلی
+    // و سند حسابرسی صادقانه ثبت می‌شود و alt ادعای عکس مستند رویداد ندارد.
+    env.DB.prepare("UPDATE articles SET image_url=?,image_alt=?,image_credit=?,image_license=?,image_source_url=?,updated_at=? WHERE id=?")
+      .bind(imageUrl, alt, "فصل سوم", "تصویر تولیدشده با هوش مصنوعی (Cloudflare Workers AI)", "workers-ai://" + file.model, stamp(), article.id),
+    env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,NULL,'article_image_ai_generated','article',?,?)")
+      .bind(uid(), article.id, JSON.stringify({ fallback_kind: "ai_generated", model: file.model, prompt, event_photo: false }))
+  ];
+  if (replacing) stmts.unshift(env.DB.prepare("DELETE FROM article_images WHERE article_id=?").bind(article.id));
+  await env.DB.batch(stmts);
+  return { imageUrl, file: "تصویر تولیدشده مرتبط با موضوع خبر", license: "تصویر تولیدشده با هوش مصنوعی (Cloudflare Workers AI)", fallbackKind: "ai_generated" };
+}
+
+// نگهبان هزینه/سهمیه: سقف روزانه تولید و حداکثر یک تولید برای هر خبر.
+// خطای بررسی سقف، تولید را متوقف می‌کند تا سهمیه رایگان بی‌حساب مصرف نشود.
+export async function aiImageBudgetAvailable(env, article) {
+  const perDay = clamp(env.AI_IMAGE_PER_DAY, 20, 1, 60);
+  const row = await env.DB.prepare(
+    "SELECT COUNT(*) n, SUM(CASE WHEN entity_id=? THEN 1 ELSE 0 END) mine FROM audit_logs WHERE action='article_image_ai_generated' AND created_at >= datetime('now','-1 day')"
+  ).bind(article.id).first();
+  if (Number(row?.mine || 0) > 0) return false;
+  return Number(row?.n || 0) < perDay;
+}
+
+export async function tryAttachAiGeneratedImage(env, article, queries) {
+  if (!env || !env.AI || typeof env.AI.run !== "function") return null;
+  if (!(await aiImageBudgetAvailable(env, article))) return null;
+  const prompt = buildAiImagePrompt(article, queries);
+  const file = await generateAiImageFile(env, prompt);
+  if (!file) return null;
+  return attachGeneratedImage(env, article, file, prompt);
+}
+
 export async function attachRelevantImageWithResult(env, article, queries, alt, opts = {}) {
   const risk = classifyEditorialRisk({
     title: article?.title, lead: article?.lead, body: article?.body,
@@ -446,6 +562,17 @@ export async function attachRelevantImageWithResult(env, article, queries, alt, 
     if (!foundPages) return { ok: false, code: "IMAGE_NOT_FOUND", reason: "برای عبارت‌های جست‌وجوی این خبر تصویری در Wikimedia Commons پیدا نشد." };
     if (eligibleFiles && lastFileError) return { ok: false, code: "IMAGE_DOWNLOAD_OR_SAVE_FAILED", reason: "تصویر مرتبط با مجوز قابل قبول پیدا شد، اما دریافت یا ذخیره آن ناموفق بود: " + lastFileError };
     return { ok: false, code: "IMAGE_CANDIDATES_REJECTED", reason: "تصاویر یافت‌شده پس از کنترل رد شدند و تصویر پیوست نشد.", rejected };
+  }
+  // جایگزین نهایی پیش از تصویر عمومی: تولید تصویر مرتبط با هوش مصنوعی
+  // (Workers AI رایگان). شکست یا اتمام سهمیه، خبر را متوقف نمی‌کند و
+  // زنجیره به تصویر عمومی اختصاصی می‌رسد.
+  if (opts.allowAiFallback !== false) {
+    try {
+      const generated = await tryAttachAiGeneratedImage(env, article, queries);
+      if (generated) return { ok: true, image: generated, rejected, searchError: searchError || undefined };
+    } catch (error) {
+      console.error("تولید تصویر مرتبط ناموفق:", article.id, String(error && error.message || error).slice(0, 180));
+    }
   }
   // مرحله نهایی: خبر به‌خاطر نبود نامزد کامنز متوقف نمی‌ماند. تصویر عمومی
   // اختصاصی با alt و اعتبار صریح «عکس رویداد نیست» پیوست می‌شود تا ویراستار
@@ -564,7 +691,7 @@ export async function runImagePlan(env, opts = {}) {
     .sort((a, b) => Number(b.image_blocked || 0) - Number(a.image_blocked || 0) || String(b.updated_at || "").localeCompare(String(a.updated_at || "")));
   if (opts.onlyBlocked) todo = todo.filter((article) => article.image_blocked);
   const used = new Set();
-  const summary = { pending: todo.length, attached: 0, not_found: 0, errors: 0, exhausted: 0, rescued: 0, blocked: 0, backoff: 0, generic: 0, items: [] };
+  const summary = { pending: todo.length, attached: 0, not_found: 0, errors: 0, exhausted: 0, rescued: 0, blocked: 0, backoff: 0, generic: 0, ai_generated: 0, items: [] };
   let processed = 0;
 
   for (const article of todo) {
@@ -649,6 +776,7 @@ export async function runImagePlan(env, opts = {}) {
     if (done) {
       summary.attached++;
       if (done.fallbackKind === "generic_branded") summary.generic++;
+      if (done.fallbackKind === "ai_generated") summary.ai_generated++;
       summary.items.push({ id: article.id, file: done.file, license: done.license, fallback_kind: done.fallbackKind || "documentary" });
       if (article.image_blocked && typeof opts.onImageAttached === "function") {
         try { await opts.onImageAttached(env, article); summary.rescued++; }
