@@ -36,7 +36,7 @@ test("generation expands a short draft in a bounded loop before failing", () => 
   assert.match(drafts, /به حدود ۳۳۰ واژه برسان/);
   assert.match(drafts, /هیچ واقعیت، عدد، نقل‌قول، تاریخ یا استناد قانونی تازه نساز/);
   assert.match(drafts, /error\.code = "SHORT_DRAFT"/);
-  assert.match(drafts, /countEditorialWords\(body\) < 250/);
+  assert.match(drafts, /countPublicationWords\(draftBodyToHtml\(body\)\) < 250/);
 });
 
 test("failed workflow retry resets only failed workflows, never blocked ones", () => {

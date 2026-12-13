@@ -1,4 +1,4 @@
-import { classifyEditorialRisk, countEditorialWords, trustedSourceAssessment } from "./editorial-policy.js";
+import { classifyEditorialRisk, countEditorialWords, countPublicationWords, AUTO_DRAFT_BANNER, trustedSourceAssessment } from "./editorial-policy.js";
 import { attachRelevantImageWithResult, draftImageQuerySteps } from "./images.js";
 import { beginRadarSubjectDrafting } from "./subject-selection.js";
 import { publishAutomaticArticle } from "./index.js";
@@ -24,7 +24,7 @@ function automaticWorkflowStepRows(activeIndex, terminal = null) {
 }
 
 const NOTE_PREFIX = "پیش‌نویس خودکار هوش مصنوعی";
-const BANNER = "[پیش‌نویس تولیدشده خودکار؛ تا تکمیل راستی‌آزمایی و کنترل‌های انتشار عمومی نیست.]";
+const BANNER = AUTO_DRAFT_BANNER;
 const MAX_FAILURES = 3;
 const MAX_REVERIFY_ATTEMPTS_24H = 3;
 // مرحله منابع مکمل و تدوین در بدترین حالت مشروع (چند فراخوانی Gemini با
@@ -306,7 +306,7 @@ export async function generate(env, item, model, corroboratingSources = [], edit
   // حدود ۳۳۰ واژه بازنویسی می‌شود؛ فقط بر پایه همان منابع ورودی و بدون
   // ساختن واقعیت تازه. حداکثر دو بازنویسی، سپس توقف روشن برای دبیر.
   for (let expansion = 0; expansion < 2; expansion++) {
-    const words = countEditorialWords(text(out.body, 6000));
+    const words = countPublicationWords(draftBodyToHtml(text(out.body, 6000)));
     if (!line(out.title, 200) || !line(out.lead, 400) || words >= 250) break;
     generated = await geminiJson(env,SYSTEM_PROMPT,basePrompt+"\\n\\nخروجی قبلی فقط "+words+" واژه داشت و کمتر از حداقل ۲۵۰ واژه بود. همان خبر را یکپارچه و پیوسته بازنویسی کن و به حدود ۳۳۰ واژه برسان: زمینه، ترتیب رویداد، اثر بر مردم و ذی‌نفعان، پل حقوقی در دل همان نثر و پرسش پایانی را فقط با داده‌های همان منابع ورودی کامل کن. هیچ واقعیت، عدد، نقل‌قول، تاریخ یا استناد قانونی تازه نساز و هیچ برچسب یا بخش جدایی نیاور.\\nخروجی قبلی:\\n"+JSON.stringify(out),{temperature:0.3,maxOutputTokens:2600,model});
     out = generated.out;
@@ -314,7 +314,10 @@ export async function generate(env, item, model, corroboratingSources = [], edit
   const title = line(out.title, 200);
   let lead = line(out.lead, 400);
   const body = text(out.body, 6000);
-  if (!title || !lead || countEditorialWords(body) < 250) {
+  // شمارش نهایی روی بدنه HTML ذخیره‌شونده است (پس از حذف برچسب تحلیل
+  // حقوقی) و دقیقاً همان شمارش دروازه انتشار است؛ پیش‌نویس زیر ۲۵۰
+  // واژه هرگز به‌عنوان آماده ذخیره نمی‌شود.
+  if (!title || !lead || countPublicationWords(draftBodyToHtml(body)) < 250) {
     const error = new Error("خروجی خبر کمتر از حداقل ۲۵۰ واژه است و برای بازتولید متوقف شد.");
     error.code = "SHORT_DRAFT";
     throw error;
@@ -340,6 +343,11 @@ export function draftBodyToHtml(plain = "") {
 }
 
 async function persist(env, item, draft, model, trigger = "scheduled") {
+  if (countPublicationWords(draft.body) < 250) {
+    const error = new Error("خروجی خبر کمتر از حداقل ۲۵۰ واژه است و برای بازتولید متوقف شد.");
+    error.code = "SHORT_DRAFT";
+    throw error;
+  }
   const articleId = item.target_article_id || uid();
   const slug = item.target_slug || ("draft-" + item.story_idea_id); // پرونده خالی موجود حفظ می‌شود.
   // نشانی منبع را یک بار دنبال می‌کنیم تا نشانی نهایی ناشر ثبت شود (پیوند
@@ -733,6 +741,103 @@ async function retryPendingVerifications(env, model, preferredRadarItemId = null
   return { checked, verified, held, errors, autoPublish };
 }
 
+// تکمیل پیش‌نویس‌های کوتاه موجود در خط تولید: پیش‌نویسی که پیش از
+// اجرای گیت حجم (یا از هر مسیر دیگری) زیر ۲۵۰ واژه در ویرایشگر مانده،
+// در چرخه زمان‌بندی‌شده از ابتدای ورک‌فلو دوباره تولید می‌شود:
+// طبقه‌بندی خطر ← منابع مکمل ← تدوین کامل ← کنترل تصویر ← صف
+// راستی‌آزمایی؛ تأییدهای قبلی متن کهنه باطل می‌شوند و هیچ دکمه‌ای در
+// ویرایشگر لازم نیست. فقط پیش‌نویس تولیدشده خودکار (دارای سند
+// ai_draft_created و پیوند رادار) دست می‌خورد؛ متن دستی انسان نه.
+export function isShortAutoDraftBody(body) {
+  const text = String(body || "").trim();
+  return Boolean(text) && countPublicationWords(text) < 250;
+}
+export async function completeShortAutoDrafts(env, model, options = {}) {
+  const limit = clamp(options.limit, 2, 1, 3);
+  const rows = await env.DB.prepare(
+    "SELECT a.id AS article_id,a.slug,a.body,a.image_url,i.id AS item_id,i.title,i.summary,i.item_url,i.published_at,i.story_idea_id,i.ai_geography,i.ai_score,s.title AS source_title,s.id AS source_id,si.desk_id,d.title AS desk_title,q.classification AS review_classification " +
+    "FROM articles a JOIN radar_items i ON i.story_idea_id=a.story_idea_id JOIN radar_sources s ON s.id=i.source_id JOIN story_ideas si ON si.id=i.story_idea_id LEFT JOIN desks d ON d.id=si.desk_id AND d.is_active=1 LEFT JOIN editorial_review_queue q ON q.radar_item_id=i.id " +
+    "WHERE a.status IN ('draft','editing') AND i.status='promoted' AND s.is_active=1 AND d.id IS NOT NULL AND COALESCE(TRIM(a.body),'')<>'' AND (? IS NULL OR a.id=?) " +
+    "AND (q.classification IS NULL OR q.classification<>'blocked') " +
+    "AND EXISTS (SELECT 1 FROM audit_logs al WHERE al.action='ai_draft_created' AND al.entity_type='article' AND al.entity_id=a.id) " +
+    "ORDER BY a.updated_at ASC LIMIT 8"
+  ).bind(line(options.articleId, 100) || null, line(options.articleId, 100) || null).all();
+  let checked = 0, completed = 0, failed = 0, skipped = 0;
+  for (const row of rows.results || []) {
+    if (completed + failed >= limit) break;
+    if (!isShortAutoDraftBody(row.body)) continue;
+    checked++;
+    const failRows = await env.DB.prepare("SELECT details_json,created_at FROM audit_logs WHERE action='ai_draft_failed' AND entity_id=? ORDER BY created_at DESC LIMIT 50").bind(row.story_idea_id).all();
+    if (options.explicit !== true && (!shortDraftRetryDue(failRows.results || []) || countEffectiveDraftFailures(failRows.results || []) >= MAX_FAILURES)) { skipped++; continue; }
+    const risk = classifyEditorialRisk({ title: row.title, summary: row.summary, deskTitle: row.desk_title, geography: row.ai_geography || null });
+    if (risk.classification === "blocked") {
+      await markEditorialBlocked(env, { radarItemId: row.item_id, articleId: row.article_id, reason: risk.reason, stage: 2 });
+      skipped++;
+      continue;
+    }
+    try {
+      let corroboratingSources = [];
+      try { corroboratingSources = await findCorroboratingSources(env, row, model); }
+      catch (sourceError) { console.error("Short-draft completion corroborating sources failed", row.item_id, line(sourceError.message, 180)); }
+      if (isVokalapressSource(row) && !corroboratingSources.some((src) => !isVokalapressSource(src))) { skipped++; continue; }
+      const draft = await generate(env, row, model, corroboratingSources);
+      const finalRisk = classifyEditorialRisk({ title: draft.title, lead: draft.lead, body: draft.body, deskTitle: row.desk_title, geography: row.ai_geography || null });
+      if (finalRisk.classification === "blocked") {
+        await markEditorialBlocked(env, { radarItemId: row.item_id, articleId: row.article_id, reason: finalRisk.reason, stage: 2 });
+        skipped++;
+        continue;
+      }
+      const savedBody = BANNER + "\n\n" + draft.body;
+      const versionNumber = Number((await env.DB.prepare("SELECT COALESCE(MAX(version_number),0)+1 n FROM article_versions WHERE article_id=?").bind(row.article_id).first())?.n || 1);
+      const classification = finalRisk.classification === "manager_review" || row.review_classification === "manager_review" ? "manager_review" : "standard";
+      const queueStatus = classification === "manager_review" ? "manager_review" : "awaiting_fact_check";
+      await env.DB.batch([
+        env.DB.prepare("UPDATE articles SET title=?,lead=?,body=?,status='draft',seo_title=?,meta_description=?,updated_at=? WHERE id=? AND status IN ('draft','editing')")
+          .bind(draft.title, draft.lead, savedBody, draft.seo_title, draft.meta_description, stamp(), row.article_id),
+        env.DB.prepare("DELETE FROM article_claims WHERE article_id=?").bind(row.article_id),
+        ...draft.claims.map((claim) => env.DB.prepare("INSERT INTO article_claims (id,article_id,claim_text,status,created_by) VALUES (?,?,?,'unverified',NULL)").bind(uid(), row.article_id, claim)),
+        env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,?,?,NULL,?)")
+          .bind(uid(), row.article_id, versionNumber, JSON.stringify({ title: draft.title, slug: row.slug, lead: draft.lead, body: savedBody, status: "draft", seo_title: draft.seo_title, meta_description: draft.meta_description }), NOTE_PREFIX + " تکمیل حجم پیش‌نویس کوتاه (مدل " + model + ")"),
+        env.DB.prepare("INSERT INTO editorial_review_queue (id,radar_item_id,article_id,classification,status,reason) VALUES (?,?,?,?,?,?) ON CONFLICT(radar_item_id) DO UPDATE SET article_id=excluded.article_id,classification=excluded.classification,status=excluded.status,decision_by=NULL,decision_at=NULL,decision_note=NULL,chief_decision_by=NULL,chief_decision_at=NULL,site_manager_decision_by=NULL,site_manager_decision_at=NULL,dept_editor_approved_by=NULL,dept_editor_approved_at=NULL,dept_editor_approval_note=NULL,reason=excluded.reason,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')")
+          .bind(uid(), row.item_id, row.article_id, classification, queueStatus, "پیش‌نویس کوتاه در خط تولید تکمیل شد؛ ادعاها باید راستی‌آزمایی شوند و تأییدهای متن قبلی باطل است."),
+        env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,NULL,'ai_draft_created','article',?,?)")
+          .bind(uid(), row.article_id, JSON.stringify({ trigger: "short_draft_completion", radar_item_id: row.item_id, story_idea_id: row.story_idea_id, model, claims: draft.claims.length, image_queries: draft.image_queries || [], image_alt: draft.image_alt || null }))
+      ]);
+      try { await attachEvidenceSources(env, row.article_id, row, corroboratingSources); }
+      catch (attachError) { console.error("Short-draft completion evidence attach failed", row.article_id, line(attachError.message, 180)); }
+      // کنترل تصویر مرحله بعدی ورک‌فلو است: تصویر معتبر موجود حفظ می‌شود؛
+      // نبود تصویر، گردش را image_blocked می‌کند، نه آماده.
+      let imageOk = Boolean(row.image_url);
+      if (!imageOk) {
+        try {
+          const article = await env.DB.prepare("SELECT id,title,slug,lead,body,status,seo_title,meta_description,image_url,image_alt,image_credit,image_license,image_source_url FROM articles WHERE id=?").bind(row.article_id).first();
+          const imageResult = await attachRelevantImageWithResult(env, article, draft.image_queries, draft.image_alt);
+          imageOk = Boolean(imageResult?.ok);
+          if (!imageOk) {
+            await env.DB.prepare("UPDATE publication_workflows SET status='image_blocked',current_step='کنترل تصویر',progress=?,steps_json=?,article_id=?,input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason',?,'$.stop_code','IMAGE_NOT_VALID','$.image_status','blocked'),updated_at=? WHERE radar_item_id=? AND mode='automatic' AND status NOT IN ('completed','cancelled')")
+              .bind(automaticWorkflowProgress(3), JSON.stringify(automaticWorkflowStepRows(3, "blocked")), row.article_id, line(imageResult?.reason || "تصویر مرتبط و دارای مجوز معتبر پیدا یا ذخیره نشد؛ پرونده متوقف شد.", 500), stamp(), row.item_id).run();
+          }
+        } catch (imageError) { console.error("Short-draft completion image failed", row.article_id, line(imageError.message, 180)); }
+      }
+      if (imageOk) {
+        await env.DB.prepare("UPDATE articles SET status='editing',updated_at=? WHERE id=? AND status='draft'").bind(stamp(), row.article_id).run();
+        await env.DB.prepare("UPDATE publication_workflows SET status=?,current_step='راستی‌آزمایی ادعاها',progress=?,steps_json=?,article_id=?,input_json=json_remove(COALESCE(input_json,'{}'),'$.stop_reason','$.stop_code'),updated_at=? WHERE radar_item_id=? AND mode='automatic' AND status NOT IN ('completed','cancelled')")
+          .bind(classification === "manager_review" ? "waiting_manager" : "in_progress", automaticWorkflowProgress(4), JSON.stringify(automaticWorkflowStepRows(4)), row.article_id, stamp(), row.item_id).run();
+      }
+      completed++;
+    } catch (error) {
+      failed++;
+      const message = line(error && error.message, 240);
+      console.error("Short-draft completion failed", row.story_idea_id, message);
+      try {
+        await env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,NULL,'ai_draft_failed','story_idea',?,?)")
+          .bind(uid(), row.story_idea_id, JSON.stringify({ error: message, transient: isTransientDraftError(message), trigger: "short_draft_completion" })).run();
+      } catch {}
+    }
+  }
+  return { checked, completed, failed, skipped };
+}
+
 export async function runDrafts(env, options = {}) {
   const workflowId = line(options.workflowId,100) || null;
   // فراخوانی دستی از پنل (تأیید سوژه) فقط پیش‌نویس همان سوژه را می‌سازد و
@@ -755,6 +860,14 @@ export async function runDrafts(env, options = {}) {
   const manualSelection = Boolean(line(options.radarItemId, 100));
   const today = manualSelection ? null : await env.DB.prepare("SELECT COUNT(*) n FROM audit_logs WHERE action='ai_draft_created' AND created_at>=? AND (details_json IS NULL OR NOT json_valid(details_json) OR COALESCE(json_extract(details_json,'$.trigger'),'')<>'manual')").bind(dayStart).first();
   const room = manualSelection ? perRun : dailyLimit - Number(today ? today.n : 0);
+  // تکمیل پیش‌نویس‌های کوتاه موجود، تعمیر خط تولید است و به سقف روزانه
+  // تولید تازه وابسته نیست؛ در هر چرخه زمان‌بندی‌شده پیش از تولید تازه
+  // انجام می‌شود تا هیچ پیش‌نویس زیر ۲۵۰ واژه در ویرایشگر نماند.
+  let shortCompletion = null;
+  if (!manualSelection && !skipBackground) {
+    try { shortCompletion = await completeShortAutoDrafts(env, model); }
+    catch (error) { console.error("Short-draft completion sweep failed", line(error && error.message, 200)); }
+  }
   if (room <= 0) {
     if (options.radarItemId) await env.DB.prepare("UPDATE publication_workflows SET status='blocked',current_step='بررسی منابع مکمل',progress=?,steps_json=?,input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason',?,'$.stop_code','DAILY_DRAFT_LIMIT'),updated_at=? WHERE radar_item_id=? AND mode='automatic' AND status='in_progress' AND (? IS NULL OR id=?)").bind(automaticWorkflowProgress(1),JSON.stringify(automaticWorkflowStepRows(1,"blocked")),"سقف روزانه تولید خبر تکمیل شده است",stamp(),line(options.radarItemId,100),workflowId,workflowId).run();
     if (skipBackground || workflowId) return { enabled: true, created: 0, daily_limit_reached: true, verification: noBackground || { skipped:true }, autoPublish: noAutoPublish || { skipped:true } };
@@ -1100,6 +1213,23 @@ export async function draftsFetch(request, env, ctx) {
     return result?.image?json({ok:true,imageAttached:true,image:result.image,verification:result.verification}):json({ok:false,imageAttached:false,error:result?.reason||"تصویر مرتبط و دارای مجوز پیدا نشد."},409);
   }
   if (!env.GEMINI_API_KEY) return json({ error: "کلید GEMINI_API_KEY هنوز در تنظیمات محرمانه Worker ثبت نشده است." }, 409);
+  if(body.action==="complete_short_draft"&&articleId){
+    const article=await env.DB.prepare("SELECT id,desk_id,author_id,status,body FROM articles WHERE id=?").bind(articleId).first();
+    if(!article)return json({error:"پرونده خبر پیدا نشد."},404);
+    const ownArticle=deptIds.includes(article.desk_id)||article.author_id===actor.id;
+    if(!manager&&!ownArticle)return json({error:"این پرونده خارج از دپارتمان یا دسترسی شماست."},403);
+    if(!isShortAutoDraftBody(article.body)||!["draft","editing"].includes(article.status))return json({error:"این پرونده پیش‌نویس ناقص تولیدشده نیست؛ تولید مجدد از این مسیر لازم نیست."},409);
+    const model=line(env.GEMINI_MODEL,80)||"gemini-3.8-flash";
+    const task=completeShortAutoDrafts(env,model,{articleId,explicit:true,limit:1})
+      .then(async(result)=>{
+        if(result.completed>0)await retryPendingVerifications(env,model,null,null,articleId).catch(error=>console.error("Short-draft completion verification failed",articleId,line(error&&error.message,200)));
+        return result;
+      })
+      .catch(error=>console.error("Manual short-draft completion failed",articleId,line(error&&error.message,220)));
+    if(ctx&&typeof ctx.waitUntil==="function"){ctx.waitUntil(task);return json({ok:true,queued:true,message:"تولید مجدد در گردش کار آغاز شد؛ خبر پس از تکمیل همه کنترل‌ها آماده انتشار می‌شود."},202)}
+    const result=await task;
+    return json({ok:result.completed>0,queued:false,result,message:result.completed>0?"تولید مجدد انجام شد؛ خبر در مرحله راستی‌آزمایی است.":"تولید مجدد به نتیجه نرسید؛ علت در وضعیت گردش ثبت شده است."});
+  }
   if(body.action==="reverify_article"&&articleId){
     const article=await env.DB.prepare("SELECT a.id,a.desk_id,a.author_id,a.story_idea_id,a.status,a.title,a.lead,a.body,d.title AS desk_title,i.ai_geography FROM articles a LEFT JOIN desks d ON d.id=a.desk_id LEFT JOIN radar_items i ON i.story_idea_id=a.story_idea_id WHERE a.id=?").bind(articleId).first();
     const ownArticle=article&&(deptIds.includes(article.desk_id)||article.author_id===actor.id);
