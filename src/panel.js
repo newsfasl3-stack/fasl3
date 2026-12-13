@@ -171,7 +171,7 @@ input,select,textarea{border-color:#dfe8f3!important;border-radius:11px!importan
 .workflow-progress{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:7px 0 3px}
 .workflow-progress-step{cursor:default;pointer-events:none;user-select:none;min-height:36px;display:flex;align-items:center;justify-content:center;border-radius:9px;font-weight:650}
 .workflow-progress-wrap{padding:10px 11px;border:1px solid var(--line);border-radius:12px;background:var(--surface2)}
-.workflow-stop-reason{margin:0;padding:8px 10px;border:1px solid #e8c6c6;border-radius:9px;background:#fff7f7;color:#9b3030;font-size:12px}
+.workflow-card-title{background:none;border:0;padding:6px 0;font:inherit;font-weight:700;color:inherit;text-align:right;cursor:pointer;min-height:44px}.workflow-stop-reason{margin:0;padding:8px 10px;border:1px solid #e8c6c6;border-radius:9px;background:#fff7f7;color:#9b3030;font-size:12px}
 .workflow-primary-action{align-self:flex-start;min-width:145px;margin-top:3px}
 /* شمارنده زنده فعالیت گردش: نشان می‌دهد پردازش هنوز کار می‌کند یا به‌روزرسانی آن متوقف شده است */
 .live-activity{display:flex;align-items:center;gap:8px;margin:6px 0 2px;padding:7px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface);font-size:12px;font-weight:700;line-height:1.8}
@@ -1575,16 +1575,33 @@ function workflowRunCard(w){
   if(w.status==="waiting_manager")return h("button",{class:"btn workflow-primary-action",type:"button",onclick:function(){openPage("editorialreview","view")}},["رفتن به صف مدیر"]);
   if(["image_blocked","blocked","failed","cancelled"].includes(w.status)){
    if(w.article_id)return h("button",{class:"btn workflow-primary-action",type:"button",onclick:function(){mem("returnWorkflowMode","automatic");openPage("articles","edit",w.article_id)}},["ویرایش خبر"]);
-   return h("button",{class:"btn workflow-primary-action",type:"button",onclick:function(){setTab("publication")}},["تولید خبر"]);
+   if(w.status==="failed"&&w.radar_item_id){
+    // گردش ناموفق بدون خبر (مثل خروجی کوتاه): دکمه همان پرونده را
+    // بازتولید می‌کند، نه اینکه کاربر را به همین صفحه برگرداند.
+    var retryBtn=h("button",{class:"btn workflow-primary-action",type:"button"},["بازتولید خبر"]);
+    retryBtn.addEventListener("click",function(){
+     retryBtn.disabled=true;retryBtn.textContent="در حال بازتولید خبر…";
+     api("/api/drafts/run","POST",{radar_item_id:w.radar_item_id,workflow_id:w.id,retry_of:true}).then(function(){
+      toast("بازتولید خبر آغاز شد؛ پیشرفت آن در همین کارت دیده می‌شود.");
+      setTimeout(render,600);
+     }).catch(function(e){fail(e);retryBtn.disabled=false;retryBtn.textContent="بازتولید خبر"});
+    });
+    return retryBtn;
+   }
+   if(w.story_idea_id)return h("button",{class:"btn workflow-primary-action",type:"button",onclick:function(){openPage("ideas","detail",w.story_idea_id)}},["مشاهده پرونده سوژه"]);
+   return null;
   }
   if(["waiting_user","ready_to_publish","approved"].includes(w.status)){
    if(w.article_id)return h("button",{class:"btn workflow-primary-action",type:"button",onclick:function(){mem("automaticEditorOpened:"+w.article_id,"1");mem("returnWorkflowMode","automatic");openPage("articles","edit",w.article_id)}},["ویرایش/تأیید نهایی"]);
-   return h("button",{class:"btn workflow-primary-action",type:"button",onclick:function(){setTab("publication")}},["تولید خبر"]);
+   if(w.story_idea_id)return h("button",{class:"btn workflow-primary-action",type:"button",onclick:function(){openPage("ideas","detail",w.story_idea_id)}},["مشاهده پرونده سوژه"]);
+   return null;
   }
   return null;
  }
  if(workflowIsStopped(w)){
-  card.appendChild(h("div",{class:"row"},[h("strong",{},[w.article_title||w.story_title||statusLabels[w.status]||"متوقف"]),h("span",{class:"tag"},[statusLabels[w.status]||"متوقف"])]));
+  var stoppedTitle=w.article_title||w.story_title||statusLabels[w.status]||"متوقف";
+  var titleNode=(w.article_id||w.story_idea_id)?h("button",{class:"workflow-card-title",type:"button",onclick:function(){if(w.article_id){mem("returnWorkflowMode","automatic");openPage("articles","edit",w.article_id)}else openPage("ideas","detail",w.story_idea_id)}},[stoppedTitle]):h("strong",{},[stoppedTitle]);
+  card.appendChild(h("div",{class:"row"},[titleNode,h("span",{class:"tag"},[statusLabels[w.status]||"متوقف"])]));
   card.appendChild(h("p",{class:"workflow-stop-reason"},["علت توقف: "+workflowStopReason(w)]));
   var stoppedAction=nextAction();if(stoppedAction)card.appendChild(stoppedAction);
   return card;
