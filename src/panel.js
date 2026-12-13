@@ -201,6 +201,18 @@ input,select,textarea{border-color:#dfe8f3!important;border-radius:11px!importan
 .article-publish-primary:disabled{opacity:.58;cursor:not-allowed}
 .article-publish-hint{margin:-3px 0 2px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface2);font-size:12px;line-height:1.9;color:var(--ink)}
 @media(max-width:600px){.workflow-progress{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}.workflow-progress-step{font-size:10px;min-height:40px}.workflow-progress-wrap{padding:9px}.workflow-primary-action{width:100%}.article-publish-primary{min-height:50px}}
+/* سرریز موبایل: نشانی‌های بلند و رشته‌های بدون فاصله نباید عرض صفحه را از نمایشگر بزرگ‌تر کنند */
+html,body{max-width:100%;overflow-x:hidden}
+#app,main,.workspace,.sidebar,.card,.row,.bar,.meta,.grid,.f{min-width:0;max-width:100%}
+.card{overflow-wrap:anywhere}
+.row>*,.bar>*,.meta>*{min-width:0;max-width:100%;overflow-wrap:anywhere}
+.url-text{direction:ltr;text-align:left;unicode-bidi:plaintext;overflow-wrap:anywhere;word-break:break-word;min-width:0;max-width:100%}
+a{overflow-wrap:anywhere}
+input,select,textarea{max-width:100%;min-width:0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:10px;min-width:0}
+pre{max-width:100%;overflow-wrap:anywhere}
+img,table{max-width:100%}
+@media(max-width:600px){.card{overflow-wrap:anywhere}.meta{overflow-wrap:anywhere}}
 </style>
 </head>
 <body>
@@ -732,7 +744,7 @@ function invitationsView(box){
    }
    list.appendChild(h("div",{class:"card"},[
     h("div",{class:"row"},[h("strong",{},[inv.display_name]),h("span",{class:"tag"},[statusFa[inv.status]||inv.status])]),
-    h("div",{class:"meta"},[h("span",{},[inv.email]),h("span",{},[inv.department_title]),h("span",{},[inv.role_title])]),
+    h("div",{class:"meta"},[h("span",{class:"url-text",dir:"ltr"},[inv.email]),h("span",{},[inv.department_title]),h("span",{},[inv.role_title])]),
     h("p",{class:"mut"},[(emailFa[inv.email_status]||inv.email_status)+(inv.email_error?" — "+inv.email_error:"")+" | اعتبار پیوند تا "+fdateTime(inv.expires_at)+(inv.accepted_at?" | پذیرش: "+fdateTime(inv.accepted_at):"")]),
     actions.length?h("div",{class:"row"},actions):null
    ]));
@@ -1542,7 +1554,7 @@ function sourcesView(box){
  var title=inp("text","عنوان منبع"),type=h("select",{},[["official","رسمی"],["media","رسانه"],["social","شبکه اجتماعی"],["document","سند"],["other","سایر"]].map(function(x){return h("option",{value:x[0]},[x[1]])})),url=inp("url","نشانی اینترنتی منبع"),note=inp("text","یادداشت اعتبارسنجی");
  var form=h("form",{class:"card"},[h("strong",{},["ثبت منبع"]),field("عنوان",title),field("نوع",type),field("نشانی",url),field("یادداشت",note),h("button",{class:"btn",type:"submit"},["ثبت منبع"])]);
  var list=h("div",{});
- function load(){api("/api/sources?limit=100").then(function(d){list.textContent="";(d.sources||[]).forEach(function(x){list.appendChild(h("div",{class:"card"},[h("strong",{},[x.title]),h("div",{class:"meta"},[x.source_type,x.url||"بدون نشانی"]),x.reliability_note?h("p",{},[x.reliability_note]):null]))})}).catch(fail)}
+ function load(){api("/api/sources?limit=100").then(function(d){list.textContent="";(d.sources||[]).forEach(function(x){list.appendChild(h("div",{class:"card"},[h("strong",{},[x.title]),h("div",{class:"meta"},[x.source_type,x.url?h("span",{class:"url-text",dir:"ltr"},[x.url]):"بدون نشانی"]),x.reliability_note?h("p",{},[x.reliability_note]):null]))})}).catch(fail)}
  form.addEventListener("submit",function(e){e.preventDefault();api("/api/sources","POST",{title:title.value,source_type:type.value,url:url.value,reliability_note:note.value}).then(function(){toast("منبع ثبت شد.");title.value="";url.value="";note.value="";load()}).catch(fail)});
  box.appendChild(form);box.appendChild(list);load()
 }
@@ -1769,7 +1781,7 @@ function radarView(box){
    };if(!recent.some(function(x){return deskFor(x)==="rights"})){var first=sections.find(function(d){return Number(radarCounts[d.ai]||0)>0});if(first)activeDesk=first.id}draw();wrap.appendChild(h("p",{class:"mut"},["تعداد کل سوژه‌های واجد شرایط رادار: "+fa(totalActive)+"؛ سایر سوژه‌ها: "+fa(radarCounts.other||0)+"؛ نیازمند تعیین دپارتمان: "+fa(radarCounts.uncertain||0)+"."]));
    (r[0].sources||[]).forEach(function(s){
     var toggle=h("button",{class:"btn ghost",type:"button",onclick:function(){api("/api/radar/sources/"+encodeURIComponent(s.id),"PATCH",{is_active:!s.is_active}).then(load).catch(fail)}},[s.is_active?"توقف رصد":"فعال‌سازی"]);
-    sourceList.appendChild(h("div",{class:"row",style:"justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line)"},[h("div",{},[h("strong",{},[s.title]),h("div",{class:"meta"},[s.feed_url]),h("span",{class:"mut"},["موارد کشف‌شده: "+fa(s.item_count||0)])]),toggle]));
+    sourceList.appendChild(h("div",{class:"row",style:"justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line)"},[h("div",{style:"min-width:0;flex:1 1 auto"},[h("strong",{},[s.title]),h("div",{class:"meta"},[h("span",{class:"url-text",dir:"ltr"},[s.feed_url||""])]),h("span",{class:"mut"},["موارد کشف‌شده: "+fa(s.item_count||0)])]),toggle]));
    });
    if(!(r[0].sources||[]).length)sourceList.appendChild(h("p",{class:"mut"},["هنوز منبعی ثبت نشده است."]));
    sources.appendChild(sourceList);
