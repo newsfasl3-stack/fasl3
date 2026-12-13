@@ -42,7 +42,12 @@ const CONCEPTUAL_TEXT_METADATA = /\b(text|typography|lettering|poster|banner|sig
 // محدودیتش صادقانه همین است: اگر متادیتای فایل حضور شخص را ذکر نکند، ممکن
 // است عبور کند؛ برای همین عنوان/توضیح/دسته‌های کامنز همه بررسی می‌شوند و
 // تصویر پین‌شده انسانی (بررسی‌شده) از این رد معاف است.
-const PERSON_METADATA = /\b(woman|women|man|men|people|person|persons|child|children|girl|girls|boy|boys|crowd|worker|workers|student|students|female|male|family|families|protester|protesters|demonstrator|demonstrators|player|players|referee|referees|athlete|athletes|spectator|spectators|fan|fans|coach|coaches|official|officials|judge|judges|lawyer|lawyers|teacher|teachers|doctor|doctors|nurse|nurses|patient|patients)\b/i;
+const PERSON_METADATA = /\b(woman|women|man|men|people|person|persons|child|children|girl|girls|boy|boys|crowd|worker|workers|student|students|female|male|family|families|protester|protesters|demonstrator|demonstrators|player|players|referee|referees|athlete|athletes|spectator|spectators|fan|fans|coach|coaches|official|officials|judge|judges|lawyer|lawyers|teacher|teachers|doctor|doctors|nurse|nurses|patient|patients|president|presidents|minister|ministers|ambassador|ambassadors|politician|politicians|spokesman|spokesperson|senator|senators|governor|governors|mayor|mayors|chancellor|prime minister|press conference|news conference)\b/i;
+// خبر داخلی هرگز جلد سیاسی خارجی نمی‌گیرد: پرچم کشور دیگر، چهره سیاسی خارجی
+// شناخته‌شده یا محیط حکومتی خارجی. نمونه واقعی: کنفرانس خبری نتانیاهو با
+// پرچم اسرائیل و آمریکا برای خبر داخلی لغو کنسرت‌ها؛ فراداده‌اش واژه شخص
+// نداشت و از درز واژه عمومی «دولت/government» گذشته بود.
+const FOREIGN_POLITICAL_METADATA = /\b(netanyahu|trump|biden|putin|zelensky|erdogan|macron|starmer|scholz|modi|xi jinping|white house|kremlin|knesset|capitol hill|downing street|elysee|israeli flag|american flag|flag of israel|flag of the united states|flag of russia|flag of ukraine|flag of turkey|flag of france|flag of germany|flag of china|israel flag|united states flag)\b/i;
 const PERSON_METADATA_FA = /(زن|زنان|مرد|مردان|مردم|کودک|کودکان|دختر|پسر|دانش‌آموز|دانشجو|کارگر|معلم|پزشک|پرستار|بیمار|خانواده|جمعیت|هوادار|بازیکن|داور|قاضی|وکیل)/;
 export const hasPersonMetadata = (value) => PERSON_METADATA.test(String(value || "")) || PERSON_METADATA_FA.test(String(value || ""));
 
@@ -181,6 +186,7 @@ export function evaluate(page, re, used, opts = {}) {
   if (opts.allowConceptual && CONCEPTUAL_TEXT_METADATA.test(haystack)) return "conceptual_text";
   if (/nudity|sexual|erotic/.test(haystack)) return "sensitive";
   if (!opts.pinned && hasPersonMetadata(haystack)) return "person";
+  if (!opts.pinned && opts.domestic && FOREIGN_POLITICAL_METADATA.test(haystack)) return "foreign_political";
   if (!re.test(haystack)) return "irrelevant";
   // ارتباط موضوعی واقعی: واژه‌های عمومی پرس‌وجو (ساختمان، نما، خالی) به‌تنهایی
   // کافی نیستند؛ دست‌کم یک واژه هسته‌ای موضوع باید در فراداده باشد. عکس
@@ -254,9 +260,12 @@ const TOPIC_IMAGE_QUERIES = [
   { pattern: /مجلس|پارلمان|نمایندگان|parliament|legislature/i,
     documentary: ["parliament building exterior", "empty parliament chamber"],
     conceptual: ["parliament building illustration"], fa: ["مجلس", "پارلمان"], requiredTerms: ["parliament", "legislature", "assembly"] },
+  { pattern: /کنسرت|موسیقی|تالار وحدت|سالن موسیقی|concert|music hall|concert hall/i,
+    documentary: ["Vahdat Hall Tehran", "Roudaki Hall Tehran", "Iran concert hall", "empty concert hall stage", "empty theatre stage seats"],
+    conceptual: ["empty concert stage illustration", "music hall illustration"], fa: ["کنسرت", "تالار وحدت", "سالن موسیقی"], requiredTerms: ["concert", "vahdat", "roudaki", "theatre", "theater", "stage", "music"] },
   { pattern: /دولت|وزارت|رئیس جمهور|government|ministry/i,
     documentary: ["government building exterior", "official building columns"],
-    conceptual: ["government building illustration"], fa: ["دولت", "وزارتخانه"], requiredTerms: ["government", "ministry", "official"] },
+    conceptual: ["government building illustration"], fa: ["دولت", "وزارتخانه"], requiredTerms: ["government", "ministry"] },
   { pattern: /بانک|اقتصاد|بورس|مالیات|ارز|تورم|bank|economy|stock market|tax/i,
     documentary: ["bank building exterior", "stock exchange building", "calculator finance documents"],
     conceptual: ["finance illustration", "bank building illustration"], fa: ["بانک", "بورس", "ارز"], requiredTerms: ["bank", "stock", "finance", "calculator", "currency", "exchange"] },
@@ -365,12 +374,14 @@ export function iranianImageScore(page) {
   return score;
 }
 
-// رتبه‌بندی نامزدهای واجد شرایط: ارتباط موضوعی همیشه اول است؛ اولویت
-// ایرانی فقط میان نامزدهای هم‌ارتباط، تساوی را می‌شکند و هرگز جای ارتباط،
-// مجوز، بدون‌شخص‌بودن یا افقی‌بودن را نمی‌گیرد (آن‌ها پیش‌تر در evaluate
-// به‌صورت دروازه اعمال شده‌اند).
+// رتبه‌بندی نامزدهای واجد شرایط: دروازه ارتباط موضوعی، مجوز، بدون‌شخص‌بودن
+// و افقی‌بودن پیش‌تر در evaluate اعمال شده است. برای خبر داخلی اولویت عکس
+// ایرانی ترتیب اجباری است، نه فقط شکستن تساوی (دستور شهرام): نامزد ایرانیِ
+// واجد شرایط همیشه پیش از نامزد خارجی می‌آید و ارتباط فقط میان نامزدهای
+// همان گروه رتبه‌بندی می‌کند.
 export function rankImageCandidates(candidates, { domestic = false } = {}) {
   return [...(candidates || [])].sort((a, b) =>
+    (domestic ? Number((b.iranianScore || 0) > 0) - Number((a.iranianScore || 0) > 0) : 0) ||
     (b.score - a.score) ||
     (domestic ? (b.iranianScore || 0) - (a.iranianScore || 0) : 0));
 }
@@ -429,9 +440,13 @@ export function buildImageSearchPlan(article = {}, queries = []) {
       return true;
     }).slice(0, 10)
   });
+  // برای خبر داخلی مرحله ایران‌محور جداگانه و نخست است تا نامزد خارجیِ
+  // مرحله عمومی، پیش از جست‌وجوی عکس ایرانی انتخاب نشود؛ سپس مستند
+  // بین‌المللی، سپس مفهومی و در ادامه زنجیره تولید هوش مصنوعی و عمومی.
   return [
-    stage("documentary", [...iranVariants(english), ...english]),
-    stage("documentary-broad", [...iranVariants(documentary), ...documentary]),
+    ...(domestic ? [stage("documentary-iranian", [...iranVariants(english), ...iranVariants(documentary)])] : []),
+    stage("documentary", english),
+    stage("documentary-broad", documentary),
     stage("conceptual", conceptual, true)
   ].filter((entry) => entry.queries.length);
 }
@@ -650,14 +665,18 @@ export async function attachRelevantImageWithResult(env, article, queries, alt, 
         return { ok: false, code: "IMAGE_LOOKUP_FAILED", reason: "فهرست تصاویر استفاده‌شده قابل بررسی نبود؛ برای جلوگیری از پیوست نامطمئن، تصویر ذخیره نشد." };
       }
       for (const page of pages) {
-        const reason = evaluate(page, re, used, { allowConceptual: stage.allowConceptual, requiredTerms: stage.requiredTerms });
+        const reason = evaluate(page, re, used, { allowConceptual: stage.allowConceptual, requiredTerms: stage.requiredTerms, domestic: stage.domestic });
         if (reason) { rejected[reason] = (rejected[reason] || 0) + 1; continue; }
+        const iranianScore = stage.domestic ? iranianImageScore(page) : 0;
+        // مرحله ایران‌محور فقط نامزد ایرانی می‌پذیرد؛ نتیجه خارجیِ همان
+        // جست‌وجو نباید پیش از پایان جست‌وجوی ایرانی انتخاب شود.
+        if (stage.kind === "documentary-iranian" && iranianScore <= 0) { rejected.not_iranian = (rejected.not_iranian || 0) + 1; continue; }
         const score = imageRelevanceScore(page, query);
         // تطابق فقط در دسته‌بندی (امتیاز ۱) ارتباط موضوعی را ثابت نمی‌کند؛
         // واژه هسته‌ای باید در عنوان، نام شیء یا شرح تصویر آمده باشد.
         if (score < 3) { rejected.irrelevant = (rejected.irrelevant || 0) + 1; continue; }
         const key = page.imageinfo[0].descriptionurl;
-        const candidate = { page, score, iranianScore: stage.domestic ? iranianImageScore(page) : 0 };
+        const candidate = { page, score, iranianScore };
         const previous = eligibleByUrl.get(key);
         if (!previous || candidate.score > previous.score) eligibleByUrl.set(key, candidate);
       }
