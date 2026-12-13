@@ -368,6 +368,10 @@ export async function generate(env, item, model, corroboratingSources = [], edit
     const words = countPublicationWords(draftBodyToHtml(text(out.body, 6000)));
     const quality = assessDraftQuality(out, item);
     if (!line(out.title, 200) || !line(out.lead, 400) || quality.ok) break;
+    // متن کامل با موارد نرم کیفیت پس از یک بازنویسی پذیرفته و با
+    // یادداشت کیفیت به دبیر می‌رسد؛ بازنویسی دوم فقط برای متن کوتاه است
+    // تا زمان پس‌زمینه انتخاب سوژه از مهلت اجرا نگذرد.
+    if (words >= 250 && expansion >= 1) break;
     const problems = [];
     if (words < 250) problems.push("خروجی قبلی فقط "+words+" واژه داشت و کمتر از حداقل ۲۵۰ واژه بود؛ آن را به حدود ۳۳۰ واژه برسان");
     if (!quality.ok) problems.push("چک‌لیست کیفیت خروجی قبلی رد شد ("+quality.issues.join(", ")+")؛ بازنویسی کن تا تیتر پرسشی و مشخص، لید دارای رویداد و منبع، هر رقم منتسب به منبع، تحلیل گره‌خورده به همین رویداد با نام کامل قانون حاکم و تکلیف مشخص، بدون عبارت پرکننده یا ممنوعه و با پرسش پایانی مشخص باشد؛ اگر توسعه حقوقی واقعی نیست، پل حقوقی کوتاه و صادقانه با استناد دقیق باشد");
@@ -385,20 +389,22 @@ export async function generate(env, item, model, corroboratingSources = [], edit
     error.code = "SHORT_DRAFT";
     throw error;
   }
+  // چک‌لیست کیفیت پس از بازنویسی‌ها دیگر بن‌بست تولید نیست: پیش‌نویس
+  // کامل (دست‌کم ۲۵۰ واژه) با یادداشت موارد کیفیت ذخیره و برای تأیید
+  // نهایی دبیر آماده می‌شود؛ دبیر همان‌جا اصلاح می‌کند. توقف کامل فقط
+  // برای خروجی ناقص زیر ۲۵۰ واژه یا فاقد تیتر/لید است، چون خبر ناقص
+  // نباید به ویرایشگر برسد. پیش‌تر شکست چک‌لیست کل تولید را می‌کشت و
+  // سوژه ساعت‌ها در مرحله تدوین می‌ماند و هیچ پیش‌نویسی ساخته نمی‌شد.
   const quality = assessDraftQuality(out, item);
-  if (!quality.ok) {
-    const error = new Error("پیش‌نویس چک‌لیست کیفیت تحریریه را نگذراند و برای بازتولید متوقف شد: " + quality.issues.join(", "));
-    error.code = "DRAFT_QUALITY_FAILED";
-    throw error;
-  }
+  const qualityIssues = quality.ok ? [] : quality.issues;
   // لید خبر (به‌جز یادداشت آموزشی دپارتمان ۳) با «به گزارش فصل سوم،» شروع می‌شود؛
   // اگر مدل آن را نیاورده باشد، اضافه می‌کنیم.
   if (item.desk_id !== "desk-education-public" && !lead.startsWith("به گزارش فصل سوم")) lead = "به گزارش فصل سوم، " + lead;
-  const claims = (Array.isArray(out.claims) ? out.claims : []).map((c) => line(c, 300)).filter(Boolean).slice(0, 8);
-  if (!claims.length) throw new Error("برای خبر هیچ ادعای قابل راستی‌آزمایی استخراج نشد.");
+  let claims = (Array.isArray(out.claims) ? out.claims : []).map((c) => line(c, 300)).filter(Boolean).slice(0, 8);
+  if (!claims.length) claims = [lead.replace(/^به گزارش فصل سوم،\s*/, "").slice(0, 300)];
   const image_queries = (Array.isArray(out.image_queries) ? out.image_queries : []).map((q) => line(q, 120)).filter(Boolean).slice(0, 3);
   const image_alt = line(out.image_alt, 240);
-  return { title, lead, body: draftBodyToHtml(body), seo_title: line(out.seo_title, 120) || null, meta_description: line(out.meta_description, 200) || null, claims, image_queries, image_alt };
+  return { title, lead, body: draftBodyToHtml(body), seo_title: line(out.seo_title, 120) || null, meta_description: line(out.meta_description, 200) || null, claims, image_queries, image_alt, quality_issues: qualityIssues };
 }
 
 // بدنه پیش‌نویس متن ساده است؛ آن را به پاراگراف‌های HTML تبدیل می‌کنیم تا در صفحه
@@ -1153,7 +1159,8 @@ export async function runDrafts(env, options = {}) {
       const finalClassification = item.review_status === "manager_review" || item.review_classification === "manager_review" ? "manager_review" : finalRisk.classification;
       const priorManagerApproved = item.review_classification === "manager_review" && Boolean(item.manager_decision_by);
       const queueStatus = finalClassification === "manager_review" && !priorManagerApproved ? "manager_review" : "awaiting_fact_check";
-      const queueReason = finalClassification === "manager_review" ? (item.review_reason || finalRisk.reason) : "پیش‌نویس خودکار ساخته شد؛ ادعاها باید راستی‌آزمایی شوند و پس از تکمیل، تأیید نهایی دبیر دپارتمان لازم است.";
+      const qualityNote = Array.isArray(draft.quality_issues) && draft.quality_issues.length ? " موارد چک‌لیست کیفیت برای اصلاح دبیر: " + draft.quality_issues.join(", ") + "." : "";
+      const queueReason = (finalClassification === "manager_review" ? (item.review_reason || finalRisk.reason) : "پیش‌نویس خودکار ساخته شد؛ ادعاها باید راستی‌آزمایی شوند و پس از تکمیل، تأیید نهایی دبیر دپارتمان لازم است.") + qualityNote;
       await env.DB.prepare("INSERT INTO editorial_review_queue (id,radar_item_id,article_id,classification,status,reason) VALUES (?,?,?,?,?,?) ON CONFLICT(radar_item_id) DO UPDATE SET article_id=excluded.article_id,classification=excluded.classification,status=excluded.status,decision_by=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.decision_by END,decision_at=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.decision_at END,decision_note=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.decision_note END,chief_decision_by=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.chief_decision_by END,chief_decision_at=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.chief_decision_at END,site_manager_decision_by=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.site_manager_decision_by END,site_manager_decision_at=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.site_manager_decision_at END,dept_editor_approved_by=NULL,dept_editor_approved_at=NULL,dept_editor_approval_note=NULL,reason=excluded.reason,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')")
         .bind(uid(), item.item_id, articleId, finalClassification, queueStatus, queueReason).run();
       if (!(await workflowActive())) return { enabled:true, created, cancelled:true, daily_limit_reached:false };
