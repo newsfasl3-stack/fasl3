@@ -5,6 +5,7 @@ import { radarFetch, runRadar, sendTelegramDigest, telegramWebhook } from "./rad
 import { runDrafts, draftsFetch } from "./drafts.js";
 import { downloadImageFile, bytesToArrayBuffer, storedImageToBytes, commonsFileUrl } from "./images.js";
 import { publicationWorkflowFetch } from "./publication-workflows.js";
+import { handleImageProxy } from "./image-proxy.js";
 
 const PANEL_HEADERS = {
   "content-type": "text/html; charset=utf-8",
@@ -12,7 +13,7 @@ const PANEL_HEADERS = {
   "x-content-type-options": "nosniff",
   "x-frame-options": "DENY",
   "referrer-policy": "no-referrer",
-  "content-security-policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+  "content-security-policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 };
 const SITE = "https://faslesevom.ir";
 // ربات‌های پیش‌نمایش پیوند (واتساپ، تلگرام، فیسبوک و...)؛ این‌ها تغییرمسیر ۳۰۱ را
@@ -165,6 +166,9 @@ export default {
       const response = new Response(JSON.stringify({ ok: ready, storage: ready ? "d1" : "unavailable", ...(ready ? { images: stats } : {}) }), {status:ready ? 200 : 503, headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"}});
       return request.method === "HEAD" ? new Response(null, response) : response;
     }
+    // جلد خبر از دامنه خود سایت سرو می‌شود؛ هات‌لینک بیرونی (Wikimedia)
+    // برای خواننده در ایران جای عکس خالی می‌گذاشت.
+    if (pathname.startsWith("/img/") && (request.method === "GET" || request.method === "HEAD")) return handleImageProxy(request, env, ctx);
     if (pathname.startsWith("/api/publication-workflows")) return publicationWorkflowFetch(request, env);
     if (pathname === "/api/telegram/webhook" && request.method === "POST") return telegramWebhook(request, env, ctx);
     if (pathname.startsWith("/api/radar/")) return radarFetch(request, env, ctx);

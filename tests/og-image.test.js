@@ -44,8 +44,10 @@ test("صفحه خبر og:image را با عکس خود خبر می‌گذارد"
   const response = await renderArticle({ url: "https://faslesevom.ir/news/test-article", method: "GET" }, mockEnv(baseArticle), "test-article");
   assert.equal(response.status, 200);
   const html = await response.text();
-  assert.match(html, /<meta property="og:image" content="https:\/\/upload\.wikimedia\.org\/wikipedia\/commons\/f\/f4\/Iran_parliament_3\.jpg">/);
-  assert.match(html, /<meta name="twitter:image" content="https:\/\/upload\.wikimedia\.org/);
+  // og:image نشانی مطلق هم‌دامنه است و جلد بیرونی از پروکسی /img می‌گذرد.
+  assert.match(html, /<meta property="og:image" content="https:\/\/faslesevom\.ir\/img\/[A-Za-z0-9_-]+">/);
+  assert.match(html, /<meta name="twitter:image" content="https:\/\/faslesevom\.ir\/img\//);
+  assert.doesNotMatch(html, /(?:content|src)="https:\/\/(?:upload|thumb)\.wikimedia\.org/);
   assert.match(html, /<meta property="og:image:alt" content="خبر آزمایشی \| فصل سوم">/);
 });
 
