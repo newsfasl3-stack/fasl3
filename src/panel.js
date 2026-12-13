@@ -316,14 +316,15 @@ function appendFullArticleDetails(container,a){
  container.appendChild(toggle);container.appendChild(details);
 }
 function ideasView(box){
- var st=h("select",{},[h("option",{value:""},["همه وضعیت‌ها"]),h("option",{value:"open"},["در انتظار تصمیم (تازه و در حال بررسی)"])].concat(Object.keys(ST).map(function(k){return h("option",{value:k},[ST[k]])}))),dk=deskSel("همه دپارتمان‌ها",true),list=h("div",{}),add=h("button",{class:"btn",type:"button",onclick:function(){openPage("ideas","new")}},["+ ثبت سوژه جدید"]);
+ var STG={"new":"تازه — هنوز تصمیمی گرفته نشده",reviewing:"در حال بررسی — منتظر تصمیم",approved:"پذیرفته‌شده — تولید خبر شروع شده است",assigned:"ارجاع‌شده — به دبیر یا خبرنگار سپرده شده",rejected:"ردشده — تولید نمی‌شود",published:"منتشرشده — خبر آن منتشر شده است",archived:"بایگانی‌شده — از فهرست فعال کنار گذاشته شده"};
+ var st=h("select",{"aria-label":"پالایه وضعیت پرونده سوژه"},[h("option",{value:"open"},["در انتظار تصمیم (تازه و در حال بررسی)"]),h("option",{value:""},["همه وضعیت‌ها (نمایش همه پرونده‌ها)"])].concat(Object.keys(ST).map(function(k){return h("option",{value:k},[STG[k]||ST[k]])}))),dk=deskSel("همه دپارتمان‌ها",true),list=h("div",{}),add=h("button",{class:"btn",type:"button",onclick:function(){openPage("ideas","new")}},["+ ثبت سوژه جدید"]);
  if(S.page&&S.page.deskId)dk.value=S.page.deskId;
- if(S.page&&S.page.status)st.value=S.page.status;
+ st.value=(S.page&&S.page.status)||"open";
  function load(){var q="?limit=100";if(st.value)q+="&status="+encodeURIComponent(st.value);if(dk.value)q+="&desk_id="+encodeURIComponent(dk.value);list.textContent="در حال دریافت سوژه‌ها…";
   api("/api/story-ideas"+q).then(function(d){list.textContent="";var rows=d.story_ideas||[];if(!rows.length){list.appendChild(h("p",{class:"mut"},["سوژه‌ای در این فهرست ثبت نشده است."]));return}
    rows.forEach(function(item){var card=h("article",{class:"card"},[h("div",{class:"row"},[h("strong",{},[item.title]),h("span",{class:"tag"},[ST[item.status]||item.status])]),h("p",{class:"mut"},[(item.summary||"شرحی ثبت نشده است.").slice(0,180)]),h("div",{class:"meta"},[item.desk_title||"بدون دپارتمان","اولویت "+fa(item.priority),"ثبت: "+fdateTime(item.created_at)])]);card.appendChild(unifiedEditorialProgress({id:item.article_id||null,article_id:item.article_id,status:item.article_status||"",idea_status:item.status},"","ideas"));card.appendChild(h("button",{class:"btn ghost",type:"button",onclick:function(){openPage("ideas","detail",item.id)}},["مشاهده سوژه و اقدامات"]));list.appendChild(card)})
   }).catch(fail)}
- st.addEventListener("change",load);dk.addEventListener("change",load);box.appendChild(h("div",{class:"bar"},[add,field("وضعیت",st),field("دپارتمان",dk)]));box.appendChild(list);load();
+ st.addEventListener("change",load);dk.addEventListener("change",load);box.appendChild(h("p",{class:"mut"},["این فهرست پرونده سوژه‌هاست: سوژه‌هایی که دستی ثبت یا از رادار تریاژ شده‌اند و پیش از تأیید تولید، منتظر تصمیم تحریریه‌اند. برای شروع تولید یک سوژه، «مشاهده سوژه و اقدامات» را باز کنید و «تأیید سوژه و شروع تولید خبر» را بزنید؛ ویرایش خبر و انتشار پس از آماده‌شدن پیش‌نویس انجام می‌شود."]));box.appendChild(h("div",{class:"bar"},[add,field("وضعیت پرونده",st),field("دپارتمان",dk)]));box.appendChild(list);load();
 }
 function ideaCreateView(box){
  box.appendChild(h("p",{class:"mut"},["فرم ثبت سوژه در صفحه مستقل قرار دارد. پس از ثبت، به فهرست سوژه‌ها بازمی‌گردید."]));
@@ -487,7 +488,7 @@ function unifiedEditorialProgress(article,workflow,source){
  else if(article.id||article.article_id||status==="draft"||status==="fact_check"||status==="editing"||status==="seo_review"||["approved","assigned"].includes(idea)){stage=2}
  var labels=["انتخاب سوژه","ویرایش خبر","انتشار"],percent=complete?100:stage===3?67:stage===2?33:0;
  var wrap=h("div",{class:"workflow-progress-wrap","aria-label":"مسیر سه‌مرحله‌ای پرونده؛ فقط نمایش وضعیت و غیرقابل کلیک"},[]);
- wrap.appendChild(h("div",{class:"workflow-progress-caption"},["مسیر پرونده · نشانگر وضعیت (غیرقابل کلیک)"]));
+ wrap.appendChild(h("div",{class:"workflow-progress-caption"},["مسیر پرونده: انتخاب سوژه، سپس ویرایش خبر، سپس انتشار — این سه خانه نشانگر وضعیت‌اند، دکمه نیستند."]));
  wrap.appendChild(h("div",{class:"workflow-progress-linear",role:"progressbar","aria-label":"درصد پیشرفت پرونده","aria-valuenow":percent,"aria-valuemin":"0","aria-valuemax":"100",style:"height:7px;background:var(--surface2);border-radius:8px;overflow:hidden;margin:8px 0"},[h("span",{style:"display:block;height:100%;width:"+percent+"%;background:var(--accent);border-radius:8px"})]));
  var steps=h("div",{class:"workflow-progress","aria-disabled":"true","aria-label":"سه مرحله غیرقابل کلیک"},[]);
  labels.forEach(function(label,index){var n=index+1,done=complete||n<stage,current=!complete&&n===stage;steps.appendChild(h("div",{class:"workflow-progress-step"+(done?" done":current?" current":""),"aria-current":current?"step":"false","data-step-state":done?"completed":current?"current":"pending"},[label]))});
@@ -498,7 +499,7 @@ function unifiedEditorialProgress(article,workflow,source){
  else if(stage===3)wrap.appendChild(h("p",{class:"mut"},["تدوین و بررسی انجام شده؛ انتشار فقط با دستور صریح کاربر انجام می‌شود."]));
  else if(flow==="waiting_user")wrap.appendChild(h("p",{class:"mut"},["مراحل سیستمی کامل شده؛ خبر برای ویرایش و تأیید شما آماده است. دکمه «انتشار خبر» در انتهای صفحه ویرایش قرار دارد و پس از تکمیل کنترل‌ها فعال می‌شود."]));
  else if(stage===2)wrap.appendChild(h("p",{class:"mut"},["سوژه انتخاب شده؛ سامانه مراحل داخلی را انجام می‌دهد و خبر برای ویرایش آماده خواهد شد."]));
- else wrap.appendChild(h("p",{class:"mut"},["سوژه هنوز انتخاب نشده است."]));
+ else wrap.appendChild(h("p",{class:"mut"},[(source==="ideas"||source==="idea")?"سوژه هنوز انتخاب نشده است؛ تولید خبر شروع نشده و ویرایش و انتشار هنوز ممکن نیست. برای شروع، «مشاهده سوژه و اقدامات» را باز کنید و سوژه را تأیید کنید.":"سوژه هنوز انتخاب نشده است."]));
  return wrap;
 }
 function articleThreeStageProgressView(article,workflow){var wrap=h("div",{});wrap.appendChild(unifiedEditorialProgress(article,workflow,"article"));if(workflow&&workflow.status==="in_progress"){var liveBadge=liveActivityBadge(workflow.created_at,workflow.updated_at);if(liveBadge)wrap.appendChild(liveBadge)}var note=workflowPublicationNote(workflow);if(note)wrap.appendChild(note);return wrap;}

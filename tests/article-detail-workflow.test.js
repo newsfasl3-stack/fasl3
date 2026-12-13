@@ -179,7 +179,7 @@ test("publication checks use only columns present in publication_workflows schem
 test("article cards display a non-interactive three-step path and a single edit action",()=>{
  const list=panel.slice(panel.indexOf("function articlesView(box)"),panel.indexOf("function articleEditorView(box,id)"));
  const progress=panel.slice(panel.indexOf("function unifiedEditorialProgress"),panel.indexOf("function articleThreeStageProgressView"));
- assert.ok(progress.includes("مسیر پرونده · نشانگر وضعیت (غیرقابل کلیک)"));
+ assert.ok(progress.includes("این سه خانه نشانگر وضعیت‌اند، دکمه نیستند"));
  assert.ok(progress.includes('"aria-disabled":"true"'));
  assert.ok(progress.includes('"aria-label":"سه مرحله غیرقابل کلیک"'));
  assert.ok(progress.includes('["انتخاب سوژه","ویرایش خبر","انتشار"]'));
