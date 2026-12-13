@@ -42,9 +42,12 @@ test("resolveFinalUrl: اگر نشانی نهایی هنوز تغییرمسیر�
   assert.equal(await resolveFinalUrl(original), original);
 });
 
-test("draftBodyToHtml: بندها به پاراگراف HTML تبدیل می‌شوند و نشانه تحلیل حقوقی strong می‌شود", () => {
+test("draftBodyToHtml: خبر یکپارچه است و برچسب تحلیل حقوقی حذف می‌شود", () => {
   const html = draftBodyToHtml("پاراگراف اول خبر.\n\n**تحلیل حقوقی:** پاراگراف تحلیل حقوقی.");
-  assert.equal(html, "<p>پاراگراف اول خبر.</p>\n<p><strong>تحلیل حقوقی:</strong> پاراگراف تحلیل حقوقی.</p>");
+  assert.equal(html, "<p>پاراگراف اول خبر.</p>\n<p>پاراگراف تحلیل حقوقی.</p>");
+  assert.ok(!html.includes("تحلیل حقوقی:"));
+  const plain = draftBodyToHtml("پاراگراف اول خبر.\n\nتحلیل حقوقی فصل سوم: پاراگراف تحلیل.");
+  assert.equal(plain, "<p>پاراگراف اول خبر.</p>\n<p>پاراگراف تحلیل.</p>");
 });
 
 test("draftBodyToHtml: نشانه‌های تیتر مارک‌داون حذف و متن HTML گریز می‌شود", () => {

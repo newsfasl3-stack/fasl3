@@ -35,7 +35,10 @@ const normalizeLead = (lead = "", body = "") => {
 };
 const cleanArticleHtml = (value = "") => {
   let html = stripArticleMetadata(value);
-  html = html.replace(/<p>\s*<strong>تحلیل حقوقی(?: فصل سوم)?\s*[:：]<\/strong>\s*([\s\S]*?)<\/p>/gi, '<h2>تحلیل حقوقی</h2><p>$1</p>');
+  // قالب خبر یکپارچه است: برچسب یا میان‌تیتر «تحلیل حقوقی» در نمایش عمومی
+  // ساخته نمی‌شود؛ برچسب ذخیره‌شده حذف و متن تحلیل بند عادی همان خبر می‌ماند.
+  html = html.replace(/<h[23]>\s*تحلیل حقوقی(?: فصل سوم)?\s*[:：]?\s*<\/h[23]>\s*/gi, "");
+  html = html.replace(/<p>\s*(?:<strong>)?تحلیل حقوقی(?: فصل سوم)?\s*[:：](?:<\/strong>)?\s*/gi, "<p>");
   html = html.replace(/<strong>(?:رویداد و منبع|متن گزارش|تحلیل حقوقی|منبع)\s*[:：]<\/strong>\s*/gi, "");
   html = html.replace(/<p>\s*(?:تاریخ رویداد|منبع اصلی|نشانی منبع|وضعیت راستی‌آزمایی)\s*[:：][\s\S]*?<\/p>/gi, "");
   return html.replace(/<\/?([a-z0-9]+)(\s[^>]*)?>/gi, (tag, name, attrs = "") => {
