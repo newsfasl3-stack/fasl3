@@ -1,6 +1,6 @@
 import { classifyEditorialRisk, countEditorialWords, trustedSourceAssessment } from "./editorial-policy.js";
 import { bytesToArrayBuffer, mediaStorageKey } from "./images.js";
-import { sendPublishedArticleToTelegram } from "./telegram-publication.js";
+import { sendPublishedArticleToTelegram, sendPendingPublishedArticlesToTelegram } from "./telegram-publication.js";
 import { evaluateArticleWorkflowState, evaluateAutomaticPublication } from "./workflow-core.js";
 const HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" };
 const json = (data, status = 200, extra = {}) => new Response(JSON.stringify(data), { status, headers: { ...HEADERS, ...extra } });
@@ -738,28 +738,10 @@ async function api(req, env) {
       "(SELECT COUNT(*) FROM articles a WHERE a.status='published' AND NOT EXISTS (SELECT 1 FROM desk_telegram_channels ch WHERE ch.desk_id=a.desk_id AND ch.is_active=1)) AS no_destination"
     ).first();
     if (method === "GET") return json({ok:true,stats:await stats()});
-    const resetRequested = url.searchParams.get("reset") === "1";
-    if (resetRequested) {
-      await env.DB.prepare(
-        "UPDATE article_telegram_deliveries SET status='pending',telegram_message_id=NULL,sent_at=NULL,error=NULL,updated_at=? " +
-        "WHERE article_id IN (SELECT id FROM articles WHERE status='published')"
-      ).bind(new Date().toISOString()).run();
-    }
-    const rows = await env.DB.prepare(
-      "SELECT a.id,a.desk_id,a.title,a.slug,a.lead,a.image_url,d.title AS desk_title " +
-      "FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 " +
-      "WHERE a.status='published' AND EXISTS (SELECT 1 FROM desk_telegram_channels ch WHERE ch.desk_id=a.desk_id AND ch.is_active=1) " +
-      "AND EXISTS (SELECT 1 FROM desk_telegram_channels ch WHERE ch.desk_id=a.desk_id AND ch.is_active=1 AND NOT EXISTS (SELECT 1 FROM article_telegram_deliveries x WHERE x.article_id=a.id AND x.channel_id=ch.id AND x.status='sent')) " +
-      "AND NOT EXISTS (SELECT 1 FROM desk_telegram_channels ch JOIN article_telegram_deliveries x ON x.article_id=a.id AND x.channel_id=ch.id WHERE ch.desk_id=a.desk_id AND ch.is_active=1 AND x.status='sending' AND x.updated_at>?) " +
-      "ORDER BY COALESCE(a.published_at,a.created_at) ASC LIMIT 5"
-    ).bind(new Date(Date.now()-10*60*1000).toISOString()).all();
-    let processed=0,sent=0,errors=0;
-    for (const article of rows.results||[]) {
-      const result=await sendPublishedArticleToTelegram(env,article);
-      sent+=Number(result.sent||0);errors+=Number(result.errors||0);
-      if(Number(result.sent||0)+Number(result.errors||0)>0)processed++;
-    }
-    return json({ok:true,processed,sent,errors,stats:await stats()});
+    // فقط خبرهای ارسال‌نشده فرستاده می‌شوند؛ سوابق ارسال هرگز بازنشانی
+    // نمی‌شود تا هیچ خبری دوبار به کانال نرود (تصمیم شهرام، ۲۲ آذر ۱۴۰۵).
+    const result=await sendPendingPublishedArticlesToTelegram(env,{limit:5});
+    return json({ok:true,processed:result.processed,sent:result.sent,errors:result.errors,stats:await stats()});
   }
 
   const readinessMatch = path.match(/^\/api\/articles\/([^/]+)\/readiness$/);

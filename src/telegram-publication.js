@@ -48,3 +48,37 @@ export async function sendPublishedArticleToTelegram(env,article){
  }
  return {enabled:true,sent,errors,skipped,channels:(channels.results||[]).length};
 }
+
+const sleep=(ms)=>new Promise((resolve)=>setTimeout(resolve,ms));
+
+// فقط خبرهای منتشرشده‌ای را می‌فرستد که برای دست‌کم یک مقصد فعال، هنوز
+// سابقه ارسال موفق/ناموفق/در حال ارسال ندارند؛ سوابق ارسال هرگز بازنشانی
+// نمی‌شود تا هیچ خبری دوبار به کانال نرود. گزینه sinceDays ارسال خودکار
+// زمان‌بندی‌شده را به خبرهای تازه محدود می‌کند تا آرشیو قدیمی کانال را
+// پر نکند؛ مسیر دستی پنل بدون این محدودیت کل باقی‌مانده را می‌فرستد.
+export async function sendPendingPublishedArticlesToTelegram(env,options={}){
+ if(!env?.DB)return {enabled:false,processed:0,sent:0,errors:0,selected:0,reason:"پایگاه داده در دسترس نیست."};
+ if(!env.TELEGRAM_BOT_TOKEN)return {enabled:false,processed:0,sent:0,errors:0,selected:0,reason:"توکن ربات تنظیم نشده است."};
+ const limit=Math.min(20,Math.max(1,Number(options.limit)||5));
+ const paceMs=Math.min(5000,Math.max(0,Number(options.paceMs??1000)||0));
+ const sinceDays=Number(options.sinceDays)>0?Number(options.sinceDays):null;
+ const cutoff=sinceDays?new Date(Date.now()-sinceDays*24*60*60*1000).toISOString():null;
+ const rows=await env.DB.prepare(
+  "SELECT a.id,a.desk_id,a.title,a.slug,a.lead,a.image_url,d.title AS desk_title " +
+  "FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 " +
+  "WHERE a.status='published' AND a.published_at IS NOT NULL " +
+  "AND EXISTS (SELECT 1 FROM desk_telegram_channels ch WHERE ch.desk_id=a.desk_id AND ch.is_active=1 " +
+  "AND NOT EXISTS (SELECT 1 FROM article_telegram_deliveries x WHERE x.article_id=a.id AND x.channel_id=ch.id AND x.status IN ('sent','failed','sending'))) " +
+  (cutoff?"AND COALESCE(a.published_at,a.created_at)>=? ":"") +
+  "ORDER BY COALESCE(a.published_at,a.created_at) ASC LIMIT ?"
+ ).bind(...(cutoff?[cutoff,limit]:[limit])).all();
+ const articles=rows.results||[];
+ let processed=0,sent=0,errors=0;
+ for(let i=0;i<articles.length;i++){
+  if(i>0&&paceMs>0)await sleep(paceMs);
+  const result=await sendPublishedArticleToTelegram(env,articles[i]);
+  sent+=Number(result.sent||0);errors+=Number(result.errors||0);
+  if(Number(result.sent||0)+Number(result.errors||0)>0)processed++;
+ }
+ return {enabled:true,processed,sent,errors,selected:articles.length};
+}
