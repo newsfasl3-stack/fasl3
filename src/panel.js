@@ -474,7 +474,7 @@ function ideaDetailView(box,id){
     var btn=h("button",{class:"btn"+(style?" "+style:""),type:"button",onclick:function(){
      if(confirmText&&!confirm(confirmText))return;
      btn.disabled=true;
-     api(endpoint,"PATCH",{status:next}).then(function(){toast("اقدام ثبت شد.");openPage("ideas","detail",item.id)}).catch(function(e){fail(e);btn.disabled=false});
+     api(endpoint,"PATCH",{status:next}).then(function(){toast(next==="rejected"?"سوژه رد شد.":"اقدام ثبت شد.");if(next==="rejected")openPage("ideas","list");else openPage("ideas","detail",item.id)}).catch(function(e){fail(e);btn.disabled=false});
     }},[label]);
     actionBar.appendChild(btn);
    }
@@ -490,7 +490,7 @@ function ideaDetailView(box,id){
     }},["تأیید سوژه و شروع تولید خبر"]);
     actionBar.appendChild(approveBtn);
    }
-   if(item.status!=="rejected"&&item.status!=="archived"&&item.status!=="published")statusButton("رد سوژه","rejected","این سوژه رد شود؟","ghost");
+   if(item.status!=="rejected"&&item.status!=="archived"&&item.status!=="published")statusButton("رد سوژه","rejected",null,"ghost");
    if(item.status==="rejected")statusButton("بازگرداندن به بررسی","reviewing");
    if(item.status!=="archived"&&item.status!=="published")statusButton("بایگانی سوژه","archived","سوژه بایگانی شود؟","ghost");
    if(actionBar.childNodes.length)actions.appendChild(actionBar);
@@ -1084,7 +1084,6 @@ function radarView(box){
     if(has(["admin","media_manager","chief_editor"])){
      var reject=h("button",{class:"btn ghost",type:"button",style:"margin-right:8px"},["رد سوژه"]);
      reject.addEventListener("click",function(){
-      if(!confirm("این سوژه از رادار فعال خارج شود؟"))return;
       reject.disabled=true;api("/api/radar/items/"+encodeURIComponent(item.id)+"/dismiss","POST",{}).then(function(){toast("سوژه رد شد.");load()}).catch(function(e){fail(e);reject.disabled=false});
      });
      detail.appendChild(reject);
@@ -1455,10 +1454,9 @@ function editorialReviewView(box){
      var bar=h("div",{class:"bar"},[approve]);
      if(has(["admin","chief_editor"])){
       var reject=h("button",{class:"btn ghost",type:"button",onclick:function(){
-       if(!confirm("این مورد رد و از مسیر تولید مطلب خارج شود؟"))return;
        reject.disabled=true;
        api("/api/radar/editorial-review/"+encodeURIComponent(x.id)+"/decision","POST",{decision:"reject",note:"رد توسط مدیر"})
-        .then(function(){toast("رد مورد ثبت شد.");load()}).catch(function(e){reject.disabled=false;fail(e)});
+        .then(function(){toast("رد مورد ثبت شد.");card.remove();load()}).catch(function(e){reject.disabled=false;fail(e)});
       }},["رد مورد"]);
       bar.appendChild(reject);
      }else bar.appendChild(h("span",{class:"mut"},["مدیر رسانه صف را می‌بیند؛ تصمیم فقط با سردبیر و مدیر سایت است."]));
