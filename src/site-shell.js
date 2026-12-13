@@ -1,3 +1,4 @@
+import { proxiedImageUrl } from "./image-proxy.js";
 const esc = (value = "") => String(value ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
 const fa = value => String(value ?? "").replace(/[0-9]/g, d => "۰۱۲۳۴۵۶۷۸۹"[Number(d)]);
 
@@ -107,7 +108,7 @@ async function latestByDepartment(env) {
 function departmentSection(rows) {
   const panels = rows.map(row => {
     const link = '/desk/' + encodeURIComponent(row.code);
-    const story = row.slug ? `<a class="department-panel-body" href="/news/${encodeURIComponent(row.slug)}">${row.image_url ? `<img class="department-panel-image" src="${esc(row.image_url)}" alt="${esc(row.image_alt || row.title)}" loading="lazy">` : '<span class="department-panel-image"></span>'}<span><h3>${esc(row.title)}</h3><time>${esc(fa(row.published_at ? new Intl.DateTimeFormat("fa-IR-u-ca-persian", {dateStyle:"medium",timeZone:"Asia/Tehran"}).format(new Date(row.published_at)) : ""))}</time></span></a>` : '<div class="department-empty">هنوز خبری در این دپارتمان منتشر نشده است.</div>';
+    const story = row.slug ? `<a class="department-panel-body" href="/news/${encodeURIComponent(row.slug)}">${row.image_url ? `<img class="department-panel-image" src="${esc(proxiedImageUrl(row.image_url))}" alt="${esc(row.image_alt || row.title)}" loading="lazy">` : '<span class="department-panel-image"></span>'}<span><h3>${esc(row.title)}</h3><time>${esc(fa(row.published_at ? new Intl.DateTimeFormat("fa-IR-u-ca-persian", {dateStyle:"medium",timeZone:"Asia/Tehran"}).format(new Date(row.published_at)) : ""))}</time></span></a>` : '<div class="department-empty">هنوز خبری در این دپارتمان منتشر نشده است.</div>';
     return `<article class="department-panel"><div class="department-panel-head"><strong>${esc(row.desk_title)}</strong><a href="${link}">همه خبرها ←</a></div>${story}</article>`;
   }).join("");
   return `<section class="section wrap department-latest" id="department-latest"><div class="section-title"><h2>آخرین اخبار دپارتمان‌ها</h2><span>شش حوزه تخصصی فصل سوم</span></div><div class="department-grid">${panels}</div></section>`;
