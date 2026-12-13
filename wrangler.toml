@@ -10,6 +10,10 @@ workers_dev = true
 [assets]
 directory = "public"
 
+# تولید تصویر مرتبط جایگزین نهایی: سهمیه رایگان روزانه Workers AI، بدون کلید.
+[ai]
+binding = "AI"
+
 [[d1_databases]]
 binding = "DB"
 database_name = "fasl3-db"
@@ -41,3 +45,6 @@ crons = ["0 * * * *", "0 5 * * *", "*/15 * * * *"]
 GEMINI_MODEL = "gemini-3.5-flash-lite"
 # هر اجرای ساعته تا ۶ خبر را عکس‌دار می‌کند.
 IMAGE_PER_RUN = "6"
+
+# سقف تولید تصویر هوش مصنوعی در روز (داخل سهمیه رایگان Workers AI).
+AI_IMAGE_PER_DAY = "20"
