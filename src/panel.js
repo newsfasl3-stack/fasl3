@@ -378,19 +378,79 @@ function uploadImage(path,file,meta){
  var headers={};if(S.token)headers.Authorization="Bearer "+S.token;
  return fetch(path,{method:"POST",headers:headers,body:fd}).then(function(r){return r.json().catch(function(){return {}}).then(function(d){if(!r.ok)throw new Error(d.error||("خطا ("+fa(r.status)+")"));return d})})
 }
-function enter(d){S.token=d.token;mem("t",d.token);S.tab="publication";S.history=[];S.renderedTab=null;window.history.replaceState({panelTab:"publication"},"","/panel/publication");api("/api/auth/me").then(function(x){S.user=x.user;render()}).catch(function(){S.user=d.user;render()})}
-function logout(){if(S.workflowTimer){clearTimeout(S.workflowTimer);S.workflowTimer=null}S.managerReviewCount=null;S.token=null;S.user=null;S.tab="dashboard";S.page=null;S.history=[];S.renderedTab=null;mem("t",null);window.history.replaceState({},"","/panel");render()}
+function enter(d,tab){S.token=d.token;mem("t",d.token);S.tab=tab||"publication";S.history=[];S.renderedTab=null;window.history.replaceState({panelTab:S.tab},"","/panel/"+S.tab);api("/api/auth/me").then(function(x){S.user=x.user;render()}).catch(function(){S.user=d.user;render()})}
+function logout(){if(S.workflowTimer){clearTimeout(S.workflowTimer);S.workflowTimer=null}S.managerReviewCount=null;S.token=null;S.user=null;S.tab="dashboard";S.page=null;S.history=[];S.renderedTab=null;mem("t",null);if(!inviteToken)window.history.replaceState({},"","/panel");render();loadInvite()}
 function loadDesks(){return api("/api/desks").then(function(d){S.desks=d.desks||[]})}
 
 function deskSel(allLabel,withInactive){
  var s=h("select",{},[h("option",{value:""},[allLabel])]);
  S.desks.forEach(function(d){if(withInactive||d.is_active)s.appendChild(h("option",{value:d.id},[d.title]))});return s}
 
+/* دعوت‌نامه دبیر دپارتمان: پیوند ایمیل /panel/invite/<token> در نخستین
+   ورود، تعیین نام کاربری و گذرواژه توسط خود دبیر و ورود به پیشخوان
+   دپارتمان. خطای پیوند منقضی/مصرف‌شده/لغوشده صریح و فارسی نمایش داده
+   می‌شود و هیچ خطایی خاموش نیست. */
+var inviteToken=(window.location.pathname.match(/^\/panel\/invite\/([^/]+)\/?$/)||[])[1]||null;
+var inviteState={loading:true,invite:null,error:""};
+function inviteView(){
+ var shell=h("div",{class:"auth-shell"},[h("div",{class:"auth-brand"},[h("div",{class:"brand-mark"},["ف"]),h("h1",{},["فصل سوم"]),h("span",{class:"mut"},["پنل مدیریت دپارتمان"])])]);
+ root.appendChild(shell);
+ if(S.user){
+  shell.appendChild(h("div",{class:"card"},[h("strong",{},["دعوت‌نامه دبیر دپارتمان"]),h("p",{},["در این مرورگر هم‌اکنون با حساب «"+S.user.display_name+"» وارد هستید. برای پذیرش این دعوت، نخست از حساب فعلی خارج شوید؛ سپس همین پیوند، صفحه تعیین نام کاربری و گذرواژه دبیر را نشان می‌دهد."]),h("button",{class:"btn",type:"button",onclick:function(){logout();render()}},["خروج و ادامه پذیرش دعوت"])]));
+  return;
+ }
+ if(inviteState.loading){
+  shell.appendChild(h("div",{class:"card"},[h("strong",{},["در حال بررسی پیوند دعوت…"])]));
+  return;
+ }
+ if(inviteState.error||!inviteState.invite){
+  shell.appendChild(h("div",{class:"card"},[h("strong",{},["پیوند دعوت قابل استفاده نیست"]),h("p",{role:"alert"},[inviteState.error||"این پیوند دعوت معتبر نیست."]),h("button",{class:"btn ghost",type:"button",onclick:function(){inviteToken=null;window.history.replaceState({},"","/panel");render()}},["رفتن به صفحه ورود پنل"])]));
+  return;
+ }
+ var inv=inviteState.invite;
+ var un=inp("text","مثلاً: editor.name");un.setAttribute("dir","ltr");un.setAttribute("autocomplete","username");un.setAttribute("autocapitalize","none");
+ var pw=inp("password","گذرواژه (حداقل ۱۲ نویسه)");pw.setAttribute("autocomplete","new-password");
+ var pw2=inp("password","تکرار گذرواژه");pw2.setAttribute("autocomplete","new-password");
+ var err=h("p",{class:"mut",role:"alert","aria-live":"polite"},[]);
+ var submit=h("button",{class:"btn",type:"submit"},["تعیین نام کاربری و گذرواژه و ورود به پنل دپارتمان"]);
+ var f=h("form",{class:"card"},[
+  h("strong",{},["خوش آمدید، "+inv.display_name]),
+  h("p",{},["شما به‌عنوان «"+inv.role_title+"» در «"+inv.department_title+"» منصوب شده‌اید. برای نخستین ورود، نام کاربری و گذرواژه اختصاصی خودتان را تعیین کنید؛ ورودهای بعدی با همان نام کاربری (یا ایمیل "+inv.email+") و گذرواژه انجام می‌شود."]),
+  field("نام کاربری (حروف انگلیسی کوچک، عدد، نقطه، خط تیره یا زیرخط؛ ۳ تا ۳۲ نویسه)",un),
+  field("گذرواژه",pw),field("تکرار گذرواژه",pw2),err,submit
+ ]);
+ f.addEventListener("submit",function(e){
+  e.preventDefault();err.textContent="";
+  if(pw.value.length<12){err.textContent="گذرواژه باید دست‌کم ۱۲ نویسه داشته باشد.";toast(err.textContent,true);return}
+  if(pw.value!==pw2.value){err.textContent="تکرار گذرواژه با گذرواژه یکسان نیست.";toast(err.textContent,true);return}
+  submit.disabled=true;submit.textContent="در حال ساخت حساب دپارتمان…";
+  api("/api/invitations/accept","POST",{token:inviteToken,username:un.value,password:pw.value}).then(function(d){
+   inviteToken=null;inviteState={loading:false,invite:null,error:""};
+   toast("حساب دبیر دپارتمان ساخته شد؛ خوش آمدید.");
+   enter(d,"dashboard");
+  }).catch(function(x){
+   submit.disabled=false;submit.textContent="تعیین نام کاربری و گذرواژه و ورود به پنل دپارتمان";
+   err.textContent=(x&&x.message)||"پذیرش دعوت ناموفق بود؛ دوباره تلاش کنید.";
+   fail(x);
+  });
+ });
+ shell.appendChild(f);
+}
+function loadInvite(){
+ if(!inviteToken||S.user)return;
+ inviteState={loading:true,invite:null,error:""};
+ api("/api/invitations/preview","POST",{token:inviteToken}).then(function(d){
+  inviteState={loading:false,invite:d.invite,error:""};render();
+ }).catch(function(x){
+  inviteState={loading:false,invite:null,error:(x&&x.message)||"این پیوند دعوت معتبر نیست."};render();
+ });
+}
+
 function authView(){
  var boot=S.auth==="boot",f;
  if(!boot){
-  var em=inp("email","ایمیل"),pw=inp("password","گذرواژه");
-  f=h("form",{class:"card"},[h("strong",{},["ورود به پنل"]),field("ایمیل",em),field("گذرواژه",pw),h("button",{class:"btn",type:"submit"},["ورود"])]);
+  var em=inp("text","ایمیل یا نام کاربری"),pw=inp("password","گذرواژه");em.setAttribute("autocomplete","username");em.setAttribute("autocapitalize","none");
+  f=h("form",{class:"card"},[h("strong",{},["ورود به پنل"]),field("ایمیل یا نام کاربری",em),field("گذرواژه",pw),h("button",{class:"btn",type:"submit"},["ورود"])]);
   f.addEventListener("submit",function(e){e.preventDefault();api("/api/auth/login","POST",{email:em.value,password:pw.value}).then(enter).catch(fail)});
  }else{
   var nm=inp("text","نام و نام خانوادگی"),em2=inp("email","ایمیل"),pw2=inp("password","گذرواژه (حداقل ۱۲ نویسه)"),tk=inp("password","توکن راه‌اندازی");
@@ -543,6 +603,91 @@ function desksView(box){
  box.appendChild(list);
 }
 
+function invitationsView(box){
+ var departments=[
+  ["department-citizenship","دپارتمان حقوق شهروندی","دبیر دپارتمان حقوق شهروندی"],
+  ["department-law-society","دپارتمان حقوق و جامعه","دبیر دپارتمان حقوق و جامعه"],
+  ["department-public-education","دپارتمان آموزش حقوقی","دبیر دپارتمان آموزش و مشاوره حقوقی عمومی"],
+  ["department-business-innovation-economy","دپارتمان حقوق کسب‌وکار و اقتصاد","دبیر دپارتمان حقوق کسب‌وکار، نوآوری و اقتصاد"],
+  ["department-multimedia-social","دپارتمان چندرسانه‌ای","دبیر دپارتمان چندرسانه‌ای و شبکه‌های اجتماعی"],
+  ["department-international","دپارتمان بین‌الملل","دبیر دپارتمان بین‌الملل"],
+  ["department-other","دپارتمان سایر","دبیر دپارتمان سایر"]
+ ];
+ var statusFa={sent:"ارسال‌شده / در انتظار پذیرش",accepted:"پذیرفته‌شده",expired:"منقضی‌شده",revoked:"لغوشده"};
+ var emailFa={sent:"ایمیل ارسال شد",not_configured:"ایمیل ارسال نشد — سرویس ایمیل پیکربندی نشده است",failed:"ارسال ایمیل ناموفق بود",not_sent:"ایمیل هنوز ارسال نشده است"};
+ var list=h("div",{}),resultBox=h("div",{}),warnBox=h("div",{});
+ function showResult(d){
+  resultBox.textContent="";
+  var link=inp("text","");link.value=d.invite_url||"";link.readOnly=true;link.setAttribute("dir","ltr");link.setAttribute("aria-label","پیوند دعوت دبیر دپارتمان");
+  var copy=h("button",{class:"btn ghost",type:"button"},["کپی پیوند دعوت"]);
+  copy.addEventListener("click",function(){
+   function done(){toast("پیوند دعوت کپی شد.")}
+   if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(link.value).then(done).catch(function(){link.select();document.execCommand("copy");done()})}
+   else{link.select();document.execCommand("copy");done()}
+  });
+  resultBox.appendChild(h("div",{class:"card"},[
+   h("strong",{},[d.email_sent?"دعوت‌نامه ایمیلی ارسال شد":"دعوت ساخته شد؛ پیوند را برای دبیر بفرستید"]),
+   h("p",{},[d.message||""]),
+   h("p",{class:"mut"},["این پیوند یک‌بارمصرف است و فقط همین‌جا نمایش داده می‌شود؛ در پایگاه داده فقط هش آن ذخیره شده است. با «ارسال دوباره» پیوند تازه ساخته و پیوند قبلی بی‌اعتبار می‌شود."]),
+   field("پیوند دعوت",link),copy
+  ]));
+ }
+ function draw(invites,emailConfigured){
+  warnBox.textContent="";
+  if(!emailConfigured){
+   warnBox.appendChild(h("div",{class:"card"},[h("strong",{},["سرویس ایمیل هنوز پیکربندی نشده است"]),h("p",{},["دعوت در پنل ساخته می‌شود و پیوند قابل‌کپی آن را می‌توانید خودتان برای دبیر بفرستید، اما ایمیل خودکار ارسال نمی‌شود. برای ارسال خودکار، دامنه faslesevom.ir باید در Resend تأیید و دو سرّ RESEND_API_KEY و EMAIL_FROM روی Worker ثبت شود."])]));
+  }
+  list.textContent="";
+  if(!invites.length){list.appendChild(h("p",{class:"mut"},["هنوز دعوت‌نامه‌ای برای دبیران دپارتمان ساخته نشده است."]));return}
+  invites.forEach(function(inv){
+   var actions=[];
+   if(inv.status==="sent"||inv.status==="expired"){
+    var resend=h("button",{class:"btn ghost",type:"button"},["ارسال دوباره"]);
+    resend.addEventListener("click",function(){
+     resend.disabled=true;
+     api("/api/invitations/"+encodeURIComponent(inv.id)+"/resend","POST",{}).then(function(d){showResult(d);toast(d.message||"دعوت دوباره ارسال شد.");load()}).catch(function(x){resend.disabled=false;fail(x)});
+    });
+    var revoke=h("button",{class:"btn danger",type:"button"},["لغو دعوت"]);
+    revoke.addEventListener("click",function(){
+     if(!confirm("دعوت «"+inv.display_name+"» لغو شود؟ پیوند آن دیگر کار نخواهد کرد."))return;
+     revoke.disabled=true;
+     api("/api/invitations/"+encodeURIComponent(inv.id)+"/revoke","POST",{}).then(function(d){toast(d.message||"دعوت لغو شد.");load()}).catch(function(x){revoke.disabled=false;fail(x)});
+    });
+    actions=[resend,revoke];
+   }
+   list.appendChild(h("div",{class:"card"},[
+    h("div",{class:"row"},[h("strong",{},[inv.display_name]),h("span",{class:"tag"},[statusFa[inv.status]||inv.status])]),
+    h("div",{class:"meta"},[h("span",{},[inv.email]),h("span",{},[inv.department_title]),h("span",{},[inv.role_title])]),
+    h("p",{class:"mut"},[(emailFa[inv.email_status]||inv.email_status)+(inv.email_error?" — "+inv.email_error:"")+" | اعتبار پیوند تا "+fdateTime(inv.expires_at)+(inv.accepted_at?" | پذیرش: "+fdateTime(inv.accepted_at):"")]),
+    actions.length?h("div",{class:"row"},actions):null
+   ]));
+  });
+ }
+ function load(){
+  api("/api/invitations").then(function(d){draw(d.invitations||[],!!d.email_configured)}).catch(function(x){
+   list.textContent="";list.appendChild(h("div",{class:"card"},[h("strong",{},["فهرست دعوت‌ها دریافت نشد"]),h("p",{role:"alert"},[(x&&x.message)||"خطای ناشناخته"])]));fail(x);
+  });
+ }
+ var nm=inp("text","نام و نام خانوادگی دبیر"),em=inp("email","ایمیل دبیر");
+ var dept=h("select",{},departments.map(function(d){return h("option",{value:d[0]},[d[1]])}));
+ var roleNote=h("p",{class:"mut"},[]);
+ function syncRole(){var d=departments.find(function(x){return x[0]===dept.value});roleNote.textContent=d?"نقش دعوت: «"+d[2]+"»؛ دبیر در نخستین ورود نام کاربری و گذرواژه خودش را تعیین می‌کند و مستقیم وارد پنل همین دپارتمان می‌شود.":""}
+ dept.addEventListener("change",syncRole);syncRole();
+ var submit=h("button",{class:"btn",type:"submit"},["ساخت و ارسال دعوت‌نامه"]);
+ var f=h("form",{class:"card"},[h("strong",{},["دعوت دبیر دپارتمان"]),field("نام دبیر",nm),field("ایمیل دبیر",em),field("دپارتمان",dept),roleNote,submit]);
+ f.addEventListener("submit",function(e){
+  e.preventDefault();submit.disabled=true;submit.textContent="در حال ساخت دعوت…";
+  api("/api/invitations","POST",{display_name:nm.value,email:em.value,department_code:dept.value}).then(function(d){
+   submit.disabled=false;submit.textContent="ساخت و ارسال دعوت‌نامه";
+   showResult(d);toast(d.message||"دعوت ساخته شد.");nm.value="";em.value="";load();
+  }).catch(function(x){submit.disabled=false;submit.textContent="ساخت و ارسال دعوت‌نامه";fail(x)});
+ });
+ box.appendChild(h("h2",{},["دعوت‌نامه دبیران دپارتمان"]));
+ box.appendChild(warnBox);box.appendChild(f);box.appendChild(resultBox);
+ box.appendChild(h("h3",{},["وضعیت دعوت‌ها"]));box.appendChild(list);
+ load();
+}
+
 function usersView(box){
  var admin=has(["admin"]),list=h("div",{}),formBox=h("div",{});
  function drawForm(){formBox.textContent="";if(!admin)return;
@@ -559,10 +704,10 @@ function usersView(box){
   formBox.appendChild(f)}
  function draw(us){list.textContent="";us.forEach(function(u){
   var b=admin&&u.id!==S.user.id?h("button",{class:"btn ghost",type:"button",onclick:function(){api("/api/users/"+encodeURIComponent(u.id)+"/status","PATCH",{status:u.status==="active"?"suspended":"active"}).then(function(){load()}).catch(fail)}},[u.status==="active"?"تعلیق حساب":"فعال‌سازی"]):null;
-  list.appendChild(h("div",{class:"card"},[h("div",{class:"row"},[h("strong",{},[u.display_name]),h("span",{class:"tag"},[US[u.status]||u.status])]),h("div",{class:"meta"},[h("span",{},[u.email]),h("span",{},[u.roles.map(function(r){return r.title}).join("، ")||"بدون نقش"])]),b]))})}
+  list.appendChild(h("div",{class:"card"},[h("div",{class:"row"},[h("strong",{},[u.display_name]),h("span",{class:"tag"},[US[u.status]||u.status])]),h("div",{class:"meta"},[h("span",{},[u.email]),u.username?h("span",{},["نام کاربری: "+u.username]):null,h("span",{},[u.roles.map(function(r){return r.title}).join("، ")||"بدون نقش"])]),b]))})}
  function load(){list.textContent="در حال بارگذاری…";
   Promise.all([api("/api/users"),api("/api/roles")]).then(function(r){S.roles=r[1].roles||[];drawForm();draw(r[0].users||[])}).catch(fail)}
- box.appendChild(formBox);box.appendChild(list);load()}
+ if(admin)invitationsView(box);box.appendChild(h("h2",{},["کاربران پنل"]));box.appendChild(formBox);box.appendChild(list);load()}
 
 
 function organizationView(box){
@@ -1792,6 +1937,7 @@ function factCheckView(box){
 }
 
 function accountView(box){
+ box.appendChild(h("div",{class:"card"},[h("strong",{},[S.user.display_name]),h("p",{class:"mut"},["ایمیل: "+S.user.email+(S.user.username?" | نام کاربری: "+S.user.username:"")])]));
  var old=inp("password","گذرواژه فعلی"),next=inp("password","گذرواژه جدید (حداقل ۱۲ نویسه)"),again=inp("password","تکرار گذرواژه جدید");
  var f=h("form",{class:"card"},[h("strong",{},["تغییر گذرواژه"]),field("گذرواژه فعلی",old),field("گذرواژه جدید",next),field("تکرار گذرواژه جدید",again),h("button",{class:"btn",type:"submit"},["ذخیره گذرواژه جدید"])]);
  f.addEventListener("submit",function(e){e.preventDefault();if(next.value!==again.value){toast("تکرار گذرواژه با مقدار جدید یکسان نیست.",true);return}api("/api/auth/change-password","POST",{current_password:old.value,new_password:next.value}).then(function(){toast("گذرواژه تغییر کرد.");old.value="";next.value="";again.value=""}).catch(fail)});
@@ -2228,10 +2374,10 @@ function workflowModeView(box,mode){
   box.appendChild(h("h3",{},["پیشرفت گردش‌های هوشمند"]));box.appendChild(smartFlows);loadSmart();
  }
 }
-function render(){if(S.workflowTimer){clearTimeout(S.workflowTimer);S.workflowTimer=null}if(S.user&&S.renderedTab!==S.tab){if(S.renderedTab)S.history.push(S.renderedTab);S.renderedTab=S.tab}if(!S.user){S.history=[];S.renderedTab=null;if(S.chatTimer){clearInterval(S.chatTimer);S.chatTimer=null}}else if(S.tab!=="chat"&&S.chatTimer){clearInterval(S.chatTimer);S.chatTimer=null}root.textContent="";if(S.user)appView();else authView()}
+function render(){if(S.workflowTimer){clearTimeout(S.workflowTimer);S.workflowTimer=null}if(S.user&&S.renderedTab!==S.tab){if(S.renderedTab)S.history.push(S.renderedTab);S.renderedTab=S.tab}if(!S.user){S.history=[];S.renderedTab=null;if(S.chatTimer){clearInterval(S.chatTimer);S.chatTimer=null}}else if(S.tab!=="chat"&&S.chatTimer){clearInterval(S.chatTimer);S.chatTimer=null}root.textContent="";if(inviteToken)inviteView();else if(S.user)appView();else authView()}
 
 var t0=mem("t");S.page=pageFromPath();S.tab=tabFromPath();
-if(t0){S.token=t0;api("/api/auth/me").then(function(d){S.user=d.user;render()}).catch(function(){logout()})}else render();
+if(t0){S.token=t0;api("/api/auth/me").then(function(d){S.user=d.user;render()}).catch(function(){logout();loadInvite()})}else{render();loadInvite()}
 })();
 </script>
 </body>

@@ -45,6 +45,8 @@ jobs:
           node --input-type=module --check < src/publication-workflows.js
           node --input-type=module --check < src/main.js
           node --input-type=module --check < src/editorial-policy.js
+          node --input-type=module --check < src/email.js
+          node --input-type=module --check < src/invitations.js
 
       - name: Apply D1 migrations
         env:
