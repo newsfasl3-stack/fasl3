@@ -1,8 +1,8 @@
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const panel = fs.readFileSync("src/panel.js", "utf8");
-const index = fs.readFileSync("src/index.js", "utf8");
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+const panel = readFileSync(new URL("../src/panel.js", import.meta.url), "utf8");
+const index = readFileSync(new URL("../src/index.js", import.meta.url), "utf8");
 
 test("منتظر تأیید انتشار menu sits in editorial queues with count badge and icon", () => {
   assert.ok(panel.includes('label:"صف‌های تحریریه",items:["articles","ideas","radar","factcheck","finalapproval","editorialreview"]'));
