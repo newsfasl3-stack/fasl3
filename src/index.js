@@ -82,6 +82,54 @@ async function audit(db, actor, action, type, entity, details = {}) {
   await db.prepare("INSERT INTO audit_logs (id, actor_user_id, action, entity_type, entity_id, details_json) VALUES (?, ?, ?, ?, ?, ?)")
     .bind(uid(), actor || null, action, type, entity || null, JSON.stringify(details)).run();
 }
+// حذف پیش‌نویس/بایگانی از فهرست خبرها (دستور شهرام): تکی و گروهی از
+// همین مسیر می‌گذرند. خبر منتشرشده/اصلاح‌شده هرگز حذف نمی‌شود؛ گردش
+// فعال پیش از حذف لغو می‌شود تا تولید پس‌زمینه خبر حذف‌شده را برنگرداند.
+async function deleteUnpublishedArticle(env, actor, id, options = {}) {
+  const article = await env.DB.prepare(
+    "SELECT id,title,slug,status,desk_id,story_idea_id FROM articles WHERE id=?"
+  ).bind(id).first();
+  if (!article) return { ok: false, id, status: 404, error: "مطلب پیدا نشد." };
+  if (["published", "corrected"].includes(article.status)) {
+    return { ok: false, id, status: 409, error: "خبر منتشرشده از فهرست پیش‌نویس‌ها حذف نمی‌شود." };
+  }
+  const global = hasRole(actor, ["admin", "chief_editor"]);
+  const departmentEditor = (actor.departmentDeskIds || []).includes(article.desk_id);
+  if (!global && !departmentEditor) {
+    return { ok: false, id, status: 403, error: "حذف این پیش‌نویس در اختیار مدیر، سردبیر یا دبیر دپارتمان خودش است." };
+  }
+  const nowIso = stamp();
+  const reason = "پیش‌نویس از فهرست خبرها حذف شد.";
+  const workflows = await env.DB.prepare(
+    "UPDATE publication_workflows SET status='cancelled',current_step='حذف پیش‌نویس از فهرست خبرها',input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason',?,'$.stop_code','DRAFT_DELETED'),updated_at=? WHERE article_id=? AND status NOT IN ('completed','cancelled')"
+  ).bind(reason, nowIso, id).run();
+  await env.DB.prepare(
+    "UPDATE editorial_review_queue SET status='rejected',reason=?,decision_at=?,decision_note=?,updated_at=? WHERE article_id=? AND status IN ('awaiting_fact_check','manager_review','approved','blocked')"
+  ).bind(reason, nowIso, reason, nowIso, id).run();
+  if (article.story_idea_id) {
+    await env.DB.prepare(
+      "UPDATE story_ideas SET status='rejected',updated_at=? WHERE id=? AND status NOT IN ('published','archived','rejected')"
+    ).bind(nowIso, article.story_idea_id).run();
+    await env.DB.prepare(
+      "UPDATE radar_items SET status='dismissed' WHERE story_idea_id=? AND status IN ('new','reviewing','promoted')"
+    ).bind(article.story_idea_id).run();
+  }
+  try {
+    await env.DB.prepare("DELETE FROM smart_publication_items WHERE article_id=?").bind(id).run();
+  } catch { /* جدول انتشار هوشمند در همه محیط‌ها نیست */ }
+  const deleted = await env.DB.prepare(
+    "DELETE FROM articles WHERE id=? AND status NOT IN ('published','corrected')"
+  ).bind(id).run();
+  if (!Number(deleted.meta?.changes || 0)) {
+    return { ok: false, id, status: 409, error: "حذف انجام نشد؛ وضعیت خبر هم‌زمان تغییر کرده است. فهرست را تازه کنید." };
+  }
+  await audit(env.DB, actor.id, "article_draft_deleted", "article", id, {
+    title: article.title, slug: article.slug, status: article.status,
+    desk_id: article.desk_id, bulk: Boolean(options.bulk),
+    workflows_cancelled: Number(workflows.meta?.changes || 0)
+  });
+  return { ok: true, id, title: article.title, workflows_cancelled: Number(workflows.meta?.changes || 0) };
+}
 async function actorOf(req, env) {
   const auth = req.headers.get("Authorization") || "";
   if (!auth.startsWith("Bearer ") || !env.AUTH_SECRET || env.AUTH_SECRET.length < 32) return null;
@@ -993,6 +1041,31 @@ async function api(req, env, ctx) {
   if (path === "/api/articles/bulk-publish" && method === "POST") {
     return json({error:"انتشار گروهی غیرفعال است؛ هر خبر باید از انتهای صفحه ویرایش و با کلیک صریح منتشر شود.",code:"EXPLICIT_PUBLISH_REQUIRED"},410);
   }
+  if (path === "/api/articles/delete" && method === "POST") {
+    if (!hasRole(actor, ["admin", "chief_editor"]) && !(actor.departmentDeskIds || []).length) {
+      return json({ error: "حذف پیش‌نویس فقط در اختیار مدیر، سردبیر یا دبیر دپارتمان است." }, 403);
+    }
+    const b = await bodyOf(req);
+    const ids = Array.isArray(b.ids) ? [...new Set(b.ids.map(v => text(v, 80)).filter(Boolean))] : [];
+    if (!ids.length) return json({ error: "ابتدا دست‌کم یک پیش‌نویس را انتخاب کنید." }, 400);
+    if (ids.length > 100) return json({ error: "در هر نوبت حداکثر ۱۰۰ پیش‌نویس قابل حذف است." }, 400);
+    const deleted = [], failures = [];
+    for (const id of ids) {
+      const result = await deleteUnpublishedArticle(env, actor, id, { bulk: ids.length > 1 });
+      if (result.ok) deleted.push({ id: result.id, title: result.title });
+      else failures.push({ id, error: result.error });
+    }
+    return json({
+      ok: failures.length === 0,
+      deleted_count: deleted.length,
+      failed_count: failures.length,
+      deleted,
+      failures,
+      message: failures.length
+        ? deleted.length + " پیش‌نویس حذف شد و " + failures.length + " مورد حذف نشد."
+        : deleted.length + " پیش‌نویس حذف شد."
+    });
+  }
 
   const telegramBackfillPath = "/api/telegram/published-backfill";
   if (path === telegramBackfillPath && (method === "GET" || method === "POST")) {
@@ -1092,11 +1165,8 @@ async function api(req, env, ctx) {
   }
   if (artm && method === "DELETE") {
     const id=decodeURIComponent(artm[1]);
-    if (!hasRole(actor,["chief_editor"])) return json({error:"حذف دائمی خبر فقط در اختیار سردبیر است."},403);
-    const article=await env.DB.prepare("SELECT id,title,slug,status FROM articles WHERE id=?").bind(id).first();
-    if (!article) return json({error:"مطلب پیدا نشد."},404);
-    await audit(env.DB,actor.id,"article_deleted","article",id,{title:article.title,slug:article.slug,status:article.status});
-    await env.DB.prepare("DELETE FROM articles WHERE id=?").bind(id).run();
+    const result=await deleteUnpublishedArticle(env,actor,id);
+    if (!result.ok) return json({error:result.error},result.status||409);
     return json({ok:true,deleted:true,id});
   }
   if (artm && method === "PATCH") {
