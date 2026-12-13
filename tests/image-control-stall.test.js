@@ -1,0 +1,122 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import {
+  attachRelevantImageWithResult,
+  buildImageSearchPlan,
+  downloadImageFile,
+  evaluate,
+  GENERIC_BRANDED_IMAGE,
+  imageRetryBackoffMinutes,
+  thumbnailUrlVariants
+} from "../src/images.js";
+
+const main = readFileSync(new URL("../src/main.js", import.meta.url), "utf8");
+const panel = readFileSync(new URL("../src/panel.js", import.meta.url), "utf8");
+const index = readFileSync(new URL("../src/index.js", import.meta.url), "utf8");
+
+function page({ title, width = 1600, height = 1000, license = "CC BY 4.0", artist = "Example", description = "", categories = "" }) {
+  return {
+    title: "File:" + title,
+    imageinfo: [{
+      width, height, mime: "image/jpeg",
+      thumburl: "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Example.jpg/1024px-Example.jpg",
+      descriptionurl: "https://commons.wikimedia.org/wiki/File:" + title.replaceAll(" ", "_"),
+      extmetadata: {
+        LicenseShortName: { value: license },
+        Artist: { value: artist },
+        ObjectName: { value: title },
+        ImageDescription: { value: description },
+        Categories: { value: categories },
+        Restrictions: { value: "" }
+      }
+    }]
+  };
+}
+
+test("football no-person candidate and 922px landscape image pass technical control", () => {
+  const goal = page({
+    title: "Small soccer goal on a foggy field (Unsplash).jpg",
+    width: 3264, height: 2448, license: "CC0", artist: "Glen Carrie",
+    description: "A small soccer goal on a foggy grass field"
+  });
+  assert.equal(evaluate(goal, /\b(soccer|goal|field)\b/i, new Set()), null);
+
+  const stadium = page({ title: "Azadi Stadium 2013 (3).jpg", width: 922, height: 692, license: "CC BY 3.0" });
+  assert.equal(evaluate(stadium, /\b(stadium)\b/i, new Set()), null);
+});
+
+test("conceptual illustration is not rejected by filename alone, but text and people are", () => {
+  const illustration = page({ title: "Football stadium illustration.jpg", description: "Conceptual stadium artwork" });
+  assert.equal(evaluate(illustration, /\b(football|stadium)\b/i, new Set()), "conceptual");
+  assert.equal(evaluate(illustration, /\b(football|stadium)\b/i, new Set(), { allowConceptual: true }), null);
+
+  const textArt = page({ title: "Football stadium illustration.jpg", description: "Poster with text and typography" });
+  assert.equal(evaluate(textArt, /\b(football|stadium)\b/i, new Set(), { allowConceptual: true }), "conceptual_text");
+
+  const players = page({ title: "Football stadium.jpg", categories: "Category:Association football players" });
+  assert.equal(evaluate(players, /\b(football|stadium)\b/i, new Set()), "person");
+});
+
+test("Persian football article expands to English no-person documentary and conceptual queries", () => {
+  const plan = buildImageSearchPlan(
+    { title: "بخشنامه فدراسیون فوتبال؛ منع مراجعه باشگاه‌ها به دادگاه؟", lead: "باشگاه‌های عضو" },
+    ["بخشنامه فدراسیون فوتبال"]
+  );
+  assert.deepEqual(plan.map((stage) => stage.kind), ["documentary-broad", "conceptual"]);
+  assert.ok(plan[0].queries.includes("soccer goal empty field"));
+  assert.ok(plan[0].queries.includes("empty football stadium seats"));
+  assert.equal(plan[1].allowConceptual, true);
+});
+
+test("oversized thumbnail retries at smaller widths instead of rejecting the candidate", async (t) => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = originalFetch; });
+  const seen = [];
+  const jpeg = new Uint8Array(6000);
+  jpeg.set([0xff, 0xd8, 0xff]);
+  globalThis.fetch = async (url) => {
+    seen.push(String(url));
+    if (String(url).includes("/1024px-")) {
+      return { ok: true, headers: new Headers({ "content-type": "image/jpeg", "content-length": String(2 * 1024 * 1024) }), arrayBuffer: async () => new ArrayBuffer(0) };
+    }
+    return { ok: true, headers: new Headers({ "content-type": "image/jpeg", "content-length": String(jpeg.length) }), arrayBuffer: async () => jpeg.buffer };
+  };
+  const file = await downloadImageFile("https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Example.jpg/1024px-Example.jpg");
+  assert.equal(file.mime, "image/jpeg");
+  assert.ok(seen[1].includes("/800px-"));
+  assert.equal(thumbnailUrlVariants(seen[0]).length, 3);
+});
+
+test("generic fallback is honest and never presented as an event photo", () => {
+  assert.match(GENERIC_BRANDED_IMAGE.alt, /عمومی اختصاصی/);
+  assert.match(GENERIC_BRANDED_IMAGE.alt, /تصویر رویداد خبر نیست/);
+  assert.match(GENERIC_BRANDED_IMAGE.credit, /عکس رویداد خبر نیست/);
+  assert.equal(GENERIC_BRANDED_IMAGE.license, "تصویر اختصاصی فصل سوم");
+});
+
+test("banned-category article is never rescued by the image chain", async (t) => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = originalFetch; });
+  let fetched = false;
+  globalThis.fetch = async () => { fetched = true; throw new Error("must not fetch"); };
+  const result = await attachRelevantImageWithResult(
+    { DB: {} },
+    { id: "blocked-1", title: "بازداشت یک فعال در تهران", lead: "خبر بازداشت", desk_title: "حقوق شهروندی" },
+    ["empty football stadium seats"],
+    ""
+  );
+  assert.equal(result.ok, false);
+  assert.equal(result.code, "EDITORIAL_POLICY_BLOCKED");
+  assert.equal(fetched, false);
+});
+
+test("retry backoff is bounded and rescue runs every 15 minutes with a panel next action", () => {
+  assert.equal(imageRetryBackoffMinutes(1), 15);
+  assert.equal(imageRetryBackoffMinutes(99), 720);
+  assert.ok(main.includes('controller.cron === "*/15 * * * *"'));
+  assert.ok(main.includes("onlyBlocked: true"));
+  assert.ok(panel.includes("تلاش دوباره برای پیوست تصویر"));
+  assert.ok(panel.includes("image-retry-action"));
+  assert.ok(index.includes("چرخه ۱۵ دقیقه‌ای بعدی"));
+});

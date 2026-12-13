@@ -7,16 +7,18 @@ const images=readFileSync(new URL("../src/images.js",import.meta.url),"utf8");
 const drafts=readFileSync(new URL("../src/drafts.js",import.meta.url),"utf8");
 const core=readFileSync(new URL("../src/workflow-core.js",import.meta.url),"utf8");
 const panel=readFileSync(new URL("../src/panel.js",import.meta.url),"utf8");
-function fakeDb(){return{prepare(){return{all:async()=>({results:[]}),bind(){return{all:async()=>({results:[]})}}}}}}
-test("missing image queries produce an explicit block reason without a fallback",async()=>{
+function fakeDb(){const stmt=()=>({all:async()=>({results:[]}),first:async()=>({n:1}),run:async()=>({}),bind:()=>stmt()});return{prepare:()=>stmt(),batch:async(list)=>list.map(()=>({}))}}
+test("missing image queries widen the search and end at the honest generic fallback",async(t)=>{
+ const originalFetch=globalThis.fetch;t.after(()=>{globalThis.fetch=originalFetch});
+ globalThis.fetch=async()=>({ok:true,json:async()=>({query:{pages:[]}})});
  const result=await attachRelevantImageWithResult({DB:fakeDb()},{id:"a",title:"خبر"},[],"");
- assert.equal(result.ok,false);assert.equal(result.code,"IMAGE_QUERY_MISSING");assert.match(result.reason,/عبارت جست‌وجوی تصویر/);
+ assert.equal(result.ok,true);assert.equal(result.image.fallbackKind,"generic_branded");
 });
-test("Commons search failure is returned as a precise image blocker",async(t)=>{
+test("Commons search failure does not stall the article; generic fallback attaches",async(t)=>{
  const originalFetch=globalThis.fetch;t.after(()=>{globalThis.fetch=originalFetch});
  globalThis.fetch=async()=>({ok:false,status:503});
  const result=await attachRelevantImageWithResult({DB:fakeDb()},{id:"a",title:"خبر"},["court building"],"تصویر");
- assert.equal(result.ok,false);assert.equal(result.code,"IMAGE_SEARCH_FAILED");assert.match(result.reason,/Wikimedia Commons/);
+ assert.equal(result.ok,true);assert.equal(result.image.fallbackKind,"generic_branded");assert.match(result.searchError,/503/);
 });
 test("draft text is persisted before image lookup and image failure halts the automatic workflow",()=>{
  const persistAt=drafts.indexOf("const articleId = await persist(env, item, draft, model, manualSelection");
@@ -40,8 +42,9 @@ test("panel renders article HTML as readable text and keeps image blocker explan
 test("toast notices are deduplicated and moved away from navigation controls",()=>{
  assert.ok(panel.includes("tz.dataset.message===message"));assert.ok(panel.includes("bottom:calc(18px + env(safe-area-inset-bottom))"));assert.ok(panel.includes("pointer-events:none"));
 });
-test("rejected image candidates never count as successful attachments",()=>{
- assert.ok(images.includes('code: rejected.license || rejected.restrictions ? "IMAGE_LICENSE_NOT_VALID"'));assert.ok(images.includes("return result.ok ? result.image : null"));
+test("rejected candidates fall through the staged chain to the generic fallback",()=>{
+ assert.ok(images.includes('stage("documentary-broad"'));assert.ok(images.includes('stage("conceptual"'));
+ assert.ok(images.includes("attachGenericBrandedImage"));assert.ok(images.includes("return result.ok ? result.image : null"));
 });
 
 test("image_blocked takes precedence over manager approval until the image gate passes",()=>{

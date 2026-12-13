@@ -1,5 +1,5 @@
 import { classifyEditorialRisk, countEditorialWords, trustedSourceAssessment } from "./editorial-policy.js";
-import { attachRelevantImageWithResult } from "./images.js";
+import { attachRelevantImageWithResult, draftImageQuerySteps } from "./images.js";
 import { beginRadarSubjectDrafting } from "./subject-selection.js";
 import { publishAutomaticArticle } from "./index.js";
 // چرخه خودکار: کشف منبع مکمل، تطبیق ادعا با متن کامل و ثبت شواهد؛ انتشار نهایی فقط با دستور انسانی.
@@ -895,7 +895,8 @@ export async function draftsFetch(request, env, ctx) {
     if(article.image_url&&article.image_source_url&&article.image_license)return json({ok:true,imageAttached:true,alreadyAttached:true});
     const task=(async()=>{
       try{
-        const result=await attachRelevantImageWithResult(env,article,[article.title,article.lead,String(article.body||"").slice(0,500)],article.title);
+        const storedSteps=await draftImageQuerySteps(env,articleId);
+        const result=await attachRelevantImageWithResult(env,{...article,desk_title:attachDesk?.title||""},storedSteps.map((step)=>step.q),storedSteps[0]?.alt||article.title);
         if(!result.ok)return {image:null,reason:result.reason,code:result.code};
         const verification=await resumeImageBlockedArticle(env,articleId);
         return {image:result.image,verification};
