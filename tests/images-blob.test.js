@@ -50,14 +50,14 @@ test("storedImageToBytes: داده خالی یا نامعتبر null می‌ده
   assert.equal(storedImageToBytes(new ArrayBuffer(0)), null);
 });
 
-test("commonsFileUrl: صفحه پرونده کامنز را به Special:FilePath با عرض ۱۲۸۰ تبدیل می‌کند", () => {
+test("commonsFileUrl: صفحه پرونده کامنز را به Special:FilePath با عرض ۱۰۲۴ تبدیل می‌کند", () => {
   assert.equal(
     commonsFileUrl("https://commons.wikimedia.org/wiki/File:Gavkhouni_wetland.jpg"),
-    "https://commons.wikimedia.org/wiki/Special:FilePath/Gavkhouni_wetland.jpg?width=1280"
+    "https://commons.wikimedia.org/wiki/Special:FilePath/Gavkhouni_wetland.jpg?width=1024"
   );
   assert.equal(
     commonsFileUrl("https://commons.wikimedia.org/wiki/File:Example%20File.jpg"),
-    "https://commons.wikimedia.org/wiki/Special:FilePath/Example%20File.jpg?width=1280"
+    "https://commons.wikimedia.org/wiki/Special:FilePath/Example%20File.jpg?width=1024"
   );
 });
 

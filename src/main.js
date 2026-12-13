@@ -22,7 +22,7 @@ export default {
   async fetch(request, env, ctx) {
     const { pathname } = new URL(request.url);
     if (pathname === "/api/drafts/run" || pathname === "/api/radar/drafts/run") return draftsFetch(request, env, ctx);
-    if (pathname === "/api/articles/images/auto") return imagesFetch(request, env, { onImageAttached: (e, article) => resumeImageBlockedArticle(e, article.id) });
+    if (pathname === "/api/articles/images/auto") return imagesFetch(request, env, { onImageAttached: (e, article) => resumeImageBlockedArticle(e, article.id), onBlocked: (e, article) => resumeImageBlockedArticle(e, article.id) });
     return base.fetch(request, env, ctx);
   },
   async scheduled(controller, env, ctx) {
@@ -30,6 +30,12 @@ export default {
     // مرحله‌های سنگین هوش مصنوعی بماند یا با پایان مهلت اجرا از دست برود.
     await sendFreshPublishedToTelegram(env);
     if (controller.cron === "*/15 * * * *") {
+      // نجات تصویر هر ۱۵ دقیقه و پیش از انتشار زمان‌بندی‌شده اجرا می‌شود تا
+      // خبر image_blocked حداکثر یک چرخه منتظر بماند، نه تا کرون ساعتی.
+      try {
+        const images = await runImagePlan(env, { onlyBlocked: true, limit: 3, onImageAttached: (e, article) => resumeImageBlockedArticle(e, article.id), onBlocked: (e, article) => resumeImageBlockedArticle(e, article.id) });
+        if (images.pending) console.log("نجات تصویر خبرهای متوقف:", JSON.stringify(images));
+      } catch (error) { console.error("Image-blocked rescue failed", error); }
       try { const result = await runSmartPublicationMonitor(env); console.log("پایش انتشار هوشمند:", JSON.stringify(result)); }
       catch (error) { console.error("Smart publication monitoring failed", error); }
       try { const result = await runScheduledArticlePublication(env); console.log("انتشار زمان‌بندی‌شده خبرها:", JSON.stringify(result)); }
@@ -45,7 +51,7 @@ export default {
       console.error("Scheduled editorial job failed", error);
     }
     try {
-      const images = await runImagePlan(env, { onImageAttached: (e, article) => resumeImageBlockedArticle(e, article.id) });
+      const images = await runImagePlan(env, { onImageAttached: (e, article) => resumeImageBlockedArticle(e, article.id), onBlocked: (e, article) => resumeImageBlockedArticle(e, article.id) });
       console.log("تصویر خبرها:", JSON.stringify(images));
     } catch (error) {
       console.error("Image plan failed", error);

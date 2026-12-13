@@ -523,6 +523,7 @@ function articlesView(box){
     if(stopped)card.appendChild(h("p",{class:"workflow-stop-reason"},["علت توقف: "+workflowStopReason(w)]));
     card.appendChild(articleThreeStageProgressView(a,w));
     if(canEdit&&!terminal)card.appendChild(h("button",{class:"btn workflow-primary-action",type:"button",onclick:function(){mem("returnWorkflowMode",w?"automatic":null);openPage("articles","edit",a.id)}},["ویرایش خبر"]));
+    if(canEdit&&w&&w.status==="image_blocked")card.appendChild(h("button",{class:"btn ghost image-retry-action",type:"button",onclick:function(event){var btn=event.currentTarget;btn.disabled=true;btn.textContent="در حال پیوست تصویر…";api("/api/drafts/run","POST",{action:"attach_image",article_id:a.id}).then(function(){toast("زنجیره پیوست تصویر آغاز شد؛ حداکثر تا چرخه بعدی وضعیت خبر به‌روز می‌شود.");load()}).catch(function(e){fail(e);btn.disabled=false;btn.textContent="تلاش دوباره برای پیوست تصویر"})}},["تلاش دوباره برای پیوست تصویر"]));
     list.appendChild(card);
    });
   }).catch(fail)

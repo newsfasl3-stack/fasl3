@@ -15,14 +15,20 @@ const articleRow = {
 function fakeDb({ notFoundCount, draftDetails }) {
   const inserts = [];
   const dispatch = (sql, args) => {
-    if (sql.startsWith("SELECT id,title,slug,lead,body,status")) {
+    if (sql.startsWith("SELECT a.id,a.title")) {
       return { all: async () => ({ results: [{ ...articleRow }] }) };
     }
     if (sql.startsWith("SELECT image_source_url FROM articles")) {
       return { all: async () => ({ results: [] }) };
     }
-    if (sql.includes("COUNT(*) n FROM audit_logs")) {
-      return { first: async () => ({ n: notFoundCount }) };
+    if (sql.includes("COUNT(*) n,MAX(created_at)")) {
+      return { first: async () => ({ n: notFoundCount, last_at: "2026-01-01T00:00:00.000Z" }) };
+    }
+    if (sql.includes("MAX(version_number)")) {
+      return { first: async () => ({ n: 1 }) };
+    }
+    if (sql.startsWith("INSERT INTO article_versions") || sql.startsWith("UPDATE articles SET image_url")) {
+      return { run: async () => ({}) };
     }
     if (sql.includes("action='ai_draft_created'")) {
       return { first: async () => (draftDetails ? { details_json: JSON.stringify(draftDetails) } : null) };
@@ -73,38 +79,22 @@ test("draftImageQuerySteps: اگر گزارشی نبود، گامی نمی‌س�
   assert.deepEqual(await draftImageQuerySteps({ DB: db }, "draft-1"), []);
 });
 
-test("runImagePlan: پس از یک دور ناموفق، خبر تمام‌شده نیست و دور بعد گام بعدی را می‌آزماید", async (t) => {
+test("runImagePlan: کل زنجیره در یک اجرا آزموده می‌شود و خبر هرگز تمام‌شده نمی‌شود", async (t) => {
   const searched = [];
   mockEmptyCommons(t, searched);
-
-  // دور اول: گام ۰ (نخستین عبارت پیش‌نویس) آزموده می‌شود، نه همه گام‌ها.
   const db1 = fakeDb({ notFoundCount: 0, draftDetails: DRAFT_DETAILS });
   const first = await runImagePlan({ DB: db1 }, { plan: {}, fallback: FALLBACK, limit: 3 });
-  assert.equal(first.not_found, 1);
+  assert.equal(first.attached, 1);
+  assert.equal(first.generic, 1);
+  assert.equal(first.not_found, 0);
   assert.equal(first.exhausted, 0);
-  assert.equal(searched.length, 1);
-  assert.ok(searched[0].startsWith("supreme court building"));
+  assert.ok(searched.some((q) => q.startsWith("supreme court building")));
+  assert.ok(searched.some((q) => q.startsWith("empty courtroom bench")));
+  assert.ok(searched.some((q) => q.startsWith("scales of justice illustration")));
 
-  // دور دوم: گام ۱ (دومین عبارت پیش‌نویس) آزموده می‌شود؛ خبر هنوز تمام نشده است.
-  const db2 = fakeDb({ notFoundCount: 1, draftDetails: DRAFT_DETAILS });
+  // حتی پس از دورهای ناموفق بسیار، نجات به بن‌بست دائمی نمی‌رسد.
+  const db2 = fakeDb({ notFoundCount: 99, draftDetails: DRAFT_DETAILS });
   const second = await runImagePlan({ DB: db2 }, { plan: {}, fallback: FALLBACK, limit: 3 });
-  assert.equal(second.not_found, 1);
+  assert.equal(second.attached, 1);
   assert.equal(second.exhausted, 0);
-  assert.equal(searched.length, 2);
-  assert.ok(searched[1].startsWith("courthouse"));
-
-  // دور سوم: گام ۲ (جایگزین عمومی) آزموده می‌شود.
-  const db3 = fakeDb({ notFoundCount: 2, draftDetails: DRAFT_DETAILS });
-  const third = await runImagePlan({ DB: db3 }, { plan: {}, fallback: FALLBACK, limit: 3 });
-  assert.equal(third.not_found, 1);
-  assert.equal(third.exhausted, 0);
-  assert.equal(searched.length, 3);
-  assert.ok(searched[2].startsWith("scales of justice"));
-
-  // دور چهارم: همه ۳ گام مصرف شده‌اند؛ حالا خبر تمام‌شده است.
-  const db4 = fakeDb({ notFoundCount: 3, draftDetails: DRAFT_DETAILS });
-  const fourth = await runImagePlan({ DB: db4 }, { plan: {}, fallback: FALLBACK, limit: 3 });
-  assert.equal(fourth.exhausted, 1);
-  assert.equal(fourth.not_found, 0);
-  assert.equal(searched.length, 3);
 });
