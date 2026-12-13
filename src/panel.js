@@ -194,6 +194,9 @@ input,select,textarea{border-color:#dfe8f3!important;border-radius:11px!importan
 <div id="app"></div>
 <div id="toast" role="status"></div>
 <script>
+(function(){function showPanelLoadError(){var a=document.getElementById("app");if(a&&!a.children.length){a.innerHTML='<div style="max-width:420px;margin:64px auto;padding:24px;text-align:center;font-family:Tahoma,sans-serif"><p>خطا در بارگذاری پنل رخ داد.</p><button type="button" onclick="location.reload()" style="padding:12px 28px;font-size:16px;cursor:pointer">بازخوانی صفحه</button></div>'}}window.addEventListener("error",function(){setTimeout(showPanelLoadError,0)});setTimeout(showPanelLoadError,6000)})();
+</script>
+<script>
 (function(){
 var root=document.getElementById("app"),tz=document.getElementById("toast"),tzTimer=null;
 var ST={"new":"تازه",reviewing:"در حال بررسی",approved:"پذیرفته‌شده",assigned:"ارجاع‌شده",rejected:"ردشده",published:"منتشرشده",archived:"بایگانی‌شده"};
@@ -626,7 +629,7 @@ function articlesView(box){
     if(a.incomplete)card.appendChild(h("p",{class:"workflow-stop-reason"},["این مطلب ناقص تولید شده است (کمتر از حداقل ۲۵۰ واژه) و آماده انتشار نیست؛ در گردش کار به‌صورت خودکار تولید مجدد می‌شود یا با دکمه «تولید مجدد» همین حالا به گردش برمی‌گردد."]));
     else if(stopped)card.appendChild(h("p",{class:"workflow-stop-reason"},["علت توقف: "+workflowStopReason(w)]));
     card.appendChild(articleThreeStageProgressView(a,w));
-    if(canEdit&&a.incomplete)card.appendChild(h("button",{class:"btn workflow-primary-action regenerate-incomplete-action",type:"button",onclick:function(event){var btn=event.currentTarget;btn.disabled=true;btn.textContent="در حال تولید مجدد…";api("/api/drafts/run","POST",{action:"complete_short_draft",article_id:a.id}).then(function(){toast("تولید مجدد در گردش کار آغاز شد؛ پس از تکمیل کنترل‌ها، انتشار از پرونده خبر ممکن می‌شود.");load()}).catch(function(e){fail(e);btn.disabled=false;btn.textContent="تولید مجدد"}})},["تولید مجدد"]));
+    if(canEdit&&a.incomplete)card.appendChild(h("button",{class:"btn workflow-primary-action regenerate-incomplete-action",type:"button",onclick:function(event){var btn=event.currentTarget;btn.disabled=true;btn.textContent="در حال تولید مجدد…";api("/api/drafts/run","POST",{action:"complete_short_draft",article_id:a.id}).then(function(){toast("تولید مجدد در گردش کار آغاز شد؛ پس از تکمیل کنترل‌ها، انتشار از پرونده خبر ممکن می‌شود.");load()}).catch(function(e){fail(e);btn.disabled=false;btn.textContent="تولید مجدد"})}},["تولید مجدد"]));
     if(canEdit&&!terminal)card.appendChild(h("button",{class:a.incomplete?"btn ghost":"btn workflow-primary-action",type:"button",onclick:function(){mem("returnWorkflowMode",w?"automatic":null);openPage("articles","edit",a.id)}},["ویرایش خبر"]));
     if(canEdit&&w&&w.status==="image_blocked")card.appendChild(h("button",{class:"btn ghost image-retry-action",type:"button",onclick:function(event){var btn=event.currentTarget;btn.disabled=true;btn.textContent="در حال پیوست تصویر…";api("/api/drafts/run","POST",{action:"attach_image",article_id:a.id}).then(function(){toast("زنجیره پیوست تصویر آغاز شد؛ حداکثر تا چرخه بعدی وضعیت خبر به‌روز می‌شود.");load()}).catch(function(e){fail(e);btn.disabled=false;btn.textContent="تلاش دوباره برای پیوست تصویر"})}},["تلاش دوباره برای پیوست تصویر"]));
     list.appendChild(card);
