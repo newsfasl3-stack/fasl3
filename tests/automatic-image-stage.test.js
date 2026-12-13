@@ -75,5 +75,6 @@ test("the article list has no duplicate publish button; publication remains in t
  assert.ok(panel.includes('["انتشار خبر"]'));
 });
 test("the article list labels an image-blocked workflow accurately",()=>{
- assert.ok(panel.includes('w&&w.status==="image_blocked"?"توقف کنترل تصویر"'));
+ assert.ok(panel.includes('image_blocked:"توقف کنترل تصویر"'));
+ assert.ok(panel.includes('stopped?statusLabels[w.status]'));
 });

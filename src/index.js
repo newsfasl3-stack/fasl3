@@ -1267,6 +1267,24 @@ async function api(req, env, ctx) {
     const publishedAt=status==="published"?(old.published_at || stamp()):old.published_at;
     await env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,?,?,?,?)").bind(uid(),id,Number((await env.DB.prepare("SELECT COALESCE(MAX(version_number),0)+1 n FROM article_versions WHERE article_id=?").bind(id).first()).n),JSON.stringify({title:old.title,slug:old.slug,lead:old.lead,body:old.body,status:old.status,seo_title:old.seo_title,meta_description:old.meta_description,image_url:old.image_url,image_alt:old.image_alt,image_credit:old.image_credit,image_license:old.image_license,image_source_url:old.image_source_url}),actor.id,text(b.change_note,300) || "ثبت نسخه پیش از ویرایش").run();
     await env.DB.prepare("UPDATE articles SET title=?,slug=?,lead=?,body=?,desk_id=?,seo_title=?,meta_description=?,image_url=?,image_alt=?,image_credit=?,image_license=?,image_source_url=?,status=?,published_at=?,editor_id=?,updated_at=? WHERE id=?").bind(title,slug,lead || null,publicationBody,deskId,seoTitle || null,meta || null,imageUrl,imageAlt||null,imageCredit||null,imageLicense||null,imageSource,status,publishedAt,editor?actor.id:old.editor_id,stamp(),id).run();
+    if(old.status==="archived"&&status==="editing"){
+      // بازگرداندن از بایگانی میان‌بُر انتشار نیست: تأیید دوگانه و تأیید
+      // دبیر قبلی باطل، ادعاها بازنشانی و گردش به مرحله ویرایش برمی‌گردد
+      // تا همه کنترل‌ها از نو روی همین نسخه اجرا شوند.
+      await env.DB.prepare("UPDATE article_claims SET status='unverified',assessment=NULL,checked_by=NULL,checked_at=NULL,updated_at=? WHERE article_id=?").bind(stamp(),id).run();
+      const restoredClassification=currentRisk.classification==="manager_review"?"manager_review":"standard";
+      const restoredQueueStatus=restoredClassification==="manager_review"?"manager_review":"awaiting_fact_check";
+      if(editorialQueue){
+        await env.DB.prepare("UPDATE editorial_review_queue SET classification=?,status=?," + QUEUE_DECISION_RESET + ",reason=?,updated_at=? WHERE id=?")
+          .bind(restoredClassification,restoredQueueStatus,"خبر بایگانی‌شده به گردش کار برگشت؛ تأییدهای قبلی باطل شدند و کنترل‌ها از نو اجرا می‌شوند.",stamp(),editorialQueue.id).run();
+      }else{
+        await env.DB.prepare("INSERT INTO editorial_review_queue (id,article_id,classification,status,reason) VALUES (?,?,?,?,?)")
+          .bind(uid(),id,restoredClassification,restoredQueueStatus,"خبر بایگانی‌شده به گردش کار برگشت؛ کنترل‌ها از نو اجرا می‌شوند.").run();
+      }
+      await env.DB.prepare("UPDATE publication_workflows SET status=?,current_step=?,input_json=json_set(COALESCE(input_json,'{}'),'$.last_publish_error',''),updated_at=? WHERE article_id=? AND status NOT IN ('completed','blocked','image_blocked')")
+        .bind(restoredClassification==="manager_review"?"waiting_manager":"waiting_user",restoredClassification==="manager_review"?"در انتظار تأیید مدیر یا سردبیر":"ویرایش خبر",stamp(),id).run();
+      await audit(env.DB,actor.id,"article_restored_from_archive","article",id,{classification:restoredClassification});
+    }
     if(status==="published"){
       const finalSteps=["ثبت خبر","تدوین","راستی‌آزمایی","کنترل تحریریه","تصمیم مدیر","آماده انتشار","منتشرشده"].map((label,index)=>({key:String(index+1),label,status:"completed"}));
       await env.DB.prepare("UPDATE publication_workflows SET status='completed',current_step='منتشرشده',progress=100,steps_json=?,updated_at=? WHERE article_id=?")
