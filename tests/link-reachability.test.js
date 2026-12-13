@@ -34,8 +34,11 @@ test("a non-HTTPS final URL after redirect is not reachable", async () => {
   try { assert.equal(await fetchReachable(OHCHR), false); } finally { globalThis.fetch = original; }
 });
 
-test("publication readiness uses the reachable check for sources and evidence", () => {
-  assert.match(index, /fetchReachable\(parsed\.toString\(\)\)/);
-  assert.match(index, /fetchReachable\(evidenceUrl\.toString\(\)\)/);
+test("publication readiness uses parallel cached reachable checks for sources and evidence", () => {
+  assert.match(index, /reachableCached\(check\.url\)/);
+  assert.match(index, /Promise\.all\(sourceChecks\.map/);
+  assert.match(index, /result\.reachable \? 5 \* 60 \* 1000 : 60 \* 1000/);
+  assert.match(index, /opts\.live !== false/);
+  assert.match(index, /\{live:false\}/);
   assert.match(index, /user-agent.*Mozilla\/5\.0/);
 });

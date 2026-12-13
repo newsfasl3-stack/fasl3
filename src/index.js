@@ -106,37 +106,65 @@ export async function fetchReachable(rawUrl) {
   return isReachable(response) && String(response.url || rawUrl).startsWith("https://");
 }
 
-async function publicationReadiness(db, articleId, article) {
+// کش کوتاه‌مدت درون isolate برای بررسی زنده پیوندها: موفقیت ۵ دقیقه، شکست
+// ۶۰ ثانیه؛ درخواست‌های هم‌زمان یک URL هم یکی می‌شوند (dedupe).
+const reachableCache = new Map();
+export function reachableCached(rawUrl) {
+  const now = Date.now();
+  const hit = reachableCache.get(rawUrl);
+  if (hit && hit.expiresAt > now) return hit.promise;
+  const promise = (async () => {
+    try { return { reachable: await fetchReachable(rawUrl), threw: false }; }
+    catch { return { reachable: false, threw: true }; }
+  })();
+  const entry = { promise, expiresAt: now + 60 * 1000 };
+  reachableCache.set(rawUrl, entry);
+  promise.then((result) => { entry.expiresAt = Date.now() + (result.reachable ? 5 * 60 * 1000 : 60 * 1000); });
+  if (reachableCache.size > 500) {
+    for (const [key, value] of reachableCache) if (value.expiresAt <= now) reachableCache.delete(key);
+  }
+  return promise;
+}
+
+async function publicationReadiness(db, articleId, article, opts = {}) {
+  // opts.live=false یعنی کنترل ساختاری صرف (مسیر ذخیره) بدون fetch زنده؛
+  // مسیر انتشار همیشه کنترل کامل زنده را اجرا می‌کند. fetchهای زنده موازی و
+  // با dedupe/کش انجام می‌شوند ولی ترتیب اولین شکست دقیقاً حفظ می‌شود.
+  const live = opts.live !== false;
   const sourcesResult = await db.prepare(
     "SELECT s.id,s.title,s.url,s.reliability_note FROM article_sources x JOIN sources s ON s.id=x.source_id WHERE x.article_id=?"
   ).bind(articleId).all();
   const sources = sourcesResult.results || [];
   if (sources.length < 2) return { ok:false, reason:"برای انتشار، دست‌کم دو منبع مستقل لازم است." };
   const domains = new Set();
-  for (const source of sources) {
+  const sourceChecks = sources.map((source) => {
     const sourceName = (source.title || source.url || "بدون عنوان").toString().trim().slice(0, 120) || "بدون عنوان";
     let parsed;
-    try { parsed = new URL(source.url || ""); } catch { return { ok:false, reason:"منبع «"+sourceName+"» نشانی معتبر ندارد." }; }
+    try { parsed = new URL(source.url || ""); } catch { return { sourceName, failure:"منبع «"+sourceName+"» نشانی معتبر ندارد." }; }
     if (parsed.protocol !== "https:") {
-      return { ok:false, reason:"منبع «"+sourceName+"» نشانی امن (HTTPS) ندارد؛ نشانی ثبت‌شده "+(source.url||"نامشخص")+" است. نشانی را به HTTPS اصلاح کنید." };
+      return { sourceName, failure:"منبع «"+sourceName+"» نشانی امن (HTTPS) ندارد؛ نشانی ثبت‌شده "+(source.url||"نامشخص")+" است. نشانی را به HTTPS اصلاح کنید." };
     }
-    if (!parsed.hostname) {
-      return { ok:false, reason:"منبع «"+sourceName+"» میزبان معتبر ندارد." };
-    }
+    if (!parsed.hostname) return { sourceName, failure:"منبع «"+sourceName+"» میزبان معتبر ندارد." };
     if (!source.reliability_note?.trim()) {
-      return { ok:false, reason:"برای منبع «"+sourceName+"» ارزیابی اعتبار ثبت نشده است؛ از بخش منابع، «ثبت/اصلاح ارزیابی اعتبار» را تکمیل کنید." };
+      return { sourceName, failure:"برای منبع «"+sourceName+"» ارزیابی اعتبار ثبت نشده است؛ از بخش منابع، «ثبت/اصلاح ارزیابی اعتبار» را تکمیل کنید." };
     }
     const host = parsed.hostname.toLowerCase();
     domains.add(host.startsWith("www.") ? host.slice(4) : host);
     if (/not independently verified|unverified|تأیید نشده|بررسی نشده/i.test(source.reliability_note)) {
-      return { ok:false, reason:"اعتبار منبع «"+sourceName+"» هنوز مستقلاً بررسی نشده است؛ ارزیابی اعتبار آن را به‌روزرسانی کنید." };
+      return { sourceName, failure:"اعتبار منبع «"+sourceName+"» هنوز مستقلاً بررسی نشده است؛ ارزیابی اعتبار آن را به‌روزرسانی کنید." };
     }
-    try {
-      if (!(await fetchReachable(parsed.toString()))) {
-        return { ok:false, reason:"پیوند منبع «"+sourceName+"» در دسترس نیست یا به نشانی امن هدایت نمی‌شود." };
-      }
-    } catch {
-      return { ok:false, reason:"دسترسی خودکار به منبع «"+sourceName+"» ممکن نشد؛ بررسی دستی لازم است." };
+    return { sourceName, url: parsed.toString() };
+  });
+  const sourceLive = live
+    ? await Promise.all(sourceChecks.map((check) => check.url ? reachableCached(check.url) : null))
+    : sourceChecks.map(() => null);
+  for (let i = 0; i < sourceChecks.length; i++) {
+    const check = sourceChecks[i];
+    if (check.failure) return { ok:false, reason:check.failure };
+    if (live && sourceLive[i] && !sourceLive[i].reachable) {
+      return { ok:false, reason: sourceLive[i].threw
+        ? "دسترسی خودکار به منبع «"+check.sourceName+"» ممکن نشد؛ بررسی دستی لازم است."
+        : "پیوند منبع «"+check.sourceName+"» در دسترس نیست یا به نشانی امن هدایت نمی‌شود." };
     }
   }
   if (domains.size < 2) return { ok:false, reason:"دو منبع از یک دامنه، دو منبع مستقل محسوب نمی‌شوند." };
@@ -145,7 +173,26 @@ async function publicationReadiness(db, articleId, article) {
   ).bind(articleId).all();
   const claims = claimsResult.results || [];
   if (!claims.length) return { ok:false, reason:"ادعاهای اصلی خبر هنوز برای راستی‌آزمایی ثبت نشده‌اند؛ از بخش «ادعاها و راستی‌آزمایی» دست‌کم یک ادعای قابل بررسی ثبت کنید." };
-  for (const claim of claims) {
+  const evidenceRows = await Promise.all(claims.map((claim) =>
+    db.prepare("SELECT id,source_id,evidence_url,relation FROM claim_evidence WHERE claim_id=?").bind(claim.id).all()
+  ));
+  const evidenceChecks = claims.map((claim, index) => {
+    const supporting = (evidenceRows[index].results || []).filter(item =>
+      item.relation === "supports" && item.evidence_url
+    );
+    return supporting.map((item) => {
+      let evidenceUrl;
+      try { evidenceUrl = new URL(item.evidence_url); } catch { return { failure:"invalid" }; }
+      if (evidenceUrl.protocol !== "https:") return { failure:"https" };
+      return { url: evidenceUrl.toString() };
+    });
+  });
+  const evidenceLive = live
+    ? await Promise.all(evidenceChecks.map((checks) =>
+        Promise.all(checks.map((check) => check.url ? reachableCached(check.url) : null))))
+    : evidenceChecks.map((checks) => checks.map(() => null));
+  for (let i = 0; i < claims.length; i++) {
+    const claim = claims[i];
     const claimName = (claim.claim_text || "ادعای بدون متن").toString().trim().slice(0, 120) || "ادعای بدون متن";
     const machineVerified = claim.status === "verified" &&
       /^تطبیق ماشینی با دو یا چند خوراک مستقل/.test(String(claim.assessment || "")) &&
@@ -153,23 +200,16 @@ async function publicationReadiness(db, articleId, article) {
     if (claim.status !== "verified" || !claim.assessment?.trim() || (!claim.checked_by && !machineVerified) || !claim.checked_at) {
       return { ok:false, reason:"ادعای «"+claimName+"» هنوز توسط راستی‌آزما بررسی و مستند نشده است؛ وضعیت آن «"+(claim.status||"نامشخص")+"» است." };
     }
-    const evidence = await db.prepare(
-      "SELECT id,source_id,evidence_url,relation FROM claim_evidence WHERE claim_id=?"
-    ).bind(claim.id).all();
-    const supporting = (evidence.results || []).filter(item =>
-      item.relation === "supports" && item.evidence_url
-    );
-    if (!supporting.length) return { ok:false, reason:"برای ادعای «"+claimName+"» پیوند مستند پشتیبان ثبت نشده است." };
-    for (const item of supporting) {
-      let evidenceUrl;
-      try { evidenceUrl = new URL(item.evidence_url); } catch { return { ok:false, reason:"نشانی یکی از مستندات پشتیبان ادعای «"+claimName+"» معتبر نیست." }; }
-      if (evidenceUrl.protocol !== "https:") return { ok:false, reason:"پیوند مستند پشتیبان ادعای «"+claimName+"» باید HTTPS باشد." };
-      try {
-        if (!(await fetchReachable(evidenceUrl.toString()))) {
-          return { ok:false, reason:"مستند پشتیبان ادعای «"+claimName+"» در دسترس نیست یا به نشانی امن هدایت نمی‌شود." };
-        }
-      } catch {
-        return { ok:false, reason:"دسترسی خودکار به مستند پشتیبان ادعای «"+claimName+"» ممکن نشد؛ بررسی دستی لازم است." };
+    const checks = evidenceChecks[i];
+    if (!checks.length) return { ok:false, reason:"برای ادعای «"+claimName+"» پیوند مستند پشتیبان ثبت نشده است." };
+    for (let j = 0; j < checks.length; j++) {
+      const check = checks[j];
+      if (check.failure === "invalid") return { ok:false, reason:"نشانی یکی از مستندات پشتیبان ادعای «"+claimName+"» معتبر نیست." };
+      if (check.failure === "https") return { ok:false, reason:"پیوند مستند پشتیبان ادعای «"+claimName+"» باید HTTPS باشد." };
+      if (live && evidenceLive[i][j] && !evidenceLive[i][j].reachable) {
+        return { ok:false, reason: evidenceLive[i][j].threw
+          ? "دسترسی خودکار به مستند پشتیبان ادعای «"+claimName+"» ممکن نشد؛ بررسی دستی لازم است."
+          : "مستند پشتیبان ادعای «"+claimName+"» در دسترس نیست یا به نشانی امن هدایت نمی‌شود." };
       }
     }
   }
@@ -607,7 +647,7 @@ async function api(req, env) {
     const globalArticleEditor = hasRole(actor,["admin","media_manager","chief_editor","desk_editor","seo_editor","fact_checker"]);
     const departmentDeskIds = actor.departmentDeskIds || [];
     const canSeeAll = globalArticleEditor;
-    let sql = "SELECT a.id,a.title,a.slug,a.lead,a.body,a.status,a.seo_title,a.meta_description,a.image_url,a.image_alt,a.image_credit,a.image_license,a.image_source_url,a.desk_id,a.author_id,a.editor_id,a.published_at,a.created_at,a.updated_at,d.title desk_title,u.display_name author_name,q.status editorial_status,q.classification editorial_classification,q.reason editorial_reason,q.decision_note manager_decision_note,(SELECT COUNT(*) FROM editorial_review_comments ec WHERE ec.queue_id=q.id) editorial_comment_count FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 LEFT JOIN users u ON u.id=a.author_id LEFT JOIN editorial_review_queue q ON q.id=(SELECT q2.id FROM editorial_review_queue q2 WHERE q2.article_id=a.id ORDER BY q2.updated_at DESC LIMIT 1)";
+    let sql = "SELECT a.id,a.title,a.slug,a.lead,substr(COALESCE(a.lead,''),1,190) AS lead_excerpt,a.status,a.seo_title,a.meta_description,a.image_url,a.image_alt,a.image_credit,a.image_license,a.image_source_url,a.desk_id,a.author_id,a.editor_id,a.published_at,a.created_at,a.updated_at,d.title desk_title,u.display_name author_name,q.status editorial_status,q.classification editorial_classification,q.reason editorial_reason,q.decision_note manager_decision_note,(SELECT COUNT(*) FROM editorial_review_comments ec WHERE ec.queue_id=q.id) editorial_comment_count FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 LEFT JOIN users u ON u.id=a.author_id LEFT JOIN editorial_review_queue q ON q.id=(SELECT q2.id FROM editorial_review_queue q2 WHERE q2.article_id=a.id ORDER BY q2.updated_at DESC LIMIT 1)";
     const where=[], values=[];
     if (status === "workflow") { where.push("a.status NOT IN ('published','corrected','archived')"); } else if (status) { where.push("a.status=?"); values.push(status); }
     if (requestedDeskId) { const allowed = canSeeAll || departmentDeskIds.includes(requestedDeskId); if (!allowed) return json({error:"اجازه مشاهده مطالب این دپارتمان را ندارید."},403); const desk = await env.DB.prepare("SELECT id FROM desks WHERE id=? AND is_active=1").bind(requestedDeskId).first(); if (!desk) return json({error:"دپارتمان معتبر نیست."},404); where.push("a.desk_id=?"); values.push(requestedDeskId); }
@@ -733,7 +773,7 @@ async function api(req, env) {
       "SELECT " +
       "(SELECT COUNT(*) FROM articles WHERE status='published') AS published_total," +
       "(SELECT COUNT(DISTINCT a.id) FROM articles a JOIN desk_telegram_channels ch ON ch.desk_id=a.desk_id AND ch.is_active=1 WHERE a.status='published') AS eligible_total," +
-      "(SELECT COUNT(DISTINCT a.id) FROM articles a WHERE a.status='published' AND EXISTS (SELECT 1 FROM desk_telegram_channels ch WHERE ch.desk_id=a.desk_id AND ch.is_active=1) AND EXISTS (SELECT 1 FROM desk_telegram_channels ch WHERE ch.desk_id=a.desk_id AND ch.is_active=1 AND NOT EXISTS (SELECT 1 FROM article_telegram_deliveries x WHERE x.article_id=a.id AND x.channel_id=ch.id AND x.status='sent'))) AS pending_total," +
+      "(SELECT COUNT(DISTINCT a.id) FROM articles a WHERE a.status='published' AND a.published_at IS NOT NULL AND EXISTS (SELECT 1 FROM desk_telegram_channels ch WHERE ch.desk_id=a.desk_id AND ch.is_active=1 AND NOT EXISTS (SELECT 1 FROM article_telegram_deliveries x WHERE x.article_id=a.id AND x.channel_id=ch.id AND x.status IN ('sent','failed','sending')))) AS pending_total," +
       "(SELECT COUNT(*) FROM article_telegram_deliveries WHERE status='failed') AS failed_deliveries," +
       "(SELECT COUNT(*) FROM articles a WHERE a.status='published' AND NOT EXISTS (SELECT 1 FROM desk_telegram_channels ch WHERE ch.desk_id=a.desk_id AND ch.is_active=1)) AS no_destination"
     ).first();
@@ -901,7 +941,8 @@ async function api(req, env) {
     }
     let savedWorkflowState=null;
     if(b.status===undefined&&contentChanged&&status==="editing"){
-      const readiness=await publicationReadiness(env.DB,id,{...old,title,lead,body:publicationBody,image_url:imageUrl,image_source_url:imageSource,image_license:imageLicense});
+      // ذخیره صرف فقط کنترل ساختاری می‌خواهد؛ fetch زنده در انتشار انجام می‌شود.
+      const readiness=await publicationReadiness(env.DB,id,{...old,title,lead,body:publicationBody,image_url:imageUrl,image_source_url:imageSource,image_license:imageLicense},{live:false});
       const workflow=await env.DB.prepare("SELECT status,COALESCE(json_extract(input_json,'$.stop_reason'),json_extract(input_json,'$.last_publish_error')) AS stop_reason,json_extract(input_json,'$.image_error') AS image_error,radar_item_id,story_idea_id,article_id,input_json FROM publication_workflows WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(id).first()||{};
       const review=await env.DB.prepare("SELECT id,classification,status,decision_by,reason FROM editorial_review_queue WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(id).first()||{};
       savedWorkflowState=evaluateArticleWorkflowState({
@@ -1026,7 +1067,7 @@ export async function publishAutomaticArticle(env, { articleId, workflowId = nul
   if (!article) return { published: false, status: "blocked", reason: "پرونده خبر پیدا نشد." };
   const workflow = workflowId
     ? await env.DB.prepare("SELECT id,mode,channel,status,current_step,progress,steps_json,input_json FROM publication_workflows WHERE id=? AND article_id=?").bind(workflowId,articleId).first()
-    : await env.DB.prepare("SELECT id,mode,channel,status,current_step,progress,steps_json,input_json FROM publication_workflows WHERE article_id=? AND mode IN ('automatic','smart') ORDER BY updated_at DESC LIMIT 1").bind(articleId).first();
+    : await env.DB.prepare("SELECT id,mode,channel,status,current_step,progress,steps_json,input_json FROM publication_workflows WHERE article_id=? AND mode IN ('automatic','smart','manual') ORDER BY updated_at DESC LIMIT 1").bind(articleId).first();
   if (!workflow) return { published: false, status: "blocked", reason: "گردش معتبر متصل به پرونده پیدا نشد." };
   let input = {}; try { input = JSON.parse(workflow.input_json || "{}"); } catch {}
   const review = await env.DB.prepare("SELECT id,classification,status,decision_by,reason FROM editorial_review_queue WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(articleId).first() || {};
@@ -1092,7 +1133,17 @@ export async function publishAutomaticArticle(env, { articleId, workflowId = nul
 
 export async function runScheduledArticlePublication(env) {
   if (!env?.DB) return { checked: 0, published: 0, held: 0, errors: 1 };
-  const rows = await env.DB.prepare("SELECT w.id workflow_id,w.article_id FROM publication_workflows w JOIN articles a ON a.id=w.article_id WHERE w.mode='automatic' AND json_extract(w.input_json,'$.auto_publish')=1 AND w.status NOT IN ('completed','cancelled','failed') AND a.status NOT IN ('published','corrected','archived') ORDER BY w.updated_at ASC LIMIT 5").all();
+  // پیش‌فیلتر ارزان SQL پیش از readiness پرهزینه: فقط مقاله editing/approved،
+  // زمان‌بندی‌شده فقط وقتی سررسید شده باشد؛ حالت دستی هم اجرا می‌شود تا انتخاب
+  // انتشار دستی کاربر واقعاً عمل کند (گیت‌ها بدون تغییر دوباره بررسی می‌شوند).
+  const rows = await env.DB.prepare(
+    "SELECT w.id workflow_id,w.article_id FROM publication_workflows w JOIN articles a ON a.id=w.article_id " +
+    "WHERE w.mode IN ('automatic','manual') AND json_extract(w.input_json,'$.auto_publish')=1 " +
+    "AND w.status NOT IN ('completed','cancelled','failed') AND a.status IN ('editing','approved') " +
+    "AND (COALESCE(json_extract(w.input_json,'$.scheduled_publish_at'),json_extract(w.input_json,'$.scheduled_at')) IS NULL " +
+    "OR COALESCE(json_extract(w.input_json,'$.scheduled_publish_at'),json_extract(w.input_json,'$.scheduled_at'))<=?) " +
+    "ORDER BY w.updated_at ASC LIMIT 5"
+  ).bind(stamp()).all();
   let published = 0, held = 0, errors = 0;
   for (const row of rows.results || []) {
     try { const result = await publishAutomaticArticle(env,{ articleId: row.article_id, workflowId: row.workflow_id }); if (result.published) published++; else held++; }

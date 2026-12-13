@@ -66,13 +66,14 @@ test("manual news enters the same editorial queue and has a permission-checked d
   assert.match(panel, /function articleDetailView\(box,id\)/);
 });
 
-test("sensitive news requires manager approval and all final publication remains human-directed", () => {
-  assert.match(radar, /runAutoPublication\(env\)/);
+test("sensitive news requires manager approval and immediate publication still passes the shared gate", () => {
+  assert.match(radar, /publishAutomaticArticle\(env,\{articleId:item\.article_id\}\)/);
+  assert.doesNotMatch(radar, /runAutoPublication/);
   assert.match(drafts, /finalClassification === "manager_review"/);
   assert.match(drafts, /priorManagerApproved/);
   assert.match(drafts, /q\.classification IN \('standard','manager_review'\)/);
-  assert.match(drafts, /انتشار نهایی همیشه اقدام انسانی است/);
-  assert.match(drafts, /published: 0/);
+  assert.match(drafts, /workflowInput\.auto_publish === true/);
+  assert.match(drafts, /publishAutomaticArticle\(env, \{ articleId: row\.id, workflowId: workflow\.id \}\)/);
   assert.match(drafts, /preferredRadarItemId/);
   assert.match(drafts, /CASE WHEN i\.id=\? THEN 0 ELSE 1 END/);
   assert.match(drafts, /cleanBody = row\.body\.startsWith\(BANNER\)/);
@@ -88,7 +89,7 @@ test("sensitive news requires manager approval and all final publication remains
   assert.match(index, /editorialTextChanged && editorialQueue/);
   assert.match(index, /classification='manager_review',status='manager_review',decision_by=NULL/);
   assert.match(index, /q\.classification editorial_classification/);
-  assert.match(drafts, /autoPublishVerifiedArticles\(env\)/);
+  assert.doesNotMatch(drafts, /autoPublishVerifiedArticles|runAutoPublication/);
 });
 
 test("seven-stage workflow logic remains available while actions open their own pages", () => {

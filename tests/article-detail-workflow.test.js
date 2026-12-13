@@ -34,9 +34,12 @@ test("article detail exposes an explicit publication-readiness explanation",()=>
  assert.ok(panel.includes('api("/api/articles/"+encodeURIComponent(a.id)+"/readiness")'));
 });
 
-test("automatic drafting never publishes the generated article",()=>{
+test("automatic drafting publishes immediately only with recorded authorization through the shared gate",()=>{
  assert.ok(drafts.includes("status='draft'"));
- assert.ok(drafts.includes("انتشار نهایی فقط پس از تأیید انسانی"));
+ assert.ok(drafts.includes("workflowInput.auto_publish === true"));
+ assert.ok(drafts.includes("publishAutomaticArticle(env, { articleId: row.id, workflowId: workflow.id })"));
+ assert.ok(!drafts.includes("runAutoPublication"));
+ assert.ok(!drafts.includes("autoPublishVerifiedArticles"));
 });
 
 test("web drafting continues verification in the Worker background instead of skipping it",()=>{

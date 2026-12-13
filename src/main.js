@@ -1,6 +1,6 @@
 import base, { runScheduledEditorialCycle } from "./worker.js";
 import { runScheduledArticlePublication } from "./index.js";
-import { draftsFetch } from "./drafts.js";
+import { draftsFetch, resumeImageBlockedArticle } from "./drafts.js";
 import { runImagePlan, imagesFetch } from "./images.js";
 import { runSmartPublicationMonitor } from "./publication-workflows.js";
 import { sendPendingPublishedArticlesToTelegram } from "./telegram-publication.js";
@@ -22,7 +22,7 @@ export default {
   async fetch(request, env, ctx) {
     const { pathname } = new URL(request.url);
     if (pathname === "/api/drafts/run" || pathname === "/api/radar/drafts/run") return draftsFetch(request, env, ctx);
-    if (pathname === "/api/articles/images/auto") return imagesFetch(request, env);
+    if (pathname === "/api/articles/images/auto") return imagesFetch(request, env, { onImageAttached: (e, article) => resumeImageBlockedArticle(e, article.id) });
     return base.fetch(request, env, ctx);
   },
   async scheduled(controller, env, ctx) {
@@ -45,7 +45,7 @@ export default {
       console.error("Scheduled editorial job failed", error);
     }
     try {
-      const images = await runImagePlan(env);
+      const images = await runImagePlan(env, { onImageAttached: (e, article) => resumeImageBlockedArticle(e, article.id) });
       console.log("تصویر خبرها:", JSON.stringify(images));
     } catch (error) {
       console.error("Image plan failed", error);

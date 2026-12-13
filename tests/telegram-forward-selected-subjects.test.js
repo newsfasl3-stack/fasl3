@@ -61,16 +61,20 @@ test("Telegram starts drafting only after the shared selection has succeeded", (
   assert.match(forward, /startRadarSubjectSelection\(env,/);
   assert.match(forward, /shouldStartDraft:result\.shouldStartDraft === true \|\| result\.created === true/);
   assert.match(radar, /if\(selection\?\.shouldStartDraft\)tgStartAutomaticDrafting/);
-  const takeStart = radar.indexOf('if(p[0]==="take")');
+  const takeStart = radar.indexOf('if(p[0]==="take"||p[0]==="takeauto")');
   const takeEnd = radar.indexOf('}else await tgSend', takeStart);
   assert.ok(takeStart >= 0 && takeEnd > takeStart);
   assert.doesNotMatch(radar.slice(takeStart, takeEnd), /UPDATE radar_items SET status='reviewing'/);
   assert.doesNotMatch(radar.slice(radar.indexOf("async function tgShowFlow"), radar.indexOf("export async function setupTelegramBot")), /callback_data:"forward:"\+item\.id/);
 });
 
-test("automatic drafting remains a draft-only operation", () => {
-  assert.match(drafts, /انتشار نهایی همیشه اقدام انسانی است/);
-  assert.match(drafts, /published: 0/);
+test("plain Telegram take is draft-only and auto-publish needs the explicit second button", () => {
+  assert.match(radar, /برمی‌دارم \+ انتشار خودکار پس از کنترل‌ها/);
+  assert.match(radar, /callback_data:"takeauto:"\+item\.id/);
+  assert.match(radar, /این انتخاب فقط پیش‌نویس می‌سازد و مجوز انتشار خودکار ثبت نمی‌کند/);
+  assert.match(selection, /const autoPublish = explicitAutoPermission \? suppliedInput\.auto_publish === true : false;/);
+  assert.doesNotMatch(selection, /selectedFrom === "telegram" && channel === "telegram";/);
+  assert.match(radar, /const recordedAction=p\[0\]==="skip"\?"skip":"take";/);
   assert.match(radar, /تأیید نهایی یا اصلاح توسط دبیر دپارتمان/);
   assert.match(radar, /panel\/articles\//);
 });
