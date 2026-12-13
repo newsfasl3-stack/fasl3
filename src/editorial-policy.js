@@ -79,13 +79,25 @@ export function countEditorialWords(value = "") {
   return text ? text.split(" ").filter(Boolean).length : 0;
 }
 
+export const AUTO_DRAFT_BANNER = "[پیش‌نویس تولیدشده خودکار؛ تا تکمیل راستی‌آزمایی و کنترل‌های انتشار عمومی نیست.]";
+// شمارش واحد حجم انتشار در همه مسیرها: فقط بدنه، بدون بنر پیش‌نویس
+// خودکار و بدون تیتر/لید. دروازه انتشار، تدوین و تکمیل پیش‌نویس کوتاه
+// دقیقاً همین شمارش را به کار می‌برند تا هیچ مسیری با شمارش متفاوت
+// پیش‌نویس زیر ۲۵۰ واژه را آماده نشان ندهد.
+export function countPublicationWords(body = "") {
+  const text = String(body || "");
+  const clean = text.startsWith(AUTO_DRAFT_BANNER) ? text.slice(AUTO_DRAFT_BANNER.length).replace(/^\s+/, "") : text;
+  return countEditorialWords(clean);
+}
+export const MINIMUM_PUBLICATION_WORDS = 250;
+
 export function validateEditorialLength(input = {}) {
   const type = normalize(input.contentType || input.articleType || input.kind || "");
   const isNews = ["news", "خبر", "خبر روز"].includes(type);
   if (!isNews) {
     return { passed: true, wordCount: countEditorialWords(input.body || input.content || ""), minimum: null };
   }
-  const wordCount = countEditorialWords([input.title, input.lead || input.summary, input.body || input.content].join(" "));
+  const wordCount = countPublicationWords(input.body || input.content || "");
   const minimum = 250;
   return {
     passed: wordCount >= minimum,

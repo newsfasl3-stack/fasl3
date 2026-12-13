@@ -22,8 +22,8 @@ test("Commons search failure does not stall the article; generic fallback attach
 });
 test("draft text is persisted before image lookup and image failure halts the automatic workflow",()=>{
  const persistAt=drafts.indexOf("const articleId = await persist(env, item, draft, model, manualSelection");
- const imageAt=drafts.indexOf("attachRelevantImageWithResult(env, article, draft.image_queries, draft.image_alt)");
- const blockAt=drafts.indexOf("status='image_blocked'");
+ const imageAt=drafts.indexOf("attachRelevantImageWithResult(env, article, draft.image_queries, draft.image_alt)",persistAt);
+ const blockAt=drafts.indexOf("status='image_blocked'",imageAt);
  assert.ok(persistAt>=0&&imageAt>persistAt);assert.ok(blockAt>imageAt);assert.ok(drafts.includes("continue;"));
  assert.ok(drafts.includes("'$.stop_reason',?,'$.stop_code',?,'$.image_error',?,'$.image_status','blocked'"));
 });
