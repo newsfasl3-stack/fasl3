@@ -14,14 +14,14 @@ const dashboardView = panel.slice(
 );
 
 test("radar counter matches the active eligible subject-bank list, not all stale new rows", () => {
-  // Same eligibility as /api/radar/items?active=1 (PR #323): fresh 24h,
+  // Same eligibility as /api/radar/items?active=1: fresh 48h by source time,
   // score >= 75, desk assigned, translated, promoted-unpublished included.
   for (const fragment of [
     "radarActiveWhere",
     "i.ai_score>=75",
     "i.ai_desk_code IS NOT NULL",
     "i.translated_at IS NOT NULL",
-    "i.discovered_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-24 hours')",
+    "COALESCE(NULLIF(i.published_at,''),i.discovered_at) >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-48 hours')",
     "i.status='promoted'",
     "ax.status IN ('published','archived')",
     "qx.status='published'",
@@ -43,7 +43,7 @@ test("overview cards name the two different stages with plain definitions", () =
   assert.ok(dashboardView.includes('"پرونده سوژه در انتظار تصمیم"'));
   assert.ok(dashboardView.includes('"ثبت‌شده یا تریاژشده؛ پیش از تأیید تولید"'));
   assert.ok(dashboardView.includes('"سوژه‌های واجد شرایط رادار"'));
-  assert.ok(dashboardView.includes('"تازه‌های ۲۴ ساعت اخیر و انتخاب‌شده‌های منتشرنشده"'));
+  assert.ok(dashboardView.includes('"تازه‌های ۴۸ ساعت اخیر و انتخاب‌شده‌های منتشرنشده"'));
   assert.ok(!dashboardView.includes('"سوژه‌های در انتظار بررسی"'));
   assert.ok(!dashboardView.includes('"سوژه‌های تازه رادار"'));
   assert.ok(panel.includes(".dashboard-metric-def"));
