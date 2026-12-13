@@ -3,6 +3,21 @@
 // ورودی پین‌شده ({pin, alt}) فایل دقیق و از پیش بررسی‌شده را می‌گیرد و اگر عکس فعلی همان پین نباشد، آن را جایگزین می‌کند؛ برای آن‌ها جست‌وجوی جایگزین (FALLBACK) انجام نمی‌شود.
 import { IMAGE_PLAN, FALLBACK } from "./image-plan.js";
 import { classifyEditorialRisk } from "./editorial-policy.js";
+import {
+  downloadVisualThumbnail,
+  verifyImageVisually,
+  visualImageMaxChecks
+} from "./image-vision.js";
+
+export {
+  normalizeVisualVerdict,
+  verifyImageVisually,
+  visualImageMaxChecks,
+  visualThumbnailUrl,
+  VISUAL_IMAGE_DEFAULT_MAX_CHECKS,
+  VISUAL_IMAGE_TIMEOUT_MS,
+  VISUAL_THUMBNAIL_WIDTH
+} from "./image-vision.js";
 
 const UA = "Fasl3ImageBot/1.0 (https://faslesevom.ir/)";
 const API = "https://commons.wikimedia.org/w/api.php";
@@ -681,8 +696,13 @@ export async function attachRelevantImageWithResult(env, article, queries, alt, 
   const plan = buildImageSearchPlan(article, queries);
   const used = new Set();
   const rejected = {};
+  const visualCheckedSources = new Set();
+  const visualVerdicts = [];
+  const maxVisualChecks = visualImageMaxChecks(env);
   let foundPages = 0, eligibleFiles = 0, searchError = "", lastFileError = "", downloads = 0;
+  let visualChecks = 0, visualUnavailable = null, visualBudgetExhausted = false;
   for (const stage of plan) {
+    if (visualUnavailable || visualBudgetExhausted) break;
     // جست‌وجوهای یک مرحله هم‌زمان‌اند؛ ترتیبی‌بودن آن‌ها مرحله تصویر را
     // چند دقیقه کش می‌داد. ارزیابی و اولویت عبارت‌ها همان ترتیب قبلی است.
     const stageSearches = await Promise.all(stage.queries.map(async (query) => {
@@ -726,15 +746,67 @@ export async function attachRelevantImageWithResult(env, article, queries, alt, 
     const eligible = rankImageCandidates([...eligibleByUrl.values()], { domestic: stage.domestic });
     for (const { page, iranianScore } of eligible) {
       if (downloads >= DOWNLOADS_PER_ARTICLE) break;
+      const sourceUrl = page.imageinfo[0].descriptionurl;
+      if (visualCheckedSources.has(sourceUrl)) continue;
+      if (visualChecks >= maxVisualChecks) {
+        visualBudgetExhausted = true;
+        rejected.visual_budget_exhausted = (rejected.visual_budget_exhausted || 0) + 1;
+        break;
+      }
       eligibleFiles++;
+      // فراداده فقط نامزد را به صف بررسی می‌آورد؛ پذیرش نهایی با دیدن
+      // خود تصویر است. ترتیب رتبه‌بندی و اولویت ایرانی حفظ می‌شود و
+      // نامزد ردشده در مرحله‌های بعدی دوباره بررسی نمی‌شود.
+      let visual;
+      try {
+        const thumbnail = await downloadVisualThumbnail(page.imageinfo[0].thumburl);
+        visualChecks++;
+        visualCheckedSources.add(sourceUrl);
+        visual = await verifyImageVisually(env, article, thumbnail, {
+          domestic: stage.domestic,
+          stageKind: stage.kind
+        });
+      } catch (error) {
+        visualCheckedSources.add(sourceUrl);
+        rejected.visual_thumbnail_failed = (rejected.visual_thumbnail_failed || 0) + 1;
+        console.error("بندانگشتی بررسی بصری ناموفق:", article.id, String(error && error.message || error).slice(0, 180));
+        continue;
+      }
+      if (visual.unavailable) {
+        visualUnavailable = visual;
+        rejected[visual.code] = (rejected[visual.code] || 0) + 1;
+        break;
+      }
+      visualVerdicts.push({
+        source: sourceUrl,
+        stage: stage.kind,
+        model: visual.model,
+        ...visual.verdict
+      });
+      if (!visual.verdict.accepted) {
+        rejected[visual.verdict.rejection] = (rejected[visual.verdict.rejection] || 0) + 1;
+        continue;
+      }
       downloads++;
       try {
         const file = await downloadImageFile(page.imageinfo[0].thumburl);
         const imageAlt = stage.allowConceptual
           ? "تصویر مفهومی مرتبط با موضوع خبر؛ عکس رویداد نیست"
           : (strip(alt).slice(0, 240) || ("تصویر آرشیوی مرتبط با " + article.title).slice(0, 240));
-        const image = await attach(env, article, page, file, imageAlt);
-        return { ok: true, image: { ...image, fallbackKind: stage.kind, iranian: iranianScore > 0 } };
+        const image = await attach(env, article, page, file, imageAlt, {
+          ...visual.verdict,
+          model: visual.model,
+          stage: stage.kind,
+          checks: visualChecks,
+          rejectedBeforeAccept: visualVerdicts.filter((item) => !item.accepted)
+        });
+        return {
+          ok: true,
+          image: { ...image, fallbackKind: stage.kind, iranian: iranianScore > 0 },
+          rejected,
+          visualChecks,
+          visualVerdicts
+        };
       } catch (error) {
         lastFileError = String(error && error.message || error).slice(0, 180);
         rejected.download_or_save_failed = (rejected.download_or_save_failed || 0) + 1;
@@ -743,10 +815,11 @@ export async function attachRelevantImageWithResult(env, article, queries, alt, 
     }
   }
   if (opts.allowGenericFallback === false) {
+    if (visualUnavailable) return { ok: false, code: "IMAGE_VISUAL_UNAVAILABLE", reason: visualUnavailable.reason + " نامزد بدون بررسی بصری پذیرفته نشد.", rejected, visualChecks, visualVerdicts };
     if (!foundPages && searchError) return { ok: false, code: "IMAGE_SEARCH_FAILED", reason: "جست‌وجوی تصویر در Wikimedia Commons با خطا روبه‌رو شد: " + searchError };
     if (!foundPages) return { ok: false, code: "IMAGE_NOT_FOUND", reason: "برای عبارت‌های جست‌وجوی این خبر تصویری در Wikimedia Commons پیدا نشد." };
     if (eligibleFiles && lastFileError) return { ok: false, code: "IMAGE_DOWNLOAD_OR_SAVE_FAILED", reason: "تصویر مرتبط با مجوز قابل قبول پیدا شد، اما دریافت یا ذخیره آن ناموفق بود: " + lastFileError };
-    return { ok: false, code: "IMAGE_CANDIDATES_REJECTED", reason: "تصاویر یافت‌شده پس از کنترل رد شدند و تصویر پیوست نشد.", rejected };
+    return { ok: false, code: "IMAGE_CANDIDATES_REJECTED", reason: "تصاویر یافت‌شده پس از کنترل رد شدند و تصویر پیوست نشد.", rejected, visualChecks, visualVerdicts };
   }
   // جایگزین نهایی پیش از تصویر عمومی: تولید تصویر مرتبط با هوش مصنوعی
   // (Workers AI رایگان). شکست یا اتمام سهمیه، خبر را متوقف نمی‌کند و
@@ -754,7 +827,7 @@ export async function attachRelevantImageWithResult(env, article, queries, alt, 
   if (opts.allowAiFallback !== false) {
     try {
       const generated = await tryAttachAiGeneratedImage(env, article, queries);
-      if (generated) return { ok: true, image: generated, rejected, searchError: searchError || undefined };
+      if (generated) return { ok: true, image: generated, rejected, visualChecks, visualVerdicts, visualUnavailable: visualUnavailable || undefined, searchError: searchError || undefined };
     } catch (error) {
       console.error("تولید تصویر مرتبط ناموفق:", article.id, String(error && error.message || error).slice(0, 180));
     }
@@ -764,7 +837,7 @@ export async function attachRelevantImageWithResult(env, article, queries, alt, 
   // بتواند بعداً آن را با تصویر مستند جایگزین کند.
   try {
     const image = await attachGenericBrandedImage(env, article);
-    return { ok: true, image, rejected, searchError: searchError || undefined };
+    return { ok: true, image, rejected, visualChecks, visualVerdicts, visualUnavailable: visualUnavailable || undefined, searchError: searchError || undefined };
   } catch (error) {
     return {
       ok: false,
@@ -780,7 +853,7 @@ export async function attachRelevantImage(env, article, queries, alt) {
   return result.ok ? result.image : null;
 }
 
-export async function attach(env, article, candidate, file, alt) {
+export async function attach(env, article, candidate, file, alt, visual = null) {
   const info = candidate.imageinfo[0], meta = info.extmetadata || {};
   const val = (k) => strip(meta[k] && meta[k].value);
   const license = val("LicenseShortName").slice(0, 300);
@@ -797,11 +870,17 @@ export async function attach(env, article, candidate, file, alt) {
     env.DB.prepare("INSERT INTO article_images (storage_key,article_id,mime_type,image_data,byte_size,created_at,created_by) VALUES (?,?,?,?,?,?,NULL)").bind(key, article.id, file.mime, data, file.bytes.length, stamp()),
     env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,?,?,NULL,?)").bind(uid(), article.id, Number(next.n), snapshot, "ثبت نسخه پیش از افزودن خودکار تصویر آرشیوی با مجوز آزاد"),
     env.DB.prepare("UPDATE articles SET image_url=?,image_alt=?,image_credit=?,image_license=?,image_source_url=?,updated_at=? WHERE id=?").bind(imageUrl, alt, credit, license, info.descriptionurl, stamp(), article.id),
-    env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,NULL,'article_image_auto_attached','article',?,?)").bind(uid(), article.id, JSON.stringify({ file: candidate.title, license, source: info.descriptionurl, ...(replacing ? { replaced: true } : {}) }))
+    env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,NULL,'article_image_auto_attached','article',?,?)").bind(uid(), article.id, JSON.stringify({
+      file: candidate.title,
+      license,
+      source: info.descriptionurl,
+      ...(replacing ? { replaced: true } : {}),
+      ...(visual ? { visual } : {})
+    }))
   ];
   if (replacing) stmts.unshift(env.DB.prepare("DELETE FROM article_images WHERE article_id=?").bind(article.id));
   await env.DB.batch(stmts);
-  return { imageUrl, file: candidate.title, license };
+  return { imageUrl, file: candidate.title, license, ...(visual ? { visual } : {}) };
 }
 
 const isPinAttempt = (a) => a && typeof a === "object" && !Array.isArray(a) && typeof a.pin === "string" && a.pin.length > 0;
@@ -918,8 +997,12 @@ export async function runImagePlan(env, opts = {}) {
       // تصویر عمومی جای عکس منتشرشده یا پین بررسی‌شده را نمی‌گیرد.
       const steps = buildImageSteps(entry, fallback);
       const tally = {};
-      let downloads = 0, transient = false;
+      const visualCheckedSources = new Set();
+      const visualVerdicts = [];
+      const maxVisualChecks = visualImageMaxChecks(env);
+      let downloads = 0, transient = false, visualChecks = 0, visualUnavailable = null;
       for (const step of steps) {
+        if (visualUnavailable) break;
         let pages;
         try {
           if (step.pin) {
@@ -940,10 +1023,53 @@ export async function runImagePlan(env, opts = {}) {
           const reason = evaluate(page, step.re || /(?:)/, used, { pinned: Boolean(step.pin) });
           if (reason) { tally[reason] = (tally[reason] || 0) + 1; continue; }
           if (downloads >= DOWNLOADS_PER_ARTICLE) break;
+          // پین دقیق، فایل ازپیش بررسی‌شده انسانی است؛ هر نامزد جست‌وجویی
+          // آرشیو نیز مانند زنجیره اصلی باید پیش از پیوست دیده شود.
+          let visual = null;
+          if (!step.pin) {
+            const sourceUrl = page.imageinfo[0].descriptionurl;
+            if (visualCheckedSources.has(sourceUrl)) continue;
+            if (visualChecks >= maxVisualChecks) {
+              tally.visual_budget_exhausted = (tally.visual_budget_exhausted || 0) + 1;
+              visualUnavailable = { code: "visual_budget_exhausted", reason: "سقف بررسی بصری این خبر تمام شد." };
+              break;
+            }
+            try {
+              const thumbnail = await downloadVisualThumbnail(page.imageinfo[0].thumburl);
+              visualChecks++;
+              visualCheckedSources.add(sourceUrl);
+              visual = await verifyImageVisually(env, article, thumbnail, {
+                domestic: isDomesticImageSubject(article, [step.q]),
+                stageKind: "archive-documentary"
+              });
+            } catch (e) {
+              visualCheckedSources.add(sourceUrl);
+              tally.visual_thumbnail_failed = (tally.visual_thumbnail_failed || 0) + 1;
+              console.error("بندانگشتی بررسی بصری آرشیو ناموفق:", article.id, String(e && e.message).slice(0, 160));
+              continue;
+            }
+            if (visual.unavailable) {
+              visualUnavailable = visual;
+              tally[visual.code] = (tally[visual.code] || 0) + 1;
+              break;
+            }
+            visualVerdicts.push({ source: sourceUrl, stage: "archive-documentary", model: visual.model, ...visual.verdict });
+            if (!visual.verdict.accepted) {
+              tally[visual.verdict.rejection] = (tally[visual.verdict.rejection] || 0) + 1;
+              continue;
+            }
+            visual = {
+              ...visual.verdict,
+              model: visual.model,
+              stage: "archive-documentary",
+              checks: visualChecks,
+              rejectedBeforeAccept: visualVerdicts.filter((item) => !item.accepted)
+            };
+          }
           downloads++;
           try {
             const file = await downloadImageFile(page.imageinfo[0].thumburl);
-            done = await attach(env, article, page, file, step.alt);
+            done = await attach(env, article, page, file, step.alt, visual);
             used.add(page.imageinfo[0].descriptionurl);
             break;
           } catch (e) {
@@ -951,18 +1077,20 @@ export async function runImagePlan(env, opts = {}) {
             console.error("افزودن تصویر ناموفق:", article.id, String(e && e.message).slice(0, 160));
           }
         }
-        if (done || downloads >= DOWNLOADS_PER_ARTICLE) break;
+        if (done || downloads >= DOWNLOADS_PER_ARTICLE || visualUnavailable) break;
       }
-      if (!done) failure = transient
-        ? { code: "IMAGE_SEARCH_FAILED", reason: "جست‌وجوی تصویر با خطای موقت روبه‌رو شد.", rejected: tally, transient: true }
-        : { code: "IMAGE_CANDIDATES_REJECTED", reason: "نامزد واجد شرایطی برای برنامه آرشیو پیدا نشد.", rejected: tally };
+      if (!done) failure = visualUnavailable
+        ? { code: "IMAGE_VISUAL_UNAVAILABLE", reason: visualUnavailable.reason + " نامزد بدون بررسی بصری پذیرفته نشد.", rejected: tally, transient: true, visualChecks, visualVerdicts }
+        : transient
+          ? { code: "IMAGE_SEARCH_FAILED", reason: "جست‌وجوی تصویر با خطای موقت روبه‌رو شد.", rejected: tally, transient: true }
+          : { code: "IMAGE_CANDIDATES_REJECTED", reason: "نامزد واجد شرایطی برای برنامه آرشیو پیدا نشد.", rejected: tally, visualChecks, visualVerdicts };
     }
 
     if (done) {
       summary.attached++;
       if (done.fallbackKind === "generic_branded") summary.generic++;
       if (done.fallbackKind === "ai_generated") summary.ai_generated++;
-      summary.items.push({ id: article.id, file: done.file, license: done.license, fallback_kind: done.fallbackKind || "documentary" });
+      summary.items.push({ id: article.id, file: done.file, license: done.license, fallback_kind: done.fallbackKind || "documentary", visual_status: done.visual?.status || null });
       if (article.image_blocked && typeof opts.onImageAttached === "function") {
         try { await opts.onImageAttached(env, article); summary.rescued++; }
         catch (e) { console.error("Image-blocked rescue transition failed", article.id, String(e && e.message).slice(0, 180)); }

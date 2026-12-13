@@ -16,12 +16,12 @@ test("article date meta shows registration and publication, labelled, Shamsi wit
 });
 
 test("drafts list and article file cards show publication date beside registration", () => {
-  const occurrences = panel.split('[a.desk_title||"بدون دپارتمان",a.author_name||""].concat(articleDateMeta(a))').length - 1;
+  const occurrences = panel.split('[a.desk_title||"بدون دپارتمان",a.author_name||""].concat(articleDateMeta(a),imageVisualMeta(a))').length - 1;
   assert.equal(occurrences, 2); // فهرست خبرها + پرونده خبر
 });
 
 test("awaiting-approval cards and editor show the dates", () => {
-  assert.ok(panel.includes('].concat(articleDateMeta(a)))'));
+  assert.ok(panel.includes('].concat(articleDateMeta(a),imageVisualMeta(a)))'));
   assert.ok(panel.includes('articleDates.textContent=articleDateMeta(a).join(" · ")'));
   assert.ok(panel.includes('class:"meta article-dates"'));
 });
