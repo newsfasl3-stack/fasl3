@@ -176,6 +176,11 @@ export function evaluate(page, re, used, opts = {}) {
   if (/nudity|sexual|erotic/.test(haystack)) return "sensitive";
   if (!opts.pinned && PERSON_METADATA.test(haystack)) return "person";
   if (!re.test(haystack)) return "irrelevant";
+  // ارتباط موضوعی واقعی: واژه‌های عمومی پرس‌وجو (ساختمان، نما، خالی) به‌تنهایی
+  // کافی نیستند؛ دست‌کم یک واژه هسته‌ای موضوع باید در فراداده باشد. عکس
+  // ساختمان اروپایی برای خبر سکه دقیقاً از همین درز گذشته بود.
+  if (!opts.pinned && Array.isArray(opts.requiredTerms) && opts.requiredTerms.length &&
+      !termsRe(opts.requiredTerms).test(haystack)) return "irrelevant";
   if (!info.thumburl || !/^https:\/\/(upload|thumb)\.wikimedia\.org\//.test(info.thumburl)) return "no_thumb";
   if (!info.descriptionurl || used.has(info.descriptionurl)) return "used";
   return null;
@@ -230,51 +235,55 @@ export async function usedImageSourceUrls(env, urls) {
 }
 
 const TOPIC_IMAGE_QUERIES = [
+  { pattern: /سکه|طلا|فلزات گرانبها|بازار ارز و طلا|gold coin|gold market|bullion/i,
+    documentary: ["gold coins close up", "Iranian gold coins", "Tehran Grand Bazaar gold", "gold coin market", "gold bullion coins"],
+    conceptual: ["gold coins illustration", "gold market illustration"],
+    requiredTerms: ["gold", "coin", "coins", "bullion", "bazaar"] },
   { pattern: /فوتبال|باشگاه|فدراسیون فوتبال|football|soccer/i,
     documentary: ["empty football stadium seats", "soccer goal empty field", "football pitch goal net", "football stadium exterior"],
-    conceptual: ["football stadium illustration", "soccer goal illustration"] },
+    conceptual: ["football stadium illustration", "soccer goal illustration"], requiredTerms: ["football", "soccer", "stadium", "goal"] },
   { pattern: /دادگاه|قوه قضاییه|دادگستری|قضایی|دیوان|court|judiciary|judicial/i,
     documentary: ["courthouse exterior", "empty courtroom bench", "gavel law books"],
-    conceptual: ["scales of justice illustration", "courthouse illustration"] },
+    conceptual: ["scales of justice illustration", "courthouse illustration"], requiredTerms: ["court", "courthouse", "courtroom", "gavel", "justice"] },
   { pattern: /مجلس|پارلمان|نمایندگان|parliament|legislature/i,
     documentary: ["parliament building exterior", "empty parliament chamber"],
-    conceptual: ["parliament building illustration"] },
+    conceptual: ["parliament building illustration"], requiredTerms: ["parliament", "legislature", "assembly"] },
   { pattern: /دولت|وزارت|رئیس جمهور|government|ministry/i,
     documentary: ["government building exterior", "official building columns"],
-    conceptual: ["government building illustration"] },
+    conceptual: ["government building illustration"], requiredTerms: ["government", "ministry", "official"] },
   { pattern: /بانک|اقتصاد|بورس|مالیات|ارز|تورم|bank|economy|stock market|tax/i,
     documentary: ["bank building exterior", "stock exchange building", "calculator finance documents"],
-    conceptual: ["finance illustration", "bank building illustration"] },
+    conceptual: ["finance illustration", "bank building illustration"], requiredTerms: ["bank", "stock", "finance", "calculator", "currency", "exchange"] },
   { pattern: /مدرسه|آموزش|دانشگاه|تحصیل|school|education|university/i,
     documentary: ["empty classroom desks", "school building exterior", "library books shelves"],
-    conceptual: ["education books illustration"] },
+    conceptual: ["education books illustration"], requiredTerms: ["school", "classroom", "university", "library", "education", "books"] },
   { pattern: /بیمارستان|درمان|سلامت|پزشکی|hospital|health|medical/i,
     documentary: ["hospital building exterior", "empty hospital corridor"],
-    conceptual: ["medical care illustration"] },
+    conceptual: ["medical care illustration"], requiredTerms: ["hospital", "medical", "health", "clinic"] },
   { pattern: /مسکن|خانه|ساختمان|اجاره|housing|apartment|building/i,
     documentary: ["apartment buildings exterior", "residential buildings street"],
-    conceptual: ["housing buildings illustration"] },
+    conceptual: ["housing buildings illustration"], requiredTerms: ["apartment", "residential", "housing"] },
   { pattern: /محیط زیست|آب|تالاب|جنگل|هوا|environment|wetland|river|forest/i,
     documentary: ["wetland landscape", "river landscape", "forest landscape"],
-    conceptual: ["nature environment illustration"] },
+    conceptual: ["nature environment illustration"], requiredTerms: ["wetland", "river", "forest", "nature", "environment"] },
   { pattern: /حمل و نقل|جاده|قطار|مترو|فرودگاه|transport|railway|airport/i,
     documentary: ["empty railway station", "airport terminal exterior", "highway landscape"],
-    conceptual: ["transport illustration"] },
+    conceptual: ["transport illustration"], requiredTerms: ["railway", "airport", "highway", "transport", "station"] },
   { pattern: /انتخابات|رأی|رای|election|voting|ballot/i,
     documentary: ["empty ballot box", "voting booth empty"],
-    conceptual: ["ballot box illustration"] },
+    conceptual: ["ballot box illustration"], requiredTerms: ["ballot", "voting", "election"] },
   { pattern: /فناوری|اینترنت|هوش مصنوعی|دیجیتال|technology|internet|artificial intelligence/i,
     documentary: ["computer circuit board", "data center servers"],
-    conceptual: ["technology illustration"] },
+    conceptual: ["technology illustration"], requiredTerms: ["computer", "circuit", "data", "server", "technology"] },
   { pattern: /کارگر|اشتغال|بیکاری|labor|employment|workplace/i,
     documentary: ["empty office workspace", "factory building exterior"],
-    conceptual: ["workplace illustration"] },
+    conceptual: ["workplace illustration"], requiredTerms: ["office", "workspace", "factory", "workplace"] },
   { pattern: /کشاورزی|مزرعه|غذا|agriculture|farm|food/i,
     documentary: ["farmland landscape", "wheat field landscape"],
-    conceptual: ["agriculture field illustration"] },
+    conceptual: ["agriculture field illustration"], requiredTerms: ["farmland", "wheat", "farm", "agriculture", "field"] },
   { pattern: /انرژی|برق|نفت|گاز|energy|electricity|oil|gas/i,
     documentary: ["power lines landscape", "solar panels field"],
-    conceptual: ["energy illustration"] }
+    conceptual: ["energy illustration"], requiredTerms: ["power", "solar", "energy", "electricity"] }
 ];
 
 const normalizeTopicText = (value) => String(value || "")
@@ -297,6 +306,7 @@ export function buildImageSearchPlan(article = {}, queries = []) {
   const stage = (kind, list, allowConceptual = false) => ({
     kind,
     allowConceptual,
+    requiredTerms: topic ? (topic.requiredTerms || []) : [],
     queries: list.filter((q) => {
       const key = q.toLowerCase();
       if (seen.has(key)) return false;
@@ -309,6 +319,23 @@ export function buildImageSearchPlan(article = {}, queries = []) {
     stage("documentary-broad", documentary),
     stage("conceptual", conceptual, true)
   ].filter((entry) => entry.queries.length);
+}
+
+const GENERIC_IMAGE_TERMS = new Set(["empty", "exterior", "building", "buildings", "illustration", "image", "photo", "landscape", "street", "view", "close", "up"]);
+export function imageCoreTerms(query) {
+  return [...new Set(String(query || "").toLowerCase().split(/[^a-z0-9]+/)
+    .filter((term) => term.length > 2 && !GENERIC_IMAGE_TERMS.has(term)))];
+}
+
+// عکس موجود پیش‌نویس با موضوع خبر می‌خواند؟ فقط وقتی موضوع شناخته‌شده است
+// داوری می‌شود؛ تصویر عمومی برنددار جایگزین صادقانه و معاف است.
+export function imageMetadataRelevant(article = {}) {
+  const topicText = normalizeTopicText([article.title, article.lead].join(" "));
+  const topic = TOPIC_IMAGE_QUERIES.find((entry) => entry.pattern.test(topicText));
+  if (!topic || !(topic.requiredTerms || []).length) return true;
+  const metadata = normalizeTopicText([article.image_alt, article.image_source_url, article.image_credit].join(" "));
+  if (/og-image|تصویر عمومی اختصاصی/.test(metadata)) return true;
+  return termsRe(topic.requiredTerms).test(metadata);
 }
 
 export function imageRelevanceScore(page, query) {
@@ -373,7 +400,7 @@ export async function attachRelevantImageWithResult(env, article, queries, alt, 
     for (const search of stageSearches) {
       const query = search.query;
       if (downloads >= DOWNLOADS_PER_ARTICLE) break;
-      const terms = query.split(/\s+/).filter((x) => x.length > 2).slice(0, 8);
+      const terms = imageCoreTerms(query).slice(0, 8);
       if (!terms.length) continue;
       const re = termsRe(terms);
       if (!search.pages) { searchError = search.error; continue; }
@@ -386,9 +413,13 @@ export async function attachRelevantImageWithResult(env, article, queries, alt, 
       }
       const eligible = [];
       for (const page of pages) {
-        const reason = evaluate(page, re, used, { allowConceptual: stage.allowConceptual });
+        const reason = evaluate(page, re, used, { allowConceptual: stage.allowConceptual, requiredTerms: stage.requiredTerms });
         if (reason) { rejected[reason] = (rejected[reason] || 0) + 1; continue; }
-        eligible.push({ page, score: imageRelevanceScore(page, query) });
+        const score = imageRelevanceScore(page, query);
+        // تطابق فقط در دسته‌بندی (امتیاز ۱) ارتباط موضوعی را ثابت نمی‌کند؛
+        // واژه هسته‌ای باید در عنوان، نام شیء یا شرح تصویر آمده باشد.
+        if (score < 3) { rejected.irrelevant = (rejected.irrelevant || 0) + 1; continue; }
+        eligible.push({ page, score });
       }
       eligible.sort((a, b) => b.score - a.score);
       for (const { page } of eligible) {
