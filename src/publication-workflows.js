@@ -206,7 +206,7 @@ async function processSmartCandidate(env,policy,primary,related){
    .bind(articleId,policy.desk_id||null,draft.title,slug,draft.lead,body,draft.seo_title,draft.meta_description).run();
   try{
    const imageArticle=await env.DB.prepare("SELECT id,title,slug,lead,body,status,seo_title,meta_description,image_url,image_alt,image_credit,image_license,image_source_url FROM articles WHERE id=?").bind(articleId).first();
-   await attachRelevantImage(env,imageArticle,draft.image_queries,draft.image_alt);
+   await attachRelevantImage(env,{...imageArticle,geography:primary.geography||null,desk_title:item.desk_title||""},draft.image_queries,draft.image_alt);
   }catch(imageError){console.error("Smart publication licensed image search failed",articleId,clean(imageError.message,180))}
   for(const source of sources)await env.DB.prepare("INSERT OR IGNORE INTO article_sources (article_id,source_id,note) VALUES (?,?,?)").bind(articleId,source.source_id,"منبع مستقل رصد هوشمند؛ تطبیق رویداد").run();
   const claims=[];
