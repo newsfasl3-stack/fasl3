@@ -232,6 +232,48 @@ test("decision endpoint reclassifies legacy banned rows to blocked without creat
   assert.ok(!db.writes.some((w) => w.sql.includes("INSERT INTO story_ideas")));
 });
 
+test("decision endpoint: rejecting a banned-category subject succeeds instantly", async () => {
+  const bannedItem = {
+    id: "q1", radar_item_id: "r1", article_id: null,
+    classification: "manager_review", status: "manager_review",
+    chief_decision_by: null, site_manager_decision_by: null,
+    radar_title: "بازداشت یک فعال مدنی در تهران", radar_summary: "خلاصه خبر",
+    ai_geography: "domestic", ai_desk_code: "citizenship", radar_status: "new", story_idea_id: null,
+    article_title: null, article_lead: null, article_status: null, article_desk_title: null,
+    article_desk_code: null, source_desk_title: "حقوق شهروندی"
+  };
+  const roles = { "chief-1": ["chief_editor"], "admin-1": ["admin"] };
+  // ردیف قدیمی manager_review که بازطبقه‌بندی آن blocked است: رد آنی است و
+  // پیام دسته ممنوعه برنمی‌گردد.
+  const legacyDb = fakeRadarDb({ item: { ...bannedItem }, rolesByUser: roles });
+  const legacy = await decisionRequest(legacyDb, "chief-1", { decision: "reject", note: "رد توسط مدیر" });
+  assert.equal(legacy.status, 200);
+  const legacyBody = await legacy.json();
+  assert.equal(legacyBody.status, "rejected");
+  assert.ok(legacyDb.writes.some((w) => w.sql.includes("status='rejected'")));
+  assert.ok(legacyDb.writes.some((w) => w.sql.includes("status='dismissed'")));
+  assert.ok(legacyDb.writes.some((w) => w.sql.includes("editorial_manager_decision")));
+  assert.ok(!legacyDb.writes.some((w) => w.sql.includes("classification='blocked'")));
+  // ردیف از پیش مسدود هم با یک لمس رد می‌شود و از صف تصمیم بیرون می‌رود.
+  const blockedDb = fakeRadarDb({
+    item: { ...bannedItem, classification: "blocked", status: "blocked" },
+    rolesByUser: roles
+  });
+  const blocked = await decisionRequest(blockedDb, "admin-1", { decision: "reject" });
+  assert.equal(blocked.status, 200);
+  assert.equal((await blocked.json()).status, "rejected");
+  // خبر منتشرشده رد نمی‌شود و پیام روشن می‌گیرد، نه متن دسته ممنوعه.
+  const publishedDb = fakeRadarDb({
+    item: { ...bannedItem, article_id: "a1", article_title: "خبر منتشرشده", article_status: "published" },
+    rolesByUser: roles
+  });
+  const published = await decisionRequest(publishedDb, "chief-1", { decision: "reject" });
+  assert.equal(published.status, 409);
+  const publishedBody = await published.json();
+  assert.match(publishedBody.error, /منتشر شده است/);
+  assert.doesNotMatch(publishedBody.error, /دسته ممنوعه/);
+});
+
 test("decision endpoint: first approval only fills its slot, second completes", async () => {
   const baseItem = {
     id: "q1", radar_item_id: "r1", article_id: null,

@@ -815,8 +815,40 @@ export async function radarFetch(request,env,ctx){
   let body;try{body=await request.json()}catch{return json({error:"درخواست معتبر نیست."},400)}
   const decision=clean(body.decision,30),note=clean(body.note,500),requestedSlot=clean(body.slot,40)||null,id=decodeURIComponent(reviewDecision[1]);
   if(!["approve","reject"].includes(decision))return json({error:"تصمیم معتبر نیست."},400);
-  const item=await env.DB.prepare("SELECT q.id,q.radar_item_id,q.article_id,q.classification,q.status,q.decision_by,q.chief_decision_by,q.chief_decision_at,q.site_manager_decision_by,q.site_manager_decision_at,i.title AS radar_title,i.summary AS radar_summary,i.ai_geography,i.ai_desk_code,a.title AS article_title,a.lead AS article_lead,ad.title AS article_desk_title,ad.code AS article_desk_code,sd.title AS source_desk_title FROM editorial_review_queue q LEFT JOIN radar_items i ON i.id=q.radar_item_id LEFT JOIN articles a ON a.id=q.article_id LEFT JOIN desks ad ON ad.id=a.desk_id LEFT JOIN radar_sources s ON s.id=i.source_id LEFT JOIN desks sd ON sd.id=s.desk_id WHERE q.id=?").bind(id).first();
+  const item=await env.DB.prepare("SELECT q.id,q.radar_item_id,q.article_id,q.classification,q.status,q.decision_by,q.chief_decision_by,q.chief_decision_at,q.site_manager_decision_by,q.site_manager_decision_at,i.title AS radar_title,i.summary AS radar_summary,i.ai_geography,i.ai_desk_code,i.status AS radar_status,i.story_idea_id,a.title AS article_title,a.lead AS article_lead,a.status AS article_status,ad.title AS article_desk_title,ad.code AS article_desk_code,sd.title AS source_desk_title FROM editorial_review_queue q LEFT JOIN radar_items i ON i.id=q.radar_item_id LEFT JOIN articles a ON a.id=q.article_id LEFT JOIN desks ad ON ad.id=a.desk_id LEFT JOIN radar_sources s ON s.id=i.source_id LEFT JOIN desks sd ON sd.id=s.desk_id WHERE q.id=?").bind(id).first();
   if(!item)return json({error:"مورد بازبینی پیدا نشد."},404);
+  // رد کردن اقدام امن است و آنی انجام می‌شود: دسته ممنوعه، حساسیت یا
+  // وضعیت تأیید دوگانه هرگز مانع رد نیست و بازطبقه‌بندی پیش از رد انجام
+  // نمی‌شود. نگهبان دسته ممنوعه فقط برای تأیید/تولید است.
+  if(decision==="reject"){
+   if(item.status==="rejected")return json({ok:true,status:"rejected",complete:true,pending_slot:null,message:"این مورد قبلاً رد شده است."});
+   if(["published","corrected"].includes(item.article_status)||item.status==="published")return json({error:"خبر این مورد منتشر شده است و رد مورد ممکن نیست؛ برای اصلاح یا حذف خبر منتشرشده از مسیر ویرایش خبر اقدام کنید."},409);
+   if(item.status==="approved")return json({error:"این مورد تأیید نهایی شده و در مسیر انتشار است؛ رد مورد از این صف ممکن نیست و توقف آن باید از پرونده خبر انجام شود."},409);
+   const rejectSlot=evaluateDualApproval({queue:item,actorId:actor.id,roles:actor.roles,decision:"reject"}).slot;
+   const rejectColumns=DUAL_APPROVAL_SLOTS[rejectSlot];
+   const rejectNote=note||"در تصمیم سردبیر یا مدیر سایت رد شد.";
+   await env.DB.prepare("UPDATE editorial_review_queue SET status='rejected',decision_at=?,decision_note=?,"+rejectColumns.by+"=COALESCE("+rejectColumns.by+",?),"+rejectColumns.at+"=COALESCE("+rejectColumns.at+",?),dept_editor_approved_by=NULL,dept_editor_approved_at=NULL,dept_editor_approval_note=NULL,updated_at=? WHERE id=?")
+    .bind(stamp(),rejectNote,actor.id,stamp(),stamp(),id).run();
+   if(item.article_id){
+    await env.DB.prepare("UPDATE publication_workflows SET status='blocked',current_step='ردشده در تصمیم سردبیر یا مدیر سایت',input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason',?,'$.stop_code','EDITORIAL_REJECTED'),updated_at=? WHERE article_id=? AND status NOT IN ('completed','cancelled')").bind(rejectNote,stamp(),item.article_id).run();
+    await env.DB.prepare("UPDATE smart_publication_items SET status='rejected',decision_reason=? WHERE article_id=?").bind(rejectNote,item.article_id).run();
+   }
+   if(item.radar_item_id){
+    await env.DB.prepare("UPDATE publication_workflows SET status='blocked',current_step='ردشده در تصمیم سردبیر یا مدیر سایت',input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason',?,'$.stop_code','EDITORIAL_REJECTED'),updated_at=? WHERE radar_item_id=? AND status NOT IN ('completed','cancelled')").bind(rejectNote,stamp(),item.radar_item_id).run();
+    if(item.radar_status==="new")await env.DB.prepare("UPDATE radar_items SET status='dismissed' WHERE id=? AND status='new'").bind(item.radar_item_id).run();
+    if(item.story_idea_id)await env.DB.prepare("UPDATE story_ideas SET status='rejected',updated_at=? WHERE id=? AND status IN ('new','reviewing')").bind(stamp(),item.story_idea_id).run();
+   }
+   await env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,?,'editorial_manager_decision','editorial_review',?,?)")
+    .bind(uid(),actor.id,id,JSON.stringify({decision:"reject",note:rejectNote,slot:rejectSlot,pending_slot:null,complete:true,classification:item.classification,previous_status:item.status})).run();
+   if(item.article_id&&item.radar_item_id){
+    const notify=(async()=>{
+     const selected=await env.DB.prepare("SELECT chat_id FROM telegram_item_responses WHERE radar_item_id=? AND action='take' ORDER BY created_at DESC LIMIT 1").bind(item.radar_item_id).first();
+     if(selected?.chat_id)await tgSend(env,selected.chat_id,"خبر در مرحله تصمیم سردبیر یا مدیر سایت رد شد."+(note?"\nتوضیح: "+note:"")+(item.article_title?"\n"+item.article_title:"")+"\nhttps://faslesevom.ir/panel/articles/"+encodeURIComponent(item.article_id));
+    })().catch(error=>console.error("Telegram manager decision notification failed",item.article_id,clean(error.message,180)));
+    if(ctx&&typeof ctx.waitUntil==="function")ctx.waitUntil(notify);
+   }
+   return json({ok:true,status:"rejected",complete:true,slot:rejectSlot,pending_slot:null,message:"رد مورد ثبت شد."});
+  }
   if(item.classification==="blocked"||item.status==="blocked")return json({error:"این مورد مشمول خط قرمز قطعی محتوایی است و قابل تأیید برای انتشار نیست.",classification:"blocked",complete:false,pending_slot:null},409);
   // بازطبقه‌بندی پیش از هر تأیید: ردیف‌های قدیمی manager_review (مهاجرت
   // ۰۰۴۹) که واقعاً در دسته ممنوعه‌اند مسدود می‌شوند و ایده خبر ساخته نمی‌شود.

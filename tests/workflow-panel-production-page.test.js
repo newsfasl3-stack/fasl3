@@ -54,9 +54,9 @@ test("unified selectSubject, explicit draft-only default, no selection confirms"
  assert.ok(panel.includes("selectSubject(item.id,workflowInput)"));
  assert.equal((panel.match(/selectSubject\(item\.id,draftOnlyPublicationInput\(\)\)/g)||[]).length,2);
  assert.ok(panel.includes("await selectSubject(id,draftOnlyPublicationInput())"));
- for(const gone of ["این سوژه انتخاب شود؟","گردش ثبت‌شده این سوژه ادامه یابد؟","این سوژه برای ورود به گردش خبر فصل سوم انتخاب شود؟","مرحله اول برای "])assert.ok(!panel.includes(gone),gone);
- // publish/reject/archive/delete/backfill confirms remain
- for(const kept of ["خبر پس از عبور از همه کنترل‌های انتشار منتشر شود؟","این سوژه از رادار فعال خارج شود؟","این خبر از انتشار خارج و به بایگانی منتقل شود؟","حذف دائمی این خبر انجام شود؟","فقط خبرهای منتشرشده‌ای که هنوز به تلگرام فرستاده نشده‌اند"])assert.ok(panel.includes(kept),kept);
+ for(const gone of ["این سوژه انتخاب شود؟","گردش ثبت‌شده این سوژه ادامه یابد؟","این سوژه برای ورود به گردش خبر فصل سوم انتخاب شود؟","مرحله اول برای ","این مورد رد و از مسیر تولید مطلب خارج شود؟","این سوژه رد شود؟"])assert.ok(!panel.includes(gone),gone);
+ // publish/archive/delete/backfill confirms remain; reject is instant, no confirm
+ for(const kept of ["خبر پس از عبور از همه کنترل‌های انتشار منتشر شود؟","این خبر از انتشار خارج و به بایگانی منتقل شود؟","حذف دائمی این خبر انجام شود؟","فقط خبرهای منتشرشده‌ای که هنوز به تلگرام فرستاده نشده‌اند"])assert.ok(panel.includes(kept),kept);
 });
 
 test("batch checkbox counter redraws without full rerender",()=>{
