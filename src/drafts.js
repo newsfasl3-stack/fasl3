@@ -1,4 +1,4 @@
-import { classifyEditorialRisk, countEditorialWords, countPublicationWords, AUTO_DRAFT_BANNER, trustedSourceAssessment } from "./editorial-policy.js";
+import { classifyEditorialRisk, countEditorialWords, countPublicationWords, AUTO_DRAFT_BANNER, trustedSourceAssessment, editorialApprovalEligibility } from "./editorial-policy.js";
 import { attachRelevantImageWithResult, draftImageQuerySteps } from "./images.js";
 import { beginRadarSubjectDrafting } from "./subject-selection.js";
 import { publishAutomaticArticle } from "./index.js";
@@ -265,7 +265,7 @@ async function geminiJson(env,system,user,{temperature=0.1,maxOutputTokens=4096,
   const request=()=>fetch("https://generativelanguage.googleapis.com/v1beta/models/"+encodeURIComponent(model)+":generateContent",{
     method:"POST",headers:{"content-type":"application/json","x-goog-api-key":apiKey},
     body:JSON.stringify({systemInstruction:{parts:[{text:system}]},contents:[{role:"user",parts:[{text:user}]}],generationConfig:{temperature,maxOutputTokens,responseMimeType:"application/json"}}),
-    signal:AbortSignal.timeout(40000)
+    signal:AbortSignal.timeout(25000)
   });
   // خطاهای گذرای مدل (۴۲۹ و ۵xx، مثل «تقاضای زیاد») یک بار پس از وقفه‌ای کوتاه دوباره تلاش می‌شوند.
   let response=await request();
@@ -439,7 +439,7 @@ async function findCorroboratingSources(env, item, model) {
     if (primaryKeys.has(key) || (!isRedirectorHost(host) && host === primaryHost) || byHost.has(key)) continue;
     byHost.set(key, { ...row, host: isRedirectorHost(host) ? null : host, dedupKey: key });
   }
-  const candidates = [...byHost.values()].slice(0, 45);
+  const candidates = [...byHost.values()].slice(0, 20);
   if (!candidates.length) return [];
   const generated = await geminiJson(env,"شما موتور تطبیق خبر هستید. فقط سوژه‌هایی را انتخاب کنید که درباره همان رویداد مشخص و همان اشخاص/نهادها و همان بازه زمانی باشند؛ شباهت موضوعی کافی نیست. منبع تکراری یا بازنشر یک رسانه را مستقل تلقی نکنید. هیچ داده‌ای نسازید. خروجی فقط JSON با کلید matches و آرایه‌ای از {id,confidence} باشد. confidence عددی بین 0 و 1 است. فقط تطبیق‌های بسیار روشن با confidence حداقل 0.85 را برگردانید؛ حداکثر چهار مورد.",JSON.stringify({primary:{title:item.title,summary:item.summary,url:item.item_url},candidates:candidates.map(x=>({id:x.id,title:x.title,summary:String(x.summary).slice(0,900),url:x.item_url,source:x.source_title}))}),{temperature:0.05,maxOutputTokens:1000,model});
   const out = generated.out;
@@ -641,14 +641,50 @@ async function hasPotentialNewCorroboratingHost(env, item, storedSources) {
   return false;
 }
 
+
+// راستی‌آزمایی ماشینی برای خبر تک‌منبع هرگز کامل نمی‌شود (دو متن مستقل
+// لازم است)؛ نگه‌داشتن گردش در in_progress یعنی توقف بی‌پایان و هشدار
+// «بیش از ۸ دقیقه». طبق تصمیم تحریریه، خبر عادی دارای منبع معتبر و
+// تصویر، پس از راستی‌آزمایی ناتمام به تأیید نهایی انسان می‌رسد:
+// تأیید تحریریه دبیر دپارتمان جایگزین راستی‌آزمایی ماشینی ناتمام است و
+// ادعای متناقض همچنان مانع قطعی می‌ماند.
+async function parkForFinalApproval(env, row, reason, sources, claims) {
+  if (row.review_status === "manager_review") return false;
+  const eligibility = editorialApprovalEligibility({
+    classification: "standard", status: "editing",
+    sources: (sources || []).map((x) => ({ url: x.url })), claims: claims || []
+  });
+  if (!eligibility.eligible) return false;
+  const article = await env.DB.prepare("SELECT body,image_url,image_source_url,image_license FROM articles WHERE id=?").bind(row.id).first();
+  if (!article?.image_url || !article.image_source_url || !article.image_license) return false;
+  if (countPublicationWords(article.body || "") < 250) return false;
+  const cleanBody = String(article.body || "").startsWith(BANNER)
+    ? String(article.body).slice(BANNER.length).replace(/^\s+/, "") : article.body;
+  await env.DB.prepare("UPDATE articles SET body=?,status='editing',updated_at=? WHERE id=? AND status IN ('draft','editing')")
+    .bind(cleanBody, stamp(), row.id).run();
+  const steps = automaticWorkflowStepRows(5).map((step, index) => ({ ...step, status: index < 5 ? "completed" : index === 5 ? "waiting_user" : "pending" }));
+  const stopReason = "راستی‌آزمایی ماشینی کامل نشد (" + line(reason, 220) + ")؛ خبر عادی دارای منبع معتبر آماده تأیید نهایی است و تأیید تحریریه دبیر دپارتمان جایگزین راستی‌آزمایی ماشینی ناتمام می‌شود.";
+  await env.DB.prepare(
+    "UPDATE publication_workflows SET status='waiting_user',current_step='بازبینی نهایی',progress=?,steps_json=?,article_id=?,input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason',?,'$.stop_code','FACT_CHECK_EDITORIAL_APPROVAL','$.waiting_for','تأیید نهایی و انتشار','$.waiting_since',?,'$.stall_recovery_attempts',0),updated_at=? WHERE article_id=? AND mode='automatic' AND status NOT IN ('completed','cancelled')"
+  ).bind(automaticWorkflowProgress(5), JSON.stringify(steps), row.id, stopReason, stamp(), stamp(), row.id).run();
+  if (row.queue_id) await env.DB.prepare("UPDATE editorial_review_queue SET reason=?,updated_at=? WHERE id=?").bind(stopReason, stamp(), row.queue_id).run();
+  return true;
+}
+
 async function retryPendingVerifications(env, model, preferredRadarItemId = null, suppressNotificationRadarItemId = null, targetArticleId = null) {
   const rows = await env.DB.prepare(
     "SELECT a.id,a.title,a.lead,a.body,q.id AS queue_id,q.status AS review_status,i.id AS item_id,i.title AS item_title,i.summary AS item_summary,i.item_url,i.published_at,i.ai_geography,s.id AS source_id,s.title AS source_title,d.title AS desk_title " +
     "FROM articles a JOIN editorial_review_queue q ON q.article_id=a.id JOIN radar_items i ON i.id=q.radar_item_id JOIN radar_sources s ON s.id=i.source_id LEFT JOIN desks d ON d.id=a.desk_id " +
     "WHERE a.status IN ('draft','editing') AND q.classification IN ('standard','manager_review') AND q.status IN ('awaiting_fact_check','manager_review') " +
     "AND EXISTS (SELECT 1 FROM article_claims pending_claim WHERE pending_claim.article_id=a.id AND pending_claim.status IN ('unverified','unverifiable')) AND NOT EXISTS (SELECT 1 FROM article_claims false_claim WHERE false_claim.article_id=a.id AND false_claim.status='false') AND (? IS NULL OR a.id=?) AND TRIM(COALESCE(a.image_url,''))<>'' " +
+    // خبر پارک‌شده در تأیید نهایی دوباره راستی‌آزمایی ماشینی نمی‌شود؛
+    // تصمیم با انسان است و تکرار آن فقط چرخه را اشغال می‌کند.
+    "AND NOT EXISTS (SELECT 1 FROM publication_workflows pw WHERE pw.article_id=a.id AND pw.mode='automatic' AND pw.status='waiting_user') " +
+    // انتخاب دستی فقط همان سوژه را راستی‌آزمایی می‌کند تا پاسخ در
+    // چند دقیقه تمام شود، نه پشت چهار پرونده دیگر.
+    "AND (? IS NULL OR i.id=?) " +
     "ORDER BY CASE WHEN i.id=? THEN 0 ELSE 1 END,q.updated_at ASC LIMIT 5"
-  ).bind(targetArticleId,targetArticleId,preferredRadarItemId || "").all();
+  ).bind(targetArticleId,targetArticleId,preferredRadarItemId || null,preferredRadarItemId || null,preferredRadarItemId || "").all();
   let checked = 0, verified = 0, held = 0, errors = 0;
   const autoPublish = { published: 0, held: 0, errors: 0 };
   for (const row of rows.results || []) {
@@ -678,19 +714,19 @@ async function retryPendingVerifications(env, model, preferredRadarItemId = null
           "SELECT created_at FROM audit_logs WHERE action='claim_reverify_attempt' AND entity_id=? AND created_at>=datetime('now','-24 hours') ORDER BY created_at DESC"
         ).bind(row.id).all();
         const attempts = attemptsResult.results || [];
-        if (attempts.length >= MAX_REVERIFY_ATTEMPTS_24H) { held++; continue; }
+        if (attempts.length >= MAX_REVERIFY_ATTEMPTS_24H) { await parkForFinalApproval(env, row, "تلاش‌های راستی‌آزمایی دوباره به سقف رسید", storedSources, allClaims); held++; continue; }
         const lastChecked = Math.max(
           ...pendingClaims.map((x) => Date.parse(x.checked_at || "") || 0),
           Date.parse(attempts[0]?.created_at || "") || 0
         );
-        if (lastChecked && Date.now() - lastChecked < reverifyBackoffMs(attempts.length)) { held++; continue; }
-        if (!(await hasPotentialNewCorroboratingHost(env, item, storedSources))) { held++; continue; }
+        if (lastChecked && Date.now() - lastChecked < reverifyBackoffMs(attempts.length)) { await parkForFinalApproval(env, row, "شواهد مستقل کافی برای ادعاها پیدا نشد", storedSources, allClaims); held++; continue; }
+        if (!(await hasPotentialNewCorroboratingHost(env, item, storedSources))) { await parkForFinalApproval(env, row, "منبع مستقل دومی برای تطبیق ادعاها پیدا نشد", storedSources, allClaims); held++; continue; }
         await env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,NULL,'claim_reverify_attempt','article',?,?)")
           .bind(uid(), row.id, JSON.stringify({ attempt: attempts.length + 1, radar_item_id: row.item_id })).run();
         const related = await findCorroboratingSources(env, item, model);
         sources = await attachEvidenceSources(env, row.id, item, related);
         const storedHosts = new Set(storedSources.map((x) => x.host));
-        if (!sources.some((x) => x.host && !storedHosts.has(x.host))) { held++; continue; }
+        if (!sources.some((x) => x.host && !storedHosts.has(x.host))) { await parkForFinalApproval(env, row, "منبع مستقل تازه‌ای برای تطبیق ادعاها پیدا نشد", sources, allClaims); held++; continue; }
       } else if (storedSources.length < 2) {
         const related = await findCorroboratingSources(env, item, model);
         sources = await attachEvidenceSources(env, row.id, item, related);
@@ -729,7 +765,10 @@ async function retryPendingVerifications(env, model, preferredRadarItemId = null
         verified++;
       } else {
         held++;
-        await env.DB.prepare("UPDATE publication_workflows SET status='in_progress',current_step='راستی‌آزمایی ادعاها',progress=?,input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason','برای تکمیل راستی‌آزمایی شواهد بیشتری لازم است.','$.stop_code','FACT_CHECK_PENDING'),updated_at=? WHERE article_id=? AND mode='automatic'").bind(automaticWorkflowProgress(4),stamp(),row.id).run();
+        const parked = await parkForFinalApproval(env, row, result.reason, sources, allClaims);
+        if (!parked) {
+          await env.DB.prepare("UPDATE publication_workflows SET status='in_progress',current_step='راستی‌آزمایی ادعاها',progress=?,input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason','برای تکمیل راستی‌آزمایی شواهد بیشتری لازم است.','$.stop_code','FACT_CHECK_PENDING'),updated_at=? WHERE article_id=? AND mode='automatic'").bind(automaticWorkflowProgress(4),stamp(),row.id).run();
+        }
       }
     } catch (error) {
       errors++;
@@ -1115,6 +1154,12 @@ export async function recoverStaleAutomaticWorkflows(env, options = {}) {
     try { input = JSON.parse(row.input_json || "{}"); } catch {}
     const attempts = Number(input.stall_recovery_attempts || 0);
     if (attempts >= MAX_STALE_RECOVERY_ATTEMPTS && options.manual !== true && input.stop_code !== "FACT_CHECK_PENDING") {
+      if (row.article_id && String(row.article_body || "").trim() && String(row.article_image_url || "").trim()) {
+        const queueRow = await env.DB.prepare("SELECT id,status FROM editorial_review_queue WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(row.article_id).first();
+        const claimRows = (await env.DB.prepare("SELECT id,claim_text,status FROM article_claims WHERE article_id=?").bind(row.article_id).all()).results || [];
+        const parked = await parkForFinalApproval(env, { id: row.article_id, queue_id: queueRow?.id, review_status: queueRow?.status }, "بازیابی خودکار پردازش به نتیجه نرسید", await storedEvidenceSources(env, row.article_id), claimRows);
+        if (parked) { recovered++; continue; }
+      }
       let steps = [];
       try { steps = JSON.parse(row.steps_json || "[]"); } catch {}
       if (!Array.isArray(steps) || !steps.length) steps = automaticWorkflowStepRows(1, "failed");

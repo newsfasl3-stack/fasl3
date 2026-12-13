@@ -80,7 +80,7 @@ test("stale image-stage workflow is handed to the image rescue instead of stayin
       '${minutesAgo(30)}','${minutesAgo(12)}'
     );
   `);
-  const result = await recoverStaleAutomaticWorkflows(env, { limit: 2 });
+  const result = await recoverStaleAutomaticWorkflows(env, { limit: 4 });
   assert.deepEqual(result, { checked: 1, recovered: 1, skipped: 0, failed: 0, errors: 0 });
   const row = db.prepare("SELECT status,current_step,input_json FROM publication_workflows WHERE id='w1'").get();
   assert.equal(row.status, "image_blocked");
@@ -98,7 +98,7 @@ test("live draft lock is never broken by recovery", async () => {
     );
     INSERT INTO radar_execution_locks VALUES ('draft:r1','owner','${minutesAgo(1)}','${minutesAgo(-2)}');
   `);
-  const result = await recoverStaleAutomaticWorkflows(env, { limit: 2 });
+  const result = await recoverStaleAutomaticWorkflows(env, { limit: 4 });
   assert.deepEqual(result, { checked: 1, recovered: 0, skipped: 1, failed: 0, errors: 0 });
   assert.equal(db.prepare("SELECT status FROM publication_workflows WHERE id='w1'").get().status, "in_progress");
   db.close();
@@ -114,7 +114,7 @@ test("bounded recovery eventually fails with a clear next action", async () => {
       '${minutesAgo(60)}','${minutesAgo(20)}'
     );
   `);
-  const result = await recoverStaleAutomaticWorkflows(env, { limit: 2 });
+  const result = await recoverStaleAutomaticWorkflows(env, { limit: 4 });
   assert.equal(result.failed, 1);
   const row = db.prepare("SELECT status,input_json FROM publication_workflows WHERE id='w1'").get();
   assert.equal(row.status, "failed");
@@ -224,7 +224,7 @@ test("heartbeat, 15-minute recovery and panel continue action are wired", () => 
   assert.ok(drafts.includes("DRAFT_LOCK_LEASE_MS = 3 * 60 * 1000"));
   assert.ok(drafts.includes("recoverStaleAutomaticWorkflows"));
   assert.ok(drafts.includes('body.action==="resume_stalled"'));
-  assert.ok(main.includes("recoverStaleAutomaticWorkflows(env, { limit: 2 })"));
+  assert.ok(main.includes("recoverStaleAutomaticWorkflows(env, { limit: 4 })"));
   assert.ok(panel.includes('"ادامه پردازش"'));
   assert.ok(panel.includes('action:"resume_stalled"'));
   assert.ok(!panel.includes("صفحه را بازخوانی کنید و علت توقف را در وضعیت گردش ببینید"));

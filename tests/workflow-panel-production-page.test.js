@@ -80,7 +80,7 @@ test("stuck workflow cards expose the right next action",()=>{
  assert.ok(card.includes('openPage("editorialreview","view")'));
  assert.ok(card.includes('["image_blocked","blocked","failed","cancelled"].includes(w.status)'));
  assert.ok(card.includes('["ویرایش خبر"]'));
- assert.ok(card.includes('["ویرایش/تأیید نهایی"]'));
+ assert.ok(card.includes('["تأیید نهایی و انتشار"]'));
  assert.ok(card.includes('["بازتولید خبر"]'));
  assert.ok(card.includes('"علت توقف: "+workflowStopReason(w)'));
 });

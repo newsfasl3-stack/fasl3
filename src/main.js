@@ -40,7 +40,7 @@ export default {
       // بازیابی گردش تولیدی که ضربانش قطع شده، پیش از نجات تصویر اجرا
       // می‌شود تا گردش قطع‌شده در مرحله تصویر هم در همان چرخه کامل شود.
       try {
-        const recovered = await recoverStaleAutomaticWorkflows(env, { limit: 2 });
+        const recovered = await recoverStaleAutomaticWorkflows(env, { limit: 4 });
         if (recovered.checked) console.log("بازیابی گردش‌های متوقف تولید:", JSON.stringify(recovered));
       } catch (error) { console.error("Stale workflow recovery failed", error); }
       // نجات تصویر هر ۱۵ دقیقه و پیش از انتشار زمان‌بندی‌شده اجرا می‌شود تا
