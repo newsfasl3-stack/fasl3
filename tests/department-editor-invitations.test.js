@@ -7,7 +7,7 @@ import {
   markInviteEmailResult, previewInvitation, resendInvitation,
   revokeInvitation, usernameError
 } from "../src/invitations.js";
-import { buildInviteEmail, emailConfigured, sendInviteEmail } from "../src/email.js";
+import { buildInviteEmail, emailConfigured, inviteEmailSendingEnabled, sendInviteEmail } from "../src/email.js";
 
 // D1-شکل روی SQLite واقعی؛ مهاجرت ۰۰۶۶ عیناً روی اسکیمای پایه اعمال می‌شود.
 function makeDb() {
@@ -27,10 +27,14 @@ function makeDb() {
       appointed_by TEXT, note TEXT, created_at TEXT, UNIQUE(org_unit_id,user_id,role_id));
     INSERT INTO desks VALUES ('desk-rights','rights','حقوق شهروندی'),('desk-society','society','حقوق و جامعه');
     INSERT INTO org_units VALUES
+      ('org-managing-director','managing-director','مدیرمسئول','executive',NULL,1),
+      ('org-research-evaluation','research-evaluation','مدیریت پژوهش و ارزیابی','oversight',NULL,1),
       ('org-dept-citizenship','department-citizenship','دپارتمان حقوق شهروندی','editorial','desk-rights',1),
       ('org-dept-society','department-law-society','دپارتمان حقوق و جامعه','editorial','desk-society',1);
     INSERT INTO roles VALUES
       ('role-admin','admin','مدیر سامانه'),
+      ('role-managing-director','managing_director','مدیرمسئول'),
+      ('role-research-evaluation-manager','research_evaluation_manager','مدیر پژوهش و ارزیابی'),
       ('role-dept-citizenship-editor','dept_citizenship_editor','دبیر دپارتمان حقوق شهروندی'),
       ('role-dept-society-editor','dept_society_editor','دبیر دپارتمان حقوق و جامعه');
     INSERT INTO users (id,display_name,email,password_hash,status) VALUES
@@ -84,7 +88,7 @@ test("create: token is hashed at rest, status sent, duplicates and existing acco
     ...inviteInput, email: "other@example.ir", roleCode: "admin"
   }, T0);
   assert.equal(wrongRole.ok, false);
-  assert.match(wrongRole.error, /نقش دبیر همان دپارتمان/);
+  assert.match(wrongRole.error, /نقش همان سمت/);
 });
 
 test("accept: username clash does not consume the invite; success activates account with department role and membership; reuse is rejected", async () => {
@@ -189,7 +193,15 @@ test("email: not configured sends nothing; configured Resend payload is Persian 
     inviteUrl: "https://faslesevom.ir/panel/invite/TOKEN", expiresAt: "2026-12-21T00:00:00.000Z"
   };
   assert.equal(emailConfigured({}), false);
-  const notConfigured = await sendInviteEmail({}, invite, fetchSpy);
+  assert.equal(inviteEmailSendingEnabled({}), false);
+  // دستور مدیر سایت: حتی با پیکربندی کامل Resend، بدون پرچم فعال‌سازی
+  // هیچ ایمیلی ارسال نمی‌شود.
+  const gated = await sendInviteEmail(
+    { RESEND_API_KEY: "test-key", EMAIL_FROM: "invite@faslesevom.ir" }, invite, fetchSpy
+  );
+  assert.deepEqual(gated, { sent: false, status: "disabled" });
+  assert.equal(calls, 0);
+  const notConfigured = await sendInviteEmail({ INVITE_EMAIL_SENDING_ENABLED: "true" }, invite, fetchSpy);
   assert.deepEqual(notConfigured, { sent: false, status: "not_configured" });
   assert.equal(calls, 0);
 
@@ -200,7 +212,7 @@ test("email: not configured sends nothing; configured Resend payload is Persian 
     return { ok: true, status: 200 };
   };
   const sent = await sendInviteEmail(
-    { RESEND_API_KEY: "test-key", EMAIL_FROM: "invite@faslesevom.ir" }, invite, okFetch
+    { INVITE_EMAIL_SENDING_ENABLED: "true", RESEND_API_KEY: "test-key", EMAIL_FROM: "invite@faslesevom.ir" }, invite, okFetch
   );
   assert.equal(sent.sent, true);
   assert.deepEqual(payload.to, ["editor@example.ir"]);
@@ -211,7 +223,7 @@ test("email: not configured sends nothing; configured Resend payload is Persian 
   assert.doesNotMatch(payload.text + payload.html, /pbkdf2|password_hash/);
 
   const failed = await sendInviteEmail(
-    { RESEND_API_KEY: "test-key", EMAIL_FROM: "invite@faslesevom.ir" }, invite,
+    { INVITE_EMAIL_SENDING_ENABLED: "true", RESEND_API_KEY: "test-key", EMAIL_FROM: "invite@faslesevom.ir" }, invite,
     async () => ({ ok: false, status: 403 })
   );
   assert.equal(failed.sent, false);
@@ -229,6 +241,30 @@ test("email result is recorded on the invite for the admin list", async () => {
   assert.equal(updated.status, "sent");
 });
 
+test("executive roles (مدیرمسئول، مدیر پژوهش و ارزیابی) are invitable with org membership", async () => {
+  const { db, sqlite } = makeDb();
+  const created = await createInvitation(db, {
+    displayName: "مدیرمسئول نمونه", email: "md@example.ir",
+    departmentCode: "managing-director", invitedBy: "admin-1"
+  }, T0);
+  assert.equal(created.ok, true);
+  assert.equal(created.invite.role_code, "managing_director");
+  const accepted = await acceptInvitation(db, {
+    token: created.token, username: "managing.director", passwordHash: "pbkdf2$100000$salt$hash"
+  }, T0);
+  assert.equal(accepted.ok, true);
+  assert.deepEqual(accepted.user.roles, ["managing_director"]);
+  const member = sqlite.prepare("SELECT org_unit_id FROM org_unit_members WHERE user_id=?").get(accepted.user.id);
+  assert.equal(member.org_unit_id, "org-managing-director");
+
+  const research = await createInvitation(db, {
+    displayName: "مدیر پژوهش نمونه", email: "research@example.ir",
+    departmentCode: "research-evaluation", invitedBy: "admin-1"
+  }, T0);
+  assert.equal(research.ok, true);
+  assert.equal(research.invite.role_code, "research_evaluation_manager");
+});
+
 test("username rules", () => {
   assert.equal(usernameError("editor.one"), null);
   assert.match(usernameError("ab"), /۳ تا ۳۲/);
@@ -239,17 +275,28 @@ test("username rules", () => {
 test("panel and API wiring: admin invite UI, invite landing, username login", () => {
   const panel = readFileSync(new URL("../src/panel.js", import.meta.url), "utf8");
   const index = readFileSync(new URL("../src/index.js", import.meta.url), "utf8");
-  assert.match(panel, /دعوت‌نامه دبیران دپارتمان/);
+  assert.match(panel, /دعوت‌نامه دبیران و مدیران/);
   assert.match(panel, /کپی پیوند دعوت/);
-  assert.match(panel, /ارسال دوباره/);
+  assert.match(panel, /ساخت پیوند تازه/);
+  assert.match(panel, /ارسال ایمیل دعوت/);
+  assert.match(panel, /تا دستور مدیر سایت غیرفعال است/);
+  assert.match(panel, /ساخت دعوت \(بدون ارسال ایمیل\)/);
+  assert.match(panel, /علی خواجویی‌راد/);
+  assert.match(panel, /حسین عسکری‌راد/);
   assert.match(panel, /لغو دعوت/);
   assert.match(panel, /\/panel\\\/invite\\\//);
-  assert.match(panel, /تعیین نام کاربری و گذرواژه و ورود به پنل دپارتمان/);
+  assert.match(panel, /تعیین نام کاربری و گذرواژه و ورود به پنل/);
   assert.match(panel, /ایمیل یا نام کاربری/);
   assert.match(panel, /enter\(d,"dashboard"\)/);
   assert.match(index, /\/api\/invitations\/preview/);
   assert.match(index, /\/api\/invitations\/accept/);
-  assert.match(index, /فقط مدیر سامانه می‌تواند دعوت‌نامه دبیر دپارتمان را مدیریت کند/);
+  assert.match(index, /فقط مدیر سامانه می‌تواند دعوت‌نامه را مدیریت کند/);
   assert.match(index, /lower\(username\) = \?/);
   assert.match(index, /RESEND_API_KEY|sendInviteEmail/);
+  assert.match(index, /send-email/);
+  assert.match(index, /INVITE_EMAIL_SENDING_ENABLED|inviteEmailSendingEnabled/);
+  assert.match(index, /ارسال ایمیل دعوت تا دستور مدیر سایت غیرفعال است/);
+  // ساخت دعوت نباید ارسال ایمیل را صدا بزند: تنها فراخوانی sendInviteEmail
+  // داخل اقدام جداگانه send-email است.
+  assert.equal((index.match(/sendInviteEmail\(env/g) || []).length, 1);
 });

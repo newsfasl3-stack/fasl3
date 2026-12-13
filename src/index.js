@@ -5,7 +5,7 @@ import { evaluateArticleWorkflowState, evaluateAutomaticPublication } from "./wo
 import { startRadarSubjectSelection, beginRadarSubjectDrafting } from "./subject-selection.js";
 import { closeAwaitingApprovalItem } from "./workflow-watchdog.js";
 import { acceptInvitation, createInvitation, listInvitations, markInviteEmailResult, previewInvitation, resendInvitation, revokeInvitation } from "./invitations.js";
-import { emailConfigured, sendInviteEmail } from "./email.js";
+import { emailConfigured, inviteEmailSendingEnabled, sendInviteEmail } from "./email.js";
 const HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" };
 const json = (data, status = 200, extra = {}) => new Response(JSON.stringify(data), { status, headers: { ...HEADERS, ...extra } });
 const uid = () => crypto.randomUUID();
@@ -665,47 +665,44 @@ async function api(req, env, ctx) {
     const rows = await env.DB.prepare("SELECT id,code,title FROM roles ORDER BY title").all();
     return json({ roles: rows.results || [] });
   }
-  // مدیریت دعوت‌نامه دبیران دپارتمان: فقط مدیر سامانه. پیوند دعوت فقط در
-  // پاسخ ساخت/ارسال دوباره به مدیر برمی‌گردد تا قابل‌کپی باشد؛ اگر سرویس
-  // ایمیل (Resend) پیکربندی نشده یا ارسال ناموفق باشد، وضعیت آن صریح در
-  // پاسخ و فهرست دعوت‌ها دیده می‌شود و هیچ شکستی خاموش نیست.
+  // مدیریت دعوت‌نامه دبیران و مدیران: فقط مدیر سامانه.
+  // دستور مدیر سایت (۲۳ آذر ۱۴۰۵): تا دستور صریح او هیچ ایمیلی ارسال
+  // نمی‌شود. ساخت دعوت و ساخت پیوند تازه هرگز ایمیل نمی‌فرستد و فقط
+  // پیوند قابل‌کپی می‌دهد. ارسال ایمیل اقدام جداگانه «send-email» است و
+  // تا وقتی پرچم INVITE_EMAIL_SENDING_ENABLED روی Worker دقیقاً "true"
+  // نشده، در سرور هم قفل است (نه فقط در رابط پنل).
   if (path === "/api/invitations" && (method === "GET" || method === "POST")) {
-    if (!hasRole(actor, ["admin"])) return json({ error: "فقط مدیر سامانه می‌تواند دعوت‌نامه دبیر دپارتمان را مدیریت کند." }, 403);
+    if (!hasRole(actor, ["admin"])) return json({ error: "فقط مدیر سامانه می‌تواند دعوت‌نامه را مدیریت کند." }, 403);
     if (method === "GET") {
-      return json({ ok: true, invitations: await listInvitations(env.DB), email_configured: emailConfigured(env) });
+      return json({
+        ok: true, invitations: await listInvitations(env.DB),
+        email_configured: emailConfigured(env),
+        email_sending_enabled: inviteEmailSendingEnabled(env)
+      });
     }
     const b = await bodyOf(req);
     const displayName = text(b.display_name, 120), email = text(b.email, 254).toLowerCase();
-    const departmentCode = text(b.department_code, 80), roleCode = text(b.role_code, 80);
+    const departmentCode = text(b.department_code || b.unit_code, 80), roleCode = text(b.role_code, 80);
     if (!displayName || !emailOK(email) || !departmentCode) {
-      return json({ error: "نام، ایمیل معتبر و دپارتمان دبیر لازم است." }, 400);
+      return json({ error: "نام، ایمیل معتبر و سمت/دپارتمان لازم است." }, 400);
     }
     const created = await createInvitation(env.DB, {
       displayName, email, departmentCode, roleCode: roleCode || null, invitedBy: actor.id
     });
     if (!created.ok) return json({ error: created.error }, created.status);
     const inviteUrl = (text(env.PUBLIC_SITE_URL, 200) || "https://faslesevom.ir").replace(/\/+$/, "") + "/panel/invite/" + created.token;
-    const emailResult = await sendInviteEmail(env, {
-      email, displayName, departmentTitle: created.invite.department_title,
-      roleTitle: created.invite.role_title, inviteUrl, expiresAt: created.invite.expires_at
-    });
-    const invite = await markInviteEmailResult(env.DB, created.invite.id, emailResult);
     await audit(env.DB, actor.id, "department_editor_invite_created", "user_invitation", created.invite.id, {
-      email, department: departmentCode, role: created.invite.role_code, email_status: invite.email_status
+      email, department: departmentCode, role: created.invite.role_code, email_status: created.invite.email_status
     });
     return json({
-      ok: true, invite, invite_url: inviteUrl,
-      email_sent: emailResult.sent,
-      message: emailResult.sent
-        ? "دعوت‌نامه به ایمیل دبیر ارسال شد."
-        : emailResult.status === "not_configured"
-          ? "دعوت ساخته شد، اما سرویس ایمیل هنوز پیکربندی نشده و ایمیلی ارسال نشد؛ پیوند دعوت را کپی و برای دبیر بفرستید."
-          : "دعوت ساخته شد، اما ارسال ایمیل ناموفق بود؛ پیوند دعوت را کپی و برای دبیر بفرستید."
+      ok: true, invite: created.invite, invite_url: inviteUrl,
+      email_sent: false, email_sending_enabled: inviteEmailSendingEnabled(env),
+      message: "دعوت ساخته شد و هیچ ایمیلی ارسال نشد؛ ارسال ایمیل تا دستور مدیر سایت غیرفعال است. پیوند دعوت را نگه دارید و فقط وقتی مدیر سایت دستور داد برای گیرنده بفرستید."
     }, 201);
   }
-  const inviteAction = path.match(/^\/api\/invitations\/([^/]+)\/(resend|revoke)$/);
+  const inviteAction = path.match(/^\/api\/invitations\/([^/]+)\/(resend|revoke|send-email)$/);
   if (inviteAction && method === "POST") {
-    if (!hasRole(actor, ["admin"])) return json({ error: "فقط مدیر سامانه می‌تواند دعوت‌نامه دبیر دپارتمان را مدیریت کند." }, 403);
+    if (!hasRole(actor, ["admin"])) return json({ error: "فقط مدیر سامانه می‌تواند دعوت‌نامه را مدیریت کند." }, 403);
     const inviteId = decodeURIComponent(inviteAction[1]);
     if (inviteAction[2] === "revoke") {
       const revoked = await revokeInvitation(env.DB, inviteId);
@@ -715,25 +712,46 @@ async function api(req, env, ctx) {
       });
       return json({ ok: true, invite: revoked.invite, message: "دعوت لغو شد و پیوند آن دیگر کار نمی‌کند." });
     }
+    if (inviteAction[2] === "send-email") {
+      // اقدام صریح و جداگانه ارسال ایمیل؛ پیش از دستور مدیر سایت قفل است.
+      if (!inviteEmailSendingEnabled(env)) {
+        return json({ error: "ارسال ایمیل دعوت تا دستور مدیر سایت غیرفعال است؛ هیچ ایمیلی ارسال نشد." }, 409);
+      }
+      if (!emailConfigured(env)) {
+        return json({ error: "سرویس ایمیل (Resend) هنوز پیکربندی نشده است؛ هیچ ایمیلی ارسال نشد." }, 409);
+      }
+      // توکن خام ذخیره نمی‌شود، پس برای ایمیل پیوند تازه ساخته می‌شود و
+      // پیوند قبلی بی‌اعتبار است.
+      const rotated = await resendInvitation(env.DB, inviteId);
+      if (!rotated.ok) return json({ error: rotated.error }, rotated.status);
+      const inviteUrl = (text(env.PUBLIC_SITE_URL, 200) || "https://faslesevom.ir").replace(/\/+$/, "") + "/panel/invite/" + rotated.token;
+      const emailResult = await sendInviteEmail(env, {
+        email: rotated.invite.email, displayName: rotated.invite.display_name,
+        departmentTitle: rotated.invite.department_title, roleTitle: rotated.invite.role_title,
+        inviteUrl, expiresAt: rotated.invite.expires_at
+      });
+      const invite = await markInviteEmailResult(env.DB, inviteId, emailResult);
+      await audit(env.DB, actor.id, "department_editor_invite_email_sent", "user_invitation", inviteId, {
+        email: invite.email, department: invite.department_code, email_status: invite.email_status
+      });
+      return json({
+        ok: emailResult.sent, invite, invite_url: inviteUrl, email_sent: emailResult.sent,
+        message: emailResult.sent
+          ? "دعوت‌نامه به ایمیل گیرنده ارسال شد و پیوند قبلی بی‌اعتبار است."
+          : "ارسال ایمیل ناموفق بود؛ پیوند تازه را کپی و دستی برای گیرنده بفرستید. پیوند قبلی بی‌اعتبار است."
+      }, emailResult.sent ? 200 : 502);
+    }
+    // resend = ساخت پیوند تازه بدون ارسال ایمیل.
     const resent = await resendInvitation(env.DB, inviteId);
     if (!resent.ok) return json({ error: resent.error }, resent.status);
     const inviteUrl = (text(env.PUBLIC_SITE_URL, 200) || "https://faslesevom.ir").replace(/\/+$/, "") + "/panel/invite/" + resent.token;
-    const emailResult = await sendInviteEmail(env, {
-      email: resent.invite.email, displayName: resent.invite.display_name,
-      departmentTitle: resent.invite.department_title, roleTitle: resent.invite.role_title,
-      inviteUrl, expiresAt: resent.invite.expires_at
-    });
-    const invite = await markInviteEmailResult(env.DB, inviteId, emailResult);
-    await audit(env.DB, actor.id, "department_editor_invite_resent", "user_invitation", inviteId, {
-      email: invite.email, department: invite.department_code, email_status: invite.email_status
+    await audit(env.DB, actor.id, "department_editor_invite_link_rotated", "user_invitation", inviteId, {
+      email: resent.invite.email, department: resent.invite.department_code
     });
     return json({
-      ok: true, invite, invite_url: inviteUrl, email_sent: emailResult.sent,
-      message: emailResult.sent
-        ? "دعوت‌نامه تازه به ایمیل دبیر ارسال شد و پیوند قبلی بی‌اعتبار است."
-        : emailResult.status === "not_configured"
-          ? "پیوند تازه ساخته شد، اما سرویس ایمیل هنوز پیکربندی نشده و ایمیلی ارسال نشد؛ پیوند تازه را کپی و برای دبیر بفرستید. پیوند قبلی بی‌اعتبار است."
-          : "پیوند تازه ساخته شد، اما ارسال ایمیل ناموفق بود؛ پیوند تازه را کپی و برای دبیر بفرستید. پیوند قبلی بی‌اعتبار است."
+      ok: true, invite: resent.invite, invite_url: inviteUrl,
+      email_sent: false, email_sending_enabled: inviteEmailSendingEnabled(env),
+      message: "پیوند تازه ساخته شد و هیچ ایمیلی ارسال نشد؛ پیوند قبلی بی‌اعتبار است."
     });
   }
 

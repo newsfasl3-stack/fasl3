@@ -8,9 +8,12 @@
 
 export const INVITE_TTL_DAYS = 7;
 
-// نگاشت قطعی دپارتمان تحریریه به نقش دبیر همان دپارتمان؛ دعوت نمی‌تواند
-// نقش دیگری (مثل مدیر سامانه) اعطا کند.
-export const DEPARTMENT_EDITOR_ROLES = Object.freeze({
+// نگاشت قطعی واحد سازمانی به نقش دعوت؛ دعوت نمی‌تواند نقش دیگری
+// (مثل مدیر سامانه) اعطا کند. علاوه بر دبیران دپارتمان، مدیرمسئول و
+// مدیر پژوهش و ارزیابی هم با همین جریان دعوت می‌شوند.
+export const INVITE_TARGETS = Object.freeze({
+  "managing-director": "managing_director",
+  "research-evaluation": "research_evaluation_manager",
   "department-citizenship": "dept_citizenship_editor",
   "department-law-society": "dept_society_editor",
   "department-public-education": "dept_education_editor",
@@ -19,6 +22,7 @@ export const DEPARTMENT_EDITOR_ROLES = Object.freeze({
   "department-international": "dept_international_editor",
   "department-other": "dept_other_editor"
 });
+export const DEPARTMENT_EDITOR_ROLES = INVITE_TARGETS;
 
 const enc = new TextEncoder();
 const b64url = (bytes) => btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(""))
@@ -105,17 +109,17 @@ export async function listInvitations(db, now = new Date()) {
 }
 
 export async function createInvitation(db, { displayName, email, departmentCode, roleCode, invitedBy }, now = new Date()) {
-  const expectedRole = DEPARTMENT_EDITOR_ROLES[departmentCode];
-  if (!expectedRole) return fail(400, "دپارتمان انتخاب‌شده معتبر نیست.");
+  const expectedRole = INVITE_TARGETS[departmentCode];
+  if (!expectedRole) return fail(400, "سمت/دپارتمان انتخاب‌شده معتبر نیست.");
   if (roleCode && roleCode !== expectedRole) {
-    return fail(400, "نقش دعوت باید نقش دبیر همان دپارتمان باشد.");
+    return fail(400, "نقش دعوت باید نقش همان سمت/دپارتمان باشد.");
   }
   const unit = await db.prepare(
-    "SELECT id,code,title,linked_desk_id FROM org_units WHERE code=? AND unit_type='editorial' AND is_active=1"
+    "SELECT id,code,title,linked_desk_id FROM org_units WHERE code=? AND is_active=1"
   ).bind(departmentCode).first();
-  if (!unit) return fail(400, "دپارتمان انتخاب‌شده در ساختار سازمانی فعال نیست.");
+  if (!unit) return fail(400, "سمت/دپارتمان انتخاب‌شده در ساختار سازمانی فعال نیست.");
   const role = await db.prepare("SELECT id,code,title FROM roles WHERE code=?").bind(expectedRole).first();
-  if (!role) return fail(500, "نقش دبیر این دپارتمان در سامانه ثبت نشده است.");
+  if (!role) return fail(500, "نقش این سمت در سامانه ثبت نشده است.");
   const existingUser = await db.prepare("SELECT id,status FROM users WHERE lower(email)=?").bind(email).first();
   if (existingUser) {
     return fail(409, "برای این ایمیل از قبل حساب کاربری وجود دارد؛ دعوت تازه ساخته نمی‌شود. انتصاب را از «ساختار سازمانی» ثبت کنید یا با همان حساب وارد شوید.");

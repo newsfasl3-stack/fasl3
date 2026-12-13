@@ -393,7 +393,7 @@ function deskSel(allLabel,withInactive){
 var inviteToken=(window.location.pathname.match(/^\/panel\/invite\/([^/]+)\/?$/)||[])[1]||null;
 var inviteState={loading:true,invite:null,error:""};
 function inviteView(){
- var shell=h("div",{class:"auth-shell"},[h("div",{class:"auth-brand"},[h("div",{class:"brand-mark"},["ف"]),h("h1",{},["فصل سوم"]),h("span",{class:"mut"},["پنل مدیریت دپارتمان"])])]);
+ var shell=h("div",{class:"auth-shell"},[h("div",{class:"auth-brand"},[h("div",{class:"brand-mark"},["ف"]),h("h1",{},["فصل سوم"]),h("span",{class:"mut"},["پنل فصل سوم"])])]);
  root.appendChild(shell);
  if(S.user){
   shell.appendChild(h("div",{class:"card"},[h("strong",{},["دعوت‌نامه دبیر دپارتمان"]),h("p",{},["در این مرورگر هم‌اکنون با حساب «"+S.user.display_name+"» وارد هستید. برای پذیرش این دعوت، نخست از حساب فعلی خارج شوید؛ سپس همین پیوند، صفحه تعیین نام کاربری و گذرواژه دبیر را نشان می‌دهد."]),h("button",{class:"btn",type:"button",onclick:function(){logout();render()}},["خروج و ادامه پذیرش دعوت"])]));
@@ -412,7 +412,7 @@ function inviteView(){
  var pw=inp("password","گذرواژه (حداقل ۱۲ نویسه)");pw.setAttribute("autocomplete","new-password");
  var pw2=inp("password","تکرار گذرواژه");pw2.setAttribute("autocomplete","new-password");
  var err=h("p",{class:"mut",role:"alert","aria-live":"polite"},[]);
- var submit=h("button",{class:"btn",type:"submit"},["تعیین نام کاربری و گذرواژه و ورود به پنل دپارتمان"]);
+ var submit=h("button",{class:"btn",type:"submit"},["تعیین نام کاربری و گذرواژه و ورود به پنل"]);
  var f=h("form",{class:"card"},[
   h("strong",{},["خوش آمدید، "+inv.display_name]),
   h("p",{},["شما به‌عنوان «"+inv.role_title+"» در «"+inv.department_title+"» منصوب شده‌اید. برای نخستین ورود، نام کاربری و گذرواژه اختصاصی خودتان را تعیین کنید؛ ورودهای بعدی با همان نام کاربری (یا ایمیل "+inv.email+") و گذرواژه انجام می‌شود."]),
@@ -426,10 +426,10 @@ function inviteView(){
   submit.disabled=true;submit.textContent="در حال ساخت حساب دپارتمان…";
   api("/api/invitations/accept","POST",{token:inviteToken,username:un.value,password:pw.value}).then(function(d){
    inviteToken=null;inviteState={loading:false,invite:null,error:""};
-   toast("حساب دبیر دپارتمان ساخته شد؛ خوش آمدید.");
+   toast("حساب شما ساخته شد؛ خوش آمدید.");
    enter(d,"dashboard");
   }).catch(function(x){
-   submit.disabled=false;submit.textContent="تعیین نام کاربری و گذرواژه و ورود به پنل دپارتمان";
+   submit.disabled=false;submit.textContent="تعیین نام کاربری و گذرواژه و ورود به پنل";
    err.textContent=(x&&x.message)||"پذیرش دعوت ناموفق بود؛ دوباره تلاش کنید.";
    fail(x);
   });
@@ -605,6 +605,8 @@ function desksView(box){
 
 function invitationsView(box){
  var departments=[
+  ["managing-director","مدیرمسئول","مدیرمسئول"],
+  ["research-evaluation","مدیریت پژوهش و ارزیابی","مدیر پژوهش و ارزیابی"],
   ["department-citizenship","دپارتمان حقوق شهروندی","دبیر دپارتمان حقوق شهروندی"],
   ["department-law-society","دپارتمان حقوق و جامعه","دبیر دپارتمان حقوق و جامعه"],
   ["department-public-education","دپارتمان آموزش حقوقی","دبیر دپارتمان آموزش و مشاوره حقوقی عمومی"],
@@ -613,12 +615,22 @@ function invitationsView(box){
   ["department-international","دپارتمان بین‌الملل","دبیر دپارتمان بین‌الملل"],
   ["department-other","دپارتمان سایر","دبیر دپارتمان سایر"]
  ];
- var statusFa={sent:"ارسال‌شده / در انتظار پذیرش",accepted:"پذیرفته‌شده",expired:"منقضی‌شده",revoked:"لغوشده"};
- var emailFa={sent:"ایمیل ارسال شد",not_configured:"ایمیل ارسال نشد — سرویس ایمیل پیکربندی نشده است",failed:"ارسال ایمیل ناموفق بود",not_sent:"ایمیل هنوز ارسال نشده است"};
- var list=h("div",{}),resultBox=h("div",{}),warnBox=h("div",{});
+ /* ساختار اعلام‌شده مدیر سایت (۲۳ آذر ۱۴۰۵) برای آماده‌بودن فرم؛ ایمیل‌ها
+    هنوز داده نشده‌اند و انتخاب هر نام فقط نام و سمت را پر می‌کند. */
+ var presets=[
+  ["","انتخاب از ساختار اعلام‌شده (اختیاری)","",""],
+  ["hossein-askarirad","حسین عسکری‌راد — مدیرمسئول","حسین عسکری‌راد","managing-director"],
+  ["nazari-nejad","دکتر نظری‌نژاد — مدیر پژوهش و ارزیابی","دکتر نظری‌نژاد","research-evaluation"],
+  ["ali-khajoei-rad","علی خواجویی‌راد — دبیر حقوق و جامعه","علی خواجویی‌راد","department-law-society"],
+  ["sirous-shahriari","سیروس شهریاری — دبیر آموزش حقوقی","سیروس شهریاری","department-public-education"],
+  ["mohammad-rahmani","محمد رحمانی — دبیر حقوق کسب‌وکار و اقتصاد","محمد رحمانی","department-business-innovation-economy"]
+ ];
+ var statusFa={sent:"در انتظار پذیرش",accepted:"پذیرفته‌شده",expired:"منقضی‌شده",revoked:"لغوشده"};
+ var emailFa={sent:"ایمیل ارسال شد",not_configured:"ایمیل ارسال نشده است",failed:"ارسال ایمیل ناموفق بود",not_sent:"ایمیل ارسال نشده است",disabled:"ارسال ایمیل غیرفعال است"};
+ var list=h("div",{}),resultBox=h("div",{}),warnBox=h("div",{}),emailSendingEnabled=false,emailConfigured=false;
  function showResult(d){
   resultBox.textContent="";
-  var link=inp("text","");link.value=d.invite_url||"";link.readOnly=true;link.setAttribute("dir","ltr");link.setAttribute("aria-label","پیوند دعوت دبیر دپارتمان");
+  var link=inp("text","");link.value=d.invite_url||"";link.readOnly=true;link.setAttribute("dir","ltr");link.setAttribute("aria-label","پیوند دعوت");
   var copy=h("button",{class:"btn ghost",type:"button"},["کپی پیوند دعوت"]);
   copy.addEventListener("click",function(){
    function done(){toast("پیوند دعوت کپی شد.")}
@@ -626,26 +638,39 @@ function invitationsView(box){
    else{link.select();document.execCommand("copy");done()}
   });
   resultBox.appendChild(h("div",{class:"card"},[
-   h("strong",{},[d.email_sent?"دعوت‌نامه ایمیلی ارسال شد":"دعوت ساخته شد؛ پیوند را برای دبیر بفرستید"]),
+   h("strong",{},[d.email_sent?"دعوت‌نامه ایمیلی ارسال شد":"دعوت آماده است؛ هیچ ایمیلی ارسال نشد"]),
    h("p",{},[d.message||""]),
-   h("p",{class:"mut"},["این پیوند یک‌بارمصرف است و فقط همین‌جا نمایش داده می‌شود؛ در پایگاه داده فقط هش آن ذخیره شده است. با «ارسال دوباره» پیوند تازه ساخته و پیوند قبلی بی‌اعتبار می‌شود."]),
+   h("p",{class:"mut"},["این پیوند یک‌بارمصرف است و فقط همین‌جا نمایش داده می‌شود؛ در پایگاه داده فقط هش آن ذخیره شده است. با «ساخت پیوند تازه» پیوند قبلی بی‌اعتبار می‌شود."]),
    field("پیوند دعوت",link),copy
   ]));
  }
- function draw(invites,emailConfigured){
+ function draw(invites){
   warnBox.textContent="";
-  if(!emailConfigured){
-   warnBox.appendChild(h("div",{class:"card"},[h("strong",{},["سرویس ایمیل هنوز پیکربندی نشده است"]),h("p",{},["دعوت در پنل ساخته می‌شود و پیوند قابل‌کپی آن را می‌توانید خودتان برای دبیر بفرستید، اما ایمیل خودکار ارسال نمی‌شود. برای ارسال خودکار، دامنه faslesevom.ir باید در Resend تأیید و دو سرّ RESEND_API_KEY و EMAIL_FROM روی Worker ثبت شود."])]));
+  if(!emailSendingEnabled){
+   warnBox.appendChild(h("div",{class:"card"},[h("strong",{},["ارسال ایمیل دعوت تا دستور مدیر سایت غیرفعال است"]),h("p",{},["دعوت و پیوند آن در پنل ساخته می‌شود، اما هیچ ایمیلی — نه خودکار و نه با دکمه — ارسال نمی‌شود تا مدیر سایت دستور دهد. پس از دستور، پرچم فعال‌سازی ارسال روی سرور روشن و دکمه «ارسال ایمیل دعوت» برای هر دعوت فعال می‌شود"+(emailConfigured?".":"؛ سرویس ایمیل (Resend) هم هنوز پیکربندی نشده است.")])]));
+  }else if(!emailConfigured){
+   warnBox.appendChild(h("div",{class:"card"},[h("strong",{},["سرویس ایمیل هنوز پیکربندی نشده است"]),h("p",{},["ارسال ایمیل مجاز شده، اما برای ارسال واقعی دامنه faslesevom.ir باید در Resend تأیید و دو سرّ RESEND_API_KEY و EMAIL_FROM روی Worker ثبت شود."])]));
   }
   list.textContent="";
-  if(!invites.length){list.appendChild(h("p",{class:"mut"},["هنوز دعوت‌نامه‌ای برای دبیران دپارتمان ساخته نشده است."]));return}
+  if(!invites.length){list.appendChild(h("p",{class:"mut"},["هنوز دعوت‌نامه‌ای ساخته نشده است."]));return}
   invites.forEach(function(inv){
    var actions=[];
    if(inv.status==="sent"||inv.status==="expired"){
-    var resend=h("button",{class:"btn ghost",type:"button"},["ارسال دوباره"]);
+    var sendMail=h("button",{class:"btn",type:"button"},["ارسال ایمیل دعوت"]);
+    if(!emailSendingEnabled||!emailConfigured){
+     sendMail.disabled=true;
+     sendMail.setAttribute("title",!emailSendingEnabled?"تا دستور مدیر سایت غیرفعال است":"سرویس ایمیل پیکربندی نشده است");
+    }else{
+     sendMail.addEventListener("click",function(){
+      if(!confirm("دعوت‌نامه برای «"+inv.display_name+"» ("+inv.email+") ایمیل شود؟ پیوند تازه‌ای ساخته و پیوند قبلی بی‌اعتبار می‌شود."))return;
+      sendMail.disabled=true;
+      api("/api/invitations/"+encodeURIComponent(inv.id)+"/send-email","POST",{}).then(function(d){showResult(d);toast(d.message||"ایمیل دعوت ارسال شد.");load()}).catch(function(x){sendMail.disabled=false;if(x&&x.response&&x.response.invite_url)showResult(x.response);fail(x);load()});
+     });
+    }
+    var resend=h("button",{class:"btn ghost",type:"button"},["ساخت پیوند تازه"]);
     resend.addEventListener("click",function(){
      resend.disabled=true;
-     api("/api/invitations/"+encodeURIComponent(inv.id)+"/resend","POST",{}).then(function(d){showResult(d);toast(d.message||"دعوت دوباره ارسال شد.");load()}).catch(function(x){resend.disabled=false;fail(x)});
+     api("/api/invitations/"+encodeURIComponent(inv.id)+"/resend","POST",{}).then(function(d){showResult(d);toast(d.message||"پیوند تازه ساخته شد.");load()}).catch(function(x){resend.disabled=false;fail(x)});
     });
     var revoke=h("button",{class:"btn danger",type:"button"},["لغو دعوت"]);
     revoke.addEventListener("click",function(){
@@ -653,7 +678,7 @@ function invitationsView(box){
      revoke.disabled=true;
      api("/api/invitations/"+encodeURIComponent(inv.id)+"/revoke","POST",{}).then(function(d){toast(d.message||"دعوت لغو شد.");load()}).catch(function(x){revoke.disabled=false;fail(x)});
     });
-    actions=[resend,revoke];
+    actions=[sendMail,resend,revoke];
    }
    list.appendChild(h("div",{class:"card"},[
     h("div",{class:"row"},[h("strong",{},[inv.display_name]),h("span",{class:"tag"},[statusFa[inv.status]||inv.status])]),
@@ -664,25 +689,34 @@ function invitationsView(box){
   });
  }
  function load(){
-  api("/api/invitations").then(function(d){draw(d.invitations||[],!!d.email_configured)}).catch(function(x){
+  api("/api/invitations").then(function(d){
+   emailSendingEnabled=!!d.email_sending_enabled;emailConfigured=!!d.email_configured;
+   draw(d.invitations||[]);
+  }).catch(function(x){
    list.textContent="";list.appendChild(h("div",{class:"card"},[h("strong",{},["فهرست دعوت‌ها دریافت نشد"]),h("p",{role:"alert"},[(x&&x.message)||"خطای ناشناخته"])]));fail(x);
   });
  }
- var nm=inp("text","نام و نام خانوادگی دبیر"),em=inp("email","ایمیل دبیر");
+ var nm=inp("text","نام و نام خانوادگی"),em=inp("email","ایمیل گیرنده دعوت");
+ var preset=h("select",{},presets.map(function(p){return h("option",{value:p[0]},[p[1]])}));
  var dept=h("select",{},departments.map(function(d){return h("option",{value:d[0]},[d[1]])}));
+ dept.value="department-law-society";
  var roleNote=h("p",{class:"mut"},[]);
- function syncRole(){var d=departments.find(function(x){return x[0]===dept.value});roleNote.textContent=d?"نقش دعوت: «"+d[2]+"»؛ دبیر در نخستین ورود نام کاربری و گذرواژه خودش را تعیین می‌کند و مستقیم وارد پنل همین دپارتمان می‌شود.":""}
+ function syncRole(){var d=departments.find(function(x){return x[0]===dept.value});roleNote.textContent=d?"نقش دعوت: «"+d[2]+"»؛ گیرنده در نخستین ورود نام کاربری و گذرواژه خودش را تعیین می‌کند و مستقیم وارد پنل می‌شود. ساخت دعوت هیچ ایمیلی ارسال نمی‌کند.":""}
  dept.addEventListener("change",syncRole);syncRole();
- var submit=h("button",{class:"btn",type:"submit"},["ساخت و ارسال دعوت‌نامه"]);
- var f=h("form",{class:"card"},[h("strong",{},["دعوت دبیر دپارتمان"]),field("نام دبیر",nm),field("ایمیل دبیر",em),field("دپارتمان",dept),roleNote,submit]);
+ preset.addEventListener("change",function(){
+  var p=presets.find(function(x){return x[0]===preset.value});
+  if(p&&p[2]){nm.value=p[2];dept.value=p[3];syncRole();em.focus()}
+ });
+ var submit=h("button",{class:"btn",type:"submit"},["ساخت دعوت (بدون ارسال ایمیل)"]);
+ var f=h("form",{class:"card"},[h("strong",{},["دعوت دبیر دپارتمان یا مدیر"]),field("ساختار اعلام‌شده",preset),field("نام",nm),field("ایمیل",em),field("سمت / دپارتمان",dept),roleNote,submit]);
  f.addEventListener("submit",function(e){
   e.preventDefault();submit.disabled=true;submit.textContent="در حال ساخت دعوت…";
   api("/api/invitations","POST",{display_name:nm.value,email:em.value,department_code:dept.value}).then(function(d){
-   submit.disabled=false;submit.textContent="ساخت و ارسال دعوت‌نامه";
-   showResult(d);toast(d.message||"دعوت ساخته شد.");nm.value="";em.value="";load();
-  }).catch(function(x){submit.disabled=false;submit.textContent="ساخت و ارسال دعوت‌نامه";fail(x)});
+   submit.disabled=false;submit.textContent="ساخت دعوت (بدون ارسال ایمیل)";
+   showResult(d);toast(d.message||"دعوت ساخته شد.");em.value="";load();
+  }).catch(function(x){submit.disabled=false;submit.textContent="ساخت دعوت (بدون ارسال ایمیل)";fail(x)});
  });
- box.appendChild(h("h2",{},["دعوت‌نامه دبیران دپارتمان"]));
+ box.appendChild(h("h2",{},["دعوت‌نامه دبیران و مدیران"]));
  box.appendChild(warnBox);box.appendChild(f);box.appendChild(resultBox);
  box.appendChild(h("h3",{},["وضعیت دعوت‌ها"]));box.appendChild(list);
  load();
