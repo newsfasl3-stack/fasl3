@@ -16,7 +16,7 @@ header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:cen
 header h1{font-size:20px;line-height:1.4;margin:0;font-weight:800;white-space:nowrap}.brand-text{min-width:0}.brand-text .mut{display:block;white-space:nowrap}.mut,.meta{color:var(--mut);font-size:12px}.meta{display:flex;flex-wrap:wrap;gap:8px 14px}
 .brand{display:flex;align-items:center;gap:12px;flex:0 1 auto;min-width:0}.brand-mark{width:42px;height:42px;border-radius:14px;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;font-size:19px;font-weight:900}.header-actions{display:flex;align-items:center;gap:10px;flex:1 1 auto;min-width:0;justify-content:flex-end;flex-wrap:wrap}.header-actions .btn{flex:0 0 auto;white-space:nowrap}.user-chip{display:flex;align-items:center;gap:8px;background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:6px 12px;color:var(--mut)}.user-dot{width:8px;height:8px;border-radius:50%;background:#244c7a}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:17px;margin-bottom:13px;display:flex;flex-direction:column;gap:10px;box-shadow:var(--shadow)}.card p{margin:0}.row{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}.bar{display:flex;gap:9px;flex-wrap:wrap;margin-bottom:16px;align-items:center}
-.btn{background:var(--accent);color:var(--accent-ink);border:1px solid var(--accent);border-radius:10px;padding:9px 16px;font-weight:650;cursor:pointer}.btn:hover{filter:brightness(.96)}.btn:disabled{opacity:.55;cursor:wait}.btn.ghost{background:var(--surface);color:var(--accent);border:1px solid var(--line)}.btn.danger{background:var(--surface);color:#b3261e;border:1px solid #e5b4b0;min-height:44px}.btn.danger:hover{background:#fdf1f0;filter:none}
+.btn{background:var(--accent);color:var(--accent-ink);border:1px solid var(--accent);border-radius:10px;padding:9px 16px;font-weight:650;cursor:pointer}.btn:hover{filter:brightness(.96)}.btn:disabled{opacity:.55;cursor:wait}.btn.ghost{background:var(--surface);color:var(--accent);border:1px solid var(--line)}.btn.danger{background:var(--surface);color:#b3261e;border:1px solid #e5b4b0;min-height:44px}.btn.danger:hover{background:#fdf1f0;filter:none}.publish-success-card{border-color:#9fd3ae;background:#f2fbf4}.publish-success-card .bar{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.publish-success-card .publish-success-link{text-decoration:none;display:inline-flex;align-items:center}
 input,select,textarea{font:inherit;color:var(--ink);background:var(--surface2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;width:100%;outline:none;min-height:42px}input[type="checkbox"]{appearance:auto;-webkit-appearance:checkbox;width:20px;min-width:20px;height:20px;min-height:20px;padding:0;margin:0;flex:0 0 20px;accent-color:var(--accent);cursor:pointer}input[type="radio"]{appearance:auto;-webkit-appearance:radio;width:20px;min-width:20px;height:20px;min-height:20px;padding:0;margin:0;flex:0 0 20px;accent-color:var(--accent);cursor:pointer}.pub-choices{display:flex;flex-direction:column;gap:8px}.pub-choice{display:flex;align-items:center;gap:10px;width:100%;min-height:48px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--surface2);cursor:pointer;line-height:1.7}.pub-choice:has(input:checked){border-color:var(--accent);background:var(--accent-soft);font-weight:700}.pub-schedule{display:flex;flex-direction:column;gap:5px;width:100%;padding-inline-start:42px}.pub-schedule span{font-size:12px;color:var(--mut);font-weight:650}.pub-schedule input{width:100%}.pub-schedule input:disabled{opacity:.55}label.row{justify-content:flex-start;align-items:center;gap:9px;cursor:pointer}input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}textarea{resize:vertical}.bar select{width:auto;flex:1;min-width:145px}.role-view{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:650;color:var(--mut);white-space:nowrap}.role-view-select{width:auto;min-width:150px;max-width:100%;min-height:40px;padding:7px 10px}.role-view-tag{align-self:center}@media(max-width:850px){.role-view{order:3;flex:1 1 100%;width:100%}.role-view-select{flex:1 1 auto;min-width:0;width:auto}}.f{display:flex;flex-direction:column;gap:5px}.f span{font-size:12px;color:var(--mut);font-weight:650}.role-picker{position:relative}.role-picker>summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface2);cursor:pointer;color:var(--ink)}.role-picker>summary::-webkit-details-marker{display:none}.role-picker>summary:after{content:"⌄";color:var(--mut);font-size:16px}.role-picker[open]>summary{border-color:var(--accent);border-radius:10px 10px 0 0}.role-picker-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;padding:9px;border:1px solid var(--line);border-top:0;border-radius:0 0 10px 10px;background:var(--surface);max-height:230px;overflow:auto}.role-picker-options label{display:flex;align-items:center;gap:8px;min-width:0;padding:7px 8px;border-radius:8px;cursor:pointer}.role-picker-options label:hover{background:var(--surface2)}.role-picker-options input{width:18px;min-width:18px;min-height:18px;height:18px;padding:0;accent-color:var(--accent)}.role-selected{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.role-selected:empty{display:none}.role-selected .tag{background:var(--accent-soft);color:var(--accent);border-color:transparent}.role-picker-help{font-size:11px;color:var(--mut);margin-top:5px}@media(max-width:560px){.role-picker-options{grid-template-columns:1fr}}
 .jdt{width:100%}.jdt-field{width:100%;min-height:48px;display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--surface2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;color:var(--ink);font:inherit;cursor:pointer;text-align:right}.jdt-field:disabled{opacity:.55;cursor:not-allowed}.jdt-field .jdt-ph{color:var(--mut)}.jdt-pop{margin-top:8px;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:12px;box-shadow:var(--shadow)}.jdt-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}.jdt-title{font-weight:800}.jdt-nav{width:44px;height:44px;border:1px solid var(--line);border-radius:10px;background:var(--surface2);color:var(--accent);font-size:18px;cursor:pointer}.jdt-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}.jdt-dow{text-align:center;font-size:11px;color:var(--mut);font-weight:700;padding:4px 0}.jdt-day{min-height:44px;border:1px solid transparent;border-radius:10px;background:transparent;color:var(--ink);font:inherit;cursor:pointer;padding:0}.jdt-day:hover{border-color:var(--line)}.jdt-day.today{border-color:var(--accent);color:var(--accent);font-weight:800}.jdt-day.sel{background:var(--accent);color:var(--accent-ink);font-weight:800}.jdt-day:disabled{opacity:.35;cursor:not-allowed}.jdt-time{display:flex;align-items:center;gap:8px;margin-top:10px}.jdt-time select{flex:1;min-height:48px;text-align:center}.jdt-time span{color:var(--mut);font-size:12px;font-weight:650}.jdt-actions{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}.jdt-actions .btn{flex:1;min-height:48px}.jdt-err{color:var(--danger);font-size:12px;margin-top:8px;min-height:1em}
 .tag{font-size:11px;border:1px solid var(--line);background:var(--surface2);border-radius:999px;padding:3px 10px;color:var(--mut);white-space:nowrap}
@@ -242,7 +242,7 @@ function openArticleFile(articleId,articleStatus){if(!articleId)return;mem("retu
 function setTab(tab,replace){if(tab==="smart"){openWorkflow("smart");return}S.page=null;if(PANEL_TABS.indexOf(tab)<0)tab="publication";S.tab=tab;var url="/panel/"+encodeURIComponent(tab);if(window.location.pathname!==url||window.location.search){if(replace)window.history.replaceState({panelTab:tab},"",url);else window.history.pushState({panelTab:tab},"",url)}render()}
 window.addEventListener("popstate",function(){S.page=pageFromPath();S.tab=tabFromPath();S.renderedTab=S.tab;render()});
 
-function faText(v){return String(v==null?"":v).replace(/[0-9]/g,function(d){return "۰۱۲۳۴۵۶۷۸۹"[Number(d)]})}
+function faText(v){return String(v==null?"":v).split(/(https?:\/\/[^\s]+)/g).map(function(part,i){return i%2===1?part:part.replace(/[0-9]/g,function(d){return "۰۱۲۳۴۵۶۷۸۹"[Number(d)]})}).join("")}
  function imgSrc(u){u=String(u||"").trim();if(!u)return "";if(u.charAt(0)==="/"&&u.charAt(1)!=="/")return u;try{var x=new URL(u);if(["faslesevom.ir","www.faslesevom.ir","dlf.ir","www.dlf.ir"].indexOf(x.hostname.toLowerCase())>=0)return x.pathname+x.search;if(x.protocol!=="https:"&&x.protocol!=="http:")return "/og-image.jpg";var b=new TextEncoder().encode(x.toString()),bin="";b.forEach(function(c){bin+=String.fromCharCode(c)});return "/img/"+btoa(bin).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"")}catch(e){return "/og-image.jpg"}}
  function brandMark(){return h("div",{class:"brand-mark"},[h("img",{src:"/advocate-scales.png",alt:"فصل سوم",width:"42",height:"42"})])}
  function h(t,a,k){var e=document.createElement(t);a=a||{};for(var n in a){if(n==="class")e.className=a[n];else if(n.slice(0,2)==="on")e.addEventListener(n.slice(2),a[n]);else if(a[n]!==null&&a[n]!==undefined)e.setAttribute(n,a[n])}
@@ -257,6 +257,17 @@ function faText(v){return String(v==null?"":v).replace(/[0-9]/g,function(d){retu
   if(String(a.image_source_url||"").indexOf("workers-ai://")===0||String(a.image_license||"").indexOf("تولیدشده با هوش مصنوعی")>=0)return["تصویر تولیدشده مرتبط؛ نامزد مستندِ بررسی‌بصری‌شده پیدا نشد"];
   if(String(a.image_source_url||"").indexOf("/og-image.jpg")>=0)return["تصویر عمومی اختصاصی؛ عکس رویداد نیست"];
   return["بررسی بصری عکس ثبت نشده است"];
+ }
+ function publishSuccessCard(title,slug){
+  var card=h("div",{class:"card publish-success-card",role:"status","aria-live":"polite"},[
+   h("strong",{},["خبر منتشر شد"]),
+   title?h("p",{class:"mut"},[title]):null,
+   h("div",{class:"bar"},[
+    h("a",{class:"btn publish-success-link",href:"https://faslesevom.ir/news/"+slug,target:"_blank",rel:"noopener"},["مشاهده خبر منتشرشده"]),
+    h("button",{class:"btn ghost publish-success-dismiss",type:"button",onclick:function(){card.remove()}},["بستن"])
+   ])
+  ]);
+  return card;
  }
  /* شمارنده زنده فعالیت */
  var LIVE_STALE_MS=5*60*1000,liveBadges=[],liveTimer=null;
@@ -862,7 +873,7 @@ function workflowStopReason(w){
 }
 function articlesView(box){
  var list=h("div",{}),selected=new Set();
- var notice=h("p",{class:"mut draft-publish-notice","aria-live":"polite"},[]);
+ var notice=h("div",{class:"draft-publish-notice","aria-live":"polite"},[]);
  box.appendChild(h("p",{class:"mut"},["برای انتشار هر خبر، دکمه «تأیید نهایی و انتشار» روی همان کارت است. سه خانه «انتخاب سوژه / ویرایش خبر / انتشار» فقط نشانگر وضعیت‌اند و دکمه نیستند. خبر ناقص دکمه «تولید مجدد» دارد و خبر بایگانی‌شده نخست باید به گردش کار بازگردد."]));
  box.appendChild(notice);
  function canDeleteArticle(a){return !["published","corrected"].includes(a.status)&&(has(["admin","chief_editor"])||(S.user.departmentDeskIds||[]).includes(a.desk_id))}
@@ -938,10 +949,10 @@ function articlesView(box){
      feedback.className="draft-action-feedback"+(bad?" bad":"");
      toast(message,bad);
     }
-    function setNotice(message,slug){
+    function setNotice(message,slug,title){
      notice.textContent="";
-     notice.appendChild(h("span",{},[message]));
-     if(slug)notice.appendChild(h("a",{href:"https://faslesevom.ir/news/"+slug,target:"_blank",rel:"noopener"},["https://faslesevom.ir/news/"+slug]));
+     if(slug)notice.appendChild(publishSuccessCard(title,slug));
+     else notice.appendChild(h("p",{class:"mut"},[message]));
     }
     function withTimeout(promise){
      return Promise.race([promise,new Promise(function(_,rejectPromise){
@@ -999,8 +1010,8 @@ function articlesView(box){
          load();return;
         }
         var slug=(result&&result.article&&result.article.slug)||a.slug;
-        setNotice("خبر منتشر شد: ",slug);
-        showFeedback("خبر با موفقیت منتشر شد: https://faslesevom.ir/news/"+slug);
+        setNotice("خبر منتشر شد",slug,a.title);
+        showFeedback("خبر با موفقیت منتشر شد.");
         load();
        }).catch(function(e){actionError(e,publish,"تأیید نهایی و انتشار")});
       }
@@ -1269,7 +1280,7 @@ function articleDetailView(box,id){
 }
 
 function finalApprovalView(box){
- var list=h("div",{}),publishedNotice=h("p",{class:"mut awaiting-published-notice"},[]),notice=h("p",{class:"mut"},["مطالبی که دستور انتشار گرفته‌اند و منتظر تأیید هستند، شماره‌گذاری‌شده و قدیمی‌ترین اول دیده می‌شوند؛ با «تأیید نهایی و انتشار» همان‌جا منتشر می‌شوند و با «رد سوژه» همان لحظه از فهرست کنار می‌روند. خبر حساس همچنان تأیید دوگانه سردبیر و مدیر سایت می‌خواهد."]);
+ var list=h("div",{}),publishedNotice=h("div",{class:"awaiting-published-notice","aria-live":"polite"},[]),notice=h("p",{class:"mut"},["مطالبی که دستور انتشار گرفته‌اند و منتظر تأیید هستند، شماره‌گذاری‌شده و قدیمی‌ترین اول دیده می‌شوند؛ با «تأیید نهایی و انتشار» همان‌جا منتشر می‌شوند و با «رد سوژه» همان لحظه از فهرست کنار می‌روند. خبر حساس همچنان تأیید دوگانه سردبیر و مدیر سایت می‌خواهد."]);
  function addDetails(card,a){
   api("/api/articles/"+encodeURIComponent(a.id)+"/sources").then(function(d){
    var refs=d.sources||[],section=h("div",{class:"card"},[h("strong",{},["منابع ثبت‌شده"])]);
@@ -1405,10 +1416,10 @@ function finalApprovalView(box){
      feedback.className="awaiting-action-feedback"+(bad?" workflow-stop-reason":" mut");
      toast(message,bad);
     }
-    function setNotice(message,slug){
+    function setNotice(message,slug,title){
      publishedNotice.textContent="";
-     publishedNotice.appendChild(h("span",{},[message]));
-     if(slug)publishedNotice.appendChild(h("a",{href:"https://faslesevom.ir/news/"+slug,target:"_blank",rel:"noopener"},["https://faslesevom.ir/news/"+slug]));
+     if(slug)publishedNotice.appendChild(publishSuccessCard(title,slug));
+     else publishedNotice.appendChild(h("p",{class:"mut"},[message]));
     }
     function withTimeout(promise){
      return Promise.race([promise,new Promise(function(_,rejectPromise){
@@ -1463,7 +1474,7 @@ function finalApprovalView(box){
          toast(result.message||"پرونده به صف تأیید مدیر یا سردبیر منتقل شد.");load();return;
         }
         var slug=(result&&result.article&&result.article.slug)||a.slug;
-        setNotice("خبر منتشر شد: ",slug);
+        setNotice("خبر منتشر شد",slug,a.title||(q&&(q.article_title||q.radar_title)));
         toast("خبر با موفقیت منتشر شد.");load();
        }).catch(function(e){actionError(e,publish,"تأیید نهایی و انتشار")});
       }
