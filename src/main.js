@@ -3,6 +3,20 @@ import { runScheduledArticlePublication } from "./index.js";
 import { draftsFetch } from "./drafts.js";
 import { runImagePlan, imagesFetch } from "./images.js";
 import { runSmartPublicationMonitor } from "./publication-workflows.js";
+import { sendPendingPublishedArticlesToTelegram } from "./telegram-publication.js";
+
+// خبرهای تازه منتشرشده (از جمله انتشار با مهاجرت پایگاه داده که ارسال
+// خودکار پنل را دور می‌زند) باید بدون اقدام دستی به تلگرام برسند؛ فقط
+// ارسال‌نشده‌های هفت روز اخیر، دسته‌ای محدود و با فاصله، و شکست آن
+// نباید چرخه تحریریه یا سایت را مختل کند.
+async function sendFreshPublishedToTelegram(env) {
+  try {
+    const result = await sendPendingPublishedArticlesToTelegram(env, { limit: 5, sinceDays: 7 });
+    if (result.selected) console.log("ارسال خبرهای تازه منتشرشده به تلگرام:", JSON.stringify(result));
+  } catch (error) {
+    console.error("ارسال خودکار خبرهای منتشرشده به تلگرام ناموفق بود؛ چرخه تحریریه ادامه می‌یابد:", error);
+  }
+}
 
 export default {
   async fetch(request, env, ctx) {
@@ -17,6 +31,7 @@ export default {
       catch (error) { console.error("Smart publication monitoring failed", error); }
       try { const result = await runScheduledArticlePublication(env); console.log("انتشار زمان‌بندی‌شده خبرها:", JSON.stringify(result)); }
       catch (error) { console.error("Scheduled article publication failed", error); }
+      await sendFreshPublishedToTelegram(env);
       return;
     }
     // چرخه تحریریه به‌ترتیب و پشت سر هم اجرا می‌شود: رادار → پیش‌نویس → پاک‌سازی،
@@ -33,5 +48,6 @@ export default {
     } catch (error) {
       console.error("Image plan failed", error);
     }
+    await sendFreshPublishedToTelegram(env);
   }
 };

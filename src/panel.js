@@ -1137,11 +1137,9 @@ function telegramView(box){
  }
  function loadBackfill(){api("/api/telegram/published-backfill").then(function(r){showBackfill(r.stats||{})}).catch(function(e){backfillStats.textContent="وضعیت ارسال خبرهای قبلی دریافت نشد: "+(e.message||"خطای نامشخص")})}
  backfillBtn.addEventListener("click",async function(){
-  if(!confirm("همه خبرهای منتشرشده فعلی سایت، حتی خبرهایی که قبلاً در سوابق ارسال ثبت شده‌اند، با نشانی جدید faslesevom.ir دوباره به تلگرام فرستاده شوند؟ این کار ممکن است پیام‌های تکراری ایجاد کند اگر نسخه قبلی هنوز در کانال باقی مانده باشد."))return;
+  if(!confirm("فقط خبرهای منتشرشده‌ای که هنوز به تلگرام فرستاده نشده‌اند، با نشانی faslesevom.ir به تلگرام فرستاده شوند؟ خبرهایی که قبلاً ارسال شده‌اند دوباره فرستاده نمی‌شوند."))return;
   backfillBtn.disabled=true;var totalSent=0,totalErrors=0,lastPending=null;
   try{
-   backfillBtn.textContent="در حال آماده‌سازی ارسال مجدد آرشیو…";
-   await api("/api/telegram/published-backfill?reset=1","POST",{});
    while(true){
     backfillBtn.textContent="در حال ارسال خبرهای قبلی…";
     var result=await api("/api/telegram/published-backfill","POST",{});
@@ -1156,7 +1154,7 @@ function telegramView(box){
   }catch(e){fail(e);loadBackfill()}
   finally{backfillBtn.disabled=false;loadBackfill()}
  });
- box.appendChild(h("div",{class:"card"},[h("strong",{},["ارسال مجدد آرشیو خبرهای منتشرشده به تلگرام"]),h("p",{class:"mut"},["همه خبرهای منتشرشده فعلی سایت با نشانی faslesevom.ir به‌ترتیب از قدیمی به جدید ارسال می‌شوند. پیش از شروع، سوابق ارسال قبلی بازنشانی می‌شود؛ بنابراین فقط وقتی اجرا کنید که پیام‌های قبلی را از کانال حذف کرده‌اید. خبرهای دارای تصویر همراه تصویر و پیوند سایت فرستاده می‌شوند. وضعیت انتشار سایت تغییر نمی‌کند."]),backfillStats,backfillBtn]));
+ box.appendChild(h("div",{class:"card"},[h("strong",{},["ارسال خبرهای منتشرشده ارسال‌نشده به تلگرام"]),h("p",{class:"mut"},["فقط خبرهای منتشرشده‌ای که هنوز به تلگرام فرستاده نشده‌اند با نشانی faslesevom.ir به‌ترتیب از قدیمی به جدید ارسال می‌شوند؛ سوابق ارسال بازنشانی نمی‌شود و هیچ خبری دوبار به کانال نمی‌رود. خبرهای تازه منتشرشده نیز خودکار و زمان‌بندی‌شده به تلگرام می‌روند. خبرهای دارای تصویر همراه تصویر و پیوند سایت فرستاده می‌شوند. وضعیت انتشار سایت تغییر نمی‌کند."]),backfillStats,backfillBtn]));
  loadBackfill();
  box.appendChild(h("div",{class:"card"},[h("strong",{},["عیب‌یابی اتصال ربات"]),h("p",{class:"mut"},["این گزارش نشان می‌دهد تلگرام پیام‌ها را به وب‌هوک تحویل می‌دهد یا خیر؛ بدون نمایش توکن محرمانه."]),diagBtn,diagnostics]));
  box.appendChild(h("div",{class:"card"},[h("strong",{},["راه‌اندازی ربات و منوی تلگرام"]),h("p",{class:"mut"},["ابتدا منوی فارسی و وب‌هوک امن ربات را فعال کنید. سپس در هر گروه خبری دستور /start را بفرستید تا گروه در فهرست شناسایی شود."]),setup]));
@@ -1310,9 +1308,9 @@ function publicationWorkspaceView(box){
  box.appendChild(grid);
  if(has(["admin","chief_editor"])){
   var archiveCard=h("div",{class:"card"},[
-   h("strong",{},["ارسال مجدد آرشیو خبرهای منتشرشده به تلگرام"]),
-   h("p",{class:"mut"},["تمام خبرهای منتشرشده سایت را با نشانی فعلی faslesevom.ir دوباره به کانال رسمی می‌فرستد. این عملیات فقط پس از حذف پیام‌های قبلی کانال اجرا شود."]),
-   h("button",{class:"btn",type:"button",onclick:function(){setTab("telegram")}},["ورود به ارسال مجدد آرشیو"])
+   h("strong",{},["ارسال خبرهای منتشرشده ارسال‌نشده به تلگرام"]),
+   h("p",{class:"mut"},["فقط خبرهای منتشرشده‌ای که هنوز به تلگرام فرستاده نشده‌اند با نشانی faslesevom.ir به کانال رسمی می‌روند؛ خبرهای ارسال‌شده دوباره فرستاده نمی‌شوند."]),
+   h("button",{class:"btn",type:"button",onclick:function(){setTab("telegram")}},["ورود به ارسال خبرهای ارسال‌نشده"])
   ]);
   box.appendChild(archiveCard);
  }
