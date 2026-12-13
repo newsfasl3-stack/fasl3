@@ -120,8 +120,12 @@ export async function createInvitation(db, { displayName, email, departmentCode,
   if (!unit) return fail(400, "سمت/دپارتمان انتخاب‌شده در ساختار سازمانی فعال نیست.");
   const role = await db.prepare("SELECT id,code,title FROM roles WHERE code=?").bind(expectedRole).first();
   if (!role) return fail(500, "نقش این سمت در سامانه ثبت نشده است.");
-  const existingUser = await db.prepare("SELECT id,status FROM users WHERE lower(email)=?").bind(email).first();
-  if (existingUser) {
+  const existingUser = await db.prepare(
+    "SELECT id,status,password_hash FROM users WHERE lower(email)=?"
+  ).bind(email).first();
+  // حساب ازپیش‌ثبت‌شدهٔ منصوب‌شده (invited و بدون گذرواژه) دقیقاً همان
+  // حسابی است که دعوت باید فعالش کند؛ حساب فعال/تعلیق‌شده دعوت نمی‌گیرد.
+  if (existingUser && !(existingUser.status === "invited" && !existingUser.password_hash)) {
     return fail(409, "برای این ایمیل از قبل حساب کاربری وجود دارد؛ دعوت تازه ساخته نمی‌شود. انتصاب را از «ساختار سازمانی» ثبت کنید یا با همان حساب وارد شوید.");
   }
   const pending = await db.prepare(
@@ -209,12 +213,21 @@ export async function acceptInvitation(db, { token, username, passwordHash }, no
   const cleanUsername = normalizeUsername(username);
   const badUsername = usernameError(cleanUsername);
   if (badUsername) return fail(400, badUsername);
+  const emailOwner = await db.prepare(
+    "SELECT id,status,password_hash FROM users WHERE lower(email)=?"
+  ).bind(row.email).first();
+  const preRegistered = emailOwner && emailOwner.status === "invited" && !emailOwner.password_hash
+    ? emailOwner : null;
+  if (emailOwner && !preRegistered) {
+    return fail(409, "برای ایمیل این دعوت از قبل حساب کاربری وجود دارد؛ با همان حساب وارد شوید یا با مدیر سامانه هماهنگ کنید.");
+  }
   const usernameOwner = await db.prepare("SELECT id FROM users WHERE lower(username)=?").bind(cleanUsername).first();
-  if (usernameOwner) return fail(409, "این نام کاربری قبلاً انتخاب شده است؛ نام کاربری دیگری برگزینید.");
-  const emailOwner = await db.prepare("SELECT id FROM users WHERE lower(email)=?").bind(row.email).first();
-  if (emailOwner) return fail(409, "برای ایمیل این دعوت از قبل حساب کاربری وجود دارد؛ با همان حساب وارد شوید یا با مدیر سامانه هماهنگ کنید.");
+  if (usernameOwner && (!preRegistered || usernameOwner.id !== preRegistered.id)) {
+    return fail(409, "این نام کاربری قبلاً انتخاب شده است؛ نام کاربری دیگری برگزینید.");
+  }
 
-  const userId = crypto.randomUUID();
+  const userId = preRegistered ? preRegistered.id : crypto.randomUUID();
+  let activatedPreRegistered = false;
   // نخست دعوت را به‌صورت شرطی مصرف کن تا دو پذیرش هم‌زمان ممکن نباشد.
   // accepted_user_id پس از ساخت کاربر ثبت می‌شود (کلید خارجی)؛ مصرف شرطی
   // دعوت با status انجام می‌شود تا پذیرش هم‌زمان دوم ممکن نباشد.
@@ -225,12 +238,22 @@ export async function acceptInvitation(db, { token, username, passwordHash }, no
     return fail(409, "این پیوند دعوت دیگر قابل استفاده نیست؛ ممکن است هم‌زمان پذیرفته، لغو یا منقضی شده باشد.");
   }
   try {
+    if (preRegistered) {
+      const activated = await db.prepare(
+        "UPDATE users SET display_name=?,username=?,password_hash=?,status='active',updated_at=? WHERE id=? AND status='invited' AND password_hash IS NULL"
+      ).bind(row.display_name, cleanUsername, passwordHash, now.toISOString(), userId).run();
+      if (!Number(activated.meta?.changes || 0)) {
+        throw new Error("pre-registered account changed during invite acceptance");
+      }
+      activatedPreRegistered = true;
+    } else {
+      await db.prepare(
+        "INSERT INTO users (id,display_name,email,username,password_hash,status,created_at,updated_at) VALUES (?,?,?,?,?,'active',?,?)"
+      ).bind(userId, row.display_name, row.email, cleanUsername, passwordHash, now.toISOString(), now.toISOString()).run();
+    }
+    await db.prepare("INSERT OR IGNORE INTO user_roles (user_id,role_id) VALUES (?,?)").bind(userId, row.role_id).run();
     await db.prepare(
-      "INSERT INTO users (id,display_name,email,username,password_hash,status,created_at,updated_at) VALUES (?,?,?,?,?,'active',?,?)"
-    ).bind(userId, row.display_name, row.email, cleanUsername, passwordHash, now.toISOString(), now.toISOString()).run();
-    await db.prepare("INSERT INTO user_roles (user_id,role_id) VALUES (?,?)").bind(userId, row.role_id).run();
-    await db.prepare(
-      "INSERT INTO org_unit_members (id,org_unit_id,user_id,role_id,appointed_by,note,created_at) VALUES (?,?,?,?,?,?,?)"
+      "INSERT OR IGNORE INTO org_unit_members (id,org_unit_id,user_id,role_id,appointed_by,note,created_at) VALUES (?,?,?,?,?,?,?)"
     ).bind(
       crypto.randomUUID(), row.org_unit_id, userId, row.role_id, row.invited_by || null,
       "انتصاب دبیر دپارتمان با پذیرش دعوت‌نامه ایمیلی.", now.toISOString()
@@ -243,12 +266,22 @@ export async function acceptInvitation(db, { token, username, passwordHash }, no
     await db.prepare(
       "UPDATE user_invitations SET status='pending',accepted_user_id=NULL,accepted_at=NULL,updated_at=? WHERE id=? AND status='accepted'"
     ).bind(now.toISOString(), row.id).run().catch(() => {});
-    await db.prepare("DELETE FROM users WHERE id=?").bind(userId).run().catch(() => {});
+    if (activatedPreRegistered) {
+      await db.prepare(
+        "UPDATE users SET username=NULL,password_hash=NULL,status='invited',updated_at=? WHERE id=?"
+      ).bind(now.toISOString(), userId).run().catch(() => {});
+    } else if (!preRegistered) {
+      await db.prepare("DELETE FROM users WHERE id=?").bind(userId).run().catch(() => {});
+    }
     const message = String(error && error.message || "");
     if (/username/i.test(message)) return fail(409, "این نام کاربری قبلاً انتخاب شده است؛ نام کاربری دیگری برگزینید.");
     if (/email/i.test(message)) return fail(409, "برای ایمیل این دعوت از قبل حساب کاربری وجود دارد؛ با همان حساب وارد شوید.");
     throw error;
   }
+  const roleRows = await db.prepare(
+    "SELECT r.code FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=? ORDER BY r.code"
+  ).bind(userId).all();
+  const roles = (roleRows.results || []).map((item) => item.code);
   return {
     ok: true,
     user: {
@@ -256,7 +289,7 @@ export async function acceptInvitation(db, { token, username, passwordHash }, no
       display_name: row.display_name,
       email: row.email,
       username: cleanUsername,
-      roles: [row.role_code],
+      roles: roles.length ? roles : [row.role_code],
       departmentDeskIds: row.linked_desk_id ? [row.linked_desk_id] : [],
       departmentDeskCodes: []
     },
