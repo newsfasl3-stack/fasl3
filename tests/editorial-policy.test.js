@@ -20,6 +20,25 @@ test("banned categories are really blocked while riots and protests need dual ap
   }
 });
 
+test("the Mehr detention subject from the panel screenshot is blocked, not selectable", () => {
+  // اسکرین‌شات شهرام، ۲۲ آذر ۱۴۰۵: سوژه بازداشت با اولویت ۹۰ بالای بانک
+  // سوژه‌ها با دکمه عادی «انتخاب سوژه» دیده می‌شد.
+  const risk = classifyEditorialRisk({
+    title: "سردار الهی: ۶ مأمور مرتبط با پرونده اهورا محمودی در بازداشت هستند",
+    summary: "بازداشت ۶ مأمور انتظامی مرتبط با پرونده جان‌باختن اهورا محمودی با هماهنگی دستگاه قضایی در کردستان.",
+    deskTitle: "حقوق شهروندی",
+    geography: "domestic"
+  });
+  assert.equal(risk.classification, "blocked");
+  assert.equal(risk.blocked, true);
+  // همان نشانه در حوزه بین‌الملل مسدود مطلق نیست؛ تأیید دوگانه می‌خواهد.
+  assert.equal(classifyEditorialRisk({
+    title: "سردار الهی: ۶ مأمور مرتبط با پرونده اهورا محمودی در بازداشت هستند",
+    deskTitle: "بین‌الملل",
+    geography: "international"
+  }).classification, "manager_review");
+});
+
 test("elections and national-security topics require dual approval", () => {
   assert.equal(classifyEditorialRisk({ title: "تحولات انتخابات و احزاب سیاسی ایران" }).classification, "manager_review");
   assert.equal(classifyEditorialRisk({ title: "گزارش درباره امنیت ملی ایران" }).classification, "manager_review");

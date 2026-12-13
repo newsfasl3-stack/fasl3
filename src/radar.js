@@ -185,9 +185,13 @@ async function scoreRadarItems(env) {
 async function sendTelegramAlerts(env) {
  if(!env.TELEGRAM_BOT_TOKEN) return {enabled:false,sent:0};
  const threshold=Math.max(85,Math.min(100,Number(env.TELEGRAM_MIN_SCORE)||85));
- const pending=await env.DB.prepare("SELECT i.id,i.title,i.ai_score,i.ai_summary,i.ai_reason,i.item_url,s.desk_id,d.title desk_title,ch.chat_id FROM radar_items i JOIN radar_sources s ON s.id=i.source_id JOIN desks d ON d.id=s.desk_id JOIN desk_telegram_channels ch ON ch.desk_id=d.id AND ch.is_active=1 WHERE i.status='new' AND COALESCE(i.ai_desk_code,'') NOT IN ('other','uncertain') AND i.ai_score>=? AND (s.desk_id!='desk-world' OR i.translated_at IS NOT NULL) AND i.telegram_sent_at IS NULL AND NOT EXISTS (SELECT 1 FROM editorial_review_queue q WHERE q.radar_item_id=i.id AND q.status IN ('manager_review','blocked')) ORDER BY i.ai_score DESC,i.discovered_at DESC LIMIT 10").bind(threshold).all();
+ const pending=await env.DB.prepare("SELECT i.id,i.title,i.summary,i.ai_geography,i.ai_score,i.ai_summary,i.ai_reason,i.item_url,s.desk_id,d.title desk_title,ch.chat_id FROM radar_items i JOIN radar_sources s ON s.id=i.source_id JOIN desks d ON d.id=s.desk_id JOIN desk_telegram_channels ch ON ch.desk_id=d.id AND ch.is_active=1 WHERE i.status='new' AND COALESCE(i.ai_desk_code,'') NOT IN ('other','uncertain') AND i.ai_score>=? AND (s.desk_id!='desk-world' OR i.translated_at IS NOT NULL) AND i.telegram_sent_at IS NULL AND NOT EXISTS (SELECT 1 FROM editorial_review_queue q WHERE q.radar_item_id=i.id AND q.status IN ('manager_review','blocked')) ORDER BY i.ai_score DESC,i.discovered_at DESC LIMIT 10").bind(threshold).all();
  let sent=0,errors=0;
  for(const item of pending.results||[]){
+  // سوژه ممنوعه‌ای که هنوز تریاژ نشده ردیف صف ندارد؛ پیش از پیشنهاد در
+  // تلگرام طبقه‌بندی می‌شود تا دسته ممنوعه به‌صورت سوژه قابل برداشتن
+  // عرضه نشود.
+  if(classifyEditorialRisk({title:item.title,summary:item.summary||item.ai_summary||"",deskTitle:item.desk_title||"",geography:item.ai_geography||null}).classification==="blocked")continue;
   try{
    const message="سوژه پیشنهادی فصل سوم\n"+item.title+"\n\nاولویت پیگیری: "+item.ai_score+"/۱۰۰\nبخش: "+item.desk_title+"\n\n"+(item.ai_summary||"")+(item.ai_reason?"\n\nدلیل اولویت: "+item.ai_reason:"")+"\n\nمنبع: "+item.item_url+"\n\nاین پیشنهاد خودکار است و صحت خبر باید مستقلاً بررسی شود.\n«برمی‌دارم» فقط پیش‌نویس می‌سازد؛ انتشار خودکار فقط با دکمه دوم و پس از همه کنترل‌ها انجام می‌شود.";
    const response=await fetch("https://api.telegram.org/bot"+env.TELEGRAM_BOT_TOKEN+"/sendMessage",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({chat_id:item.chat_id,text:message,disable_web_page_preview:true,reply_markup:{inline_keyboard:[[{text:"برمی‌دارم",callback_data:"take:"+item.id},{text:"مناسب نیست",callback_data:"skip:"+item.id}],[{text:"برمی‌دارم + انتشار خودکار پس از کنترل‌ها",callback_data:"takeauto:"+item.id}]]}}),signal:AbortSignal.timeout(10000)});
@@ -380,9 +384,9 @@ export async function runRadar(env,executionType="scheduled"){
 export async function sendTelegramDigest(env) {
  if(!env.TELEGRAM_BOT_TOKEN)return {enabled:false,sent:0};
  const since=new Date(Date.now()-6*60*60*1000).toISOString();
- const r=await env.DB.prepare("SELECT i.id,i.title,i.ai_score,i.ai_summary,i.item_url,d.id desk_id,d.title desk_title,ch.chat_id FROM radar_items i JOIN radar_sources s ON s.id=i.source_id JOIN desks d ON d.id=s.desk_id JOIN desk_telegram_channels ch ON ch.desk_id=d.id AND ch.is_active=1 WHERE i.status!='dismissed' AND i.ai_score IS NOT NULL AND (s.desk_id!='desk-world' OR i.translated_at IS NOT NULL) AND i.discovered_at>=? AND i.telegram_digest_sent_at IS NULL AND NOT EXISTS (SELECT 1 FROM editorial_review_queue q WHERE q.radar_item_id=i.id AND q.status IN ('manager_review','blocked')) ORDER BY d.title,i.ai_score DESC,i.discovered_at DESC LIMIT 120").bind(since).all();
+ const r=await env.DB.prepare("SELECT i.id,i.title,i.summary,i.ai_geography,i.ai_score,i.ai_summary,i.item_url,d.id desk_id,d.title desk_title,ch.chat_id FROM radar_items i JOIN radar_sources s ON s.id=i.source_id JOIN desks d ON d.id=s.desk_id JOIN desk_telegram_channels ch ON ch.desk_id=d.id AND ch.is_active=1 WHERE i.status!='dismissed' AND i.ai_score IS NOT NULL AND (s.desk_id!='desk-world' OR i.translated_at IS NOT NULL) AND i.discovered_at>=? AND i.telegram_digest_sent_at IS NULL AND NOT EXISTS (SELECT 1 FROM editorial_review_queue q WHERE q.radar_item_id=i.id AND q.status IN ('manager_review','blocked')) ORDER BY d.title,i.ai_score DESC,i.discovered_at DESC LIMIT 120").bind(since).all();
  const grouped=new Map();
- for(const item of r.results||[]){const key=item.desk_id+":"+item.chat_id;if(!grouped.has(key))grouped.set(key,[]);if(grouped.get(key).length<7)grouped.get(key).push(item)}
+ for(const item of r.results||[]){if(classifyEditorialRisk({title:item.title,summary:item.summary||item.ai_summary||"",deskTitle:item.desk_title||"",geography:item.ai_geography||null}).classification==="blocked")continue;const key=item.desk_id+":"+item.chat_id;if(!grouped.has(key))grouped.set(key,[]);if(grouped.get(key).length<7)grouped.get(key).push(item)}
  let sent=0,errors=0;
  for(const items of grouped.values()){
   if(!items.length)continue;
@@ -928,10 +932,14 @@ export async function radarFetch(request,env,ctx){
   // زیرکوئری هم‌بسته به‌ازای هر ردیف حذف شده است.
   let sql="SELECT i.id,i.title,i.summary,i.original_title,i.original_summary,i.source_language,i.translated_at,i.item_url,i.published_at,i.status,i.discovered_at,i.ai_score,i.ai_summary,i.ai_reason,i.ai_model,i.ai_scored_at,i.story_idea_id,si.status AS story_idea_status,a.id AS article_id,a.status AS article_status,q.status AS editorial_status,q.reason AS queue_reason,s.title source_title,s.desk_id AS source_desk_id,d.code AS source_desk_code,COALESCE(CASE i.ai_desk_code WHEN 'citizenship' THEN 'حقوق شهروندی' WHEN 'society' THEN 'حقوق و جامعه' WHEN 'education' THEN 'آموزش حقوقی' WHEN 'business' THEN 'حقوق کسب‌وکار و اقتصاد' WHEN 'multimedia' THEN 'چندرسانه‌ای' WHEN 'international' THEN 'بین‌الملل' WHEN 'other' THEN 'سایر سوژه‌ها' END,d.title) AS desk_title FROM radar_items i JOIN radar_sources s ON s.id=i.source_id LEFT JOIN desks d ON d.id=s.desk_id LEFT JOIN story_ideas si ON si.id=i.story_idea_id LEFT JOIN (SELECT story_idea_id,id,status,MAX(created_at) AS latest_created_at FROM articles GROUP BY story_idea_id) a ON a.story_idea_id=i.story_idea_id LEFT JOIN editorial_review_queue q ON q.radar_item_id=i.id";
   const values=[],where=["(s.desk_id IS NULL OR s.desk_id!='desk-world' OR i.translated_at IS NOT NULL)"];if(status){where.push("i.status=?");values.push(status)}
-  if(activeOnly)where.push("(i.status='new' OR (i.status='promoted' AND NOT EXISTS (SELECT 1 FROM articles ax WHERE ax.story_idea_id=i.story_idea_id AND ax.status IN ('published','archived')) AND NOT EXISTS (SELECT 1 FROM editorial_review_queue qx WHERE qx.radar_item_id=i.id AND qx.status='published')))","i.ai_score>=75","i.ai_desk_code IS NOT NULL","i.translated_at IS NOT NULL");
+  // بانک سوژه فقط سوژه تازه رادار را نشان می‌دهد: سوژه خامِ استفاده‌نشده
+  // پس از ۲۴ ساعت منقضی است (قاعده ۲۴ ساعته) و نباید با اولویت قدیمی
+  // بالای فهرست بماند و خبر تازه را دفن کند. سوژه انتخاب‌شده/در تولید
+  // (promoted) از این فیلتر معاف است.
+  if(activeOnly)where.push("(i.status='new' OR (i.status='promoted' AND NOT EXISTS (SELECT 1 FROM articles ax WHERE ax.story_idea_id=i.story_idea_id AND ax.status IN ('published','archived')) AND NOT EXISTS (SELECT 1 FROM editorial_review_queue qx WHERE qx.radar_item_id=i.id AND qx.status='published')))","i.ai_score>=75","i.ai_desk_code IS NOT NULL","i.translated_at IS NOT NULL","(i.status!='new' OR i.discovered_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-24 hours'))");
   const deptIds=actor.departmentDeskIds||[],deptCodes=actor.departmentDeskCodes||[],globalView=actor.roles.some(x=>["admin","media_manager","chief_editor","desk_editor"].includes(x));
   if(deptIds.length&&!globalView){const aiMap={"rights":"citizenship","society":"society","education-public":"education","economy":"business","multimedia":"multimedia","world":"international"},ai=deptCodes.map(x=>aiMap[x]).filter(Boolean);const parts=[];if(deptIds.length){parts.push("s.desk_id IN ("+deptIds.map(()=>"?").join(",")+")");values.push(...deptIds)}if(ai.length){parts.push("i.ai_desk_code IN ("+ai.map(()=>"?").join(",")+")");values.push(...ai)}where.push("("+parts.join(" OR ")+")")}
-  if(where.length)sql+=" WHERE "+where.join(" AND ");sql+=" ORDER BY i.ai_score DESC,i.discovered_at DESC LIMIT ? OFFSET ?";values.push(limit,offset);
+  if(where.length)sql+=" WHERE "+where.join(" AND ");sql+=" ORDER BY i.discovered_at DESC,i.ai_score DESC LIMIT ? OFFSET ?";values.push(limit,offset);
   const r=await env.DB.prepare(sql.replace("i.ai_scored_at","i.ai_scored_at,i.ai_desk_code,i.ai_geography,i.source_id")).bind(...values).all();
   const items=r.results||[];
   let countsByDesk={},total=items.length;
@@ -950,8 +958,21 @@ export async function radarFetch(request,env,ctx){
     item.importance_label=Number(item.ai_score||0)>=80?"اهمیت بالا":Number(item.ai_score||0)>=60?"مهم":item.ai_score!==null?"عادی":"ارزیابی‌نشده";
     item.geography_label=item.ai_geography==="domestic"?"ملی":item.ai_geography==="international"?"بین‌المللی":"نامشخص";
     item.radar_priority=Number(item.ai_score||0);
+    // طبقه‌بندی تحریریه در لحظه خواندن فهرست محاسبه می‌شود، نه فقط از
+    // ردیف صف: سوژه‌ای که هنوز تریاژ نشده یا پیش از طبقه‌بند سه‌خروجی
+    // (PR #318) صف گرفته، نباید در بانک سوژه عادی و قابل انتخاب دیده
+    // شود. دسته ممنوعه داخلی blocked با علت دقیق؛ بین‌المللی و حساس
+    // manager_review با مسیر تأیید دوگانه سردبیر و مدیر سایت.
+    const risk=classifyEditorialRisk({title:item.title,summary:item.summary||item.ai_summary||"",deskTitle:item.desk_title||"",deskCode:item.ai_desk_code==="international"?"world":(item.source_desk_code||""),geography:item.ai_geography||null});
+    item.editorial_classification=risk.classification;
+    item.editorial_reason=risk.reason;
+    item.requires_dual_approval=risk.classification==="manager_review";
   }
-  items.sort((a,b)=>Number(b.radar_priority||0)-Number(a.radar_priority||0)||String(b.discovered_at||"").localeCompare(String(a.discovered_at||"")));
+  // سوژه عادی اول، حساس بعد، مسدود آخر؛ در هر گروه اولویت و تازگی.
+  // سوژه ممنوعه با امتیاز بالا هرگز بالای بانک و به‌صورت قابل انتخاب
+  // نمی‌نشیند، ولی با علت و محل دیده می‌شود و بی‌صدا حذف نمی‌شود.
+  const classificationRank={standard:0,manager_review:1,blocked:2};
+  items.sort((a,b)=>(classificationRank[a.editorial_classification]??0)-(classificationRank[b.editorial_classification]??0)||Number(b.radar_priority||0)-Number(a.radar_priority||0)||String(b.discovered_at||"").localeCompare(String(a.discovered_at||"")));
   return json({items,total,countsByDesk,nextOffset:offset+items.length,hasMore:offset+items.length<total});
  }
  if(path==="/api/radar/sources"&&method==="POST"){
