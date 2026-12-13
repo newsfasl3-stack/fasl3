@@ -2,21 +2,26 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { classifyEditorialRisk, canAutoPublish, countEditorialWords, validateEditorialLength, RADAR_MIN_SCORE } from "../src/editorial-policy.js";
 
-test("routes security, detention, imprisonment, riots and protests to mandatory manager review", () => {
+test("banned categories are really blocked while riots and protests need dual approval", () => {
+  // تصمیم ۱ بسته ۲: دسته ممنوعه داخلی blocked واقعی است و با تأیید هم
+  // منتشر نمی‌شود؛ حساس غیرممنوعه به تأیید دوگانه می‌رود.
   for (const title of [
     "در ایران یک فعال مدنی بازداشت شد",
     "گزارش درباره پرونده امنیتی در تهران",
     "حبس یک شهروند ایرانی",
-    "شورش و ناآرامی در شهر",
-    "اعتراض و تجمع شهروندان",
-    "عملیات امنیتی و بازداشت افراد"
+    "عملیات امنیتی و بازداشت افراد",
+    "توقیف اشخاص در یک پرونده",
+    "اقدام علیه امنیت داخلی کشور"
   ]) {
-    assert.equal(classifyEditorialRisk({ title }).classification, "manager_review");
+    assert.equal(classifyEditorialRisk({ title }).classification, "blocked", title);
+  }
+  for (const title of ["شورش و ناآرامی در شهر", "اعتراض و تجمع شهروندان"]) {
+    assert.equal(classifyEditorialRisk({ title }).classification, "manager_review", title);
   }
 });
 
-test("ordinary political topics use desk authority while national-security topics require manager review", () => {
-  assert.equal(classifyEditorialRisk({ title: "تحولات انتخابات و احزاب سیاسی ایران" }).classification, "standard");
+test("elections and national-security topics require dual approval", () => {
+  assert.equal(classifyEditorialRisk({ title: "تحولات انتخابات و احزاب سیاسی ایران" }).classification, "manager_review");
   assert.equal(classifyEditorialRisk({ title: "گزارش درباره امنیت ملی ایران" }).classification, "manager_review");
 });
 
@@ -41,9 +46,11 @@ test("requires independent trusted sources and verified claims", () => {
   assert.equal(canAutoPublish({ ...base, imageUrl: "https://example.test/a.jpg" }).allowed, false);
 });
 
-test("sensitive subject routing does not depend on desk geography or source", () => {
-  assert.equal(classifyEditorialRisk({ title: "بازداشت یک فعال", deskTitle: "حقوق شهروندی" }).classification, "manager_review");
+test("domestic banned topics block while the international desk downgrades to dual approval", () => {
+  assert.equal(classifyEditorialRisk({ title: "بازداشت یک فعال", deskTitle: "حقوق شهروندی" }).classification, "blocked");
   assert.equal(classifyEditorialRisk({ title: "بازداشت یک فعال", deskTitle: "بین‌الملل" }).classification, "manager_review");
+  assert.equal(classifyEditorialRisk({ title: "بازداشت یک فعال", geography: "international" }).classification, "manager_review");
+  assert.equal(classifyEditorialRisk({ title: "بازداشت یک فعال", geography: "uncertain" }).classification, "blocked");
   assert.equal(classifyEditorialRisk({ title: "گزارش اعتراضات", deskTitle: "جامعه" }).requiresManager, true);
 });
 
@@ -94,15 +101,15 @@ test("a penalty word in the body alone does not change the topic", () => {
     title: "حبس یک شهروند ایرانی",
     lead: "یک شهروند ایرانی به حبس محکوم شد.",
     body: "این حکم در حالی صادر شد که مجلس در حال بررسی طرحی است."
-  }).classification, "manager_review");
+  }).classification, "blocked");
 });
 
-test("a genuine arrest topic still requires manager review when the body mentions a bill", () => {
+test("a genuine arrest topic is blocked even when the body mentions a bill", () => {
   assert.equal(classifyEditorialRisk({
     title: "بازداشت یک فعال مدنی در تهران",
     lead: "یک فعال مدنی در تهران بازداشت شد.",
     body: "مجلس در حال بررسی طرحی درباره حقوق شهروندی است."
-  }).classification, "manager_review");
+  }).classification, "blocked");
 });
 
 test("ordinary government announcements remain under department-editor publication authority", () => {
@@ -110,7 +117,8 @@ test("ordinary government announcements remain under department-editor publicati
     title: "وام ودیعه مسکن به ۳۰۰ همت رسید",
     lead: "سخنگوی دولت اعلام کرد سقف وام ودیعه مسکن در تهران ۳۶۵ میلیون تومان شد."
   }).classification, "standard");
-  assert.equal(classifyEditorialRisk({ title: "طرح اصلاح قانون انتخابات به مجلس رفت" }).classification, "standard");
+  // انتخابات خبر حساس است؛ استثنای تقنینی فقط نشانه‌های مجازات را پوشش می‌دهد.
+  assert.equal(classifyEditorialRisk({ title: "طرح اصلاح قانون انتخابات به مجلس رفت" }).classification, "manager_review");
 });
 
 test("radar requires a high public-impact score", () => {

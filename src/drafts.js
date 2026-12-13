@@ -53,6 +53,43 @@ export function countEffectiveDraftFailures(rows, now = Date.now()) {
 export function reverifyBackoffMs(attempts) {
   return [60 * 60 * 1000, 4 * 60 * 60 * 1000, 12 * 60 * 60 * 1000][Math.min(Math.max(attempts, 0), 2)];
 }
+
+// ثبت مسدودی سیاستی در صف و گردش: دسته ممنوعه بی‌صدا حذف نمی‌شود و علت
+// دقیق آن برای دبیر باقی می‌ماند؛ همه تأییدهای قبلی هم باطل می‌شوند.
+async function markEditorialBlocked(env, { radarItemId = null, articleId = null, reason, workflowId = null, stage = 1 }) {
+  if (radarItemId) {
+    await env.DB.prepare(
+      "INSERT INTO editorial_review_queue (id,radar_item_id,article_id,classification,status,reason) VALUES (?,?,?,'blocked','blocked',?) " +
+      "ON CONFLICT(radar_item_id) DO UPDATE SET article_id=COALESCE(excluded.article_id,editorial_review_queue.article_id)," +
+      "classification='blocked',status='blocked',reason=excluded.reason,decision_by=NULL,decision_at=NULL,decision_note=NULL," +
+      "chief_decision_by=NULL,chief_decision_at=NULL,site_manager_decision_by=NULL,site_manager_decision_at=NULL," +
+      "dept_editor_approved_by=NULL,dept_editor_approved_at=NULL,dept_editor_approval_note=NULL," +
+      "updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')"
+    ).bind(uid(), radarItemId, articleId, reason).run();
+    await env.DB.prepare(
+      "UPDATE publication_workflows SET status='blocked',current_step='مسدود بر اساس سیاست تحریریه',progress=?,steps_json=?," +
+      "article_id=COALESCE(?,article_id),input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason',?,'$.stop_code','EDITORIAL_POLICY_BLOCKED'),updated_at=? " +
+      "WHERE radar_item_id=? AND mode='automatic' AND status NOT IN ('completed','cancelled') AND (? IS NULL OR id=?)"
+    ).bind(automaticWorkflowProgress(stage), JSON.stringify(automaticWorkflowStepRows(stage, "blocked")), articleId, reason, stamp(), radarItemId, workflowId, workflowId).run();
+  } else if (articleId) {
+    const existing = await env.DB.prepare("SELECT id FROM editorial_review_queue WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(articleId).first();
+    if (existing) {
+      await env.DB.prepare(
+        "UPDATE editorial_review_queue SET classification='blocked',status='blocked',reason=?,decision_by=NULL,decision_at=NULL,decision_note=NULL," +
+        "chief_decision_by=NULL,chief_decision_at=NULL,site_manager_decision_by=NULL,site_manager_decision_at=NULL," +
+        "dept_editor_approved_by=NULL,dept_editor_approved_at=NULL,dept_editor_approval_note=NULL,updated_at=? WHERE id=?"
+      ).bind(reason, stamp(), existing.id).run();
+    } else {
+      await env.DB.prepare("INSERT INTO editorial_review_queue (id,article_id,classification,status,reason) VALUES (?,?,'blocked','blocked',?)")
+        .bind(uid(), articleId, reason).run();
+    }
+    await env.DB.prepare(
+      "UPDATE publication_workflows SET status='blocked',current_step='مسدود بر اساس سیاست تحریریه'," +
+      "input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason',?,'$.stop_code','EDITORIAL_POLICY_BLOCKED'),updated_at=? " +
+      "WHERE article_id=? AND status NOT IN ('completed','cancelled')"
+    ).bind(reason, stamp(), articleId).run();
+  }
+}
 // وکلاپرس منبع اصلی رویداد نیست؛ انتشار مستقیم از آن ممنوع است و منبع اصلی
 // باید ردیابی شود.
 export function isVokalapressSource(value) {
@@ -503,8 +540,8 @@ async function hasPotentialNewCorroboratingHost(env, item, storedSources) {
 
 async function retryPendingVerifications(env, model, preferredRadarItemId = null, suppressNotificationRadarItemId = null, targetArticleId = null) {
   const rows = await env.DB.prepare(
-    "SELECT a.id,a.title,a.lead,a.body,q.id AS queue_id,q.status AS review_status,i.id AS item_id,i.title AS item_title,i.summary AS item_summary,i.item_url,i.published_at,s.id AS source_id,s.title AS source_title " +
-    "FROM articles a JOIN editorial_review_queue q ON q.article_id=a.id JOIN radar_items i ON i.id=q.radar_item_id JOIN radar_sources s ON s.id=i.source_id " +
+    "SELECT a.id,a.title,a.lead,a.body,q.id AS queue_id,q.status AS review_status,i.id AS item_id,i.title AS item_title,i.summary AS item_summary,i.item_url,i.published_at,i.ai_geography,s.id AS source_id,s.title AS source_title,d.title AS desk_title " +
+    "FROM articles a JOIN editorial_review_queue q ON q.article_id=a.id JOIN radar_items i ON i.id=q.radar_item_id JOIN radar_sources s ON s.id=i.source_id LEFT JOIN desks d ON d.id=a.desk_id " +
     "WHERE a.status IN ('draft','editing') AND q.classification IN ('standard','manager_review') AND q.status IN ('awaiting_fact_check','manager_review') " +
     "AND EXISTS (SELECT 1 FROM article_claims pending_claim WHERE pending_claim.article_id=a.id AND pending_claim.status IN ('unverified','unverifiable')) AND NOT EXISTS (SELECT 1 FROM article_claims false_claim WHERE false_claim.article_id=a.id AND false_claim.status='false') AND (? IS NULL OR a.id=?) AND TRIM(COALESCE(a.image_url,''))<>'' " +
     "ORDER BY CASE WHEN i.id=? THEN 0 ELSE 1 END,q.updated_at ASC LIMIT 5"
@@ -514,6 +551,11 @@ async function retryPendingVerifications(env, model, preferredRadarItemId = null
   for (const row of rows.results || []) {
     checked++;
     try {
+      const retryRisk = classifyEditorialRisk({ title: row.title, lead: row.lead, deskTitle: row.desk_title || "", geography: row.ai_geography || null });
+      if (retryRisk.classification === "blocked") {
+        await markEditorialBlocked(env, { radarItemId: row.item_id, articleId: row.id, reason: retryRisk.reason, stage: 4 });
+        held++; continue;
+      }
       const claimsResult = await env.DB.prepare("SELECT id,claim_text,status,checked_at FROM article_claims WHERE article_id=? ORDER BY rowid").bind(row.id).all();
       const allClaims = claimsResult.results || [];
       const pendingClaims = allClaims.filter((x) => ["unverified", "unverifiable"].includes(x.status));
@@ -681,7 +723,13 @@ export async function runDrafts(env, options = {}) {
     let activeStage = 1;
     if (!(await workflowActive())) return { enabled:true, created, cancelled:true, daily_limit_reached:false };
     if (created >= Math.min(perRun, room)) break;
-    const risk = classifyEditorialRisk({ title: item.title, summary: item.summary, deskTitle: item.desk_title });
+    const risk = classifyEditorialRisk({ title: item.title, summary: item.summary, deskTitle: item.desk_title, geography: item.ai_geography || null });
+    if (risk.classification === "blocked") {
+      // مسدود پیش از تدوین: صف و گردش با علت ثبت می‌شوند، نه حذف بی‌صدا.
+      await markEditorialBlocked(env, { radarItemId: item.item_id, reason: risk.reason, workflowId });
+      skipped++;
+      continue;
+    }
     if (risk.classification !== "standard" && risk.classification !== "manager_review") {
       skipped++;
       continue;
@@ -718,8 +766,15 @@ export async function runDrafts(env, options = {}) {
       if (!(await workflowActive())) return { enabled:true, created, cancelled:true, daily_limit_reached:false };
       // طبقه‌بندی نهایی بر اساس متن کامل تولیدشده انجام می‌شود، نه فقط تیتر خام رادار؛
       // بنابراین حساسیت پنهان در لید یا بدنه هم وارد صف تصمیم مدیر می‌شود.
-      const finalRisk = classifyEditorialRisk({ title: draft.title, lead: draft.lead, body: draft.body, deskTitle: item.desk_title });
+      const finalRisk = classifyEditorialRisk({ title: draft.title, lead: draft.lead, body: draft.body, deskTitle: item.desk_title, geography: item.ai_geography || null });
       const articleId = await persist(env, item, draft, model, manualSelection ? "manual" : "scheduled");
+      if (finalRisk.classification === "blocked") {
+        // پیش‌نویس فقط برای ممیزی ذخیره می‌شود؛ تصویر و راستی‌آزمایی اجرا
+        // نمی‌شود و صف و گردش با علت مسدود می‌شوند.
+        await markEditorialBlocked(env, { radarItemId: item.item_id, articleId, reason: finalRisk.reason, workflowId, stage: 2 });
+        created++;
+        continue;
+      }
       // منابع مکملی که متن بر اساس آن‌ها نوشته شده همان لحظه ذخیره می‌شوند
       // تا جعبه «منابع:» کامل باشد و راستی‌آزمایی دوباره جست‌وجو نکند.
       try { await attachEvidenceSources(env, articleId, item, corroboratingSources); }
@@ -747,7 +802,7 @@ export async function runDrafts(env, options = {}) {
         const queueReason = "کنترل تصویر مانع ادامه گردش شد: " + imageReason;
         await env.DB.prepare(
           "INSERT INTO editorial_review_queue (id,radar_item_id,article_id,classification,status,reason) VALUES (?,?,?,?, 'awaiting_fact_check',?) " +
-          "ON CONFLICT(radar_item_id) DO UPDATE SET article_id=excluded.article_id,classification=excluded.classification,status=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN 'manager_review' ELSE editorial_review_queue.status END,decision_by=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.decision_by END,decision_at=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.decision_at END,decision_note=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.decision_note END,reason=excluded.reason,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')"
+          "ON CONFLICT(radar_item_id) DO UPDATE SET article_id=excluded.article_id,classification=excluded.classification,status=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN 'manager_review' ELSE editorial_review_queue.status END,decision_by=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.decision_by END,decision_at=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.decision_at END,decision_note=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.decision_note END,chief_decision_by=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.chief_decision_by END,chief_decision_at=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.chief_decision_at END,site_manager_decision_by=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.site_manager_decision_by END,site_manager_decision_at=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.site_manager_decision_at END,dept_editor_approved_by=NULL,dept_editor_approved_at=NULL,dept_editor_approval_note=NULL,reason=excluded.reason,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')"
         ).bind(uid(), item.item_id, articleId, finalClassification, queueReason).run();
         await env.DB.prepare(
           "INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,NULL,'article_image_blocked','article',?,?)"
@@ -762,7 +817,7 @@ export async function runDrafts(env, options = {}) {
       const priorManagerApproved = item.review_classification === "manager_review" && Boolean(item.manager_decision_by);
       const queueStatus = finalClassification === "manager_review" && !priorManagerApproved ? "manager_review" : "awaiting_fact_check";
       const queueReason = finalClassification === "manager_review" ? (item.review_reason || finalRisk.reason) : "پیش‌نویس خودکار ساخته شد؛ ادعاها باید راستی‌آزمایی شوند و پس از تکمیل، تأیید نهایی دبیر دپارتمان لازم است.";
-      await env.DB.prepare("INSERT INTO editorial_review_queue (id,radar_item_id,article_id,classification,status,reason) VALUES (?,?,?,?,?,?) ON CONFLICT(radar_item_id) DO UPDATE SET article_id=excluded.article_id,classification=excluded.classification,status=excluded.status,decision_by=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.decision_by END,decision_at=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.decision_at END,decision_note=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.decision_note END,reason=excluded.reason,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')")
+      await env.DB.prepare("INSERT INTO editorial_review_queue (id,radar_item_id,article_id,classification,status,reason) VALUES (?,?,?,?,?,?) ON CONFLICT(radar_item_id) DO UPDATE SET article_id=excluded.article_id,classification=excluded.classification,status=excluded.status,decision_by=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.decision_by END,decision_at=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.decision_at END,decision_note=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.decision_note END,chief_decision_by=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.chief_decision_by END,chief_decision_at=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.chief_decision_at END,site_manager_decision_by=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.site_manager_decision_by END,site_manager_decision_at=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.site_manager_decision_at END,dept_editor_approved_by=NULL,dept_editor_approved_at=NULL,dept_editor_approval_note=NULL,reason=excluded.reason,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')")
         .bind(uid(), item.item_id, articleId, finalClassification, queueStatus, queueReason).run();
       if (!(await workflowActive())) return { enabled:true, created, cancelled:true, daily_limit_reached:false };
       const workflowSteps=automaticWorkflowStepRows(4).map((step,index)=>({...step,status:index<4?"completed":index===4?(finalClassification==="manager_review"?"waiting_manager":"in_progress"):"pending"}));
@@ -795,8 +850,14 @@ export async function runDrafts(env, options = {}) {
 // awaiting_fact_check/manager_review، گردش image_blocked به in_progress
 // مرحله راستی‌آزمایی و سپس راستی‌آزمایی هدفمند همان مقاله.
 export async function resumeImageBlockedArticle(env, articleId) {
+  const queue = await env.DB.prepare("SELECT classification,decision_by,radar_item_id FROM editorial_review_queue WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(articleId).first();
+  const articleRow = await env.DB.prepare("SELECT a.title,a.lead,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id WHERE a.id=?").bind(articleId).first();
+  const resumeRisk = classifyEditorialRisk({ title: articleRow?.title, lead: articleRow?.lead, deskTitle: articleRow?.desk_title || "" });
+  if (queue?.classification === "blocked" || resumeRisk.classification === "blocked") {
+    await markEditorialBlocked(env, { radarItemId: queue?.radar_item_id || null, articleId, reason: resumeRisk.classification === "blocked" ? resumeRisk.reason : "این پرونده بر اساس سیاست تحریریه مسدود است." });
+    return { checked: 0, verified: 0, held: 1, errors: 0, blocked: true };
+  }
   await env.DB.prepare("UPDATE articles SET status='editing',updated_at=? WHERE id=? AND status='draft'").bind(stamp(), articleId).run();
-  const queue = await env.DB.prepare("SELECT classification,decision_by FROM editorial_review_queue WHERE article_id=? LIMIT 1").bind(articleId).first();
   const reviewStatus = queue?.classification === "manager_review" && !queue?.decision_by ? "manager_review" : "awaiting_fact_check";
   await env.DB.prepare("UPDATE editorial_review_queue SET status=?,reason='تصویر معتبر پیوست شد؛ راستی‌آزمایی ادعاها از سر گرفته می‌شود.',updated_at=? WHERE article_id=? AND status IN ('awaiting_fact_check','manager_review')")
     .bind(reviewStatus, stamp(), articleId).run();
@@ -825,6 +886,12 @@ export async function draftsFetch(request, env, ctx) {
     const ownArticle=deptIds.includes(article.desk_id)||article.author_id===actor.id;
     if(!manager&&!ownArticle)return json({error:"این پرونده خارج از دپارتمان یا دسترسی شماست."},403);
     if(!String(article.body||"").trim()||["published","corrected","archived"].includes(article.status))return json({error:"فقط برای خبر دارای متن و منتشرنشده می‌توان تصویر پیوست کرد."},409);
+    const attachDesk=article.desk_id?await env.DB.prepare("SELECT title FROM desks WHERE id=?").bind(article.desk_id).first():null;
+    const attachRisk=classifyEditorialRisk({title:article.title,lead:article.lead,deskTitle:attachDesk?.title||""});
+    if(attachRisk.classification==="blocked"){
+      await markEditorialBlocked(env,{articleId,reason:attachRisk.reason});
+      return json({error:attachRisk.reason,classification:"blocked"},409);
+    }
     if(article.image_url&&article.image_source_url&&article.image_license)return json({ok:true,imageAttached:true,alreadyAttached:true});
     const task=(async()=>{
       try{
@@ -843,18 +910,18 @@ export async function draftsFetch(request, env, ctx) {
   }
   if (!env.GEMINI_API_KEY) return json({ error: "کلید GEMINI_API_KEY هنوز در تنظیمات محرمانه Worker ثبت نشده است." }, 409);
   if(body.action==="reverify_article"&&articleId){
-    const article=await env.DB.prepare("SELECT a.id,a.desk_id,a.author_id,a.story_idea_id,a.status,a.title,a.lead,a.body,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id WHERE a.id=?").bind(articleId).first();
+    const article=await env.DB.prepare("SELECT a.id,a.desk_id,a.author_id,a.story_idea_id,a.status,a.title,a.lead,a.body,d.title AS desk_title,i.ai_geography FROM articles a LEFT JOIN desks d ON d.id=a.desk_id LEFT JOIN radar_items i ON i.story_idea_id=a.story_idea_id WHERE a.id=?").bind(articleId).first();
     const ownArticle=article&&(deptIds.includes(article.desk_id)||article.author_id===actor.id);
     if(!article)return json({error:"پرونده خبر پیدا نشد."},404);
     if(!manager&&!ownArticle)return json({error:"این پرونده خارج از دپارتمان یا دسترسی شماست."},403);
     if(!article.story_idea_id||!["editing","fact_check"].includes(article.status))return json({error:"این پرونده در وضعیت بازراستی‌آزمایی خودکار نیست."},409);
-    const risk=classifyEditorialRisk({title:article.title,lead:article.lead,body:article.body,deskTitle:article.desk_title||""});
+    const risk=classifyEditorialRisk({title:article.title,lead:article.lead,body:article.body,deskTitle:article.desk_title||"",geography:article.ai_geography||null});
     if(risk.classification==="blocked"){
-      await env.DB.prepare("UPDATE publication_workflows SET status='blocked',current_step='بازبینی نهایی',progress=?,input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason','محتوای ویرایش‌شده با خط‌مشی تحریریه سازگار نیست.','$.stop_code','EDITORIAL_POLICY_BLOCKED'),updated_at=? WHERE article_id=? AND mode='automatic'").bind(automaticWorkflowProgress(5),stamp(),articleId).run();
-      return json({error:"محتوای ویرایش‌شده با خط‌مشی تحریریه سازگار نیست و از مسیر انتشار خارج شد."},409);
+      await markEditorialBlocked(env,{articleId,reason:risk.reason});
+      return json({error:risk.reason,classification:"blocked"},409);
     }
     const queueStatus=risk.classification==="manager_review"?"manager_review":"awaiting_fact_check";
-    await env.DB.prepare("UPDATE editorial_review_queue SET classification=?,status=?,decision_by=NULL,decision_at=NULL,decision_note=NULL,reason=?,updated_at=? WHERE article_id=?").bind(risk.classification,queueStatus,risk.reason||"متن پس از ویرایش باید دوباره راستی‌آزمایی شود.",stamp(),articleId).run();
+    await env.DB.prepare("UPDATE editorial_review_queue SET classification=?,status=?,decision_by=NULL,decision_at=NULL,decision_note=NULL,chief_decision_by=NULL,chief_decision_at=NULL,site_manager_decision_by=NULL,site_manager_decision_at=NULL,dept_editor_approved_by=NULL,dept_editor_approved_at=NULL,dept_editor_approval_note=NULL,reason=?,updated_at=? WHERE article_id=?").bind(risk.classification,queueStatus,risk.reason||"متن پس از ویرایش باید دوباره راستی‌آزمایی شود.",stamp(),articleId).run();
     const model=line(env.GEMINI_MODEL,80)||"gemini-3.8-flash";
     // بازراستی‌آزمایی دستی ادعاهای unverifiable را به unverified برمی‌گرداند
     // تا دوباره بررسی شوند؛ ادعای false هرگز بازنشانی نمی‌شود.

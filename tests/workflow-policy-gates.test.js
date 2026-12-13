@@ -1,0 +1,317 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import {
+  classifyEditorialRisk,
+  evaluateDualApproval,
+  editorialApprovalEligibility,
+  hasContradictedClaim
+} from "../src/editorial-policy.js";
+import { evaluateArticleWorkflowState } from "../src/workflow-core.js";
+import { publicationReadiness } from "../src/index.js";
+import { radarFetch } from "../src/radar.js";
+import { startRadarSubjectSelection } from "../src/subject-selection.js";
+
+test("classifier has three real outputs with legislative and international scope", () => {
+  assert.equal(classifyEditorialRisk({ title: "دستگیری یک شهروند در تهران" }).classification, "blocked");
+  assert.equal(classifyEditorialRisk({ title: "توقیف افراد در پرونده‌ای تازه" }).classification, "blocked");
+  assert.equal(classifyEditorialRisk({ title: "زندانی شدن یک فعال" }).classification, "blocked");
+  assert.equal(classifyEditorialRisk({ title: "اتهام امنیتی علیه یک شهروند" }).classification, "blocked");
+  assert.equal(classifyEditorialRisk({ title: "اعتراض کارگران به دستمزد" }).classification, "manager_review");
+  assert.equal(classifyEditorialRisk({ title: "بیانیه سپاه درباره رزمایش" }).classification, "manager_review");
+  assert.equal(classifyEditorialRisk({ title: "پرونده جاسوسی در اروپا", geography: "international" }).classification, "manager_review");
+  assert.equal(classifyEditorialRisk({ title: "حکم بازداشت یک مقام خارجی", deskTitle: "جهان" }).classification, "manager_review");
+  assert.equal(classifyEditorialRisk({ title: "حکم بازداشت یک مقام خارجی", deskCode: "world" }).classification, "manager_review");
+  // استثنای تقنینی فقط مجازات را پوشش می‌دهد، نه رویداد بازداشت را.
+  assert.equal(classifyEditorialRisk({ title: "لایحه اصلاح مجازات حبس به مجلس رفت" }).classification, "standard");
+  assert.equal(classifyEditorialRisk({ title: "بازداشت متهمان پس از تصویب طرح تازه" }).classification, "blocked");
+  // اشاره صرف در بدنه موضوع را عوض نمی‌کند.
+  assert.equal(classifyEditorialRisk({ title: "افزایش پوشش بیمه کارگران", lead: "پوشش بیمه گسترش یافت.", body: "در متن به بازداشت اشاره شده است." }).classification, "standard");
+  const blocked = classifyEditorialRisk({ title: "بازداشت یک فعال" });
+  assert.equal(blocked.blocked, true);
+  const state = evaluateArticleWorkflowState({
+    article: { id: "a1", title: "بازداشت یک فعال", lead: "لید", body: "متن", status: "editing", image_url: "https://x.test/a.jpg", image_source_url: "https://x.test", image_license: "CC BY" },
+    risk: blocked,
+    publicationReadiness: { ok: true }
+  });
+  assert.equal(state.status, "blocked");
+  assert.equal(state.canPublish, false);
+});
+
+test("dual approval needs two distinct users in chief and site-manager slots", () => {
+  const empty = {};
+  assert.equal(evaluateDualApproval({ queue: empty, actorId: "u1", roles: ["media_manager"] }).status, 403);
+  const first = evaluateDualApproval({ queue: empty, actorId: "chief-1", roles: ["chief_editor"] });
+  assert.deepEqual(
+    { ok: first.ok, slot: first.slot, complete: first.complete, pendingSlot: first.pendingSlot },
+    { ok: true, slot: "chief_editor", complete: false, pendingSlot: "site_manager" }
+  );
+  const afterChief = { chief_decision_by: "chief-1" };
+  const second = evaluateDualApproval({ queue: afterChief, actorId: "admin-1", roles: ["admin"] });
+  assert.equal(second.complete, true);
+  assert.equal(second.slot, "site_manager");
+  // همان کاربر با هر دو نقش نمی‌تواند جایگاه دوم را پر کند.
+  const bothRoles = evaluateDualApproval({ queue: empty, actorId: "u-both", roles: ["chief_editor", "admin"] });
+  assert.equal(bothRoles.slot, "chief_editor");
+  const sameUserSecond = evaluateDualApproval({
+    queue: { chief_decision_by: "u-both" }, actorId: "u-both",
+    roles: ["chief_editor", "admin"], requestedSlot: "site_manager"
+  });
+  assert.equal(sameUserSecond.ok, false);
+  assert.equal(sameUserSecond.status, 409);
+  // تأیید دوباره جایگاه خود کاربر idempotent است.
+  const again = evaluateDualApproval({ queue: afterChief, actorId: "chief-1", roles: ["chief_editor"] });
+  assert.equal(again.idempotent, true);
+  assert.equal(again.complete, false);
+  // جایگاه پرشده توسط دیگری قابل تصاحب نیست.
+  const taken = evaluateDualApproval({ queue: afterChief, actorId: "chief-2", roles: ["chief_editor"] });
+  assert.equal(taken.status, 409);
+  // مدیر سایت اول هم ممکن است و جایگاه سردبیر باقی می‌ماند.
+  const adminFirst = evaluateDualApproval({ queue: empty, actorId: "admin-1", roles: ["admin"] });
+  assert.equal(adminFirst.pendingSlot, "chief_editor");
+  // رد هر جایگاه نهایی است.
+  const reject = evaluateDualApproval({ queue: afterChief, actorId: "admin-1", roles: ["admin"], decision: "reject" });
+  assert.equal(reject.ok, true);
+  assert.equal(reject.action, "reject");
+  assert.equal(evaluateDualApproval({ queue: empty, actorId: "u1", roles: ["media_manager"], decision: "reject" }).status, 403);
+});
+
+test("department-editor approval eligibility requires standard risk, trusted source and no contradiction", () => {
+  const trusted = [{ url: "https://www.irna.ir/news/1" }];
+  assert.equal(editorialApprovalEligibility({
+    classification: "standard", status: "editing", sources: trusted,
+    claims: [{ status: "unverifiable", evidence: [] }]
+  }).eligible, true);
+  assert.equal(editorialApprovalEligibility({
+    classification: "manager_review", status: "editing", sources: trusted, claims: []
+  }).eligible, false);
+  assert.equal(editorialApprovalEligibility({
+    classification: "blocked", status: "editing", sources: trusted, claims: []
+  }).eligible, false);
+  assert.equal(editorialApprovalEligibility({
+    classification: "standard", status: "editing",
+    sources: [{ url: "https://unknown.example/news" }], claims: []
+  }).eligible, false);
+  assert.equal(editorialApprovalEligibility({
+    classification: "standard", status: "draft", sources: trusted, claims: []
+  }).eligible, false);
+  for (const claims of [
+    [{ status: "false", evidence: [] }],
+    [{ status: "misleading", evidence: [] }],
+    [{ status: "verified", evidence: [{ relation: "contradicts" }] }]
+  ]) {
+    assert.equal(hasContradictedClaim(claims), true);
+    assert.equal(editorialApprovalEligibility({
+      classification: "standard", status: "editing", sources: trusted, claims
+    }).eligible, false);
+  }
+});
+
+function fakeReadinessDb({ sources, claims, evidence }) {
+  return {
+    prepare(sql) {
+      return {
+        bind() {
+          return {
+            async all() {
+              if (sql.includes("article_sources")) return { results: sources };
+              if (sql.includes("claim_evidence")) return { results: evidence };
+              if (sql.includes("article_claims")) return { results: claims };
+              return { results: [] };
+            }
+          };
+        }
+      };
+    }
+  };
+}
+
+test("readiness: department approval relaxes only manual verification, contradiction always blocks", async () => {
+  const article = {
+    image_url: "https://faslesevom.ir/media/a.jpg",
+    image_source_url: "https://commons.wikimedia.org/wiki/File:A.jpg",
+    image_license: "CC BY"
+  };
+  const oneTrusted = [{
+    id: "s1", title: "ایرنا", url: "https://www.irna.ir/news/1",
+    reliability_note: "خبرگزاری معتبر و شناخته‌شده؛ اصالت گزارش بررسی شده است."
+  }];
+  const unverified = [{ id: "c1", claim_text: "ادعای اصلی خبر درباره پوشش بیمه", status: "unverifiable", assessment: null, checked_by: null, checked_at: null }];
+  const db = fakeReadinessDb({ sources: oneTrusted, claims: unverified, evidence: [] });
+  const manual = await publicationReadiness(db, "a1", article, { live: false, editorialApproval: true });
+  assert.equal(manual.ok, true);
+  const automatic = await publicationReadiness(db, "a1", article, { live: false });
+  assert.equal(automatic.ok, false);
+
+  const twoSources = [...oneTrusted, {
+    id: "s2", title: "ایسنا", url: "https://www.isna.ir/news/2",
+    reliability_note: "خبرگزاری معتبر و شناخته‌شده؛ اصالت گزارش بررسی شده است."
+  }];
+  const verified = [{ id: "c1", claim_text: "ادعای اصلی خبر درباره پوشش بیمه", status: "verified", assessment: "بررسی شد", checked_by: "u1", checked_at: "2026-12-13T00:00:00.000Z" }];
+  const contradictedDb = fakeReadinessDb({
+    sources: twoSources, claims: verified,
+    evidence: [
+      { id: "e1", source_id: "s1", evidence_url: "https://www.irna.ir/news/1", relation: "supports" },
+      { id: "e2", source_id: "s2", evidence_url: "https://www.isna.ir/news/2", relation: "contradicts" }
+    ]
+  });
+  assert.equal((await publicationReadiness(contradictedDb, "a1", article, { live: false })).ok, false);
+  assert.equal((await publicationReadiness(contradictedDb, "a1", article, { live: false, editorialApproval: true })).ok, false);
+});
+
+const SECRET = "test-secret-for-policy-gates-0123456789";
+async function tokenFor(userId) {
+  const enc = new TextEncoder();
+  const b64 = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
+  const header = b64(enc.encode(JSON.stringify({ alg: "HS256", typ: "JWT" })));
+  const payload = b64(enc.encode(JSON.stringify({ sub: userId, exp: Math.floor(Date.now() / 1000) + 3600 })));
+  const key = await crypto.subtle.importKey("raw", enc.encode(SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const sig = await crypto.subtle.sign("HMAC", key, enc.encode(header + "." + payload));
+  return header + "." + payload + "." + b64(new Uint8Array(sig));
+}
+
+function fakeRadarDb({ item, rolesByUser }) {
+  const writes = [];
+  const db = {
+    writes,
+    prepare(sql) {
+      return {
+        bind(...args) {
+          return {
+            async first() {
+              if (sql.includes("FROM users")) return { id: args[0], status: "active" };
+              if (sql.includes("FROM editorial_review_queue q")) return item;
+              if (sql.includes("FROM radar_items i JOIN radar_sources")) {
+                return { id: item.radar_item_id, title: item.radar_title, summary: item.radar_summary, item_url: "https://example.test/1", story_idea_id: "story-1", ai_desk_code: "society", desk_id: "desk-society" };
+              }
+              return null;
+            },
+            async all() {
+              if (sql.includes("FROM roles")) return { results: (rolesByUser[args[0]] || []).map((code) => ({ code })) };
+              return { results: [] };
+            },
+            async run() {
+              writes.push({ sql, args });
+              return { meta: { changes: 1 } };
+            }
+          };
+        }
+      };
+    }
+  };
+  return db;
+}
+
+async function decisionRequest(db, userId, body) {
+  const token = await tokenFor(userId);
+  return radarFetch(new Request("https://faslesevom.ir/api/radar/editorial-review/q1/decision", {
+    method: "POST",
+    headers: { Authorization: "Bearer " + token, "content-type": "application/json" },
+    body: JSON.stringify(body)
+  }), { DB: db, AUTH_SECRET: SECRET }, {});
+}
+
+test("decision endpoint reclassifies legacy banned rows to blocked without creating a story", async () => {
+  const db = fakeRadarDb({
+    rolesByUser: { "chief-1": ["chief_editor"] },
+    item: {
+      id: "q1", radar_item_id: "r1", article_id: null,
+      classification: "manager_review", status: "manager_review",
+      chief_decision_by: null, site_manager_decision_by: null,
+      radar_title: "بازداشت یک فعال مدنی در تهران", radar_summary: "خلاصه خبر",
+      ai_geography: "domestic", ai_desk_code: "citizenship",
+      article_title: null, article_lead: null, article_desk_title: null,
+      article_desk_code: null, source_desk_title: "حقوق شهروندی"
+    }
+  });
+  const response = await decisionRequest(db, "chief-1", { decision: "approve" });
+  assert.equal(response.status, 409);
+  const body = await response.json();
+  assert.equal(body.classification, "blocked");
+  assert.ok(db.writes.some((w) => w.sql.includes("classification='blocked'")));
+  assert.ok(!db.writes.some((w) => w.sql.includes("INSERT INTO story_ideas")));
+});
+
+test("decision endpoint: first approval only fills its slot, second completes", async () => {
+  const baseItem = {
+    id: "q1", radar_item_id: "r1", article_id: null,
+    classification: "manager_review", status: "manager_review",
+    chief_decision_by: null, site_manager_decision_by: null,
+    radar_title: "اعتراض کارگران به دستمزد", radar_summary: "خلاصه خبر",
+    ai_geography: "domestic", ai_desk_code: "society",
+    article_title: null, article_lead: null, article_desk_title: null,
+    article_desk_code: null, source_desk_title: "حقوق و جامعه"
+  };
+  const roles = { "chief-1": ["chief_editor"], "admin-1": ["admin"], "media-1": ["media_manager"] };
+  const mediaDb = fakeRadarDb({ item: { ...baseItem }, rolesByUser: roles });
+  assert.equal((await decisionRequest(mediaDb, "media-1", { decision: "approve" })).status, 403);
+
+  const firstDb = fakeRadarDb({ item: { ...baseItem }, rolesByUser: roles });
+  const first = await decisionRequest(firstDb, "chief-1", { decision: "approve" });
+  assert.equal(first.status, 200);
+  const firstBody = await first.json();
+  assert.equal(firstBody.complete, false);
+  assert.equal(firstBody.pending_slot, "site_manager");
+  assert.equal(firstBody.status, "manager_review");
+  assert.ok(firstDb.writes.some((w) => w.sql.includes("chief_decision_by=?")));
+  assert.ok(!firstDb.writes.some((w) => w.sql.includes("INSERT INTO story_ideas")));
+
+  const secondDb = fakeRadarDb({
+    item: { ...baseItem, chief_decision_by: "chief-1", chief_decision_at: "2026-12-13T00:00:00.000Z" },
+    rolesByUser: roles
+  });
+  const second = await decisionRequest(secondDb, "admin-1", { decision: "approve" });
+  assert.equal(second.status, 200);
+  const secondBody = await second.json();
+  assert.equal(secondBody.complete, true);
+  assert.equal(secondBody.pending_slot, null);
+  assert.ok(secondDb.writes.some((w) => w.sql.includes("decision_by=?") && w.args.includes("admin-1")));
+});
+
+test("subject selection rejects banned domestic subjects and records the queue reason", async () => {
+  const writes = [];
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...args) {
+          return {
+            async first() {
+              if (sql.includes("FROM radar_items i")) {
+                return {
+                  id: "r1", title: "بازداشت یک فعال در تهران", summary: "خلاصه",
+                  item_url: "https://example.test/1", status: "new", story_idea_id: null,
+                  ai_desk_code: "citizenship", ai_geography: "domestic",
+                  translated_at: "2026-12-13T00:00:00.000Z", source_desk_id: "desk-rights"
+                };
+              }
+              if (sql.includes("FROM editorial_review_queue")) return null;
+              if (sql.includes("FROM desks")) return { id: "desk-rights", title: "حقوق شهروندی", code: "rights" };
+              return null;
+            },
+            async all() { return { results: [] }; },
+            async run() { writes.push({ sql, args }); return { meta: { changes: 1 } }; }
+          };
+        }
+      };
+    },
+    async batch() { throw new Error("batch must not run for blocked subjects"); }
+  };
+  await assert.rejects(
+    startRadarSubjectSelection({ DB: db }, { radarItemId: "r1", selectedFrom: "telegram", channel: "telegram" }),
+    /دسته ممنوعه/
+  );
+  assert.ok(writes.some((w) => w.sql.includes("INSERT INTO editorial_review_queue") && w.sql.includes("'blocked'")));
+  assert.ok(!writes.some((w) => w.sql.includes("INSERT INTO story_ideas")));
+});
+
+test("migration 0055 adds dual/department columns and revokes implicit telegram authorization", async () => {
+  const sql = await readFile(new URL("../migrations/0055_dual_approval_and_department_editor_approval.sql", import.meta.url), "utf8");
+  for (const column of [
+    "chief_decision_by", "chief_decision_at",
+    "site_manager_decision_by", "site_manager_decision_at",
+    "dept_editor_approved_by", "dept_editor_approved_at", "dept_editor_approval_note"
+  ]) assert.match(sql, new RegExp("ADD COLUMN " + column));
+  assert.match(sql, /telegram_explicit_automatic_selection/);
+  assert.match(sql, /status NOT IN \('completed', 'cancelled'\)/);
+  assert.doesNotMatch(sql, /DROP TABLE|DELETE FROM/);
+});
