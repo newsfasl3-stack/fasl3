@@ -2,6 +2,7 @@ import { attachRelevantImage } from "./images.js";
 import { generate, verifyArticleClaims, resolveFinalUrl } from "./drafts.js";
 import { classifyEditorialRisk, countEditorialWords, trustedSourceAssessment } from "./editorial-policy.js";
 import { publishAutomaticArticle } from "./index.js";
+import { applyRoleView, requestedActiveRole } from "./role-view.js";
 const HEADERS={"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"};
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:HEADERS});
 const enc=new TextEncoder(),uid=()=>crypto.randomUUID(),stamp=()=>new Date().toISOString();
@@ -20,7 +21,7 @@ async function actorOf(req,env){
   const user=await env.DB.prepare("SELECT id,status FROM users WHERE id=?").bind(payload.sub).first();
   if(!user||user.status!=="active")return null;
   const roles=await env.DB.prepare("SELECT r.code FROM roles r JOIN user_roles u ON u.role_id=r.id WHERE u.user_id=?").bind(user.id).all();
-  return {id:user.id,roles:(roles.results||[]).map(x=>x.code)};
+  return applyRoleView({id:user.id,roles:(roles.results||[]).map(x=>x.code)},requestedActiveRole(req));
  }catch{return null}
 }
 const manager=a=>a&&a.roles.some(x=>["admin","media_manager","chief_editor"].includes(x));
