@@ -172,7 +172,7 @@ export function draftBodyToHtml(plain = "") {
   return paragraphs.map((p) => "<p>" + escape(p).replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>") + "</p>").join("\n");
 }
 
-async function persist(env, item, draft, model) {
+async function persist(env, item, draft, model, trigger = "scheduled") {
   const articleId = item.target_article_id || uid();
   const slug = item.target_slug || ("draft-" + item.story_idea_id); // پرونده خالی موجود حفظ می‌شود.
   // نشانی منبع را یک بار دنبال می‌کنیم تا نشانی نهایی ناشر ثبت شود (پیوند
@@ -213,7 +213,7 @@ async function persist(env, item, draft, model) {
     env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,NULL,'ai_draft_created','article',?,?)")
       // عبارت‌های جست‌وجوی عکس پیش‌نویس را هم ذخیره می‌کنیم تا کرون تصویر بتواند
       // برای پیش‌نویس تازه، به‌جای فقط تصویر عمومی، عکس موضوعی پیدا کند.
-      .bind(uid(), articleId, JSON.stringify({ radar_item_id: item.item_id, story_idea_id: item.story_idea_id, model, claims: draft.claims.length, image_queries: draft.image_queries || [], image_alt: draft.image_alt || null }))
+      .bind(uid(), articleId, JSON.stringify({ trigger, radar_item_id: item.item_id, story_idea_id: item.story_idea_id, model, claims: draft.claims.length, image_queries: draft.image_queries || [], image_alt: draft.image_alt || null }))
   );
   await env.DB.batch(statements);
   return articleId;
@@ -498,8 +498,11 @@ export async function runDrafts(env, options = {}) {
   // change_note؛ الگوی LIKE با متن فارسی در D1 خطای «pattern too complex» می‌داد
   // و تدوین دستی را با ۵۰۰ متوقف می‌کرد. هر پیش‌نویس موفق دقیقاً یک ردیف
   // ai_draft_created در audit_logs ثبت می‌کند، پس شمارش معادل است.
-  const today = await env.DB.prepare("SELECT COUNT(*) n FROM audit_logs WHERE action='ai_draft_created' AND created_at>=?").bind(dayStart).first();
-  const room = dailyLimit - Number(today ? today.n : 0);
+  // انتخاب صریح سوژه (پنل یا تلگرام) از سقف روزانه مستثناست و در شمارش آن هم نمی‌آید؛
+  // سقف فقط تولید خودکار زمان‌بندی‌شده را محدود می‌کند و فقط پیش‌نویس‌های زمان‌بندی‌شده را می‌شمارد.
+  const manualSelection = Boolean(line(options.radarItemId, 100));
+  const today = manualSelection ? null : await env.DB.prepare("SELECT COUNT(*) n FROM audit_logs WHERE action='ai_draft_created' AND created_at>=? AND (details_json IS NULL OR NOT json_valid(details_json) OR COALESCE(json_extract(details_json,'$.trigger'),'')<>'manual')").bind(dayStart).first();
+  const room = manualSelection ? perRun : dailyLimit - Number(today ? today.n : 0);
   if (room <= 0) {
     if (options.radarItemId) await env.DB.prepare("UPDATE publication_workflows SET status='blocked',current_step='بررسی منابع مکمل',progress=?,steps_json=?,input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason',?,'$.stop_code','DAILY_DRAFT_LIMIT'),updated_at=? WHERE radar_item_id=? AND mode='automatic' AND status='in_progress' AND (? IS NULL OR id=?)").bind(automaticWorkflowProgress(1),JSON.stringify(automaticWorkflowStepRows(1,"blocked")),"سقف روزانه تولید خبر تکمیل شده است",stamp(),line(options.radarItemId,100),workflowId,workflowId).run();
     if (skipBackground || workflowId) return { enabled: true, created: 0, daily_limit_reached: true, verification: noBackground || { skipped:true }, autoPublish: noAutoPublish || { skipped:true } };
@@ -593,7 +596,7 @@ export async function runDrafts(env, options = {}) {
       // طبقه‌بندی نهایی بر اساس متن کامل تولیدشده انجام می‌شود، نه فقط تیتر خام رادار؛
       // بنابراین حساسیت پنهان در لید یا بدنه هم وارد صف تصمیم مدیر می‌شود.
       const finalRisk = classifyEditorialRisk({ title: draft.title, lead: draft.lead, body: draft.body, deskTitle: item.desk_title });
-      const articleId = await persist(env, item, draft, model);
+      const articleId = await persist(env, item, draft, model, manualSelection ? "manual" : "scheduled");
       if (!(await workflowActive())) return { enabled:true, created, cancelled:true, daily_limit_reached:false };
       activeStage = 3;
       await env.DB.prepare("UPDATE publication_workflows SET current_step='کنترل تصویر',progress=?,steps_json=?,article_id=?,updated_at=? WHERE radar_item_id=? AND mode='automatic' AND status='in_progress' AND (? IS NULL OR id=?)").bind(automaticWorkflowProgress(3),JSON.stringify(automaticWorkflowStepRows(3)),articleId,stamp(),item.item_id,workflowId,workflowId).run();
