@@ -528,8 +528,8 @@ function tgStartAutomaticDrafting(env,chatId,itemId,ctx){
 
 async function tgShowFlow(env,chatId,stage){
  const configs={
-  radar_new:{title:"سوژه‌های تازه رادار",sql:"SELECT i.id,i.title,i.summary,i.ai_score FROM radar_items i WHERE i.status='new' AND NOT EXISTS (SELECT 1 FROM editorial_review_queue q WHERE q.radar_item_id=i.id AND (q.status='rejected' OR q.classification='blocked')) ORDER BY i.discovered_at DESC LIMIT 8",kind:"radar",empty:"سوژه تازه‌ای در رادار نیست."},
-  radar_reviewing:{title:"سوژه‌های انتخاب‌شده و در مسیر تولید خبر",sql:"SELECT i.id,i.title,i.summary,i.ai_score,i.status,i.story_idea_id,d.title AS editorial_desk_title,a.id AS article_id,a.status AS article_status,q.status AS review_status FROM radar_items i LEFT JOIN story_ideas si ON si.id=i.story_idea_id LEFT JOIN desks d ON d.id=si.desk_id LEFT JOIN articles a ON a.story_idea_id=i.story_idea_id LEFT JOIN editorial_review_queue q ON q.article_id=a.id WHERE i.status IN ('reviewing','promoted') ORDER BY i.discovered_at DESC LIMIT 8",kind:"radar",empty:"سوژه‌ای در مرحله تولید خبر نیست."},
+  radar_new:{title:"سوژه‌های تازه رادار",sql:"SELECT i.id,i.title,i.summary,i.ai_score FROM radar_items i WHERE i.status='new' AND NOT EXISTS (SELECT 1 FROM editorial_review_queue q WHERE q.radar_item_id=i.id AND (q.status='rejected' OR q.classification='blocked')) ORDER BY COALESCE(i.published_at,i.discovered_at) DESC,i.discovered_at DESC LIMIT 8",kind:"radar",empty:"سوژه تازه‌ای در رادار نیست."},
+  radar_reviewing:{title:"سوژه‌های انتخاب‌شده و در مسیر تولید خبر",sql:"SELECT i.id,i.title,i.summary,i.ai_score,i.status,i.story_idea_id,d.title AS editorial_desk_title,a.id AS article_id,a.status AS article_status,q.status AS review_status FROM radar_items i LEFT JOIN story_ideas si ON si.id=i.story_idea_id LEFT JOIN desks d ON d.id=si.desk_id LEFT JOIN articles a ON a.story_idea_id=i.story_idea_id LEFT JOIN editorial_review_queue q ON q.article_id=a.id WHERE i.status IN ('reviewing','promoted') ORDER BY COALESCE(i.published_at,i.discovered_at) DESC,i.discovered_at DESC LIMIT 8",kind:"radar",empty:"سوژه‌ای در مرحله تولید خبر نیست."},
   drafts:{title:"خبرهای در حال تدوین و آماده بررسی",sql:"SELECT id,title,status,slug FROM articles WHERE status IN ('draft','editing') ORDER BY created_at DESC LIMIT 8",kind:"article",empty:"پیش‌نویسی در حال تدوین نیست."},
   factcheck:{title:"خبرهای در انتظار بازبینی و راستی‌آزمایی",sql:"SELECT q.id,q.status,q.reason,a.id AS article_id,a.title AS article_title FROM editorial_review_queue q LEFT JOIN articles a ON a.id=q.article_id WHERE q.status='awaiting_fact_check' ORDER BY q.updated_at DESC LIMIT 8",kind:"review",empty:"خبری در این مرحله منتظر نیست."},
   manager:{title:"موارد منتظر تصمیم مدیر یا سردبیر",sql:"SELECT q.id,q.status,q.reason,q.classification,a.id AS article_id,COALESCE(a.title,i.title) AS item_title FROM editorial_review_queue q LEFT JOIN articles a ON a.id=q.article_id LEFT JOIN radar_items i ON i.id=q.radar_item_id WHERE q.status='manager_review' ORDER BY q.updated_at DESC LIMIT 8",kind:"review",empty:"موردی در انتظار تصمیم مدیر یا سردبیر نیست."},
@@ -939,7 +939,7 @@ export async function radarFetch(request,env,ctx){
   if(activeOnly)where.push("(i.status='new' OR (i.status='promoted' AND NOT EXISTS (SELECT 1 FROM articles ax WHERE ax.story_idea_id=i.story_idea_id AND ax.status IN ('published','archived')) AND NOT EXISTS (SELECT 1 FROM editorial_review_queue qx WHERE qx.radar_item_id=i.id AND qx.status='published')))","i.ai_score>=75","i.ai_desk_code IS NOT NULL","i.translated_at IS NOT NULL","(i.status!='new' OR i.discovered_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-24 hours'))");
   const deptIds=actor.departmentDeskIds||[],deptCodes=actor.departmentDeskCodes||[],globalView=actor.roles.some(x=>["admin","media_manager","chief_editor","desk_editor"].includes(x));
   if(deptIds.length&&!globalView){const aiMap={"rights":"citizenship","society":"society","education-public":"education","economy":"business","multimedia":"multimedia","world":"international"},ai=deptCodes.map(x=>aiMap[x]).filter(Boolean);const parts=[];if(deptIds.length){parts.push("s.desk_id IN ("+deptIds.map(()=>"?").join(",")+")");values.push(...deptIds)}if(ai.length){parts.push("i.ai_desk_code IN ("+ai.map(()=>"?").join(",")+")");values.push(...ai)}where.push("("+parts.join(" OR ")+")")}
-  if(where.length)sql+=" WHERE "+where.join(" AND ");sql+=" ORDER BY i.discovered_at DESC,i.ai_score DESC LIMIT ? OFFSET ?";values.push(limit,offset);
+  if(where.length)sql+=" WHERE "+where.join(" AND ");sql+=" ORDER BY COALESCE(i.published_at,i.discovered_at) DESC,i.discovered_at DESC LIMIT ? OFFSET ?";values.push(limit,offset);
   const r=await env.DB.prepare(sql.replace("i.ai_scored_at","i.ai_scored_at,i.ai_desk_code,i.ai_geography,i.source_id")).bind(...values).all();
   const items=r.results||[];
   let countsByDesk={},total=items.length;
@@ -968,11 +968,15 @@ export async function radarFetch(request,env,ctx){
     item.editorial_reason=risk.reason;
     item.requires_dual_approval=risk.classification==="manager_review";
   }
-  // سوژه عادی اول، حساس بعد، مسدود آخر؛ در هر گروه اولویت و تازگی.
-  // سوژه ممنوعه با امتیاز بالا هرگز بالای بانک و به‌صورت قابل انتخاب
+  // سوژه عادی اول، حساس بعد، مسدود آخر؛ در هر گروه بر پایه زمان انتشار
+  // منبع، تازه‌ترین اول (دستور شهرام ۲۲ آذر ۱۴۰۵). اگر زمان انتشار منبع
+  // نباشد، زمان ورود به رادار مبناست؛ همان مبنای برچسب نمایش‌داده‌شده.
+  // امتیاز اهمیت فقط نشان روی کارت است و مبنای مرتب‌سازی نیست. سوژه
+  // ممنوعه با امتیاز بالا هرگز بالای بانک و به‌صورت قابل انتخاب
   // نمی‌نشیند، ولی با علت و محل دیده می‌شود و بی‌صدا حذف نمی‌شود.
   const classificationRank={standard:0,manager_review:1,blocked:2};
-  items.sort((a,b)=>(classificationRank[a.editorial_classification]??0)-(classificationRank[b.editorial_classification]??0)||Number(b.radar_priority||0)-Number(a.radar_priority||0)||String(b.discovered_at||"").localeCompare(String(a.discovered_at||"")));
+  const itemTime=x=>Date.parse(x.published_at||x.discovered_at||"")||0;
+  items.sort((a,b)=>(classificationRank[a.editorial_classification]??0)-(classificationRank[b.editorial_classification]??0)||itemTime(b)-itemTime(a)||String(b.discovered_at||"").localeCompare(String(a.discovered_at||"")));
   return json({items,total,countsByDesk,nextOffset:offset+items.length,hasMore:offset+items.length<total});
  }
  if(path==="/api/radar/sources"&&method==="POST"){
