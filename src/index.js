@@ -483,14 +483,22 @@ async function api(req, env, ctx) {
   }
   if (path === "/api/dashboard/summary" && method === "GET") {
     const ids=actor.departmentDeskIds||[],global=hasRole(actor,["admin","media_manager","chief_editor","desk_editor"]);
+    // شمارنده رادار باید دقیقاً همان فهرست فعال بانک سوژه باشد
+    // (/api/radar/items?active=1): تازه‌های ۲۴ ساعت اخیرِ واجد شرایط
+    // (امتیاز دست‌کم ۷۵، دپارتمان و ترجمه آماده) و انتخاب‌شده‌های
+    // منتشرنشده. شمارش همه ردیف‌های status='new' عددی کهنه و گمراه‌کننده
+    // می‌داد (۱٬۴۵۵) که با فهرست مقصد نمی‌خواند.
+    const radarActiveWhere="(s.desk_id IS NULL OR s.desk_id!='desk-world' OR i.translated_at IS NOT NULL) AND (i.status='new' OR (i.status='promoted' AND NOT EXISTS (SELECT 1 FROM articles ax WHERE ax.story_idea_id=i.story_idea_id AND ax.status IN ('published','archived')) AND NOT EXISTS (SELECT 1 FROM editorial_review_queue qx WHERE qx.radar_item_id=i.id AND qx.status='published'))) AND i.ai_score>=75 AND i.ai_desk_code IS NOT NULL AND i.translated_at IS NOT NULL AND (i.status!='new' OR i.discovered_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-24 hours'))";
     if(ids.length&&!global){const q=ids.map(()=>"?").join(",");
       const aiMap={"rights":"citizenship","society":"society","education-public":"education","economy":"business","multimedia":"multimedia","world":"international"},aiCodes=(actor.departmentDeskCodes||[]).map(x=>aiMap[x]).filter(Boolean),aiMarks=aiCodes.map(()=>"?").join(",");
-      const radarSql="SELECT COUNT(*) count FROM radar_items i JOIN radar_sources s ON s.id=i.source_id WHERE i.status IN ('new','promoted') AND (s.desk_id IN ("+q+")"+(aiMarks?" OR i.ai_desk_code IN ("+aiMarks+")":"")+")";
+      const radarSql="SELECT COUNT(*) count FROM radar_items i JOIN radar_sources s ON s.id=i.source_id WHERE "+radarActiveWhere+" AND (s.desk_id IN ("+q+")"+(aiMarks?" OR i.ai_desk_code IN ("+aiMarks+")":"")+")";
       const [p,d,r,i,ra,a,by,mr]=await Promise.all([
         env.DB.prepare("SELECT COUNT(*) count FROM articles WHERE status IN ('published','corrected') AND desk_id IN ("+q+")").bind(...ids).first(),
         env.DB.prepare("SELECT COUNT(*) count FROM articles WHERE status='draft' AND desk_id IN ("+q+")").bind(...ids).first(),
         env.DB.prepare("SELECT COUNT(*) count FROM articles WHERE status IN ('fact_check','editing','seo_review','approved') AND desk_id IN ("+q+")").bind(...ids).first(),
-        env.DB.prepare("SELECT COUNT(*) count FROM story_ideas WHERE status IN ('new','reviewing','approved','assigned') AND desk_id IN ("+q+")").bind(...ids).first(),
+        // پرونده سوژه در انتظار تصمیم: فقط تازه و در حال بررسی؛ تأییدشده و
+        // ارجاع‌شده در مسیر تولیدند و نباید با این کارت قاطی شوند.
+        env.DB.prepare("SELECT COUNT(*) count FROM story_ideas WHERE status IN ('new','reviewing') AND desk_id IN ("+q+")").bind(...ids).first(),
         env.DB.prepare(radarSql).bind(...ids,...aiCodes).first(),
         env.DB.prepare("SELECT COUNT(*) count FROM assignments WHERE desk_id IN ("+q+") AND status IN ('assigned','accepted','in_progress','submitted','revision_requested')").bind(...ids).first(),
         env.DB.prepare("SELECT d.id,d.title,COUNT(a.id) article_count FROM desks d LEFT JOIN articles a ON a.desk_id=d.id WHERE d.is_active=1 AND d.id IN ("+q+") GROUP BY d.id,d.title").bind(...ids).all(),
@@ -503,7 +511,7 @@ async function api(req, env, ctx) {
       env.DB.prepare("SELECT COUNT(*) count FROM articles WHERE status='draft'").first(),
       env.DB.prepare("SELECT COUNT(*) count FROM articles WHERE status IN ('fact_check','editing','seo_review','approved')").first(),
       env.DB.prepare("SELECT COUNT(*) count FROM story_ideas WHERE status IN ('new','reviewing')").first(),
-      env.DB.prepare("SELECT COUNT(*) count FROM radar_items WHERE status='new'").first(),
+      env.DB.prepare("SELECT COUNT(*) count FROM radar_items i JOIN radar_sources s ON s.id=i.source_id WHERE "+radarActiveWhere).first(),
       env.DB.prepare("SELECT COUNT(*) count FROM assignments WHERE assigned_to=? AND status IN ('assigned','accepted','in_progress','submitted','revision_requested')").bind(actor.id).first(),
       env.DB.prepare("SELECT d.id,d.title,COUNT(a.id) article_count FROM desks d LEFT JOIN articles a ON a.desk_id=d.id WHERE d.is_active=1 AND d.code IN ('rights','society','education-public','economy','multimedia','world') GROUP BY d.id,d.title ORDER BY CASE d.code WHEN 'rights' THEN 1 WHEN 'society' THEN 2 WHEN 'education-public' THEN 3 WHEN 'economy' THEN 4 WHEN 'multimedia' THEN 5 WHEN 'world' THEN 6 END").all(),
       env.DB.prepare("SELECT COUNT(*) count FROM editorial_review_queue WHERE status='manager_review'").first()
@@ -633,7 +641,9 @@ async function api(req, env, ctx) {
     const limit=Math.min(Math.max(Number(url.searchParams.get("limit")||50),1),100),status=text(url.searchParams.get("status"),30),desk=text(url.searchParams.get("desk_id"),80);
     let sql="SELECT s.id,s.title,s.summary,s.desk_id,d.title desk_title,s.status,s.priority,s.source_url,s.created_by,s.assigned_editor_id,s.created_at,s.updated_at FROM story_ideas s LEFT JOIN desks d ON d.id=s.desk_id AND d.is_active=1";
     const where=[],values=[],ids=actor.departmentDeskIds||[];
-    if(status){where.push("s.status=?");values.push(status)}if(desk){where.push("s.desk_id=?");values.push(desk)}
+    // status=open یعنی پرونده‌های در انتظار تصمیم (تازه و در حال بررسی)؛
+    // همان تعریف کارت نمای کلی تحریریه.
+    if(status==="open")where.push("s.status IN ('new','reviewing')");else if(status){where.push("s.status=?");values.push(status)}if(desk){where.push("s.desk_id=?");values.push(desk)}
     if(ids.length&&!hasRole(actor,["admin","media_manager","chief_editor","desk_editor"])){where.push("s.desk_id IN ("+ids.map(()=>"?").join(",")+")");values.push(...ids)}
     if(where.length)sql+=" WHERE "+where.join(" AND ");sql+=" ORDER BY s.created_at DESC LIMIT ?";values.push(limit);
     const rows=await env.DB.prepare(sql).bind(...values).all();return json({story_ideas:rows.results||[]});
