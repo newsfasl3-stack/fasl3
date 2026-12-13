@@ -15,12 +15,12 @@ const clean=(v,n=1000)=>typeof v==="string"?v.trim().slice(0,n):"";
 
 const RADAR_LOCK_KEY="radar-cycle";
 const RADAR_LOCK_TTL_MS=15*60*1000;
-async function withRadarExecution(env,executionType,work){
+async function withRadarExecution(env,executionType,work,details={}){
  const id=uid(),owner=uid(),startedAt=stamp(),expiresAt=new Date(Date.now()+RADAR_LOCK_TTL_MS).toISOString();
  const acquired=await env.DB.prepare("INSERT INTO radar_execution_locks (lock_key,owner_token,acquired_at,expires_at) VALUES (?,?,?,?) ON CONFLICT(lock_key) DO UPDATE SET owner_token=excluded.owner_token,acquired_at=excluded.acquired_at,expires_at=excluded.expires_at WHERE radar_execution_locks.expires_at<=excluded.acquired_at")
   .bind(RADAR_LOCK_KEY,owner,startedAt,expiresAt).run();
  if(Number(acquired.meta?.changes||0)===0){const error=new Error("چرخه رادار دیگری در حال اجراست؛ پس از پایان آن دوباره تلاش کنید.");error.code="RADAR_BUSY";throw error;}
- const metrics={source_count:0,sources_checked:0,feed_items_seen:0,insert_attempts:0,inserted_items:0,duplicate_items:0,ai_scored:0,triage_checked:0,telegram_sent:0,errors:0,details:{}};
+ const metrics={source_count:0,sources_checked:0,feed_items_seen:0,insert_attempts:0,inserted_items:0,duplicate_items:0,ai_scored:0,triage_checked:0,telegram_sent:0,errors:0,details:{...details}};
  let status="success",result;
  try{result=await work(metrics);return {...result,execution:{id,execution_type:executionType,started_at:startedAt,metrics}};}
  catch(error){status="failed";metrics.errors++;metrics.details.error=clean(error?.message||"خطای نامشخص",300);throw error;}
@@ -51,6 +51,45 @@ async function auth(req,env){
 }
 const canManage=a=>a&&a.roles.some(x=>["admin","media_manager","chief_editor","desk_editor"].includes(x));
 const canRead=a=>a&&a.roles.some(x=>["admin","media_manager","chief_editor","desk_editor","reporter","researcher","fact_checker","auditor","managing_director","development_manager","finance_support_manager","research_evaluation_manager","provincial_coordinator","dept_citizenship_editor","dept_society_editor","dept_education_editor","dept_business_editor","dept_multimedia_editor","dept_international_editor","provincial_reporter","volunteer_writer","scientific_collaborator","finance_officer","technical_support","multimedia_producer"].includes(x));
+
+// دپارتمان‌های تحریریه با سه شناسه در سامانه دیده می‌شوند: کد میز
+// (rights/society/...)، کد دسته‌بندی هوش مصنوعی (citizenship/society/...)
+// و شناسه میز (desk-rights/...). فیلتر و جست‌وجوی بانک سوژه هر سه را
+// به یک تعریف واحد برمی‌گردانند تا گزینه پنل با مقدار ذخیره‌شده ناهماهنگ
+// نشود.
+const RADAR_DEPARTMENTS={
+ rights:{code:"rights",ai:"citizenship",deskId:"desk-rights",title:"حقوق شهروندی",query:'("حقوق شهروندی" OR "حقوق ملت" OR "دیوان عدالت اداری" OR "رأی وحدت رویه" OR "قوه قضاییه") when:2d'},
+ society:{code:"society",ai:"society",deskId:"desk-society",title:"حقوق و جامعه",query:'("حقوق و جامعه" OR "حقوق کار" OR "تأمین اجتماعی" OR "حقوق خانواده" OR "حقوق مصرف‌کننده") when:2d'},
+ "education-public":{code:"education-public",ai:"education",deskId:"desk-education-public",title:"آموزش حقوقی",query:'("آموزش حقوقی" OR "حقوق عمومی" OR "مشاوره حقوقی" OR "آشنایی با قانون") when:2d'},
+ economy:{code:"economy",ai:"business",deskId:"desk-economy",title:"حقوق کسب‌وکار و اقتصاد",query:'("حقوق کسب‌وکار" OR "قانون تجارت" OR "مالیات" OR "بانک مرکزی" OR "بورس") when:2d'},
+ multimedia:{code:"multimedia",ai:"multimedia",deskId:"desk-multimedia",title:"چندرسانه‌ای",query:'("حقوق رسانه" OR "شبکه‌های اجتماعی" OR "فضای مجازی" OR "رسانه و حقوق") when:2d'},
+ world:{code:"world",ai:"international",deskId:"desk-world",title:"بین‌الملل",query:'("international law" OR "international arbitration" OR "human rights court" OR "bar association") when:2d'},
+ other:{code:"other",ai:"other",deskId:null,title:"سایر سوژه‌ها",query:null}
+};
+function normalizeRadarDepartment(value){
+ const key=clean(value,60).toLowerCase();
+ if(!key)return null;
+ if(RADAR_DEPARTMENTS[key])return RADAR_DEPARTMENTS[key];
+ return Object.values(RADAR_DEPARTMENTS).find(d=>d.ai===key||d.deskId===key)||null;
+}
+function canSearchRadarDepartment(actor,department){
+ if(canManage(actor))return true;
+ if(!department||department.code==="other")return false;
+ return (actor.departmentDeskCodes||[]).includes(department.code)||(actor.departmentDeskIds||[]).includes(department.deskId);
+}
+async function ensureDepartmentSearchSource(env,department){
+ const id="radar-search-"+department.code;
+ const international=department.code==="world";
+ const feedUrl="https://news.google.com/rss/search?q="+encodeURIComponent(department.query)+(international?"&hl=en-US&gl=US&ceid=US:en":"&hl=fa&gl=IR&ceid=IR:fa");
+ const existing=await env.DB.prepare("SELECT id FROM radar_sources WHERE id=? OR feed_url=? LIMIT 1").bind(id,feedUrl).first();
+ if(existing){
+  await env.DB.prepare("UPDATE radar_sources SET desk_id=COALESCE(desk_id,?),is_active=1,updated_at=? WHERE id=?").bind(department.deskId,stamp(),existing.id).run();
+  return existing.id;
+ }
+ await env.DB.prepare("INSERT INTO radar_sources (id,title,feed_url,desk_id,daily_limit,is_active) VALUES (?,?,?,?,NULL,1)")
+  .bind(id,"جست‌وجوی دپارتمانی فصل سوم — "+department.title,feedUrl,department.deskId).run();
+ return id;
+}
 const xmlText=s=>String(s||"").replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g,"$1").replace(/<[^>]*>/g," ").replace(/&amp;/g,"&").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&quot;/g,'"').replace(/&#39;|&apos;/g,"'").replace(/&#(\d+);/g,(_,n)=>String.fromCodePoint(Number(n))).replace(/&#x([\da-f]+);/gi,(_,n)=>String.fromCodePoint(parseInt(n,16))).replace(/\s+/g," ").trim();
 function tags(block,names){
  for(const n of names){const re=new RegExp("<"+n+"(?:\\s[^>]*)?>([\\s\\S]*?)<\/"+n+"\\s*>","i");const m=block.match(re);if(m)return xmlText(m[1]);}
@@ -131,8 +170,11 @@ async function translateInternationalItems(env,items){
  }
  return translated;
 }
-async function translatePendingInternationalItems(env){
- const pending=await env.DB.prepare("SELECT i.id,i.title,i.summary FROM radar_items i WHERE i.status IN ('new','promoted') AND i.story_idea_id IS NULL AND i.translated_at IS NULL AND NOT EXISTS (SELECT 1 FROM editorial_review_queue q WHERE q.radar_item_id=i.id) AND NOT EXISTS (SELECT 1 FROM publication_workflows w WHERE w.radar_item_id=i.id) ORDER BY i.discovered_at ASC LIMIT 40").all();
+async function translatePendingInternationalItems(env,options={}){
+ const sourceIds=Array.isArray(options.sourceIds)?options.sourceIds:null;
+ if(sourceIds&&!sourceIds.length)return {translated:0,pending:0};
+ const sourceFilter=sourceIds?" AND i.source_id IN ("+sourceIds.map(()=>"?").join(",")+")":"";
+ const pending=await env.DB.prepare("SELECT i.id,i.title,i.summary FROM radar_items i WHERE i.status IN ('new','promoted') AND i.story_idea_id IS NULL AND i.translated_at IS NULL"+sourceFilter+" AND NOT EXISTS (SELECT 1 FROM editorial_review_queue q WHERE q.radar_item_id=i.id) AND NOT EXISTS (SELECT 1 FROM publication_workflows w WHERE w.radar_item_id=i.id) ORDER BY i.discovered_at ASC LIMIT 40").bind(...(sourceIds||[])).all();
  const rows=pending.results||[];if(!rows.length)return {translated:0,pending:0};
  const foreign=rows.filter(item=>needsPersianTranslation(item.title,item.summary));
  let translated=[];
@@ -155,9 +197,12 @@ async function translatePendingInternationalItems(env){
  return {translated:translated.length,marked_persian:marked,pending:Math.max(0,rows.length-40)};
 }
 
-async function scoreRadarItems(env) {
+async function scoreRadarItems(env,options={}) {
  if(!env.GEMINI_API_KEY) return {enabled:false,scored:0};
- const pending=await env.DB.prepare("SELECT i.id,i.title,i.summary,i.item_url,i.published_at,i.ai_desk_code FROM radar_items i WHERE i.status IN ('new','promoted') AND i.story_idea_id IS NULL AND i.translated_at IS NOT NULL AND COALESCE(i.ai_model,'') NOT LIKE '%:radar-v2' AND NOT EXISTS (SELECT 1 FROM editorial_review_queue q WHERE q.radar_item_id=i.id) AND NOT EXISTS (SELECT 1 FROM publication_workflows w WHERE w.radar_item_id=i.id) ORDER BY i.discovered_at ASC LIMIT 30").all();
+ const sourceIds=Array.isArray(options.sourceIds)?options.sourceIds:null;
+ if(sourceIds&&!sourceIds.length)return {enabled:true,scored:0};
+ const sourceFilter=sourceIds?" AND i.source_id IN ("+sourceIds.map(()=>"?").join(",")+")":"";
+ const pending=await env.DB.prepare("SELECT i.id,i.title,i.summary,i.item_url,i.published_at,i.ai_desk_code FROM radar_items i WHERE i.status IN ('new','promoted') AND i.story_idea_id IS NULL AND i.translated_at IS NOT NULL AND COALESCE(i.ai_model,'') NOT LIKE '%:radar-v2'"+sourceFilter+" AND NOT EXISTS (SELECT 1 FROM editorial_review_queue q WHERE q.radar_item_id=i.id) AND NOT EXISTS (SELECT 1 FROM publication_workflows w WHERE w.radar_item_id=i.id) ORDER BY i.discovered_at ASC LIMIT 30").bind(...(sourceIds||[])).all();
  const items=pending.results||[];
  if(!items.length) return {enabled:true,scored:0};
  const model=clean(env.GEMINI_MODEL,80)||"gemini-3.5-flash-lite";
@@ -204,13 +249,13 @@ async function sendTelegramAlerts(env) {
  return {enabled:true,sent,errors};
 }
 
-async function triageRadarItems(env) {
+async function triageRadarItems(env,options={}) {
  const rows=await env.DB.prepare(
   "SELECT i.id,i.title,i.summary,i.item_url,i.ai_desk_code,i.ai_geography,COALESCE(CASE i.ai_desk_code WHEN 'citizenship' THEN 'desk-rights' WHEN 'society' THEN 'desk-society' WHEN 'education' THEN 'desk-education-public' WHEN 'business' THEN 'desk-economy' WHEN 'multimedia' THEN 'desk-multimedia' WHEN 'international' THEN 'desk-world' END,CASE WHEN s.desk_id IN (SELECT id FROM desks WHERE is_active=1 AND code IN ('rights','society','education-public','economy','multimedia','world')) THEN s.desk_id END) AS desk_id,d.title AS desk_title " +
   "FROM radar_items i JOIN radar_sources s ON s.id=i.source_id LEFT JOIN desks d ON d.id=COALESCE(CASE i.ai_desk_code WHEN 'citizenship' THEN 'desk-rights' WHEN 'society' THEN 'desk-society' WHEN 'education' THEN 'desk-education-public' WHEN 'business' THEN 'desk-economy' WHEN 'multimedia' THEN 'desk-multimedia' WHEN 'international' THEN 'desk-world' END,CASE WHEN s.desk_id IN (SELECT id FROM desks WHERE is_active=1 AND code IN ('rights','society','education-public','economy','multimedia','world')) THEN s.desk_id END) AND d.is_active=1 " +
   "LEFT JOIN editorial_review_queue q ON q.radar_item_id=i.id " +
-  "WHERE i.status='new' AND COALESCE(i.ai_desk_code,'')!='other' AND s.is_active=1 AND d.id IS NOT NULL AND q.id IS NULL AND i.ai_scored_at IS NOT NULL AND i.ai_score>=75 AND i.translated_at IS NOT NULL AND COALESCE(i.ai_desk_code,'')!='other' AND (s.desk_id!='desk-world' OR i.translated_at IS NOT NULL) ORDER BY i.discovered_at ASC LIMIT 10"
- ).all();
+  "WHERE i.status='new' AND COALESCE(i.ai_desk_code,'')!='other' AND s.is_active=1 AND d.id IS NOT NULL AND q.id IS NULL AND i.ai_scored_at IS NOT NULL AND i.ai_score>=75 AND i.translated_at IS NOT NULL AND COALESCE(i.ai_desk_code,'')!='other' AND (s.desk_id!='desk-world' OR i.translated_at IS NOT NULL)"+(options.deskCode?" AND i.ai_desk_code=?":"")+" ORDER BY i.discovered_at ASC LIMIT 10"
+ ).bind(...(options.deskCode?[options.deskCode]:[])).all();
  let standard=0,managerReview=0,blocked=0,errors=0;
  for(const item of rows.results||[]) {
   const queueId=uid();
@@ -324,10 +369,15 @@ export async function freshFeedItems(env,items,cap=20){
  return unique.filter(item=>!existing.has(item.url)).slice(0,cap);
 }
 
-async function runRadarUnlocked(env,metrics){
+async function runRadarUnlocked(env,metrics,options={}){
  await ensureRecommendedRadarSources(env);
+ let department=options.department||null;
+ if(department){const deskRow=await env.DB.prepare("SELECT id FROM desks WHERE code=? AND is_active=1 LIMIT 1").bind(department.code).first();department={...department,deskId:deskRow?.id||department.deskId}}
+ const searchSourceId=department?await ensureDepartmentSearchSource(env,department):null;
  // تعداد کل منابع محدود نیست؛ در هر نوبت ۲۰ منبع قدیمی‌تر بررسی می‌شوند تا اجرای Worker از زمان مجاز خارج نشود.
- const sources=await env.DB.prepare("SELECT s.id,s.title,s.feed_url,s.desk_id,d.code AS desk_code,s.daily_limit FROM radar_sources s LEFT JOIN desks d ON d.id=s.desk_id WHERE s.is_active=1 ORDER BY s.last_checked_at ASC LIMIT 20").all();
+ const sources=department
+  ?await env.DB.prepare("SELECT s.id,s.title,s.feed_url,s.desk_id,d.code AS desk_code,s.daily_limit FROM radar_sources s LEFT JOIN desks d ON d.id=s.desk_id WHERE s.is_active=1 AND (s.id=? OR s.desk_id=?) ORDER BY CASE WHEN s.id=? THEN 0 ELSE 1 END,s.last_checked_at ASC LIMIT 8").bind(searchSourceId,department.deskId,searchSourceId).all()
+  :await env.DB.prepare("SELECT s.id,s.title,s.feed_url,s.desk_id,d.code AS desk_code,s.daily_limit FROM radar_sources s LEFT JOIN desks d ON d.id=s.desk_id WHERE s.is_active=1 ORDER BY s.last_checked_at ASC LIMIT 20").all();
  metrics.source_count=(sources.results||[]).length;
  let checked=0,added=0,errors=0;
  const processSource=async(source)=>{
@@ -369,17 +419,17 @@ async function runRadarUnlocked(env,metrics){
   await Promise.allSettled(sourceRows.slice(offset,offset+5).map(processSource));
  }
  let translation={translated:0,pending:0,error:null};
- try{translation=await translatePendingInternationalItems(env);metrics.details.translated_pending=translation.translated||0}catch(e){translation.error=clean(e.message,240);metrics.errors++;console.error("International radar translation failed",translation.error)}
+ try{translation=await translatePendingInternationalItems(env,department?{sourceIds:sourceRows.map(x=>x.id)}:{});metrics.details.translated_pending=translation.translated||0}catch(e){translation.error=clean(e.message,240);metrics.errors++;console.error("International radar translation failed",translation.error)}
  let ai={enabled:Boolean(env.GEMINI_API_KEY),scored:0};
- if(env.GEMINI_API_KEY){try{ai=await scoreRadarItems(env);metrics.ai_scored=ai.scored||0}catch(e){metrics.errors++;ai={enabled:true,scored:0,error:clean(e.message,240)}}}
+ if(env.GEMINI_API_KEY){try{ai=await scoreRadarItems(env,department?{sourceIds:sourceRows.map(x=>x.id)}:{});metrics.ai_scored=ai.scored||0}catch(e){metrics.errors++;ai={enabled:true,scored:0,error:clean(e.message,240)}}}
  let triage={checked:0,standard:0,managerReview:0,blocked:0,errors:0};
- try{triage=await triageRadarItems(env);metrics.triage_checked=triage.checked||0;metrics.errors+=triage.errors||0}catch(e){metrics.errors++;triage={checked:0,standard:0,managerReview:0,blocked:0,errors:1,error:clean(e.message,220)}}
+ try{triage=await triageRadarItems(env,department?{deskCode:department.ai}:{});metrics.triage_checked=triage.checked||0;metrics.errors+=triage.errors||0}catch(e){metrics.errors++;triage={checked:0,standard:0,managerReview:0,blocked:0,errors:1,error:clean(e.message,220)}}
  let telegram={enabled:Boolean(env.TELEGRAM_BOT_TOKEN),sent:0,errors:0};
- if(env.TELEGRAM_BOT_TOKEN){try{telegram=await sendTelegramAlerts(env);metrics.telegram_sent=telegram.sent||0;metrics.errors+=telegram.errors||0}catch(e){metrics.errors++;telegram={enabled:true,sent:0,errors:1,error:clean(e.message,240)}}}
- return {checked,added,errors,translation,ai,triage,telegram};
+ if(env.TELEGRAM_BOT_TOKEN&&!options.suppressTelegram){try{telegram=await sendTelegramAlerts(env);metrics.telegram_sent=telegram.sent||0;metrics.errors+=telegram.errors||0}catch(e){metrics.errors++;telegram={enabled:true,sent:0,errors:1,error:clean(e.message,240)}}}
+ return {checked,added,errors,translation,ai,triage,telegram,department:department?{code:department.code,ai_desk_code:department.ai,title:department.title}:null};
 }
-export async function runRadar(env,executionType="scheduled"){
- return withRadarExecution(env,executionType,metrics=>runRadarUnlocked(env,metrics));
+export async function runRadar(env,executionType="scheduled",options={}){
+ return withRadarExecution(env,executionType,metrics=>runRadarUnlocked(env,metrics,options),options.details||{});
 }
 export async function sendTelegramDigest(env) {
  if(!env.TELEGRAM_BOT_TOKEN)return {enabled:false,sent:0};
@@ -661,7 +711,30 @@ export async function radarFetch(request,env,ctx){
  const actor=await auth(request,env);if(!actor)return json({error:"برای دسترسی باید وارد شوید."},401);
  if(!canRead(actor))return json({error:"اجازه دسترسی ندارید."},403);
  const url=new URL(request.url),path=url.pathname,method=request.method;
- // اجرای دستی رادار عمداً غیرفعال است؛ چرخه فقط از زمان‌بندی Worker اجرا می‌شود.
+ // جست‌وجوی خبر برای یک دپارتمان (دستور شهرام): همان چرخه رادار با
+ // خوراک موضوعی همان دپارتمان و منابعش اجرا می‌شود؛ قفل چرخه، حذف
+ // تکراری، سقف هر خوراک، امتیازدهی و تریاژ با طبقه‌بندی دسته ممنوعه
+ // سر جایشان‌اند و هشدار تلگرام در جست‌وجوی دستی فرستاده نمی‌شود.
+ if(path==="/api/radar/search"&&method==="POST"){
+  let body={};try{body=await request.json()}catch{}
+  const requested=clean(body.desk,60);
+  const department=requested?normalizeRadarDepartment(requested):null;
+  if(requested&&(!department||department.code==="other"))return json({error:"دپارتمان معتبر نیست."},400);
+  if(!canSearchRadarDepartment(actor,department))return json({error:department?"اجازه جست‌وجوی خبر برای این دپارتمان را ندارید.":"جست‌وجوی همه دپارتمان‌ها فقط در اختیار مدیران تحریریه است؛ یک دپارتمان انتخاب کنید."},403);
+  const recentSearch=await env.DB.prepare("SELECT started_at FROM radar_execution_logs WHERE execution_type='manual_department_search' AND json_extract(details_json,'$.desk_code') IS ? AND started_at>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-10 minutes') ORDER BY started_at DESC LIMIT 1").bind(department?department.ai:null).first();
+  if(recentSearch)return json({error:"جست‌وجوی این دپارتمان در ۱۰ دقیقه گذشته انجام شده است؛ برای جلوگیری از فشار بر منابع و سرویس ارزیابی، کمی بعد دوباره تلاش کنید.",code:"RADAR_SEARCH_RATE_LIMIT"},429);
+  try{
+   const result=await runRadar(env,"manual_department_search",{department,suppressTelegram:true,details:{desk_code:department?department.ai:null,actor_user_id:actor.id}});
+   await env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,?,'radar_department_search','radar_department',?,?)")
+    .bind(uid(),actor.id,department?department.code:"all",JSON.stringify({desk_code:department?department.ai:null,checked:result.checked,added:result.added,ai_scored:result.ai?.scored||0,triage_checked:result.triage?.checked||0,errors:result.errors})).run();
+   return json({ok:true,department:result.department,result});
+  }catch(error){
+   if(error?.code==="RADAR_BUSY")return json({error:error.message,code:"RADAR_BUSY"},409);
+   return json({error:"جست‌وجوی خبر انجام نشد: "+clean(error?.message||"خطای نامشخص",240)},502);
+  }
+ }
+ // اجرای دستی عمومی رادار همچنان غیرفعال است؛ جست‌وجوی دپارتمانی مسیر
+ // جداگانه بالا را دارد و چرخه کامل از زمان‌بندی Worker اجرا می‌شود.
  if(path==="/api/radar/run"&&method==="POST")return json({error:"اجرای دستی رادار غیرفعال است؛ رادار طبق زمان‌بندی سامانه اجرا می‌شود."},410);
  const queueCommentsMatch=path.match(/^\/api\/editorial-review\/([^/]+)\/comments$/);
  const articleCommentsMatch=path.match(/^\/api\/radar\/editorial-review\/article\/([^/]+)\/comments$/);
@@ -928,10 +1001,16 @@ export async function radarFetch(request,env,ctx){
  }
  if(path==="/api/radar/items"&&method==="GET"){
   const limit=Math.min(Math.max(Number(url.searchParams.get("limit")||50),1),100),offset=Math.max(0,Math.floor(Number(url.searchParams.get("offset")||0))),status=clean(url.searchParams.get("status"),20),activeOnly=url.searchParams.get("active")==="1";
+  const requestedDesk=clean(url.searchParams.get("desk"),60),department=requestedDesk?normalizeRadarDepartment(requestedDesk):null;
+  if(requestedDesk&&!department)return json({error:"دپارتمان معتبر نیست."},400);
   // صف بازبینی روی radar_item_id یکتاست و ایده/مقاله با JOIN می‌آیند؛
   // زیرکوئری هم‌بسته به‌ازای هر ردیف حذف شده است.
   let sql="SELECT i.id,i.title,i.summary,i.original_title,i.original_summary,i.source_language,i.translated_at,i.item_url,i.published_at,i.status,i.discovered_at,i.ai_score,i.ai_summary,i.ai_reason,i.ai_model,i.ai_scored_at,i.story_idea_id,si.status AS story_idea_status,a.id AS article_id,a.status AS article_status,q.status AS editorial_status,q.reason AS queue_reason,s.title source_title,s.desk_id AS source_desk_id,d.code AS source_desk_code,COALESCE(CASE i.ai_desk_code WHEN 'citizenship' THEN 'حقوق شهروندی' WHEN 'society' THEN 'حقوق و جامعه' WHEN 'education' THEN 'آموزش حقوقی' WHEN 'business' THEN 'حقوق کسب‌وکار و اقتصاد' WHEN 'multimedia' THEN 'چندرسانه‌ای' WHEN 'international' THEN 'بین‌الملل' WHEN 'other' THEN 'سایر سوژه‌ها' END,d.title) AS desk_title FROM radar_items i JOIN radar_sources s ON s.id=i.source_id LEFT JOIN desks d ON d.id=s.desk_id LEFT JOIN story_ideas si ON si.id=i.story_idea_id LEFT JOIN (SELECT story_idea_id,id,status,MAX(created_at) AS latest_created_at FROM articles GROUP BY story_idea_id) a ON a.story_idea_id=i.story_idea_id LEFT JOIN editorial_review_queue q ON q.radar_item_id=i.id";
   const values=[],where=["(s.desk_id IS NULL OR s.desk_id!='desk-world' OR i.translated_at IS NOT NULL)"];if(status){where.push("i.status=?");values.push(status)}
+  // فیلتر دپارتمان سمت سرور و پیش از سقف صفحه اعمال می‌شود؛ فیلتر سمت
+  // کاربر روی ۱۰۰ قلم نخست، دپارتمانی را که سوژه‌اش در صفحه‌های بعدی
+  // یا فقط در وضعیت promoted بود خالی نشان می‌داد.
+  if(department){where.push("i.ai_desk_code=?");values.push(department.ai)}
   // بانک سوژه فقط سوژه تازه رادار را نشان می‌دهد: سوژه خامِ استفاده‌نشده
   // پس از ۴۸ ساعت منقضی است (قاعده ۴۸ ساعته، دستور شهرام ۲۲ آذر ۱۴۰۵)
   // و نباید با اولویت قدیمی
@@ -939,7 +1018,8 @@ export async function radarFetch(request,env,ctx){
   // (promoted) از این فیلتر معاف است.
   if(activeOnly)where.push("(i.status='new' OR (i.status='promoted' AND NOT EXISTS (SELECT 1 FROM articles ax WHERE ax.story_idea_id=i.story_idea_id AND ax.status IN ('published','archived')) AND NOT EXISTS (SELECT 1 FROM editorial_review_queue qx WHERE qx.radar_item_id=i.id AND qx.status='published')))","i.ai_score>=75","i.ai_desk_code IS NOT NULL","i.translated_at IS NOT NULL","(i.status!='new' OR COALESCE(NULLIF(i.published_at,''),i.discovered_at) >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-48 hours'))");
   const deptIds=actor.departmentDeskIds||[],deptCodes=actor.departmentDeskCodes||[],globalView=actor.roles.some(x=>["admin","media_manager","chief_editor","desk_editor"].includes(x));
-  if(deptIds.length&&!globalView){const aiMap={"rights":"citizenship","society":"society","education-public":"education","economy":"business","multimedia":"multimedia","world":"international"},ai=deptCodes.map(x=>aiMap[x]).filter(Boolean);const parts=[];if(deptIds.length){parts.push("s.desk_id IN ("+deptIds.map(()=>"?").join(",")+")");values.push(...deptIds)}if(ai.length){parts.push("i.ai_desk_code IN ("+ai.map(()=>"?").join(",")+")");values.push(...ai)}where.push("("+parts.join(" OR ")+")")}
+  let restrictionClause="",restrictionValues=[];
+  if(deptIds.length&&!globalView){const aiMap={"rights":"citizenship","society":"society","education-public":"education","economy":"business","multimedia":"multimedia","world":"international"},ai=deptCodes.map(x=>aiMap[x]).filter(Boolean);const parts=[];if(deptIds.length){parts.push("s.desk_id IN ("+deptIds.map(()=>"?").join(",")+")");restrictionValues.push(...deptIds)}if(ai.length){parts.push("i.ai_desk_code IN ("+ai.map(()=>"?").join(",")+")");restrictionValues.push(...ai)}restrictionClause="("+parts.join(" OR ")+")";where.push(restrictionClause);values.push(...restrictionValues)}
   if(where.length)sql+=" WHERE "+where.join(" AND ");sql+=" ORDER BY COALESCE(i.published_at,i.discovered_at) DESC,i.discovered_at DESC LIMIT ? OFFSET ?";values.push(limit,offset);
   const r=await env.DB.prepare(sql.replace("i.ai_scored_at","i.ai_scored_at,i.ai_desk_code,i.ai_geography,i.source_id")).bind(...values).all();
   const items=r.results||[];
@@ -975,10 +1055,33 @@ export async function radarFetch(request,env,ctx){
   // امتیاز اهمیت فقط نشان روی کارت است و مبنای مرتب‌سازی نیست. سوژه
   // ممنوعه با امتیاز بالا هرگز بالای بانک و به‌صورت قابل انتخاب
   // نمی‌نشیند، ولی با علت و محل دیده می‌شود و بی‌صدا حذف نمی‌شود.
+  // علت خالی‌بودن دپارتمان با شمارش واقعی برگردانده می‌شود تا پنل به‌جای
+  // «پیدا نشد» بگوید سوژه‌ها زیر امتیاز، در انتظار ارزیابی، بدون ترجمه
+  // یا خارج از بازه ۴۸ ساعته‌اند. دسته‌ها ناهم‌پوشان‌اند و جمعشان کل
+  // سوژه‌های تازه همان دپارتمان است.
+  let departmentDiagnostics=null;
+  if(activeOnly&&department){
+   const recent="COALESCE(NULLIF(i.published_at,''),i.discovered_at) >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-48 hours')";
+   const diagSql="SELECT "+
+    "SUM(CASE WHEN i.status='new' THEN 1 ELSE 0 END) AS total_new,"+
+    "SUM(CASE WHEN i.status='new' AND "+recent+" AND i.ai_score>=75 AND i.translated_at IS NOT NULL THEN 1 ELSE 0 END) AS eligible_new,"+
+    "SUM(CASE WHEN i.status='new' AND "+recent+" AND i.ai_score IS NULL THEN 1 ELSE 0 END) AS unscored_recent,"+
+    "SUM(CASE WHEN i.status='new' AND "+recent+" AND i.ai_score IS NOT NULL AND i.ai_score<75 THEN 1 ELSE 0 END) AS below_score_recent,"+
+    "SUM(CASE WHEN i.status='new' AND "+recent+" AND i.ai_score>=75 AND i.translated_at IS NULL THEN 1 ELSE 0 END) AS untranslated_recent,"+
+    "SUM(CASE WHEN i.status='new' AND NOT ("+recent+") THEN 1 ELSE 0 END) AS outside_window_new,"+
+    "SUM(CASE WHEN i.status='promoted' THEN 1 ELSE 0 END) AS promoted "+
+    "FROM radar_items i JOIN radar_sources s ON s.id=i.source_id WHERE i.ai_desk_code=? AND i.status IN ('new','promoted')"+(restrictionClause?" AND "+restrictionClause:"");
+   const diag=await env.DB.prepare(diagSql).bind(department.ai,...restrictionValues).first();
+   departmentDiagnostics={code:department.code,desk_code:department.ai,title:department.title,
+    total_new:Number(diag?.total_new||0),eligible_new:Number(diag?.eligible_new||0),
+    unscored_recent:Number(diag?.unscored_recent||0),below_score_recent:Number(diag?.below_score_recent||0),
+    untranslated_recent:Number(diag?.untranslated_recent||0),outside_window_new:Number(diag?.outside_window_new||0),
+    promoted:Number(diag?.promoted||0)};
+  }
   const classificationRank={standard:0,manager_review:1,blocked:2};
   const itemTime=x=>Date.parse(x.published_at||x.discovered_at||"")||0;
   items.sort((a,b)=>(classificationRank[a.editorial_classification]??0)-(classificationRank[b.editorial_classification]??0)||itemTime(b)-itemTime(a)||String(b.discovered_at||"").localeCompare(String(a.discovered_at||"")));
-  return json({items,total,countsByDesk,nextOffset:offset+items.length,hasMore:offset+items.length<total});
+  return json({items,total,countsByDesk,departmentDiagnostics,nextOffset:offset+items.length,hasMore:offset+items.length<total});
  }
  if(path==="/api/radar/sources"&&method==="POST"){
   if(!canManage(actor))return json({error:"فقط مدیران تحریریه می‌توانند منبع رادار ثبت کنند."},403);

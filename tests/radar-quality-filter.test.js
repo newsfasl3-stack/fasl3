@@ -17,7 +17,7 @@ test("active Radar only exposes translated, scored high-quality items",()=>{
 test("English items are translated before they enter the visible Radar",()=>{
  assert.ok(radar.includes('function needsPersianTranslation(title,summary="")'));
  assert.ok(radar.includes("const needsTranslation=selected.filter(item=>international||needsPersianTranslation(item.title,item.summary))"));
- assert.ok(radar.includes("translatePendingInternationalItems(env)"));
+ assert.ok(radar.includes("translatePendingInternationalItems(env,department?{sourceIds:sourceRows.map(x=>x.id)}:{})"));
  assert.ok(radar.includes("source_language='fa',translated_at=?"));
 });
 
