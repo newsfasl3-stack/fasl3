@@ -193,6 +193,19 @@ export function evaluate(page, re, used, opts = {}) {
   // ساختمان اروپایی برای خبر سکه دقیقاً از همین درز گذشته بود.
   if (!opts.pinned && Array.isArray(opts.requiredTerms) && opts.requiredTerms.length &&
       !termsRe(opts.requiredTerms).test(haystack)) return "irrelevant";
+  // ارتباط جلد، تشخیص‌پذیری بصری در نگاه اول است، نه فقط فراداده: برای
+  // موضوع‌های مکانی/رویدادی (کنسرت، ورزشگاه، تالار) نمای بیرونی ساختمان
+  // عمومی کافی نیست، حتی اگر نام مکان در فراداده باشد؛ خواننده باید خود
+  // موضوع را ببیند (سن، صندلی‌ها، پرده، ساز، زمین بازی). نمونه واقعی:
+  // نمای بیرونی تالار رودکی برای خبر لغو کنسرت‌ها ساختمان اداری خوانده شد.
+  // فقط بنای نمادین و شناخته‌شده (iconicTerms) از این رد معاف است.
+  if (!opts.pinned && Array.isArray(opts.recognizableTerms) && opts.recognizableTerms.length) {
+    const depicted = [page.title, val("ObjectName"), val("ImageDescription")].join(" ").toLowerCase();
+    const iconic = Array.isArray(opts.iconicTerms) && opts.iconicTerms.length && termsRe(opts.iconicTerms).test(depicted);
+    if (!iconic && !termsRe(opts.recognizableTerms).test(depicted)) return "not_recognizable";
+    if (!iconic && /\b(exterior|facade|façade|outside view|street view|building exterior)\b/i.test(depicted) &&
+        !/\b(interior|auditorium|stage|seats|curtain|inside)\b/i.test(depicted)) return "not_recognizable";
+  }
   if (!info.thumburl || !/^https:\/\/(upload|thumb)\.wikimedia\.org\//.test(info.thumburl)) return "no_thumb";
   if (!info.descriptionurl || used.has(info.descriptionurl)) return "used";
   return null;
@@ -252,8 +265,9 @@ const TOPIC_IMAGE_QUERIES = [
     conceptual: ["gold coins illustration", "gold market illustration"],
     fa: ["سکه", "طلا", "بازار"], requiredTerms: ["gold", "coin", "coins", "bullion", "bazaar"] },
   { pattern: /فوتبال|باشگاه|فدراسیون فوتبال|football|soccer/i,
-    documentary: ["empty football stadium seats", "soccer goal empty field", "football pitch goal net", "football stadium exterior"],
-    conceptual: ["football stadium illustration", "soccer goal illustration"], fa: ["فوتبال", "ورزشگاه"], requiredTerms: ["football", "soccer", "stadium", "goal"] },
+    documentary: ["empty football stadium seats pitch", "soccer goal empty field", "football pitch goal net"],
+    conceptual: ["football stadium illustration", "soccer goal illustration"], fa: ["فوتبال", "ورزشگاه"], requiredTerms: ["football", "soccer", "stadium", "goal"],
+    recognizableTerms: ["pitch", "goal", "seats", "stadium interior", "field"] },
   { pattern: /دادگاه|قوه قضاییه|دادگستری|قضایی|دیوان|court|judiciary|judicial/i,
     documentary: ["courthouse exterior", "empty courtroom bench", "gavel law books"],
     conceptual: ["scales of justice illustration", "courthouse illustration"], fa: ["دادگاه", "دادگستری"], requiredTerms: ["court", "courthouse", "courtroom", "gavel", "justice"] },
@@ -261,8 +275,11 @@ const TOPIC_IMAGE_QUERIES = [
     documentary: ["parliament building exterior", "empty parliament chamber"],
     conceptual: ["parliament building illustration"], fa: ["مجلس", "پارلمان"], requiredTerms: ["parliament", "legislature", "assembly"] },
   { pattern: /کنسرت|موسیقی|تالار وحدت|سالن موسیقی|concert|music hall|concert hall/i,
-    documentary: ["Vahdat Hall Tehran", "Roudaki Hall Tehran", "Iran concert hall", "empty concert hall stage", "empty theatre stage seats"],
-    conceptual: ["empty concert stage illustration", "music hall illustration"], fa: ["کنسرت", "تالار وحدت", "سالن موسیقی"], requiredTerms: ["concert", "vahdat", "roudaki", "theatre", "theater", "stage", "music"] },
+    // نمای داخلی و سن مقدم است؛ نمای بیرونی تالار (حتی تالار وحدت) برای
+    // خواننده ساختمان عمومی است و موضوع کنسرت را نشان نمی‌دهد.
+    documentary: ["empty concert hall interior stage seats", "Vahdat Hall auditorium interior stage", "concert stage curtain grand piano", "empty theatre auditorium seats stage", "orchestra stage music stands empty"],
+    conceptual: ["empty concert stage illustration", "music hall illustration"], fa: ["کنسرت", "تالار وحدت", "سالن موسیقی"], requiredTerms: ["concert", "theatre", "theater", "stage", "music", "auditorium"],
+    recognizableTerms: ["stage", "auditorium", "seats", "curtain", "grand piano", "orchestra", "interior", "balcony", "balconies"] },
   { pattern: /دولت|وزارت|رئیس جمهور|government|ministry/i,
     documentary: ["government building exterior", "official building columns"],
     conceptual: ["government building illustration"], fa: ["دولت", "وزارتخانه"], requiredTerms: ["government", "ministry"] },
@@ -399,6 +416,11 @@ export function buildImageSearchPlan(article = {}, queries = []) {
   const persianSupplied = supplied.filter((q) => /[\u0600-\u06ff]/.test(q)).slice(0, 2);
   const topicText = normalizeTopicText([article.title, article.lead, String(article.body || "").slice(0, 1200), supplied.join(" ")].join(" "));
   const topic = TOPIC_IMAGE_QUERIES.find((entry) => entry.pattern.test(topicText));
+  // موضوع مکانی/رویدادی: پرس‌وجوی نمای بیرونی ساختمان (حتی اگر مدل آن را
+  // پیشنهاد داده باشد) جلد تشخیص‌پذیر نمی‌سازد و از برنامه حذف می‌شود.
+  const englishQueries = (topic && (topic.recognizableTerms || []).length)
+    ? english.filter((q) => !/\b(exterior|facade|façade|outside)\b/i.test(q))
+    : english;
   const domestic = isDomesticImageSubject(article, supplied);
   const documentary = (topic ? topic.documentary : FALLBACK[2])
     .filter((q) => domestic || !/\b(iran|iranian|tehran)\b/i.test(q));
@@ -433,6 +455,8 @@ export function buildImageSearchPlan(article = {}, queries = []) {
     requiredTerms: topic
       ? [...(topic.requiredTerms || []), ...(domestic ? (topic.fa || []) : [])]
       : [],
+    recognizableTerms: topic ? (topic.recognizableTerms || []) : [],
+    iconicTerms: topic ? (topic.iconicTerms || []) : [],
     queries: list.filter((q) => {
       const key = q.toLowerCase();
       if (seen.has(key)) return false;
@@ -444,8 +468,8 @@ export function buildImageSearchPlan(article = {}, queries = []) {
   // مرحله عمومی، پیش از جست‌وجوی عکس ایرانی انتخاب نشود؛ سپس مستند
   // بین‌المللی، سپس مفهومی و در ادامه زنجیره تولید هوش مصنوعی و عمومی.
   return [
-    ...(domestic ? [stage("documentary-iranian", [...iranVariants(english), ...iranVariants(documentary)])] : []),
-    stage("documentary", english),
+    ...(domestic ? [stage("documentary-iranian", [...iranVariants(englishQueries), ...iranVariants(documentary)])] : []),
+    stage("documentary", englishQueries),
     stage("documentary-broad", documentary),
     stage("conceptual", conceptual, true)
   ].filter((entry) => entry.queries.length);
@@ -467,7 +491,15 @@ export function imageMetadataRelevant(article = {}) {
   if (!topic || !(topic.requiredTerms || []).length) return true;
   const metadata = normalizeTopicText([article.image_alt, article.image_source_url, article.image_credit].join(" "));
   if (/og-image|تصویر عمومی اختصاصی/.test(metadata)) return true;
-  return termsRe([...(topic.requiredTerms || []), ...(topic.fa || [])]).test(metadata);
+  if (!termsRe([...(topic.requiredTerms || []), ...(topic.fa || [])]).test(metadata)) return false;
+  // موضوع مکانی/رویدادی: نام مکان به‌تنهایی کافی نیست؛ فراداده جلد باید
+  // خود موضوعِ دیده‌شدنی را بگوید (سن/صندلی/پرده/داخل سالن)، وگرنه نمای
+  // بیرونی ساختمان عمومی هم «مرتبط» شمرده می‌شود.
+  if ((topic.recognizableTerms || []).length) {
+    const faRecognizable = ["سن", "صندلی", "پرده", "داخل سالن", "نمای داخلی", "بالکن", "پیانو", "ارکستر", "زمین بازی", "دروازه"];
+    return termsRe([...topic.recognizableTerms, ...faRecognizable]).test(metadata);
+  }
+  return true;
 }
 
 export function imageRelevanceScore(page, query) {
@@ -665,7 +697,7 @@ export async function attachRelevantImageWithResult(env, article, queries, alt, 
         return { ok: false, code: "IMAGE_LOOKUP_FAILED", reason: "فهرست تصاویر استفاده‌شده قابل بررسی نبود؛ برای جلوگیری از پیوست نامطمئن، تصویر ذخیره نشد." };
       }
       for (const page of pages) {
-        const reason = evaluate(page, re, used, { allowConceptual: stage.allowConceptual, requiredTerms: stage.requiredTerms, domestic: stage.domestic });
+        const reason = evaluate(page, re, used, { allowConceptual: stage.allowConceptual, requiredTerms: stage.requiredTerms, domestic: stage.domestic, recognizableTerms: stage.recognizableTerms, iconicTerms: stage.iconicTerms });
         if (reason) { rejected[reason] = (rejected[reason] || 0) + 1; continue; }
         const iranianScore = stage.domestic ? iranianImageScore(page) : 0;
         // مرحله ایران‌محور فقط نامزد ایرانی می‌پذیرد؛ نتیجه خارجیِ همان

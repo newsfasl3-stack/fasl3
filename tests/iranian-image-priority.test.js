@@ -131,7 +131,9 @@ test("domestic concert article: Iranian hall first, foreign political press phot
     evaluate(foreignFlags, /\b(government|concert)\b/i, new Set(), { requiredTerms: ["government", "concert"], domestic: true }),
     "foreign_political"
   );
-  // تالار ایرانی بدون شخص و با مجوز آزاد پذیرفته می‌شود.
+  // نمای بیرونی تالار رودکی، هرچند ایرانی و آزاد، برای خواننده ساختمان
+  // عمومی است و موضوع کنسرت را نشان نمی‌دهد؛ شهرام گفت «بازهم بی‌ارتباط
+  // است». ارتباط جلد تشخیص‌پذیری بصری است، نه فقط فراداده.
   const roudaki = page({
     title: "Roudaki Hall.jpg",
     description: "Roudaki Hall, Vahdat Hall concert hall in Tehran, Iran",
@@ -140,8 +142,27 @@ test("domestic concert article: Iranian hall first, foreign political press phot
     artist: "Tehran Pariroz"
   });
   assert.equal(
-    evaluate(roudaki, /\b(concert|vahdat|roudaki)\b/i, new Set(), { requiredTerms, domestic: true }),
-    null
+    evaluate(roudaki, /\b(concert|vahdat|roudaki)\b/i, new Set(), {
+      requiredTerms, domestic: true, recognizableTerms: plan[0].recognizableTerms
+    }),
+    "not_recognizable"
   );
   assert.ok(iranianImageScore(roudaki) > 0);
+  // نمای داخلی سالن خالی با سن و صندلی‌ها در نگاه اول کنسرت است و پذیرفته می‌شود.
+  const interior = page({
+    title: "Vahdat Hall auditorium interior stage.jpg",
+    description: "Empty concert hall auditorium in Tehran, Iran: red seats and balconies facing the stage with curtain and grand piano",
+    categories: "Category:Vahdat Hall|Category:Tehran",
+    license: "CC BY-SA 4.0",
+    artist: "Example"
+  });
+  assert.equal(
+    evaluate(interior, /\b(concert|stage|auditorium)\b/i, new Set(), {
+      requiredTerms, domestic: true, recognizableTerms: plan[0].recognizableTerms
+    }),
+    null
+  );
+  // پرس‌وجوهای مرحله نخست داخلی/سن‌محورند، نه نمای بیرونی ساختمان.
+  assert.ok(plan[0].queries.some((q) => /interior|stage|auditorium/i.test(q)));
+  assert.ok(!plan[0].queries.some((q) => /exterior/i.test(q)));
 });
