@@ -540,10 +540,14 @@ export async function runImagePlan(env, opts = {}) {
       }
       continue;
     }
-    const failed = await env.DB.prepare("SELECT COUNT(*) n,MAX(created_at) last_at FROM audit_logs WHERE action='article_image_not_found' AND entity_id=?").bind(article.id).first();
+    const failed = await env.DB.prepare("SELECT COUNT(*) n,MAX(created_at) last_at,(SELECT details_json FROM audit_logs WHERE action='article_image_not_found' AND entity_id=? ORDER BY created_at DESC LIMIT 1) last_details FROM audit_logs WHERE action='article_image_not_found' AND entity_id=?").bind(article.id, article.id).first();
     const runs = Number(failed ? failed.n : 0);
     const lastAt = failed?.last_at ? Date.parse(failed.last_at) : NaN;
-    if (!opts.force && runs > 0 && Number.isFinite(lastAt) && Date.now() - lastAt < imageRetryBackoffMinutes(runs) * 60000) {
+    let lastFailureCode = "";
+    try { lastFailureCode = JSON.parse(failed?.last_details || "{}").code || ""; } catch {}
+    // شکست‌های قدیمیِ «نامزد رد شد» نباید نجات زنجیره تازه را با backoff
+    // عقب بیندازند؛ backoff فقط برای خطای واقعی ذخیره fallback است.
+    if (!opts.force && lastFailureCode === "IMAGE_FALLBACK_SAVE_FAILED" && runs > 0 && Number.isFinite(lastAt) && Date.now() - lastAt < imageRetryBackoffMinutes(runs) * 60000) {
       summary.backoff++;
       continue;
     }
