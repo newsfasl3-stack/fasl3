@@ -69,7 +69,7 @@ test("a run without any update for 5 minutes is flagged as possibly stopped", ()
   livePaint(b, NOW);
   assert.equal(node.className, "live-activity stale");
   assert.ok(text.textContent.includes("بیش از ۶ دقیقه است به‌روزرسانی نشده"));
-  assert.ok(text.textContent.includes("ممکن است پردازش متوقف شده باشد"));
+  assert.ok(text.textContent.includes("پردازش متوقف شده و بازیابی خودکار"));
   b.updated = NOW - 4 * 60 * 1000;
   livePaint(b, NOW);
   assert.equal(node.className, "live-activity");

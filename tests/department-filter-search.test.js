@@ -15,7 +15,7 @@ const panel = readFileSync(new URL("../src/panel.js", import.meta.url), "utf8");
 test("department filter is server-side, before pagination, selectable subjects only", () => {
   assert.ok(radar.includes('const requestedDesk=clean(url.searchParams.get("desk"),60),department=requestedDesk?normalizeRadarDepartment(requestedDesk):null'));
   assert.ok(radar.includes('if(department){where.push("i.ai_desk_code=?");values.push(department.ai)}'));
-  assert.ok(panel.includes('"/api/radar/items?active=1&status=new&limit=100&offset="+offset+(desk.value?"&desk="+encodeURIComponent(desk.value):"")'));
+  assert.ok(panel.includes('"/api/radar/items?active=1&limit=100&offset="+offset+(desk.value?"&desk="+encodeURIComponent(desk.value):"")'));
   assert.ok(!panel.includes("fillDeskOptions"), "options must not be derived from loaded items");
 });
 
@@ -27,7 +27,7 @@ test("department identifiers normalize across desk code, AI code and desk id", (
 });
 
 test("empty department state reports real reason counts", () => {
-  for (const field of ["eligible_new","unscored_recent","below_score_recent","untranslated_recent","outside_window_new","promoted"]) {
+  for (const field of ["eligible_new","unscored_recent","below_score_recent","untranslated_recent","outside_window_new","promoted_in_production"]) {
     assert.ok(radar.includes(field), field);
     assert.ok(panel.includes("dg."+field) || field==="eligible_new", field);
   }

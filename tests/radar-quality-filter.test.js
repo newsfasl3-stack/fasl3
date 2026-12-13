@@ -7,8 +7,8 @@ const panel=readFileSync(new URL("../src/panel.js",import.meta.url),"utf8");
 
 test("active Radar only exposes translated, scored high-quality items",()=>{
  assert.ok(radar.includes('url.searchParams.get("active")==="1"'));
- assert.ok(radar.includes('"i.ai_score>=75"'));
- assert.ok(radar.includes('"i.translated_at IS NOT NULL"'));
+ assert.ok(radar.includes("ACTIVE_RADAR_ELIGIBLE_WHERE")&&radar.includes("i.ai_score>=75"));
+ assert.ok(radar.includes("i.translated_at IS NOT NULL"));
  assert.ok(radar.includes('model+":radar-v2"'));
  assert.ok(radar.includes("Math.max(85,Math.min(100,Number(env.TELEGRAM_MIN_SCORE)||85))"));
  assert.ok(radar.includes("COALESCE(i.ai_model,'') NOT LIKE '%:radar-v2'"));

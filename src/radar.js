@@ -176,6 +176,14 @@ async function translateInternationalItems(env,items){
 // سوژه‌های کهنه می‌ماند و هرگز به فهرست واجد شرایط نمی‌رسد.
 const RADAR_FRESH_WINDOW="COALESCE(NULLIF(i.published_at,''),i.discovered_at) >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-48 hours')";
 const RADAR_NEWEST_FIRST="ORDER BY COALESCE(NULLIF(i.published_at,''),i.discovered_at) DESC,i.discovered_at DESC";
+// سوژه promotedِ تریاژشده تا پیش از انتخاب کاربر هنوز قابل انتخاب است؛
+// فقط وقتی مقاله یا گردش تولید دارد از بانک کنار می‌رود.
+export const SELECTABLE_PROMOTED_RADAR_WHERE="(i.status='promoted' AND i.story_idea_id IS NOT NULL "+
+ "AND EXISTS (SELECT 1 FROM story_ideas six WHERE six.id=i.story_idea_id AND six.status IN ('new','reviewing')) "+
+ "AND NOT EXISTS (SELECT 1 FROM articles ax WHERE ax.story_idea_id=i.story_idea_id) "+
+ "AND NOT EXISTS (SELECT 1 FROM publication_workflows wx WHERE wx.radar_item_id=i.id AND wx.mode='automatic') "+
+ "AND NOT EXISTS (SELECT 1 FROM editorial_review_queue qx WHERE qx.radar_item_id=i.id AND qx.status IN ('published','rejected')))";
+export const ACTIVE_RADAR_ELIGIBLE_WHERE="(i.status='new' OR "+SELECTABLE_PROMOTED_RADAR_WHERE+") AND i.ai_score>=75 AND i.ai_desk_code IS NOT NULL AND i.ai_desk_code<>'uncertain' AND i.translated_at IS NOT NULL AND "+RADAR_FRESH_WINDOW;
 export async function translatePendingInternationalItems(env,options={}){
  const sourceIds=Array.isArray(options.sourceIds)?options.sourceIds:null;
  if(sourceIds&&!sourceIds.length)return {translated:0,pending:0};
@@ -1079,12 +1087,17 @@ export async function radarFetch(request,env,ctx){
   // کاربر روی ۱۰۰ قلم نخست، دپارتمانی را که سوژه‌اش در صفحه‌های بعدی
   // یا فقط در وضعیت promoted بود خالی نشان می‌داد.
   if(department){where.push("i.ai_desk_code=?");values.push(department.ai)}
-  // بانک سوژه فقط سوژه تازه رادار را نشان می‌دهد: سوژه خامِ استفاده‌نشده
-  // پس از ۴۸ ساعت منقضی است (قاعده ۴۸ ساعته، دستور شهرام ۲۲ آذر ۱۴۰۵)
-  // و نباید با اولویت قدیمی
-  // بالای فهرست بماند و خبر تازه را دفن کند. سوژه انتخاب‌شده/در تولید
-  // (promoted) از این فیلتر معاف است.
-  if(activeOnly)where.push("(i.status='new' OR (i.status='promoted' AND NOT EXISTS (SELECT 1 FROM articles ax WHERE ax.story_idea_id=i.story_idea_id AND ax.status IN ('published','archived')) AND NOT EXISTS (SELECT 1 FROM story_ideas six WHERE six.id=i.story_idea_id AND six.status IN ('published','archived','rejected')) AND NOT EXISTS (SELECT 1 FROM editorial_review_queue qx WHERE qx.radar_item_id=i.id AND qx.status='published')))","i.ai_score>=75","i.ai_desk_code IS NOT NULL","i.translated_at IS NOT NULL","(i.status!='new' OR COALESCE(NULLIF(i.published_at,''),i.discovered_at) >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-48 hours'))");
+  // بانک سوژه فقط سوژه تازه و قابل انتخاب رادار را نشان می‌دهد:
+  // سوژه خامِ استفاده‌نشده پس از ۴۸ ساعت منقضی است (قاعده ۴۸ ساعته،
+  // دستور شهرام ۲۲ آذر ۱۴۰۵) و نباید خبر تازه را دفن کند. تریاژ،
+  // سوژه عادی واجد شرایط را promoted و پرونده‌دار می‌کند؛ آن سوژه تا
+  // وقتی کاربر انتخابش نکرده و مقاله/گردشی ندارد هنوز قابل انتخاب
+  // است و حذفش از بانک (فیلتر status=new) بانک را پس از هر جست‌وجو
+  // و چرخه ساعتی خالی می‌کرد. سوژه در تولید، دارای مقاله، ردشده یا
+  // منتشرشده در بانک نمی‌آید.
+  const selectablePromoted=SELECTABLE_PROMOTED_RADAR_WHERE;
+  const activeEligibleWhere=ACTIVE_RADAR_ELIGIBLE_WHERE;
+  if(activeOnly)where.push(activeEligibleWhere);
   const deptIds=actor.departmentDeskIds||[],deptCodes=actor.departmentDeskCodes||[],globalView=actor.roles.some(x=>["admin","media_manager","chief_editor","desk_editor"].includes(x));
   let restrictionClause="",restrictionValues=[];
   if(deptIds.length&&!globalView){const aiMap={"rights":"citizenship","society":"society","education-public":"education","economy":"business","multimedia":"multimedia","world":"international"},ai=deptCodes.map(x=>aiMap[x]).filter(Boolean);const parts=[];if(deptIds.length){parts.push("s.desk_id IN ("+deptIds.map(()=>"?").join(",")+")");restrictionValues.push(...deptIds)}if(ai.length){parts.push("i.ai_desk_code IN ("+ai.map(()=>"?").join(",")+")");restrictionValues.push(...ai)}restrictionClause="("+parts.join(" OR ")+")";where.push(restrictionClause);values.push(...restrictionValues)}
@@ -1128,23 +1141,24 @@ export async function radarFetch(request,env,ctx){
   // یا خارج از بازه ۴۸ ساعته‌اند. دسته‌ها ناهم‌پوشان‌اند و جمعشان کل
   // سوژه‌های تازه همان دپارتمان است.
   let departmentDiagnostics=null;
-  if(activeOnly&&department){
+  if(activeOnly){
    const recent="COALESCE(NULLIF(i.published_at,''),i.discovered_at) >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-48 hours')";
    const diagSql="SELECT "+
     "SUM(CASE WHEN i.status='new' THEN 1 ELSE 0 END) AS total_new,"+
-    "SUM(CASE WHEN i.status='new' AND "+recent+" AND i.ai_score>=75 AND i.translated_at IS NOT NULL THEN 1 ELSE 0 END) AS eligible_new,"+
+    "SUM(CASE WHEN "+activeEligibleWhere+" THEN 1 ELSE 0 END) AS eligible_new,"+
     "SUM(CASE WHEN i.status='new' AND "+recent+" AND i.ai_score IS NULL THEN 1 ELSE 0 END) AS unscored_recent,"+
     "SUM(CASE WHEN i.status='new' AND "+recent+" AND i.ai_score IS NOT NULL AND i.ai_score<75 THEN 1 ELSE 0 END) AS below_score_recent,"+
     "SUM(CASE WHEN i.status='new' AND "+recent+" AND i.ai_score>=75 AND i.translated_at IS NULL THEN 1 ELSE 0 END) AS untranslated_recent,"+
     "SUM(CASE WHEN i.status='new' AND NOT ("+recent+") THEN 1 ELSE 0 END) AS outside_window_new,"+
-    "SUM(CASE WHEN i.status='promoted' THEN 1 ELSE 0 END) AS promoted "+
-    "FROM radar_items i JOIN radar_sources s ON s.id=i.source_id WHERE i.ai_desk_code=? AND i.status IN ('new','promoted')"+(restrictionClause?" AND "+restrictionClause:"");
-   const diag=await env.DB.prepare(diagSql).bind(department.ai,...restrictionValues).first();
-   departmentDiagnostics={code:department.code,desk_code:department.ai,title:department.title,
+    "SUM(CASE WHEN i.status='promoted' AND NOT ("+selectablePromoted+") THEN 1 ELSE 0 END) AS promoted_in_production "+
+    "FROM radar_items i JOIN radar_sources s ON s.id=i.source_id WHERE i.status IN ('new','promoted')"+
+    (department?" AND i.ai_desk_code=?":"")+(restrictionClause?" AND "+restrictionClause:"");
+   const diag=await env.DB.prepare(diagSql).bind(...(department?[department.ai]:[]),...restrictionValues).first();
+   departmentDiagnostics={code:department?department.code:null,desk_code:department?department.ai:null,title:department?department.title:"همه دپارتمان‌ها",
     total_new:Number(diag?.total_new||0),eligible_new:Number(diag?.eligible_new||0),
     unscored_recent:Number(diag?.unscored_recent||0),below_score_recent:Number(diag?.below_score_recent||0),
     untranslated_recent:Number(diag?.untranslated_recent||0),outside_window_new:Number(diag?.outside_window_new||0),
-    promoted:Number(diag?.promoted||0)};
+    promoted_in_production:Number(diag?.promoted_in_production||0)};
   }
   const classificationRank={standard:0,manager_review:1,blocked:2};
   const itemTime=x=>Date.parse(x.published_at||x.discovered_at||"")||0;
@@ -1237,11 +1251,21 @@ export async function radarFetch(request,env,ctx){
  if(dismiss&&method==="POST"){
   if(!canManage(actor))return json({error:"اجازه رد کردن سوژه را ندارید."},403);
   const id=decodeURIComponent(dismiss[1]);
-  const item=await env.DB.prepare("SELECT id,status,title FROM radar_items WHERE id=?").bind(id).first();
+  const item=await env.DB.prepare("SELECT id,status,title,story_idea_id FROM radar_items WHERE id=?").bind(id).first();
   if(!item)return json({error:"سوژه پیدا نشد."},404);
-  if(item.status==="promoted")return json({error:"این سوژه قبلاً انتخاب و وارد تولید شده است و رد آن ممکن نیست."},409);
+  if(item.status==="promoted"){
+   // promotedِ تریاژشده که هنوز انتخاب نشده و مقاله/گردشی ندارد در
+   // بانک قابل انتخاب است و رد آن هم باید آنی ممکن باشد؛ فقط سوژه
+   // واقعاً وارد تولیدشده رد نمی‌شود.
+   const inProduction=await env.DB.prepare(
+    "SELECT (EXISTS (SELECT 1 FROM articles WHERE story_idea_id=?) OR EXISTS (SELECT 1 FROM publication_workflows WHERE radar_item_id=? AND mode='automatic')) AS active"
+   ).bind(item.story_idea_id,id).first();
+   if(Number(inProduction?.active||0)>0)return json({error:"این سوژه قبلاً انتخاب و وارد تولید شده است و رد آن ممکن نیست."},409);
+  }
   if(item.status!=="dismissed"){
    await env.DB.prepare("UPDATE radar_items SET status='dismissed' WHERE id=?").bind(id).run();
+   if(item.story_idea_id)await env.DB.prepare("UPDATE story_ideas SET status='rejected',updated_at=? WHERE id=? AND status IN ('new','reviewing')").bind(stamp(),item.story_idea_id).run();
+   await env.DB.prepare("UPDATE editorial_review_queue SET status='rejected',updated_at=? WHERE radar_item_id=? AND status IN ('awaiting_fact_check','manager_review')").bind(stamp(),id).run();
    await env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,?,'radar_item_dismissed','radar_item',?,?)").bind(uid(),actor.id,id,JSON.stringify({title:item.title||null,previous_status:item.status})).run();
   }
   return json({ok:true,status:"dismissed"});

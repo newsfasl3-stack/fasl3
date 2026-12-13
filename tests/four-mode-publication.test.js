@@ -46,7 +46,7 @@ test("automatic and manual workflows persist actual step progress",()=>{
 test("automatic publication starts from the searchable paginated radar bank",()=>{
  const view=panel.slice(panel.indexOf("function automaticWorkflowView(box,sharedControls)"),panel.indexOf("function workflowModeView"));
  assert.ok(view.includes("بانک سوژه‌ها و رادار خبری"));
- assert.ok(view.includes("/api/radar/items?active=1&status=new&limit=100&offset="));
+ assert.ok(view.includes("/api/radar/items?active=1&limit=100&offset="));
  assert.ok(view.includes("جست‌وجو در عنوان و خلاصه سوژه‌ها"));
  assert.ok(view.includes("بارگذاری سوژه‌های بیشتر"));
  assert.ok(view.includes("انتخاب سوژه"));
@@ -61,7 +61,7 @@ test("automatic mode exposes only subject selection, news editing and publicatio
  assert.ok(panel.includes("workflow_id:selection.workflowId"),"the shared selection response ID must be attached to draft generation");
  assert.ok(smart.includes('method==="DELETE"'));
  assert.ok(smart.includes('["cancelled","blocked","failed","completed"].includes(old.status)'));
- assert.ok(drafts.includes("SELECT id,actor_user_id,mode,status,radar_item_id FROM publication_workflows"));
+ assert.ok(drafts.includes("SELECT id,actor_user_id,mode,status,radar_item_id,article_id,updated_at FROM publication_workflows"));
  assert.ok(drafts.includes("workflow_id"));
  assert.ok(drafts.includes("workflowActive"));
  assert.ok(drafts.includes("suppressTelegramNotificationForRadarItemId:body.retry_of?radarItemId:null"));
