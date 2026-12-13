@@ -1065,7 +1065,15 @@ export async function radarFetch(request,env,ctx){
  const dismiss=path.match(/^\/api\/radar\/items\/([^/]+)\/dismiss$/);
  if(dismiss&&method==="POST"){
   if(!canManage(actor))return json({error:"اجازه رد کردن سوژه را ندارید."},403);
-  const id=decodeURIComponent(dismiss[1]);await env.DB.prepare("UPDATE radar_items SET status='dismissed' WHERE id=? AND status!='promoted'").bind(id).run();return json({ok:true});
+  const id=decodeURIComponent(dismiss[1]);
+  const item=await env.DB.prepare("SELECT id,status,title FROM radar_items WHERE id=?").bind(id).first();
+  if(!item)return json({error:"سوژه پیدا نشد."},404);
+  if(item.status==="promoted")return json({error:"این سوژه قبلاً انتخاب و وارد تولید شده است و رد آن ممکن نیست."},409);
+  if(item.status!=="dismissed"){
+   await env.DB.prepare("UPDATE radar_items SET status='dismissed' WHERE id=?").bind(id).run();
+   await env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,?,'radar_item_dismissed','radar_item',?,?)").bind(uid(),actor.id,id,JSON.stringify({title:item.title||null,previous_status:item.status})).run();
+  }
+  return json({ok:true,status:"dismissed"});
  }
  return json({error:"مسیر رادار پیدا نشد."},404);
 }
