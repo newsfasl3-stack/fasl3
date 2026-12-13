@@ -201,7 +201,7 @@ var S={token:null,user:null,tab:"dashboard",page:null,auth:"login",desks:[],role
 function mem(k,v){try{if(v===undefined)return sessionStorage.getItem(k);if(v===null)sessionStorage.removeItem(k);else sessionStorage.setItem(k,v)}catch(e){return null}}
 function themePref(v){try{if(v===undefined){var t=localStorage.getItem("fasl3-panel-theme")||mem("theme");return t==="graphite"?"graphite":"navy"}localStorage.setItem("fasl3-panel-theme",v);mem("theme",null)}catch(e){}return v}
 function applyTheme(){document.documentElement.setAttribute("data-theme",themePref())}
-var PANEL_TABS=["dashboard","publication","ideas","radar","articles","factcheck","finalapproval","editorialreview","smart","telegram","assignments","sources","desks","account","users","analytics","organization","chat"];
+var PANEL_TABS=["dashboard","publication","ideas","radar","articles","factcheck","finalapproval","editorialreview","smart","telegram","instagram","assignments","sources","desks","account","users","analytics","organization","chat"];
 function pageFromPath(){
  var w=window.location.pathname.match(/^\/panel\/workflow\/(automatic|manual|radar|smart)\/?$/);if(w)return {type:"workflow",mode:w[1],action:"view"};
  var m=window.location.pathname.match(/^\/panel\/(articles|ideas)(?:\/([^/]+))?(?:\/(edit))?\/?$/);
@@ -1163,6 +1163,60 @@ function telegramView(box){
  box.appendChild(form);box.appendChild(h("h2",{},["مقصدهای فعال تلگرام"]));box.appendChild(list);load();
 }
 
+function instagramView(box){
+ var deskLabels={economy:"حقوق کسب‌وکار و اقتصاد","education-public":"آموزش حقوقی",society:"حقوق و جامعه",world:"بین‌الملل",rights:"حقوق شهروندی",multimedia:"چندرسانه‌ای"};
+ var statusLabels={published:"منتشرشده",pending:"در صف انتشار",failed:"ناموفق"};
+ var wrap=h("div",{});
+ box.appendChild(wrap);
+ wrap.appendChild(h("p",{class:"mut"},["در حال دریافت وضعیت انتشار اینستاگرام…"]));
+ function statCard(label,value){
+  return h("div",{class:"card"},[h("span",{class:"mut"},[label]),h("strong",{style:"font-size:26px;line-height:1.3"},[fa(value)])]);
+ }
+ function itemCard(item){
+  var meta=[];
+  if(item.desk)meta.push(deskLabels[item.desk]||item.desk);
+  if(item.status==="published"&&item.published_at)meta.push("انتشار در اینستاگرام: "+fdate(item.published_at));
+  if(item.caption_len)meta.push("کپشن: "+fa(item.caption_len)+" نویسه");
+  var card=h("div",{class:"card"},[
+   h("div",{class:"row"},[h("strong",{},[item.title]),h("span",{class:"tag"},[statusLabels[item.status]||item.status])]),
+   h("div",{class:"meta"},meta)
+  ]);
+  if(item.last_error)card.appendChild(h("p",{class:"mut"},["آخرین خطا: "+item.last_error]));
+  if(item.article_url)card.appendChild(h("a",{href:item.article_url,target:"_blank",rel:"noopener"},["مشاهده خبر در سایت"]));
+  return card;
+ }
+ api("/api/instagram/state").then(function(d){
+  var ig=d.instagram||{},account=ig.account||{},counts=ig.counts||{},items=ig.items||[];
+  wrap.textContent="";
+  var restricted=account.status==="restricted";
+  wrap.appendChild(h("div",{class:"card"},[
+   h("div",{class:"row"},[h("strong",{},["حساب اینستاگرام فصل سوم"]),h("span",{class:"tag"},[restricted?"محدودشده":account.status==="active"?"فعال":"نامشخص"])]),
+   h("p",{},["نشانی حساب: instagram.com/"+(account.username||"faslsevom")]),
+   restricted?h("p",{},["حساب از "+fdate(account.restricted_since)+" با خطای «Instagram Account Action Required» محدود است و انتشار تا رفع محدودیت در اپ اینستاگرام ممکن نیست؛ تلاش مجدد در این مدت فایده ندارد."]):null,
+   account.last_attempt_at?h("p",{class:"mut"},["آخرین تلاش انتشار: "+fdate(account.last_attempt_at)+(account.last_attempt_result?" — "+account.last_attempt_result:"")]):null,
+   account.note?h("p",{class:"mut"},[account.note]):null,
+   h("p",{class:"meta"},["آخرین به‌روزرسانی این داده‌ها: "+(account.updated_at?fdateTime(account.updated_at):"ثبت نشده")+"؛ این صفحه داده زنده اینستاگرام نیست و پس از هر اجرای خط لوله انتشار به‌روز می‌شود."])
+  ]));
+  var stats=h("div",{style:"display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:13px"});
+  stats.appendChild(statCard("خبر منتشرشده در اینستاگرام",counts.published||0));
+  stats.appendChild(statCard("خبر باقی‌مانده در صف",counts.pending||0));
+  if(counts.failed)stats.appendChild(statCard("انتشار ناموفق",counts.failed));
+  stats.appendChild(statCard("کل خبرهای برنامه انتشار",counts.total||0));
+  wrap.appendChild(stats);
+  var published=items.filter(function(x){return x.status==="published"});
+  var queue=items.filter(function(x){return x.status!=="published"});
+  wrap.appendChild(h("h2",{},["خبرهای منتشرشده ("+fa(published.length)+")"]));
+  if(!published.length)wrap.appendChild(h("p",{class:"mut"},["هنوز خبری در اینستاگرام منتشر نشده است."]));
+  published.forEach(function(item){wrap.appendChild(itemCard(item))});
+  wrap.appendChild(h("h2",{},["صف انتشار باقی‌مانده ("+fa(queue.length)+")"]));
+  if(!queue.length)wrap.appendChild(h("p",{class:"mut"},["صف انتشار خالی است؛ همه خبرهای برنامه منتشر شده‌اند."]));
+  queue.forEach(function(item){wrap.appendChild(itemCard(item))});
+ }).catch(function(e){
+  wrap.textContent="";
+  wrap.appendChild(h("div",{class:"card"},[h("strong",{},["وضعیت اینستاگرام دریافت نشد"]),h("p",{class:"mut"},[e.message||"خطای نامشخص"])]));
+ });
+}
+
 function factCheckView(box){
  var list=h("div",{}),workspace=h("div",{});
  var reviewer=has(["admin","media_manager","chief_editor","desk_editor","fact_checker"]);
@@ -1347,6 +1401,7 @@ var NAV_ICONS={
  editorialreview:'<path d="M12 3.5 5 6v5c0 4.6 3 7.8 7 9.5 4-1.7 7-4.9 7-9.5V6z"/><path d="m9 11.8 2.2 2.2 4-4.2"/>',
  sources:'<ellipse cx="12" cy="5.5" rx="7" ry="2.8"/><path d="M5 5.5v13c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8v-13"/><path d="M5 12c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8"/>',
  telegram:'<path d="M21 4 3.5 11.2l6.8 2.5L12.8 20l3-4.3 4.7 3.4z"/><path d="M10.3 13.7 21 4"/>',
+ instagram:'<rect x="3.5" y="3.5" width="17" height="17" rx="4.5"/><circle cx="12" cy="12" r="4"/><circle cx="17.2" cy="6.8" r="0.6" fill="currentColor" stroke="none"/>',
  assignments:'<rect x="5.5" y="4.5" width="13" height="17" rx="2"/><path d="M9.5 4.5a2.5 2.5 0 0 1 5 0"/><path d="m9 13 2 2 4-4.2"/>',
  chat:'<path d="M4.5 5.5h15v10h-9l-4.5 3.8v-3.8H4.5z"/><path d="M8 9.5h8M8 12.5h5"/>',
  analytics:'<path d="M4.5 20V9.5M10 20V4.5M15.5 20v-8M21 20H3.5"/>',
@@ -1368,19 +1423,19 @@ function appView(){
  var managerQueueLabel="صف مدیر"+(S.managerReviewCount===null?"":" ("+fa(S.managerReviewCount)+")");
  var queueTabs=[["articles","فهرست خبرها"],["ideas","سوژه‌ها"],["radar","رادار خبری"],["factcheck","راستی‌آزمایی"],["finalapproval","تأیید نهایی"]];
  if(has(["admin","media_manager","chief_editor"]))queueTabs.push(["editorialreview",managerQueueLabel]);
- var tabs=deptUser?[["dashboard","پیشخوان دپارتمان"],["publication","تولید خبر"]].concat(queueTabs,[["assignments","ارجاعات سردبیر"],["chat","گفت‌وگو"],["account","حساب کاربری"]]):[["dashboard","نمای کلی"],["publication","تولید خبر"]].concat(queueTabs,[["telegram","تلگرام"],["assignments","مأموریت‌ها"],["sources","منابع"],["desks","بخش‌های خبری"],["account","حساب کاربری"]]);
+ var tabs=deptUser?[["dashboard","پیشخوان دپارتمان"],["publication","تولید خبر"]].concat(queueTabs,[["assignments","ارجاعات سردبیر"],["chat","گفت‌وگو"],["account","حساب کاربری"]]):[["dashboard","نمای کلی"],["publication","تولید خبر"]].concat(queueTabs,[["telegram","تلگرام"],["instagram","اینستاگرام"],["assignments","مأموریت‌ها"],["sources","منابع"],["desks","بخش‌های خبری"],["account","حساب کاربری"]]);
  if(has(["admin","media_manager","chief_editor"]))tabs.push(["smart","تنظیمات انتشار هوشمند"]);
   if(!deptUser&&has(["admin","media_manager"]))tabs.push(["users","کاربران"]);
  if(!deptUser&&has(["admin","media_manager","chief_editor","auditor"]))tabs.push(["analytics","تحلیل سایت و اخبار"]);
  if(!deptUser&&has(["admin","media_manager","chief_editor","auditor"]))tabs.push(["organization","ساختار سازمانی"]);
  if((deptUser||has(["admin","media_manager","chief_editor"]))&&!tabs.some(function(t){return t[0]==="chat"}))tabs.push(["chat","گفت‌وگو"]);
  if(!page&&!tabs.some(function(t){return t[0]===S.tab}))S.tab="dashboard";if(!page&&window.location.pathname!=="/panel/"+S.tab)window.history.replaceState({panelTab:S.tab},"","/panel/"+S.tab);
- var main=h("main",{}),titleMap={publication:"تولید خبر",smart:"تنظیمات انتشار هوشمند",analytics:"مدیریت تحلیل سایت و اخبار",dashboard:deptUser?"پیشخوان دپارتمان":"نمای کلی تحریریه",ideas:"مدیریت سوژه‌ها",radar:"رادار خبری هوشمند",articles:deptUser?"اخبار دپارتمان":"مدیریت مطالب",factcheck:"راستی‌آزمایی",finalapproval:"میز تأیید نهایی",editorialreview:"صف مدیر",telegram:"اتصال تلگرام",assignments:deptUser?"ارجاعات سردبیر":"مأموریت‌های تحریریه",sources:"بانک منابع",desks:"بخش‌های خبری",account:"حساب کاربری",users:"مدیریت کاربران",organization:"ساختار سازمانی",chat:"گفت‌وگوی داخلی"};
+ var main=h("main",{}),titleMap={publication:"تولید خبر",smart:"تنظیمات انتشار هوشمند",analytics:"مدیریت تحلیل سایت و اخبار",dashboard:deptUser?"پیشخوان دپارتمان":"نمای کلی تحریریه",ideas:"مدیریت سوژه‌ها",radar:"رادار خبری هوشمند",articles:deptUser?"اخبار دپارتمان":"مدیریت مطالب",factcheck:"راستی‌آزمایی",finalapproval:"میز تأیید نهایی",editorialreview:"صف مدیر",telegram:"اتصال تلگرام",instagram:"اینستاگرام",assignments:deptUser?"ارجاعات سردبیر":"مأموریت‌های تحریریه",sources:"بانک منابع",desks:"بخش‌های خبری",account:"حساب کاربری",users:"مدیریت کاربران",organization:"ساختار سازمانی",chat:"گفت‌وگوی داخلی"};
  var navGroups=[
   {id:"editorial",label:"تولید خبر",items:["publication","desks"]},
   {id:"queues",label:"صف‌های تحریریه",items:["articles","ideas","radar","factcheck","finalapproval","editorialreview"]},
   {id:"monitoring",label:"منابع و پایش",items:["sources"]},
-  {id:"communications",label:"ارتباطات و کانال‌ها",items:["telegram","assignments","chat"]},
+  {id:"communications",label:"ارتباطات و کانال‌ها",items:["telegram","instagram","assignments","chat"]},
   {id:"management",label:"مدیریت و تحلیل",items:["analytics","organization","smart"]},
   {id:"account",label:"حساب و تنظیمات",items:["account","users"]}
  ];
@@ -1407,7 +1462,7 @@ function appView(){
  root.appendChild(h("div",{class:"workspace"},[sidebar,section]));
  applyTheme();
  if(has(["admin","media_manager","chief_editor"])&&S.managerReviewCount===null&&!S.managerCountLoading){S.managerCountLoading=true;api("/api/dashboard/summary").then(function(d){S.managerReviewCount=Number((d.summary||{}).manager_review||0)}).catch(function(){S.managerReviewCount=0}).finally(function(){S.managerCountLoading=false;render()})}
- loadDesks().then(function(){var sub=root.querySelector("header .brand span");if(sub&&(S.user.departmentDeskIds||[]).length){var d=S.desks.find(function(x){return S.user.departmentDeskIds.includes(x.id)});sub.textContent=d?d.title:"فضای اختصاصی دپارتمان"}if(page){if(page.type==="workflow")workflowModeView(main,page.mode);else if(page.type==="articles"&&page.action==="list")articlesView(main);else if(page.type==="articles"&&page.action==="new")articleEditorView(main,null);else if(page.type==="articles"&&page.action==="edit")articleEditorView(main,page.id);else if(page.type==="articles"&&page.action==="detail")articleDetailView(main,page.id);else if(page.type==="ideas"&&page.action==="list")ideasView(main);else if(page.type==="ideas"&&page.action==="new")ideaCreateView(main);else if(page.type==="ideas"&&page.action==="detail")ideaDetailView(main,page.id);else if(page.type==="radar")radarView(main);else if(page.type==="factcheck")factCheckView(main);else if(page.type==="finalapproval")finalApprovalView(main);else if(page.type==="editorialreview")editorialReviewView(main);else publicationWorkspaceView(main)}else if(S.tab==="publication")publicationWorkspaceView(main);else if(S.tab==="analytics")analyticsView(main);else if(S.tab==="dashboard")dashboardView(main);else if(S.tab==="ideas")ideasView(main);else if(S.tab==="radar")radarView(main);else if(S.tab==="articles")articlesView(main);else if(S.tab==="factcheck")factCheckView(main);else if(S.tab==="finalapproval")finalApprovalView(main);else if(S.tab==="editorialreview")editorialReviewView(main);else if(S.tab==="telegram")telegramView(main);else if(S.tab==="assignments")assignmentsView(main,false);else if(S.tab==="sources")sourcesView(main);else if(S.tab==="desks")desksView(main);else if(S.tab==="account")accountView(main);else if(S.tab==="organization")organizationView(main);else if(S.tab==="chat")chatView(main);else usersView(main)}).catch(fail)
+ loadDesks().then(function(){var sub=root.querySelector("header .brand span");if(sub&&(S.user.departmentDeskIds||[]).length){var d=S.desks.find(function(x){return S.user.departmentDeskIds.includes(x.id)});sub.textContent=d?d.title:"فضای اختصاصی دپارتمان"}if(page){if(page.type==="workflow")workflowModeView(main,page.mode);else if(page.type==="articles"&&page.action==="list")articlesView(main);else if(page.type==="articles"&&page.action==="new")articleEditorView(main,null);else if(page.type==="articles"&&page.action==="edit")articleEditorView(main,page.id);else if(page.type==="articles"&&page.action==="detail")articleDetailView(main,page.id);else if(page.type==="ideas"&&page.action==="list")ideasView(main);else if(page.type==="ideas"&&page.action==="new")ideaCreateView(main);else if(page.type==="ideas"&&page.action==="detail")ideaDetailView(main,page.id);else if(page.type==="radar")radarView(main);else if(page.type==="factcheck")factCheckView(main);else if(page.type==="finalapproval")finalApprovalView(main);else if(page.type==="editorialreview")editorialReviewView(main);else publicationWorkspaceView(main)}else if(S.tab==="publication")publicationWorkspaceView(main);else if(S.tab==="analytics")analyticsView(main);else if(S.tab==="dashboard")dashboardView(main);else if(S.tab==="ideas")ideasView(main);else if(S.tab==="radar")radarView(main);else if(S.tab==="articles")articlesView(main);else if(S.tab==="factcheck")factCheckView(main);else if(S.tab==="finalapproval")finalApprovalView(main);else if(S.tab==="editorialreview")editorialReviewView(main);else if(S.tab==="telegram")telegramView(main);else if(S.tab==="instagram")instagramView(main);else if(S.tab==="assignments")assignmentsView(main,false);else if(S.tab==="sources")sourcesView(main);else if(S.tab==="desks")desksView(main);else if(S.tab==="account")accountView(main);else if(S.tab==="organization")organizationView(main);else if(S.tab==="chat")chatView(main);else usersView(main)}).catch(fail)
 }
 
 function workflowRunCard(w){
