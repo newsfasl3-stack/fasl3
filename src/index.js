@@ -4,6 +4,8 @@ import { sendPublishedArticleToTelegram, sendPendingPublishedArticlesToTelegram 
 import { evaluateArticleWorkflowState, evaluateAutomaticPublication } from "./workflow-core.js";
 import { startRadarSubjectSelection, beginRadarSubjectDrafting } from "./subject-selection.js";
 import { closeAwaitingApprovalItem } from "./workflow-watchdog.js";
+import { acceptInvitation, createInvitation, listInvitations, markInviteEmailResult, previewInvitation, resendInvitation, revokeInvitation } from "./invitations.js";
+import { emailConfigured, sendInviteEmail } from "./email.js";
 const HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" };
 const json = (data, status = 200, extra = {}) => new Response(JSON.stringify(data), { status, headers: { ...HEADERS, ...extra } });
 const uid = () => crypto.randomUUID();
@@ -135,7 +137,7 @@ async function actorOf(req, env) {
   if (!auth.startsWith("Bearer ") || !env.AUTH_SECRET || env.AUTH_SECRET.length < 32) return null;
   const p = await readToken(auth.slice(7), env.AUTH_SECRET);
   if (!p) return null;
-  const user = await env.DB.prepare("SELECT id, display_name, email, status FROM users WHERE id = ?").bind(p.sub).first();
+  const user = await env.DB.prepare("SELECT id, display_name, email, username, status FROM users WHERE id = ?").bind(p.sub).first();
   if (!user || user.status !== "active") return null;
   const rs = await env.DB.prepare("SELECT r.code FROM roles r JOIN user_roles ur ON ur.role_id = r.id WHERE ur.user_id = ?").bind(user.id).all();
   const departments = await env.DB.prepare("SELECT DISTINCT o.linked_desk_id AS desk_id,d.code AS desk_code FROM org_unit_members m JOIN roles r ON r.id=m.role_id JOIN org_units o ON o.id=m.org_unit_id JOIN desks d ON d.id=o.linked_desk_id WHERE m.user_id=? AND o.is_active=1 AND o.unit_type='editorial' AND o.linked_desk_id IS NOT NULL AND ((r.code='dept_citizenship_editor' AND o.code='department-citizenship') OR (r.code='dept_society_editor' AND o.code='department-law-society') OR (r.code='dept_education_editor' AND o.code='department-public-education') OR (r.code='dept_business_editor' AND o.code='department-business-innovation-economy') OR (r.code='dept_multimedia_editor' AND o.code='department-multimedia-social') OR (r.code='dept_international_editor' AND o.code='department-international') OR (r.code='dept_other_editor' AND o.code='department-other'))").bind(user.id).all();
@@ -413,8 +415,8 @@ async function api(req, env, ctx) {
   }
   if (path === "/api/auth/login" && method === "POST") {
     if (!env.AUTH_SECRET || env.AUTH_SECRET.length < 32) return json({ error: "کلید احراز هویت تنظیم نشده است." }, 503);
-    const b = await bodyOf(req), email = text(b.email, 254).toLowerCase(), password = typeof b.password === "string" ? b.password : "";
-    if (!emailOK(email) || password.length > 200) return json({ error: "ایمیل یا گذرواژه نادرست است." }, 401);
+    const b = await bodyOf(req), email = text(b.email || b.username || b.identifier, 254).toLowerCase(), password = typeof b.password === "string" ? b.password : "";
+    if (!email || password.length > 200) return json({ error: "نام کاربری/ایمیل یا گذرواژه نادرست است." }, 401);
     const now = Math.floor(Date.now() / 1000);
     const ip = text(req.headers.get("CF-Connecting-IP") || "unknown", 80);
     const pairKey = await digestKey("login:" + email + ":" + ip);
@@ -423,17 +425,17 @@ async function api(req, env, ctx) {
     const waitIp = await loginLimit(env.DB, ipKey, 30, now);
     const wait = Math.max(waitPair, waitIp);
     if (wait > 0) return json({ error: "تعداد تلاش‌های ورود بیش از حد مجاز است؛ کمی بعد دوباره تلاش کنید." }, 429, { "retry-after": String(wait) });
-    const u = await env.DB.prepare("SELECT id,display_name,email,password_hash,status FROM users WHERE email = ?").bind(email).first();
+    const u = await env.DB.prepare("SELECT id,display_name,email,username,password_hash,status FROM users WHERE lower(email) = ? OR lower(username) = ?").bind(email, email).first();
     const matches = u && u.password_hash ? await passwordMatches(password, u.password_hash) : (await passwordHash(password), false);
     if (!u || u.status !== "active" || !matches) {
       await loginLimit(env.DB, pairKey, 8, now, true);
       await loginLimit(env.DB, ipKey, 30, now, true);
       await env.DB.prepare("DELETE FROM auth_login_limits WHERE window_started_at < ?").bind(now - 86400).run();
-      return json({ error: "ایمیل یا گذرواژه نادرست است." }, 401);
+      return json({ error: "نام کاربری/ایمیل یا گذرواژه نادرست است." }, 401);
     }
     await env.DB.prepare("DELETE FROM auth_login_limits WHERE bucket_key IN (?,?)").bind(pairKey, ipKey).run();
     const rs = await env.DB.prepare("SELECT r.code FROM roles r JOIN user_roles ur ON ur.role_id=r.id WHERE ur.user_id=?").bind(u.id).all();
-    const a = { id: u.id, display_name: u.display_name, email: u.email, roles: (rs.results || []).map(x => x.code) };
+    const a = { id: u.id, display_name: u.display_name, email: u.email, username: u.username || null, roles: (rs.results || []).map(x => x.code) };
     return json({ ok: true, user: a, token: await issue(a, env) });
   }
 
@@ -442,6 +444,35 @@ async function api(req, env, ctx) {
   if (path === "/api/auth/me" && method === "GET") {
     const currentActor = await actorOf(req, env);
     return json({ user: currentActor || null });
+  }
+
+  // دعوت‌نامه دبیر دپارتمان: پیش‌نمایش و پذیرش با توکن یک‌بارمصرف پیوند
+  // ایمیل انجام می‌شود و نیازمند ورود قبلی نیست؛ توکن در بدنه درخواست
+  // می‌آید، نه در نشانی API. گذرواژه فقط در همین درخواست و به‌صورت هش
+  // PBKDF2 ذخیره می‌شود و هرگز در ایمیل یا لاگ نمی‌نشیند.
+  if (path === "/api/invitations/preview" && method === "POST") {
+    const b = await bodyOf(req);
+    const result = await previewInvitation(env.DB, text(b.token, 200));
+    if (!result.ok) return json({ error: result.error }, result.status);
+    return json({ ok: true, invite: result.invite });
+  }
+  if (path === "/api/invitations/accept" && method === "POST") {
+    if (!env.AUTH_SECRET || env.AUTH_SECRET.length < 32) return json({ error: "کلید احراز هویت تنظیم نشده است." }, 503);
+    const b = await bodyOf(req);
+    const password = typeof b.password === "string" ? b.password : "";
+    if (password.length < 12 || password.length > 200) return json({ error: "گذرواژه باید دست‌کم ۱۲ نویسه داشته باشد." }, 400);
+    const result = await acceptInvitation(env.DB, {
+      token: text(b.token, 200),
+      username: text(b.username, 64),
+      passwordHash: await passwordHash(password)
+    });
+    if (!result.ok) return json({ error: result.error }, result.status);
+    await audit(env.DB, result.user.id, "department_editor_invite_accepted", "user", result.user.id, {
+      department: result.invite.department_code, role: result.invite.role_code, username: result.user.username
+    });
+    const currentActor = await actorOf(new Request(req.url, { headers: { Authorization: "Bearer " + await issue(result.user, env) } }), env);
+    const sessionUser = currentActor || result.user;
+    return json({ ok: true, user: sessionUser, token: await issue(sessionUser, env), invite: result.invite }, 201);
   }
 
   // وضعیت انتشار اینستاگرام @faslsevom برای صفحه «اینستاگرام» در
@@ -634,12 +665,84 @@ async function api(req, env, ctx) {
     const rows = await env.DB.prepare("SELECT id,code,title FROM roles ORDER BY title").all();
     return json({ roles: rows.results || [] });
   }
+  // مدیریت دعوت‌نامه دبیران دپارتمان: فقط مدیر سامانه. پیوند دعوت فقط در
+  // پاسخ ساخت/ارسال دوباره به مدیر برمی‌گردد تا قابل‌کپی باشد؛ اگر سرویس
+  // ایمیل (Resend) پیکربندی نشده یا ارسال ناموفق باشد، وضعیت آن صریح در
+  // پاسخ و فهرست دعوت‌ها دیده می‌شود و هیچ شکستی خاموش نیست.
+  if (path === "/api/invitations" && (method === "GET" || method === "POST")) {
+    if (!hasRole(actor, ["admin"])) return json({ error: "فقط مدیر سامانه می‌تواند دعوت‌نامه دبیر دپارتمان را مدیریت کند." }, 403);
+    if (method === "GET") {
+      return json({ ok: true, invitations: await listInvitations(env.DB), email_configured: emailConfigured(env) });
+    }
+    const b = await bodyOf(req);
+    const displayName = text(b.display_name, 120), email = text(b.email, 254).toLowerCase();
+    const departmentCode = text(b.department_code, 80), roleCode = text(b.role_code, 80);
+    if (!displayName || !emailOK(email) || !departmentCode) {
+      return json({ error: "نام، ایمیل معتبر و دپارتمان دبیر لازم است." }, 400);
+    }
+    const created = await createInvitation(env.DB, {
+      displayName, email, departmentCode, roleCode: roleCode || null, invitedBy: actor.id
+    });
+    if (!created.ok) return json({ error: created.error }, created.status);
+    const inviteUrl = (text(env.PUBLIC_SITE_URL, 200) || "https://faslesevom.ir").replace(/\/+$/, "") + "/panel/invite/" + created.token;
+    const emailResult = await sendInviteEmail(env, {
+      email, displayName, departmentTitle: created.invite.department_title,
+      roleTitle: created.invite.role_title, inviteUrl, expiresAt: created.invite.expires_at
+    });
+    const invite = await markInviteEmailResult(env.DB, created.invite.id, emailResult);
+    await audit(env.DB, actor.id, "department_editor_invite_created", "user_invitation", created.invite.id, {
+      email, department: departmentCode, role: created.invite.role_code, email_status: invite.email_status
+    });
+    return json({
+      ok: true, invite, invite_url: inviteUrl,
+      email_sent: emailResult.sent,
+      message: emailResult.sent
+        ? "دعوت‌نامه به ایمیل دبیر ارسال شد."
+        : emailResult.status === "not_configured"
+          ? "دعوت ساخته شد، اما سرویس ایمیل هنوز پیکربندی نشده و ایمیلی ارسال نشد؛ پیوند دعوت را کپی و برای دبیر بفرستید."
+          : "دعوت ساخته شد، اما ارسال ایمیل ناموفق بود؛ پیوند دعوت را کپی و برای دبیر بفرستید."
+    }, 201);
+  }
+  const inviteAction = path.match(/^\/api\/invitations\/([^/]+)\/(resend|revoke)$/);
+  if (inviteAction && method === "POST") {
+    if (!hasRole(actor, ["admin"])) return json({ error: "فقط مدیر سامانه می‌تواند دعوت‌نامه دبیر دپارتمان را مدیریت کند." }, 403);
+    const inviteId = decodeURIComponent(inviteAction[1]);
+    if (inviteAction[2] === "revoke") {
+      const revoked = await revokeInvitation(env.DB, inviteId);
+      if (!revoked.ok) return json({ error: revoked.error }, revoked.status);
+      await audit(env.DB, actor.id, "department_editor_invite_revoked", "user_invitation", inviteId, {
+        email: revoked.invite.email, department: revoked.invite.department_code
+      });
+      return json({ ok: true, invite: revoked.invite, message: "دعوت لغو شد و پیوند آن دیگر کار نمی‌کند." });
+    }
+    const resent = await resendInvitation(env.DB, inviteId);
+    if (!resent.ok) return json({ error: resent.error }, resent.status);
+    const inviteUrl = (text(env.PUBLIC_SITE_URL, 200) || "https://faslesevom.ir").replace(/\/+$/, "") + "/panel/invite/" + resent.token;
+    const emailResult = await sendInviteEmail(env, {
+      email: resent.invite.email, displayName: resent.invite.display_name,
+      departmentTitle: resent.invite.department_title, roleTitle: resent.invite.role_title,
+      inviteUrl, expiresAt: resent.invite.expires_at
+    });
+    const invite = await markInviteEmailResult(env.DB, inviteId, emailResult);
+    await audit(env.DB, actor.id, "department_editor_invite_resent", "user_invitation", inviteId, {
+      email: invite.email, department: invite.department_code, email_status: invite.email_status
+    });
+    return json({
+      ok: true, invite, invite_url: inviteUrl, email_sent: emailResult.sent,
+      message: emailResult.sent
+        ? "دعوت‌نامه تازه به ایمیل دبیر ارسال شد و پیوند قبلی بی‌اعتبار است."
+        : emailResult.status === "not_configured"
+          ? "پیوند تازه ساخته شد، اما سرویس ایمیل هنوز پیکربندی نشده و ایمیلی ارسال نشد؛ پیوند تازه را کپی و برای دبیر بفرستید. پیوند قبلی بی‌اعتبار است."
+          : "پیوند تازه ساخته شد، اما ارسال ایمیل ناموفق بود؛ پیوند تازه را کپی و برای دبیر بفرستید. پیوند قبلی بی‌اعتبار است."
+    });
+  }
+
   if (path === "/api/users" && method === "GET") {
     const globalViewer=hasRole(actor, ["admin", "media_manager", "auditor"]), departmentIds=actor.departmentDeskIds||[];
     if (!globalViewer && !departmentIds.length) return json({ error: "اجازه دسترسی ندارید." }, 403);
     const us = globalViewer
-      ? await env.DB.prepare("SELECT id,display_name,email,status,created_at FROM users ORDER BY created_at DESC LIMIT 200").all()
-      : await env.DB.prepare("SELECT DISTINCT u.id,u.display_name,u.email,u.status,u.created_at FROM users u JOIN org_unit_members m ON m.user_id=u.id JOIN org_units o ON o.id=m.org_unit_id WHERE u.status='active' AND o.is_active=1 AND o.unit_type='editorial' AND o.linked_desk_id IN ("+departmentIds.map(()=>"?").join(",")+") ORDER BY u.display_name LIMIT 200").bind(...departmentIds).all();
+      ? await env.DB.prepare("SELECT id,display_name,email,username,status,created_at FROM users ORDER BY created_at DESC LIMIT 200").all()
+      : await env.DB.prepare("SELECT DISTINCT u.id,u.display_name,u.email,u.username,u.status,u.created_at FROM users u JOIN org_unit_members m ON m.user_id=u.id JOIN org_units o ON o.id=m.org_unit_id WHERE u.status='active' AND o.is_active=1 AND o.unit_type='editorial' AND o.linked_desk_id IN ("+departmentIds.map(()=>"?").join(",")+") ORDER BY u.display_name LIMIT 200").bind(...departmentIds).all();
     const rs = await env.DB.prepare("SELECT ur.user_id,r.code,r.title FROM user_roles ur JOIN roles r ON r.id=ur.role_id").all();
     const map = new Map();
     for (const r of rs.results || []) { if (!map.has(r.user_id)) map.set(r.user_id, []); map.get(r.user_id).push({ code: r.code, title: r.title }); }
