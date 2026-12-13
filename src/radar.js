@@ -813,7 +813,16 @@ export async function radarFetch(request,env,ctx){
   const query="SELECT q.id,q.classification,q.status,q.reason,q.created_at,q.updated_at,q.decision_by,q.decision_at,q.decision_note,q.chief_decision_by,q.chief_decision_at,q.site_manager_decision_by,q.site_manager_decision_at,q.dept_editor_approved_by,q.dept_editor_approved_at,q.dept_editor_approval_note,cu.display_name AS chief_decision_name,su.display_name AS site_manager_decision_name,du.display_name AS dept_editor_approved_name,i.title AS radar_title,i.summary AS radar_summary,i.item_url,i.published_at,a.id AS article_id,a.title AS article_title,a.slug,a.status AS article_status,a.desk_id AS article_desk_id,ad.title AS article_desk_title,d.title AS desk_title,s.title AS source_title FROM editorial_review_queue q LEFT JOIN radar_items i ON i.id=q.radar_item_id LEFT JOIN articles a ON a.id=q.article_id LEFT JOIN radar_sources s ON s.id=i.source_id LEFT JOIN desks d ON d.id=s.desk_id LEFT JOIN desks ad ON ad.id=a.desk_id LEFT JOIN users cu ON cu.id=q.chief_decision_by LEFT JOIN users su ON su.id=q.site_manager_decision_by LEFT JOIN users du ON du.id=q.dept_editor_approved_by WHERE 1=1"+filter+" AND (a.id IS NULL OR a.status NOT IN ('published','corrected','archived')) ORDER BY CASE q.status WHEN 'manager_review' THEN 0 WHEN 'blocked' THEN 1 WHEN 'awaiting_fact_check' THEN 2 ELSE 3 END,q.created_at DESC LIMIT 200";
   const rows=await env.DB.prepare(query).bind(effectiveStatus).all();
   const counts=await env.DB.prepare("SELECT q.status,COUNT(*) AS count FROM editorial_review_queue q LEFT JOIN articles a ON a.id=q.article_id WHERE a.id IS NULL OR a.status NOT IN ('published','corrected','archived') GROUP BY q.status").all();
-  return json({items:rows.results||[],counts:counts.results||[]});
+  // کارت تأیید دوگانه باید اقدام بعدی را دقیق بگوید؛ اگر کاربر دومی با
+  // نقش جایگاه باقی‌مانده وجود ندارد، پنل همان‌جا اعلام می‌کند و راه
+  // ساخت کاربر را نشان می‌دهد. قاعده دو کاربر متفاوت سر جایش است.
+  const approvers=await env.DB.prepare("SELECT u.id,u.display_name,r.code FROM users u JOIN user_roles ur ON ur.user_id=u.id JOIN roles r ON r.id=ur.role_id WHERE u.status='active' AND r.code IN ('chief_editor','admin') ORDER BY u.display_name").all();
+  const dualApprovalAvailability={chief_editor:[],site_manager:[]};
+  (approvers.results||[]).forEach((row)=>{
+   const seat=row.code==="chief_editor"?"chief_editor":"site_manager";
+   if(!dualApprovalAvailability[seat].some((x)=>x.id===row.id))dualApprovalAvailability[seat].push({id:row.id,name:row.display_name});
+  });
+  return json({items:rows.results||[],counts:counts.results||[],dual_approval_availability:dualApprovalAvailability});
  }
  const reviewDecision=path.match(/^\/api\/radar\/editorial-review\/([^/]+)\/decision$/);
  if(reviewDecision&&method==="POST"){
