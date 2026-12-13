@@ -2,6 +2,7 @@ import { classifyEditorialRisk, countEditorialWords, trustedSourceAssessment, ed
 import { bytesToArrayBuffer, mediaStorageKey } from "./images.js";
 import { sendPublishedArticleToTelegram, sendPendingPublishedArticlesToTelegram } from "./telegram-publication.js";
 import { evaluateArticleWorkflowState, evaluateAutomaticPublication } from "./workflow-core.js";
+import { startRadarSubjectSelection, beginRadarSubjectDrafting } from "./subject-selection.js";
 const HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" };
 const json = (data, status = 200, extra = {}) => new Response(JSON.stringify(data), { status, headers: { ...HEADERS, ...extra } });
 const uid = () => crypto.randomUUID();
@@ -302,7 +303,7 @@ function cors(req) {
   if (allowed.has(origin)) headers["access-control-allow-origin"] = origin;
   return headers;
 }
-async function api(req, env) {
+async function api(req, env, ctx) {
   if (!env.DB) return json({ error: "اتصال پایگاه داده تنظیم نشده است." }, 503);
   const url = new URL(req.url), path = url.pathname, method = req.method;
 
@@ -586,7 +587,7 @@ async function api(req, env) {
   const sm = path.match(/^\/api\/story-ideas\/([^/]+)$/);
   if (sm && method === "GET") {
     const storyId=decodeURIComponent(sm[1]);
-    const story=await env.DB.prepare("SELECT s.id,s.title,s.summary,s.desk_id,d.title desk_title,s.status,s.priority,s.source_url,s.created_by,s.assigned_editor_id,s.created_at,s.updated_at,(SELECT a.id FROM articles a WHERE a.story_idea_id=s.id ORDER BY a.updated_at DESC LIMIT 1) article_id,(SELECT a.title FROM articles a WHERE a.story_idea_id=s.id ORDER BY a.updated_at DESC LIMIT 1) article_title,(SELECT a.status FROM articles a WHERE a.story_idea_id=s.id ORDER BY a.updated_at DESC LIMIT 1) article_status FROM story_ideas s LEFT JOIN desks d ON d.id=s.desk_id AND d.is_active=1 WHERE s.id=?").bind(storyId).first();
+    const story=await env.DB.prepare("SELECT s.id,s.title,s.summary,s.desk_id,d.title desk_title,s.status,s.priority,s.source_url,s.created_by,s.assigned_editor_id,s.created_at,s.updated_at,(SELECT a.id FROM articles a WHERE a.story_idea_id=s.id ORDER BY a.updated_at DESC LIMIT 1) article_id,(SELECT a.title FROM articles a WHERE a.story_idea_id=s.id ORDER BY a.updated_at DESC LIMIT 1) article_title,(SELECT a.status FROM articles a WHERE a.story_idea_id=s.id ORDER BY a.updated_at DESC LIMIT 1) article_status,(SELECT i.id FROM radar_items i WHERE i.story_idea_id=s.id ORDER BY i.discovered_at DESC LIMIT 1) radar_item_id,(SELECT w.status FROM publication_workflows w WHERE w.story_idea_id=s.id AND w.mode='automatic' ORDER BY w.created_at DESC LIMIT 1) workflow_status,(SELECT w.current_step FROM publication_workflows w WHERE w.story_idea_id=s.id AND w.mode='automatic' ORDER BY w.created_at DESC LIMIT 1) workflow_step FROM story_ideas s LEFT JOIN desks d ON d.id=s.desk_id AND d.is_active=1 WHERE s.id=?").bind(storyId).first();
     if(!story)return json({error:"سوژه پیدا نشد."},404);
     const ids=actor.departmentDeskIds||[],global=hasRole(actor,["admin","media_manager","chief_editor","desk_editor"]);
     if(!global&&!ids.includes(story.desk_id)&&story.created_by!==actor.id)return json({error:"اجازه مشاهده این سوژه را ندارید."},403);
@@ -605,7 +606,55 @@ async function api(req, env) {
     if (deskId && !(await env.DB.prepare("SELECT id FROM desks WHERE id=? AND is_active=1 AND code IN ('rights','society','education-public','economy','multimedia','world')").bind(deskId).first())) return json({ error: "فقط یکی از شش دپارتمان خبری فصل سوم قابل انتخاب است." }, 400);
     await env.DB.prepare("UPDATE story_ideas SET status=?,priority=?,desk_id=?,updated_at=? WHERE id=?").bind(status, priority, deskId, stamp(), storyId).run();
     await audit(env.DB, actor.id, "story_idea_updated", "story_idea", storyId, { status, priority, desk_id: deskId });
-    return json({ ok: true });
+    // تأیید سوژه در پرونده سوژه باید همان لحظه تولید خبر را شروع کند؛
+    // پیش‌تر فقط وضعیت عوض می‌شد و هیچ تولیدی آغاز نمی‌شد و کاربر پیامی نمی‌دید.
+    let production = null;
+    if (status === "approved") {
+      const linked = await env.DB.prepare("SELECT id FROM radar_items WHERE story_idea_id=? ORDER BY discovered_at DESC LIMIT 1").bind(storyId).first();
+      if (linked) {
+        try {
+          const selection = await startRadarSubjectSelection(env, {
+            radarItemId: linked.id, selectedFrom: "panel", channel: "site", actor,
+            input: { auto_publish: false, publication_mode: "after_verification", scheduled_publish_at: null }
+          });
+          if (selection.shouldStartDraft) {
+            const task = (async () => {
+              const handoff = await beginRadarSubjectDrafting(env, { workflowId: selection.workflowId, radarItemId: selection.radarItemId });
+              if (handoff.started) {
+                const { runDrafts } = await import("./drafts.js");
+                await runDrafts(env, { radarItemId: selection.radarItemId, workflowId: selection.workflowId });
+              }
+            })().catch(error => console.error("Story-idea approval drafting failed", selection.radarItemId, String(error?.message || error).slice(0, 220)));
+            if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(task);
+          }
+          production = { started: true, status: selection.status, workflow_id: selection.workflowId, radar_item_id: selection.radarItemId, already_selected: !selection.shouldStartDraft };
+        } catch (error) {
+          // دسته ممنوعه یا خطای انتخاب: سوژه تأییدشده نمی‌ماند و علت به کاربر می‌رسد.
+          await env.DB.prepare("UPDATE story_ideas SET status=?,updated_at=? WHERE id=?").bind(old.status, stamp(), storyId).run();
+          return json({ error: String(error?.message || "شروع تولید خبر انجام نشد.").slice(0, 300), production: { started: false, blocked: true } }, 409);
+        }
+      } else {
+        // سوژه دستی بدون قلم رادار: پرونده تدوین خبر همان لحظه ساخته می‌شود.
+        const idea = await env.DB.prepare("SELECT s.title,s.summary,s.desk_id,d.title desk_title,d.code desk_code FROM story_ideas s LEFT JOIN desks d ON d.id=s.desk_id WHERE s.id=?").bind(storyId).first();
+        const risk = classifyEditorialRisk({ title: idea?.title || "", summary: idea?.summary || "", deskTitle: idea?.desk_title || "", deskCode: idea?.desk_code || null, geography: null });
+        if (risk.classification === "blocked") {
+          await env.DB.prepare("UPDATE story_ideas SET status=?,updated_at=? WHERE id=?").bind(old.status, stamp(), storyId).run();
+          return json({ error: risk.reason, production: { started: false, blocked: true } }, 409);
+        }
+        const existing = await env.DB.prepare("SELECT id FROM articles WHERE story_idea_id=? ORDER BY updated_at DESC LIMIT 1").bind(storyId).first();
+        if (existing) {
+          production = { started: true, manual: true, article_id: existing.id, already_selected: true };
+        } else {
+          const articleId = uid();
+          const slug = "khabar-" + Date.now().toString(36) + "-" + articleId.slice(0, 6);
+          await env.DB.prepare("INSERT INTO articles (id,desk_id,author_id,story_idea_id,title,slug,lead,body,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)")
+            .bind(articleId, deskId || idea?.desk_id || null, actor.id, storyId, idea?.title || "", slug, idea?.summary || "", "", "draft", stamp(), stamp()).run();
+          await audit(env.DB, actor.id, "article_created_from_story_idea", "article", articleId, { story_idea_id: storyId });
+          production = { started: true, manual: true, article_id: articleId };
+        }
+      }
+    }
+    return json({ ok: true, production });
   }
 
   if (path === "/api/sources" && method === "GET") {
@@ -1281,14 +1330,14 @@ export async function runScheduledArticlePublication(env) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const ch = cors(request);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: ch });
     if (new URL(request.url).pathname === "/health" && request.method === "GET") {
       return json({ ok: true, service: "fasl3", message: "هسته سامانه فصل سوم فعال است." }, 200, ch);
     }
     try {
-      const response = await api(request, env), headers = new Headers(response.headers);
+      const response = await api(request, env, ctx), headers = new Headers(response.headers);
       for (const [k,v] of Object.entries(ch)) headers.set(k,v);
       return new Response(response.body, { status: response.status, headers });
     } catch (e) {
