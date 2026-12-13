@@ -4,6 +4,7 @@ import { draftsFetch, recoverStaleAutomaticWorkflows, resumeImageBlockedArticle 
 import { runImagePlan, imagesFetch } from "./images.js";
 import { runSmartPublicationMonitor } from "./publication-workflows.js";
 import { sendPendingPublishedArticlesToTelegram } from "./telegram-publication.js";
+import { auditCleanStaleApprovedAndWatchdog } from "./workflow-watchdog.js";
 
 // خبرهای تازه منتشرشده (از جمله انتشار با مهاجرت پایگاه داده که ارسال
 // خودکار پنل را دور می‌زند) باید بدون اقدام دستی به تلگرام برسند؛ فقط
@@ -30,6 +31,12 @@ export default {
     // مرحله‌های سنگین هوش مصنوعی بماند یا با پایان مهلت اجرا از دست برود.
     await sendFreshPublishedToTelegram(env);
     if (controller.cron === "*/15 * * * *") {
+      // نگهبان ضدتوقف: سوژه تأییدشده کهنه‌تر از ۴۸ ساعت از صف‌ها
+      // کنار می‌رود و انتظار بی‌علت علامت می‌خورد؛ پیش از بازیابی.
+      try {
+        const watchdog = await auditCleanStaleApprovedAndWatchdog(env);
+        if (watchdog.stale_cleaned || watchdog.watchdog_flagged || watchdog.waiting_named) console.log("نگهبان ورک‌فلو:", JSON.stringify(watchdog));
+      } catch (error) { console.error("Workflow watchdog failed", error); }
       // بازیابی گردش تولیدی که ضربانش قطع شده، پیش از نجات تصویر اجرا
       // می‌شود تا گردش قطع‌شده در مرحله تصویر هم در همان چرخه کامل شود.
       try {
@@ -51,6 +58,10 @@ export default {
     // چرخه تحریریه به‌ترتیب و پشت سر هم اجرا می‌شود: رادار → پیش‌نویس → پاک‌سازی،
     // بعد تصویر. فراخوانی مضاعف runDrafts حذف شد؛ پیش‌تر runDrafts هم داخل
     // چرخه پایه و هم جداگانه و هم‌زمان با آن اجرا می‌شد.
+    try {
+      const watchdog = await auditCleanStaleApprovedAndWatchdog(env);
+      if (watchdog.stale_cleaned || watchdog.watchdog_flagged || watchdog.waiting_named) console.log("نگهبان ورک‌فلو:", JSON.stringify(watchdog));
+    } catch (error) { console.error("Workflow watchdog failed", error); }
     try {
       await runScheduledEditorialCycle(controller, env);
     } catch (error) {
