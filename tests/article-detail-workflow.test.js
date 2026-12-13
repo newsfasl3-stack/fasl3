@@ -150,7 +150,7 @@ test("workflow evaluator returns the exact hard-block reason and distinguishes i
  assert.match(image.blockers[0].message,/مجوز تصویر احراز نشد/);
 });
 
-test("all final publication entry points converge on the editor and backend explicit flag",()=>{
+test("all final publication entry points converge on the backend explicit flag",()=>{
  const index=readFileSync(new URL("../src/index.js",import.meta.url),"utf8");
  const workflows=readFileSync(new URL("../src/publication-workflows.js",import.meta.url),"utf8");
  const editor=panel.slice(panel.indexOf("function articleEditorView(box,id)"),panel.indexOf("function articleBodyPlainText(value)"));
@@ -163,7 +163,7 @@ test("all final publication entry points converge on the editor and backend expl
  assert.ok(!automatic.includes('["انتشار"]'));
  assert.ok(panel.includes('["ویرایش/تأیید نهایی"]'));
  assert.ok(finalApproval.includes('openPage("articles","edit",a.id)'));
- assert.ok(!finalApproval.includes('status:"published"'));
+ assert.ok(finalApproval.includes('{status:"published",explicit_publish:true}'));
  assert.ok(workflows.includes("autoPublish=b.auto_publish===undefined?Number(old.auto_publish||0)"));
  assert.ok(workflows.includes("b.auto_publish===true?1:0"));
  assert.ok(!workflows.includes("UPDATE articles SET status='published'"));

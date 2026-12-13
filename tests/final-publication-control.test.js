@@ -71,10 +71,11 @@ test("smart workflows require recorded policy permission and use the shared gate
  assert.ok(!verify.includes("UPDATE articles SET status='published'"));
 });
 
-test("panel has no separate publish action in article details, final approval or automatic workflow cards",()=>{
+test("panel publish actions use the shared explicit gate, incl. awaiting-approval list",()=>{
  assert.ok(!panel.includes("function publishWorkflow(w,button)"));
  assert.ok(!panel.includes('api("/api/articles/bulk-publish"'));
- assert.ok(panel.includes('["بازکردن ویرایش خبر برای انتشار"]'));
+ assert.ok(panel.includes('"تأیید نهایی و انتشار"'));
+ assert.ok(panel.includes('{status:"published",explicit_publish:true}'));
  assert.ok(!panel.includes("[\"ویرایش و انتشار\"]"));
 });
 

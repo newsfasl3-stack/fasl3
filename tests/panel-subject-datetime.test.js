@@ -25,7 +25,7 @@ test("source time is preferred and radar-entry time is labelled honestly", () =>
 test("sibling subject and article lists show date with time, not date alone", () => {
   assert.ok(panel.includes('"ثبت: "+fdateTime(item.created_at)'));
   assert.ok(panel.includes('"ثبت: "+fdateTime(a.created_at)'));
-  assert.ok(panel.includes('"ثبت: "+fdateTime(a.updated_at||a.created_at)'));
+  assert.ok(panel.includes('"از "+fdateTime(it.waitingSince||a.updated_at||a.created_at)'));
   assert.ok(!panel.includes('"ثبت: "+fdate('));
 });
 
