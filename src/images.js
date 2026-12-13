@@ -39,7 +39,8 @@ const CONCEPTUAL_TEXT_METADATA = /\b(text|typography|lettering|poster|banner|sig
 // است عبور کند؛ برای همین عنوان/توضیح/دسته‌های کامنز همه بررسی می‌شوند و
 // تصویر پین‌شده انسانی (بررسی‌شده) از این رد معاف است.
 const PERSON_METADATA = /\b(woman|women|man|men|people|person|persons|child|children|girl|girls|boy|boys|crowd|worker|workers|student|students|female|male|family|families|protester|protesters|demonstrator|demonstrators|player|players|referee|referees|athlete|athletes|spectator|spectators|fan|fans|coach|coaches|official|officials|judge|judges|lawyer|lawyers|teacher|teachers|doctor|doctors|nurse|nurses|patient|patients)\b/i;
-export const hasPersonMetadata = (value) => PERSON_METADATA.test(String(value || ""));
+const PERSON_METADATA_FA = /(زن|زنان|مرد|مردان|مردم|کودک|کودکان|دختر|پسر|دانش‌آموز|دانشجو|کارگر|معلم|پزشک|پرستار|بیمار|خانواده|جمعیت|هوادار|بازیکن|داور|قاضی|وکیل)/;
+export const hasPersonMetadata = (value) => PERSON_METADATA.test(String(value || "")) || PERSON_METADATA_FA.test(String(value || ""));
 
 const HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" };
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: HEADERS });
@@ -101,7 +102,7 @@ const clamp = (value, fallback, min, max) => {
 };
 const strip = (html) => String(html || "").replace(/<[^>]*>/g, " ").replace(/&amp;/gi, "&").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&quot;/gi, '"').replace(/&#0?39;/gi, "'").replace(/&nbsp;/gi, " ").replace(/\s+/g, " ").trim();
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const termsRe = (terms) => new RegExp("\\b(" + terms.map(escapeRe).join("|") + ")", "i");
+const termsRe = (terms) => new RegExp("(?:^|[^\\p{L}\\p{N}])(" + terms.map(escapeRe).join("|") + ")(?=$|[^\\p{L}\\p{N}])", "iu");
 
 function signatureOK(mime, b) {
   const s = (from, to) => String.fromCharCode(...b.slice(from, to));
@@ -174,7 +175,7 @@ export function evaluate(page, re, used, opts = {}) {
   const haystack = [page.title, val("ObjectName"), val("ImageDescription"), val("Categories")].join(" ").toLowerCase();
   if (opts.allowConceptual && CONCEPTUAL_TEXT_METADATA.test(haystack)) return "conceptual_text";
   if (/nudity|sexual|erotic/.test(haystack)) return "sensitive";
-  if (!opts.pinned && PERSON_METADATA.test(haystack)) return "person";
+  if (!opts.pinned && hasPersonMetadata(haystack)) return "person";
   if (!re.test(haystack)) return "irrelevant";
   // ارتباط موضوعی واقعی: واژه‌های عمومی پرس‌وجو (ساختمان، نما، خالی) به‌تنهایی
   // کافی نیستند؛ دست‌کم یک واژه هسته‌ای موضوع باید در فراداده باشد. عکس
@@ -238,92 +239,203 @@ const TOPIC_IMAGE_QUERIES = [
   { pattern: /سکه|طلا|فلزات گرانبها|بازار ارز و طلا|gold coin|gold market|bullion/i,
     documentary: ["gold coins close up", "Iranian gold coins", "Tehran Grand Bazaar gold", "gold coin market", "gold bullion coins"],
     conceptual: ["gold coins illustration", "gold market illustration"],
-    requiredTerms: ["gold", "coin", "coins", "bullion", "bazaar"] },
+    fa: ["سکه", "طلا", "بازار"], requiredTerms: ["gold", "coin", "coins", "bullion", "bazaar"] },
   { pattern: /فوتبال|باشگاه|فدراسیون فوتبال|football|soccer/i,
     documentary: ["empty football stadium seats", "soccer goal empty field", "football pitch goal net", "football stadium exterior"],
-    conceptual: ["football stadium illustration", "soccer goal illustration"], requiredTerms: ["football", "soccer", "stadium", "goal"] },
+    conceptual: ["football stadium illustration", "soccer goal illustration"], fa: ["فوتبال", "ورزشگاه"], requiredTerms: ["football", "soccer", "stadium", "goal"] },
   { pattern: /دادگاه|قوه قضاییه|دادگستری|قضایی|دیوان|court|judiciary|judicial/i,
     documentary: ["courthouse exterior", "empty courtroom bench", "gavel law books"],
-    conceptual: ["scales of justice illustration", "courthouse illustration"], requiredTerms: ["court", "courthouse", "courtroom", "gavel", "justice"] },
+    conceptual: ["scales of justice illustration", "courthouse illustration"], fa: ["دادگاه", "دادگستری"], requiredTerms: ["court", "courthouse", "courtroom", "gavel", "justice"] },
   { pattern: /مجلس|پارلمان|نمایندگان|parliament|legislature/i,
     documentary: ["parliament building exterior", "empty parliament chamber"],
-    conceptual: ["parliament building illustration"], requiredTerms: ["parliament", "legislature", "assembly"] },
+    conceptual: ["parliament building illustration"], fa: ["مجلس", "پارلمان"], requiredTerms: ["parliament", "legislature", "assembly"] },
   { pattern: /دولت|وزارت|رئیس جمهور|government|ministry/i,
     documentary: ["government building exterior", "official building columns"],
-    conceptual: ["government building illustration"], requiredTerms: ["government", "ministry", "official"] },
+    conceptual: ["government building illustration"], fa: ["دولت", "وزارتخانه"], requiredTerms: ["government", "ministry", "official"] },
   { pattern: /بانک|اقتصاد|بورس|مالیات|ارز|تورم|bank|economy|stock market|tax/i,
     documentary: ["bank building exterior", "stock exchange building", "calculator finance documents"],
-    conceptual: ["finance illustration", "bank building illustration"], requiredTerms: ["bank", "stock", "finance", "calculator", "currency", "exchange"] },
+    conceptual: ["finance illustration", "bank building illustration"], fa: ["بانک", "بورس", "ارز"], requiredTerms: ["bank", "stock", "finance", "calculator", "currency", "exchange"] },
   { pattern: /مدرسه|آموزش|دانشگاه|تحصیل|school|education|university/i,
     documentary: ["empty classroom desks", "school building exterior", "library books shelves"],
-    conceptual: ["education books illustration"], requiredTerms: ["school", "classroom", "university", "library", "education", "books"] },
+    conceptual: ["education books illustration"], fa: ["مدرسه", "دانشگاه", "کلاس"], requiredTerms: ["school", "classroom", "university", "library", "education", "books"] },
   { pattern: /بیمارستان|درمان|سلامت|پزشکی|hospital|health|medical/i,
     documentary: ["hospital building exterior", "empty hospital corridor"],
-    conceptual: ["medical care illustration"], requiredTerms: ["hospital", "medical", "health", "clinic"] },
+    conceptual: ["medical care illustration"], fa: ["بیمارستان", "درمانگاه"], requiredTerms: ["hospital", "medical", "health", "clinic"] },
   { pattern: /مسکن|خانه|ساختمان|اجاره|housing|apartment|building/i,
     documentary: ["apartment buildings exterior", "residential buildings street"],
-    conceptual: ["housing buildings illustration"], requiredTerms: ["apartment", "residential", "housing"] },
+    conceptual: ["housing buildings illustration"], fa: ["مسکن", "ساختمان مسکونی"], requiredTerms: ["apartment", "residential", "housing"] },
   { pattern: /محیط زیست|آب|تالاب|جنگل|هوا|environment|wetland|river|forest/i,
     documentary: ["wetland landscape", "river landscape", "forest landscape"],
-    conceptual: ["nature environment illustration"], requiredTerms: ["wetland", "river", "forest", "nature", "environment"] },
+    conceptual: ["nature environment illustration"], fa: ["تالاب", "رودخانه", "جنگل"], requiredTerms: ["wetland", "river", "forest", "nature", "environment"] },
   { pattern: /حمل و نقل|جاده|قطار|مترو|فرودگاه|transport|railway|airport/i,
     documentary: ["empty railway station", "airport terminal exterior", "highway landscape"],
-    conceptual: ["transport illustration"], requiredTerms: ["railway", "airport", "highway", "transport", "station"] },
+    conceptual: ["transport illustration"], fa: ["قطار", "ایستگاه", "فرودگاه"], requiredTerms: ["railway", "airport", "highway", "transport", "station"] },
   { pattern: /انتخابات|رأی|رای|election|voting|ballot/i,
     documentary: ["empty ballot box", "voting booth empty"],
-    conceptual: ["ballot box illustration"], requiredTerms: ["ballot", "voting", "election"] },
+    conceptual: ["ballot box illustration"], fa: ["انتخابات", "صندوق رأی"], requiredTerms: ["ballot", "voting", "election"] },
   { pattern: /فناوری|اینترنت|هوش مصنوعی|دیجیتال|technology|internet|artificial intelligence/i,
     documentary: ["computer circuit board", "data center servers"],
-    conceptual: ["technology illustration"], requiredTerms: ["computer", "circuit", "data", "server", "technology"] },
+    conceptual: ["technology illustration"], fa: ["رایانه", "اینترنت", "فناوری"], requiredTerms: ["computer", "circuit", "data", "server", "technology"] },
   { pattern: /کارگر|اشتغال|بیکاری|labor|employment|workplace/i,
     documentary: ["empty office workspace", "factory building exterior"],
-    conceptual: ["workplace illustration"], requiredTerms: ["office", "workspace", "factory", "workplace"] },
+    conceptual: ["workplace illustration"], fa: ["کارخانه", "محل کار"], requiredTerms: ["office", "workspace", "factory", "workplace"] },
   { pattern: /کشاورزی|مزرعه|غذا|agriculture|farm|food/i,
     documentary: ["farmland landscape", "wheat field landscape"],
-    conceptual: ["agriculture field illustration"], requiredTerms: ["farmland", "wheat", "farm", "agriculture", "field"] },
+    conceptual: ["agriculture field illustration"], fa: ["مزرعه", "گندم", "کشاورزی"], requiredTerms: ["farmland", "wheat", "farm", "agriculture", "field"] },
   { pattern: /انرژی|برق|نفت|گاز|energy|electricity|oil|gas/i,
     documentary: ["power lines landscape", "solar panels field"],
-    conceptual: ["energy illustration"], requiredTerms: ["power", "solar", "energy", "electricity"] }
+    conceptual: ["energy illustration"], fa: ["برق", "انرژی", "نیروگاه"], requiredTerms: ["power", "solar", "energy", "electricity"] }
 ];
 
 const normalizeTopicText = (value) => String(value || "")
   .replace(/[يى]/g, "ی").replace(/ك/g, "ک").replace(/\u200c/g, " ")
   .replace(/\s+/g, " ").toLowerCase();
 
+
+// اولویت عکس ایرانی برای خبر داخلی (دستور شهرام): بسیاری از عکس‌های ایرانی
+// در Wikimedia Commons مجوز آزاد صریح دارند، اما هیچ عکس خبرگزاری ایرانی
+// صرفاً به دلیل ایرانی‌بودن آزاد فرض نمی‌شود؛ نامزد فقط وقتی وارد می‌شود که
+// فراداده‌اش مجوز آزاد صریح (CC0/CC BY/CC BY-SA/دامنه عمومی) و اعتبار
+// عکاس داشته باشد — همان کنترل evaluate برای همه نامزدها.
+const IRAN_PLACES = [
+  ["تهران", "Tehran"], ["اصفهان", "Isfahan"], ["مشهد", "Mashhad"],
+  ["شیراز", "Shiraz"], ["تبریز", "Tabriz"], ["قم", "Qom"], ["کرج", "Karaj"],
+  ["اهواز", "Ahvaz"], ["کرمانشاه", "Kermanshah"], ["رشت", "Rasht"],
+  ["یزد", "Yazd"], ["کرمان", "Kerman"], ["بندرعباس", "Bandar Abbas"],
+  ["ارومیه", "Urmia"], ["زاهدان", "Zahedan"], ["همدان", "Hamadan"],
+  ["اراک", "Arak"], ["زنجان", "Zanjan"], ["قزوین", "Qazvin"],
+  ["ساری", "Sari"], ["گرگان", "Gorgan"], ["بوشهر", "Bushehr"],
+  ["خرم‌آباد", "Khorramabad"], ["سنندج", "Sanandaj"], ["ایلام", "Ilam"],
+  ["بیرجند", "Birjand"], ["بجنورد", "Bojnord"], ["شهرکرد", "Shahrekord"],
+  ["یاسوج", "Yasuj"], ["اردبیل", "Ardabil"], ["بندرترکمن", "Bandar Torkaman"],
+  ["کاشان", "Kashan"], ["گاوخونی", "Gavkhouni"], ["ایران", "Iran"]
+];
+const IRAN_METADATA_TERMS = [
+  "iran", "iranian", "persia", "persian", "ایران", "ایرانی",
+  ...IRAN_PLACES.flatMap(([fa, en]) => [fa, en.toLowerCase()])
+];
+const FOREIGN_MARKERS = /\b(آمریکا|اروپا|لندن|پاریس|برلین|واشینگتن|نیویورک|مسکو|پکن|توکیو|دهلی|بغداد|استانبول|دبی|ریاض|تل‌آویو|غزه|اوکراین|روسیه|چین|هند|پاکستان|افغانستان|عراق|ترکیه|قطر|عربستان)\b/;
+
+export function detectIranPlace(text) {
+  const normalized = normalizeTopicText(text);
+  return IRAN_PLACES.find(([fa, en]) =>
+    normalized.includes(normalizeTopicText(fa)) ||
+    new RegExp("\\b" + escapeRe(en.toLowerCase()) + "\\b").test(normalized)) || null;
+}
+
+// خبر داخلی است؟ جغرافیای صریح رادار مقدم است؛ دپارتمان بین‌الملل داخلی
+// نیست؛ نشانه مکانی/نهادی ایران داخلی است؛ و در نبود این‌ها، خبر فارسیِ
+// دپارتمان‌های داخلی سایت داخلی فرض می‌شود، مگر نشانه خارجی روشن داشته باشد.
+export function isDomesticImageSubject(article = {}, queries = []) {
+  const geography = String(article.geography || article.ai_geography || "").toLowerCase();
+  if (geography === "domestic") return true;
+  if (geography === "international") return false;
+  const desk = normalizeTopicText([article.desk_code, article.deskCode, article.desk_title, article.deskTitle].join(" "));
+  if (/\b(world|international)\b/.test(desk) || desk.includes("بین الملل")) return false;
+  const text = [article.title, article.lead, (Array.isArray(queries) ? queries : [queries]).join(" ")].join(" ");
+  if (detectIranPlace(text)) return true;
+  if (/بانک مرکزی|مجلس شورای اسلامی|قوه قضاییه|دولت جمهوری اسلامی|وزارتخانه|شهرداری|استانداری|فرمانداری|دادگستری|سازمان برنامه و بودجه/.test(text)) return true;
+  if (FOREIGN_MARKERS.test(text)) return false;
+  return /[\u0600-\u06ff]/.test(String(article.title || ""));
+}
+
+// امتیاز «ایرانی‌بودن» نامزد از فراداده: محل/موضوع ایرانی در عنوان، شرح یا
+// دسته‌های کامنز. ملیت عکاس به‌تنهایی ملاک نیست و مجوز جداگانه کنترل می‌شود.
+export function iranianImageScore(page) {
+  const info = page?.imageinfo?.[0];
+  const meta = info?.extmetadata || {};
+  const val = (k) => strip(meta[k] && meta[k].value);
+  const fields = [
+    [page?.title, 4],
+    [val("ObjectName"), 3],
+    [val("ImageDescription"), 2],
+    [val("Categories"), 3]
+  ];
+  let score = 0;
+  for (const [text, weight] of fields) {
+    const normalized = normalizeTopicText(text);
+    if (!normalized) continue;
+    if (IRAN_METADATA_TERMS.some((term) => normalized.includes(normalizeTopicText(term)))) score += weight;
+  }
+  return score;
+}
+
+// رتبه‌بندی نامزدهای واجد شرایط: ارتباط موضوعی همیشه اول است؛ اولویت
+// ایرانی فقط میان نامزدهای هم‌ارتباط، تساوی را می‌شکند و هرگز جای ارتباط،
+// مجوز، بدون‌شخص‌بودن یا افقی‌بودن را نمی‌گیرد (آن‌ها پیش‌تر در evaluate
+// به‌صورت دروازه اعمال شده‌اند).
+export function rankImageCandidates(candidates, { domestic = false } = {}) {
+  return [...(candidates || [])].sort((a, b) =>
+    (b.score - a.score) ||
+    (domestic ? (b.iranianScore || 0) - (a.iranianScore || 0) : 0));
+}
+
 // برنامه جست‌وجوی مرحله‌ای: عبارت‌های تولیدشده برای خبر، سپس مترادف‌های
-// موضوعی انگلیسیِ بدون شخص (متادیتای کامنز عمدتاً انگلیسی است و عبارت
-// فارسی در عمل نتیجه نمی‌دهد)، سپس تصویر مفهومی بدون شخص. تصویر عمومی
-// اختصاصی مرحله چهارم و بیرون از جست‌وجوی کامنز است.
+// موضوعی انگلیسیِ بدون شخص، سپس تصویر مفهومی بدون شخص. برای خبر داخلی،
+// هر مرحله مستند نخست عبارت‌های ایران‌محور را می‌آورد — نام مکان خبر،
+// Iran و دسته کامنز ایران، و عبارت فارسی موضوع — تا عکس ایرانیِ دارای
+// مجوز آزاد واقعاً در نامزدها ظاهر شود؛ عبارت‌های عمومی بعد از آن‌ها و
+// در همان مرحله جست‌وجو می‌شوند و رتبه‌بندی نهایی با ارتباط موضوعی است.
 export function buildImageSearchPlan(article = {}, queries = []) {
   const supplied = (Array.isArray(queries) ? queries : [queries])
     .map((q) => strip(q).slice(0, 120)).filter(Boolean);
   const english = supplied.filter((q) => /[a-z]/i.test(q)).slice(0, 3);
+  const persianSupplied = supplied.filter((q) => /[\u0600-\u06ff]/.test(q)).slice(0, 2);
   const topicText = normalizeTopicText([article.title, article.lead, String(article.body || "").slice(0, 1200), supplied.join(" ")].join(" "));
   const topic = TOPIC_IMAGE_QUERIES.find((entry) => entry.pattern.test(topicText));
-  const documentary = topic ? topic.documentary : FALLBACK[2];
+  const domestic = isDomesticImageSubject(article, supplied);
+  const documentary = (topic ? topic.documentary : FALLBACK[2])
+    .filter((q) => domestic || !/\b(iran|iranian|tehran)\b/i.test(q));
   const conceptual = topic ? topic.conceptual : ["scales of justice illustration", "law books illustration"];
+  const place = domestic ? detectIranPlace([article.title, article.lead, supplied.join(" ")].join(" ")) : null;
+  const placeFa = place ? place[0] : "ایران";
+  const placeEn = place ? place[1] : "Iran";
+
+  const iranVariants = (list) => {
+    if (!domestic) return [];
+    const variants = [];
+    for (const q of list.slice(0, 3)) {
+      const clean = q.replace(/\bincategory:"[^"]+"/gi, "").trim();
+      if (!new RegExp("\\b" + escapeRe(placeEn) + "\\b", "i").test(clean)) variants.push(placeEn + " " + clean);
+      if (!/\biran(?:ian)?\b/i.test(clean)) variants.push("Iran " + clean);
+      variants.push(clean + ' incategory:"Iran"');
+    }
+    const faTerms = topic ? (topic.fa || []) : [];
+    if (faTerms.length) {
+      variants.push(placeFa + " " + faTerms.join(" "));
+      variants.push("ایران " + faTerms.join(" "));
+    }
+    variants.push(...persianSupplied.map((q) => placeFa + " " + q));
+    return variants;
+  };
+
   const seen = new Set();
   const stage = (kind, list, allowConceptual = false) => ({
     kind,
     allowConceptual,
-    requiredTerms: topic ? (topic.requiredTerms || []) : [],
+    domestic,
+    requiredTerms: topic
+      ? [...(topic.requiredTerms || []), ...(domestic ? (topic.fa || []) : [])]
+      : [],
     queries: list.filter((q) => {
       const key = q.toLowerCase();
       if (seen.has(key)) return false;
       seen.add(key);
       return true;
-    })
+    }).slice(0, 10)
   });
   return [
-    stage("documentary", english),
-    stage("documentary-broad", documentary),
+    stage("documentary", [...iranVariants(english), ...english]),
+    stage("documentary-broad", [...iranVariants(documentary), ...documentary]),
     stage("conceptual", conceptual, true)
   ].filter((entry) => entry.queries.length);
 }
 
 const GENERIC_IMAGE_TERMS = new Set(["empty", "exterior", "building", "buildings", "illustration", "image", "photo", "landscape", "street", "view", "close", "up"]);
 export function imageCoreTerms(query) {
-  return [...new Set(String(query || "").toLowerCase().split(/[^a-z0-9]+/)
+  return [...new Set(String(query || "").toLowerCase()
+    .replace(/incategory:"[^"]+"/gi, " ")
+    .split(/[^\p{L}\p{N}]+/u)
     .filter((term) => term.length > 2 && !GENERIC_IMAGE_TERMS.has(term)))];
 }
 
@@ -335,7 +447,7 @@ export function imageMetadataRelevant(article = {}) {
   if (!topic || !(topic.requiredTerms || []).length) return true;
   const metadata = normalizeTopicText([article.image_alt, article.image_source_url, article.image_credit].join(" "));
   if (/og-image|تصویر عمومی اختصاصی/.test(metadata)) return true;
-  return termsRe(topic.requiredTerms).test(metadata);
+  return termsRe([...(topic.requiredTerms || []), ...(topic.fa || [])]).test(metadata);
 }
 
 export function imageRelevanceScore(page, query) {
@@ -348,11 +460,13 @@ export function imageRelevanceScore(page, query) {
     [val("ImageDescription"), 2],
     [val("Categories"), 1]
   ];
-  const terms = [...new Set(String(query || "").toLowerCase().split(/[^a-z0-9]+/)
+  const terms = [...new Set(String(query || "").toLowerCase()
+    .replace(/incategory:"[^"]+"/gi, " ")
+    .split(/[^\p{L}\p{N}]+/u)
     .filter((term) => term.length > 2 && !["empty", "exterior", "illustration", "image", "photo"].includes(term)))];
   let score = 0;
   for (const term of terms) {
-    const re = new RegExp("\\b" + escapeRe(term), "i");
+    const re = new RegExp("(?:^|[^\\p{L}\\p{N}])" + escapeRe(term), "iu");
     for (const [text, weight] of fields) if (re.test(String(text || ""))) score += weight;
   }
   return score;
@@ -497,7 +611,7 @@ export async function attachRelevantImageWithResult(env, article, queries, alt, 
     title: article?.title, lead: article?.lead, body: article?.body,
     deskTitle: article?.desk_title || article?.deskTitle || "",
     deskCode: article?.desk_code || article?.deskCode || "",
-    geography: article?.geography || null
+    geography: article?.geography || article?.ai_geography || null
   });
   if (risk.classification === "blocked") {
     return { ok: false, code: "EDITORIAL_POLICY_BLOCKED", reason: risk.reason };
@@ -513,9 +627,12 @@ export async function attachRelevantImageWithResult(env, article, queries, alt, 
       try { return { query, pages: await searchCommons(query) }; }
       catch (error) { return { query, pages: null, error: String(error && error.message || error).slice(0, 180) }; }
     }));
+    // نامزدهای همه عبارت‌های یک مرحله با هم رتبه‌بندی می‌شوند تا عبارت
+    // ایران‌محور و عمومی در یک میدان سنجیده شوند: ارتباط موضوعی اول و
+    // برای خبر داخلی، ایرانی‌بودن فقط تساوی ارتباط را می‌شکند.
+    const eligibleByUrl = new Map();
     for (const search of stageSearches) {
       const query = search.query;
-      if (downloads >= DOWNLOADS_PER_ARTICLE) break;
       const terms = imageCoreTerms(query).slice(0, 8);
       if (!terms.length) continue;
       const re = termsRe(terms);
@@ -527,7 +644,6 @@ export async function attachRelevantImageWithResult(env, article, queries, alt, 
       } catch {
         return { ok: false, code: "IMAGE_LOOKUP_FAILED", reason: "فهرست تصاویر استفاده‌شده قابل بررسی نبود؛ برای جلوگیری از پیوست نامطمئن، تصویر ذخیره نشد." };
       }
-      const eligible = [];
       for (const page of pages) {
         const reason = evaluate(page, re, used, { allowConceptual: stage.allowConceptual, requiredTerms: stage.requiredTerms });
         if (reason) { rejected[reason] = (rejected[reason] || 0) + 1; continue; }
@@ -535,25 +651,28 @@ export async function attachRelevantImageWithResult(env, article, queries, alt, 
         // تطابق فقط در دسته‌بندی (امتیاز ۱) ارتباط موضوعی را ثابت نمی‌کند؛
         // واژه هسته‌ای باید در عنوان، نام شیء یا شرح تصویر آمده باشد.
         if (score < 3) { rejected.irrelevant = (rejected.irrelevant || 0) + 1; continue; }
-        eligible.push({ page, score });
+        const key = page.imageinfo[0].descriptionurl;
+        const candidate = { page, score, iranianScore: stage.domestic ? iranianImageScore(page) : 0 };
+        const previous = eligibleByUrl.get(key);
+        if (!previous || candidate.score > previous.score) eligibleByUrl.set(key, candidate);
       }
-      eligible.sort((a, b) => b.score - a.score);
-      for (const { page } of eligible) {
-        if (downloads >= DOWNLOADS_PER_ARTICLE) break;
-        eligibleFiles++;
-        downloads++;
-        try {
-          const file = await downloadImageFile(page.imageinfo[0].thumburl);
-          const imageAlt = stage.allowConceptual
-            ? "تصویر مفهومی مرتبط با موضوع خبر؛ عکس رویداد نیست"
-            : (strip(alt).slice(0, 240) || ("تصویر آرشیوی مرتبط با " + article.title).slice(0, 240));
-          const image = await attach(env, article, page, file, imageAlt);
-          return { ok: true, image: { ...image, fallbackKind: stage.kind } };
-        } catch (error) {
-          lastFileError = String(error && error.message || error).slice(0, 180);
-          rejected.download_or_save_failed = (rejected.download_or_save_failed || 0) + 1;
-          console.error("دریافت یا ذخیره تصویر مرتبط ناموفق:", article.id, lastFileError);
-        }
+    }
+    const eligible = rankImageCandidates([...eligibleByUrl.values()], { domestic: stage.domestic });
+    for (const { page, iranianScore } of eligible) {
+      if (downloads >= DOWNLOADS_PER_ARTICLE) break;
+      eligibleFiles++;
+      downloads++;
+      try {
+        const file = await downloadImageFile(page.imageinfo[0].thumburl);
+        const imageAlt = stage.allowConceptual
+          ? "تصویر مفهومی مرتبط با موضوع خبر؛ عکس رویداد نیست"
+          : (strip(alt).slice(0, 240) || ("تصویر آرشیوی مرتبط با " + article.title).slice(0, 240));
+        const image = await attach(env, article, page, file, imageAlt);
+        return { ok: true, image: { ...image, fallbackKind: stage.kind, iranian: iranianScore > 0 } };
+      } catch (error) {
+        lastFileError = String(error && error.message || error).slice(0, 180);
+        rejected.download_or_save_failed = (rejected.download_or_save_failed || 0) + 1;
+        console.error("دریافت یا ذخیره تصویر مرتبط ناموفق:", article.id, lastFileError);
       }
     }
   }
@@ -684,7 +803,7 @@ export async function runImagePlan(env, opts = {}) {
   const plan = opts.plan || IMAGE_PLAN, fallback = opts.fallback === undefined ? FALLBACK : opts.fallback;
   const perRun = clamp(opts.limit || env.IMAGE_PER_RUN, 3, 1, 6);
   const rows = await env.DB.prepare(
-    "SELECT a.id,a.title,a.slug,a.lead,a.body,a.status,a.seo_title,a.meta_description,a.image_url,a.image_alt,a.image_credit,a.image_license,a.image_source_url,a.updated_at,d.title AS desk_title,(SELECT q.classification FROM editorial_review_queue q WHERE q.article_id=a.id ORDER BY q.updated_at DESC LIMIT 1) AS editorial_classification,EXISTS (SELECT 1 FROM publication_workflows w WHERE w.article_id=a.id AND w.status='image_blocked') AS image_blocked FROM articles a LEFT JOIN desks d ON d.id=a.desk_id " +
+    "SELECT a.id,a.title,a.slug,a.lead,a.body,a.status,a.seo_title,a.meta_description,a.image_url,a.image_alt,a.image_credit,a.image_license,a.image_source_url,a.updated_at,d.title AS desk_title,d.code AS desk_code,(SELECT q.classification FROM editorial_review_queue q WHERE q.article_id=a.id ORDER BY q.updated_at DESC LIMIT 1) AS editorial_classification,EXISTS (SELECT 1 FROM publication_workflows w WHERE w.article_id=a.id AND w.status='image_blocked') AS image_blocked FROM articles a LEFT JOIN desks d ON d.id=a.desk_id " +
     "WHERE a.status IN ('published','corrected','approved') OR (a.status='draft' AND EXISTS (SELECT 1 FROM editorial_review_queue q2 WHERE q2.article_id=a.id AND q2.status='awaiting_fact_check')) OR EXISTS (SELECT 1 FROM publication_workflows w WHERE w.article_id=a.id AND w.status='image_blocked') ORDER BY image_blocked DESC,a.updated_at DESC LIMIT 100"
   ).all();
   let todo = selectImageTargets(rows.results || [], plan)

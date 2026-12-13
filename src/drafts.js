@@ -930,7 +930,7 @@ export async function completeShortAutoDrafts(env, model, options = {}) {
       if (!imageOk) {
         try {
           const article = await env.DB.prepare("SELECT id,title,slug,lead,body,status,seo_title,meta_description,image_url,image_alt,image_credit,image_license,image_source_url FROM articles WHERE id=?").bind(row.article_id).first();
-          const imageResult = await attachRelevantImageWithResult(env, article, draft.image_queries, draft.image_alt);
+          const imageResult = await attachRelevantImageWithResult(env, { ...article, geography: row.ai_geography || null, desk_title: row.desk_title || "" }, draft.image_queries, draft.image_alt);
           imageOk = Boolean(imageResult?.ok);
           if (!imageOk) {
             await env.DB.prepare("UPDATE publication_workflows SET status='image_blocked',current_step='کنترل تصویر',progress=?,steps_json=?,article_id=?,input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason',?,'$.stop_code','IMAGE_NOT_VALID','$.image_status','blocked'),updated_at=? WHERE radar_item_id=? AND mode='automatic' AND status NOT IN ('completed','cancelled')")
@@ -1122,7 +1122,7 @@ export async function runDrafts(env, options = {}) {
       let imageResult;
       try {
         const article = await env.DB.prepare("SELECT id,title,slug,lead,body,status,seo_title,meta_description,image_url,image_alt,image_credit,image_license,image_source_url FROM articles WHERE id=?").bind(articleId).first();
-        imageResult = await attachRelevantImageWithResult(env, article, draft.image_queries, draft.image_alt);
+        imageResult = await attachRelevantImageWithResult(env, { ...article, geography: item.ai_geography || null, desk_title: item.desk_title || "" }, draft.image_queries, draft.image_alt);
       } catch (imageError) {
         imageResult = { ok: false, code: "IMAGE_ATTACH_FAILED", reason: "کنترل، دریافت یا ذخیره تصویر با خطا متوقف شد: " + line(imageError.message, 180) };
       }
@@ -1391,7 +1391,7 @@ export async function draftsFetch(request, env, ctx) {
     const ownArticle=deptIds.includes(article.desk_id)||article.author_id===actor.id;
     if(!manager&&!ownArticle)return json({error:"این پرونده خارج از دپارتمان یا دسترسی شماست."},403);
     if(!String(article.body||"").trim()||["published","corrected","archived"].includes(article.status))return json({error:"فقط برای خبر دارای متن و منتشرنشده می‌توان تصویر پیوست کرد."},409);
-    const attachDesk=article.desk_id?await env.DB.prepare("SELECT title FROM desks WHERE id=?").bind(article.desk_id).first():null;
+    const attachDesk=article.desk_id?await env.DB.prepare("SELECT title,code FROM desks WHERE id=?").bind(article.desk_id).first():null;
     const attachRisk=classifyEditorialRisk({title:article.title,lead:article.lead,deskTitle:attachDesk?.title||""});
     if(attachRisk.classification==="blocked"){
       await markEditorialBlocked(env,{articleId,reason:attachRisk.reason});
@@ -1401,7 +1401,7 @@ export async function draftsFetch(request, env, ctx) {
     const task=(async()=>{
       try{
         const storedSteps=await draftImageQuerySteps(env,articleId);
-        const result=await attachRelevantImageWithResult(env,{...article,desk_title:attachDesk?.title||""},storedSteps.map((step)=>step.q),storedSteps[0]?.alt||article.title);
+        const result=await attachRelevantImageWithResult(env,{...article,desk_title:attachDesk?.title||"",desk_code:attachDesk?.code||""},storedSteps.map((step)=>step.q),storedSteps[0]?.alt||article.title);
         if(!result.ok)return {image:null,reason:result.reason,code:result.code};
         const verification=await resumeImageBlockedArticle(env,articleId);
         return {image:result.image,verification};

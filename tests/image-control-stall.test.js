@@ -63,10 +63,10 @@ test("Persian football article expands to English no-person documentary and conc
     { title: "بخشنامه فدراسیون فوتبال؛ منع مراجعه باشگاه‌ها به دادگاه؟", lead: "باشگاه‌های عضو" },
     ["بخشنامه فدراسیون فوتبال"]
   );
-  assert.deepEqual(plan.map((stage) => stage.kind), ["documentary-broad", "conceptual"]);
-  assert.ok(plan[0].queries.includes("soccer goal empty field"));
-  assert.ok(plan[0].queries.includes("empty football stadium seats"));
-  assert.equal(plan[1].allowConceptual, true);
+  assert.deepEqual(plan.map((stage) => stage.kind), ["documentary", "documentary-broad", "conceptual"]);
+  assert.ok(plan[1].queries.includes("soccer goal empty field"));
+  assert.ok(plan[1].queries.includes("empty football stadium seats"));
+  assert.equal(plan[2].allowConceptual, true);
 });
 
 test("oversized thumbnail retries at smaller widths instead of rejecting the candidate", async (t) => {
