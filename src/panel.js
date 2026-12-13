@@ -897,6 +897,7 @@ function finalApprovalView(box){
     var a=articles.get(w.article_id);
     if(a&&["published","corrected","archived"].includes(a.status))return;
     var it=ensure(w.article_id,null);it.workflow=w;
+    if(!it.article)it.article={id:w.article_id,title:w.article_title,slug:w.article_slug,status:w.article_status,desk_id:w.article_desk_id||null,desk_title:w.article_desk_title||null};
     var input={};try{input=JSON.parse(w.input_json||"{}")}catch(e){}
     it.waitingSince=input.waiting_since||w.updated_at||it.waitingSince;
     it.waitingFor=input.waiting_for||null;
@@ -904,8 +905,13 @@ function finalApprovalView(box){
    ((results[2].items||[]).concat(results[3]&&results[3].items||[])).forEach(function(q){
     if(q.status==="awaiting_fact_check"&&q.classification!=="standard")return;
     if(q.article_status&&["published","corrected","archived"].includes(q.article_status))return;
+    // مورد صف بدون پرونده خبر هنوز در تولید است و «منتظر تأیید انتشار»
+    // نیست؛ دکمه انتشار روی آن هیچ انتشاری انجام نمی‌داد و فقط پیام
+    // گذرا می‌داد. فقط خبر حساسِ منتظر تأیید دوگانه پیش از ساخت پرونده
+    // در این فهرست می‌ماند.
+    if(!q.article_id&&!(q.classification==="manager_review"&&q.status==="manager_review"))return;
     var it=ensure(q.article_id,q);it.queue=q;
-    if(!it.article&&q.article_id)it.article={id:q.article_id,title:q.article_title,slug:q.slug,status:q.article_status,desk_title:q.desk_title};
+    if(!it.article&&q.article_id)it.article={id:q.article_id,title:q.article_title,slug:q.slug,status:q.article_status,desk_id:q.article_desk_id||null,desk_title:q.article_desk_title||null};
     it.waitingSince=it.waitingSince||q.created_at||q.updated_at;
    });
    var rows=Array.from(items.values()).filter(function(it){return it.article||it.queue});
@@ -933,56 +939,127 @@ function finalApprovalView(box){
       h("p",{class:"mut"},[q.site_manager_decision_by?"تأیید مدیر سایت: "+(q.site_manager_decision_name||"ثبت شده"):"تأیید مدیر سایت: در انتظار"])]));
     }
     if(a.incomplete)card.appendChild(h("p",{class:"workflow-stop-reason"},["این مطلب ناقص است (کمتر از حداقل ۲۵۰ واژه) و قابل انتشار نیست؛ در گردش کار تولید مجدد می‌شود و پس از تکمیل کنترل‌ها به این فهرست برمی‌گردد."]));
+    // بازخورد ماندگار روی خود کارت: پیام گذرای پایین صفحه به‌تنهایی
+    // کافی نیست؛ هر لمس باید همان‌جا پیشرفت، نتیجه یا علت دقیق توقف
+    // و اقدام بعدی را نشان دهد و هیچ مسیر بی‌صدایی نماند.
+    var feedback=h("p",{class:"awaiting-action-feedback",role:"status","aria-live":"polite"},[]);
+    feedback.style.display="none";
+    function showFeedback(message,bad){
+     feedback.textContent=message;feedback.style.display="block";
+     feedback.className="awaiting-action-feedback"+(bad?" workflow-stop-reason":" mut");
+     toast(message,bad);
+    }
+    function setNotice(message,slug){
+     publishedNotice.textContent="";
+     publishedNotice.appendChild(h("span",{},[message]));
+     if(slug)publishedNotice.appendChild(h("a",{href:"https://faslesevom.ir/news/"+slug,target:"_blank",rel:"noopener"},["https://faslesevom.ir/news/"+slug]));
+    }
+    function withTimeout(promise){
+     return Promise.race([promise,new Promise(function(_,rejectPromise){
+      setTimeout(function(){var e=new Error("پاسخ سرور در مهلت مقرر نرسید؛ ممکن است اقدام ثبت شده باشد. فهرست تازه می‌شود تا وضعیت واقعی خبر دیده شود.");e.code="ACTION_TIMEOUT";rejectPromise(e)},30000);
+     })]);
+    }
+    function actionError(e,button,label){
+     var code=e&&e.response&&e.response.code,next=(e&&e.response&&e.response.next_action)||"";
+     if(!next&&code==="IMAGE_BLOCKED")next="از «ویرایش خبر» تصویر مجاز را بررسی کنید یا تلاش دوباره برای پیوست تصویر را بزنید.";
+     if(!next&&code==="EDITORIAL_POLICY_BLOCKED")next="این خبر قابل انتشار نیست؛ آن را با «رد سوژه» کنار بگذارید.";
+     if(!next&&code==="DEPARTMENT_REQUIRED")next="دپارتمان خبر را روی همین کارت انتخاب کنید.";
+     showFeedback(((e&&e.message)||"خطای ناشناخته")+(next?" اقدام بعدی: "+next:""),true);
+     if(button){button.disabled=false;button.textContent=label}
+     if(code==="ACTION_TIMEOUT"||(e&&e.code==="ACTION_TIMEOUT"))setTimeout(load,1200);
+    }
+    var deskSelect=null;
+    if(a.id&&!a.desk_id){
+     deskSelect=h("select",{class:"awaiting-department-select","aria-label":"انتخاب دپارتمان خبر"},[h("option",{value:""},["انتخاب دپارتمان خبر"])].concat((S.desks||[]).filter(function(d){return d.is_active&&["rights","society","education-public","economy","multimedia","world"].includes(d.code)}).map(function(d){return h("option",{value:d.id},[d.title])})));
+     card.appendChild(h("div",{class:"card"},[h("strong",{},["دپارتمان خبر مشخص نیست"]),h("p",{class:"mut"},["برای انتشار، یکی از شش دپارتمان خبری را انتخاب کنید؛ دپارتمان به‌صورت حدسی تعیین نمی‌شود تا خبر در بخش اشتباه منتشر نشود."]),deskSelect]));
+    }
     var bar=h("div",{class:"bar"});
     if(a.incomplete){
      var regen=h("button",{class:"btn regenerate-incomplete-action",type:"button"},["تولید مجدد"]);
-     regen.addEventListener("click",function(){regen.disabled=true;regen.textContent="در حال تولید مجدد…";api("/api/drafts/run","POST",{action:"complete_short_draft",article_id:a.id}).then(function(){toast("تولید مجدد در گردش کار آغاز شد.");load()}).catch(function(e){fail(e);regen.disabled=false;regen.textContent="تولید مجدد"})});
+     regen.addEventListener("click",function(){
+      if(regen.disabled){showFeedback("تولید مجدد در حال انجام است؛ چند لحظه صبر کنید.");return}
+      regen.disabled=true;regen.textContent="در حال تولید مجدد…";showFeedback("تولید مجدد آغاز شد؛ پس از تکمیل کنترل‌ها خبر به این فهرست برمی‌گردد.");
+      withTimeout(api("/api/drafts/run","POST",{action:"complete_short_draft",article_id:a.id})).then(function(){setNotice("تولید مجدد در گردش کار آغاز شد.");toast("تولید مجدد در گردش کار آغاز شد.");load()}).catch(function(e){actionError(e,regen,"تولید مجدد")});
+     });
      bar.appendChild(regen);
     }else{
      var publish=h("button",{class:"btn awaiting-publish-action",type:"button"},["تأیید نهایی و انتشار"]);
      publish.addEventListener("click",function(){
-      publish.disabled=true;publish.textContent="در حال تأیید و انتشار…";
-      function doPublish(){
-       if(!a.id){toast("تأیید دوگانه کامل شد؛ تولید خبر در گردش کار ادامه می‌یابد.");load();return}
-       api("/api/articles/"+encodeURIComponent(a.id),"PATCH",{status:"published",explicit_publish:true}).then(function(result){
-        if(result&&result.status==="waiting_manager"){toast("پرونده به صف تأیید مدیر یا سردبیر منتقل شد.");load();return}
-        var slug=(result&&result.article&&result.article.slug)||a.slug;
-        publishedNotice.textContent="";
-        publishedNotice.appendChild(h("span",{},["خبر منتشر شد: "]));
-        if(slug)publishedNotice.appendChild(h("a",{href:"https://faslesevom.ir/news/"+slug,target:"_blank",rel:"noopener"},["https://faslesevom.ir/news/"+slug]));
-        toast("خبر با موفقیت منتشر شد.");load();
-       }).catch(function(e){fail(e);publish.disabled=false;publish.textContent="تأیید نهایی و انتشار"});
+      if(publish.disabled){showFeedback("تأیید و انتشار در حال انجام است؛ چند لحظه صبر کنید.");return}
+      if(a.id&&!a.desk_id&&!(deskSelect&&deskSelect.value)){
+       showFeedback("دپارتمان خبر مشخص نیست؛ ابتدا یکی از شش دپارتمان خبری را روی همین کارت انتخاب کنید، سپس دوباره «تأیید نهایی و انتشار» را بزنید.",true);
+       if(deskSelect)deskSelect.focus();
+       return;
       }
-      if(sensitive){
-       var myId=S.user&&S.user.id,ownDone=!!(myId&&(q.chief_decision_by===myId||q.site_manager_decision_by===myId)),slot=null;
-       if(!ownDone&&has(["chief_editor"])&&!q.chief_decision_by)slot="chief_editor";
-       else if(!ownDone&&has(["admin"])&&!q.site_manager_decision_by)slot="site_manager";
-       if(!slot){toast(ownDone?"تأیید شما ثبت شده است؛ در انتظار جایگاه دوم تأیید دوگانه است.":"جایگاه تأیید شما برای این خبر حساس نیست؛ سردبیر و مدیر سایت باید تأیید کنند.",true);publish.disabled=false;publish.textContent="تأیید نهایی و انتشار";return}
-       api("/api/radar/editorial-review/"+encodeURIComponent(q.id)+"/decision","POST",{decision:"approve",slot:slot,note:"تأیید نهایی و انتشار از فهرست منتظر تأیید انتشار ثبت شد."}).then(function(d){
-        if(d&&d.complete===false){toast(d.message||"تأیید شما ثبت شد؛ در انتظار جایگاه دوم تأیید دوگانه است.");load();return}
-        doPublish();
-       }).catch(function(e){fail(e);publish.disabled=false;publish.textContent="تأیید نهایی و انتشار"});
-      }else if(a.id){
-       // یک لمس: تأیید تحریریه دبیر دپارتمان (جایگزین راستی‌آزمایی
-       // ماشینی ناتمام برای خبر عادی منبع‌معتبر) و سپس انتشار از
-       // دروازه مشترک. اگر تأیید تحریریه لازم/ممکن نباشد، دروازه
-       // انتشار علت دقیق را برمی‌گرداند.
-       api("/api/articles/"+encodeURIComponent(a.id)+"/editorial-approval","POST",{}).catch(function(){}).then(doPublish);
-      }else doPublish();
+      publish.disabled=true;publish.textContent="در حال تأیید و انتشار…";
+      showFeedback("در حال تأیید نهایی و انتشار خبر…");
+      function resetPublish(){publish.disabled=false;publish.textContent="تأیید نهایی و انتشار"}
+      function doPublish(){
+       if(!a.id){
+        setNotice("تأیید دوگانه کامل شد؛ پرونده خبر هنوز ساخته نشده و تولید آن در گردش کار ادامه می‌یابد. پس از آماده‌شدن، خبر در همین فهرست برای انتشار دیده می‌شود.");
+        toast("تأیید دوگانه کامل شد؛ تولید خبر در گردش کار ادامه می‌یابد.");load();return;
+       }
+       withTimeout(api("/api/articles/"+encodeURIComponent(a.id),"PATCH",{status:"published",explicit_publish:true})).then(function(result){
+        if(result&&result.status==="waiting_manager"){
+         setNotice(result.message||result.reason||"پرونده به صف تأیید مدیر یا سردبیر منتقل شد.");
+         toast(result.message||"پرونده به صف تأیید مدیر یا سردبیر منتقل شد.");load();return;
+        }
+        var slug=(result&&result.article&&result.article.slug)||a.slug;
+        setNotice("خبر منتشر شد: ",slug);
+        toast("خبر با موفقیت منتشر شد.");load();
+       }).catch(function(e){actionError(e,publish,"تأیید نهایی و انتشار")});
+      }
+      function approveAndPublish(){
+       if(sensitive){
+        var myId=S.user&&S.user.id,ownDone=!!(myId&&(q.chief_decision_by===myId||q.site_manager_decision_by===myId)),slot=null;
+        if(!ownDone&&has(["chief_editor"])&&!q.chief_decision_by)slot="chief_editor";
+        else if(!ownDone&&has(["admin"])&&!q.site_manager_decision_by)slot="site_manager";
+        if(!slot){
+         showFeedback(ownDone?"تأیید شما ثبت شده است؛ خبر هنوز در انتظار جایگاه دوم تأیید دوگانه است و منتشر نشده است.":"جایگاه تأیید شما برای این خبر حساس نیست؛ سردبیر و مدیر سایت باید تأیید کنند و خبر هنوز منتشر نشده است.",true);
+         resetPublish();return;
+        }
+        withTimeout(api("/api/radar/editorial-review/"+encodeURIComponent(q.id)+"/decision","POST",{decision:"approve",slot:slot,note:"تأیید نهایی و انتشار از فهرست منتظر تأیید انتشار ثبت شد."})).then(function(d){
+         if(d&&d.complete===false){
+          setNotice(d.message||"تأیید شما ثبت شد؛ خبر در انتظار جایگاه دوم تأیید دوگانه است و هنوز منتشر نشده است.");
+          toast(d.message||"تأیید شما ثبت شد؛ در انتظار جایگاه دوم تأیید دوگانه است.");load();return;
+         }
+         doPublish();
+        }).catch(function(e){actionError(e,publish,"تأیید نهایی و انتشار")});
+       }else if(a.id){
+        // یک لمس: تأیید تحریریه دبیر دپارتمان (جایگزین راستی‌آزمایی
+        // ماشینی ناتمام برای خبر عادی منبع‌معتبر) و سپس انتشار از
+        // دروازه مشترک. خطای تأیید تحریریه بی‌صدا بلعیده نمی‌شود؛
+        // اگر انتشار هم متوقف شود، علت دقیق همان‌جا دیده می‌شود.
+        withTimeout(api("/api/articles/"+encodeURIComponent(a.id)+"/editorial-approval","POST",{})).then(doPublish).catch(function(approvalError){
+         if(approvalError&&(approvalError.code==="ACTION_TIMEOUT"||(approvalError.response&&approvalError.response.code==="ACTION_TIMEOUT"))){actionError(approvalError,publish,"تأیید نهایی و انتشار");return}
+         showFeedback("تأیید تحریریه ثبت نشد ("+((approvalError&&approvalError.message)||"خطای ناشناخته")+"); انتشار از دروازه مشترک بررسی می‌شود…");
+         doPublish();
+        });
+       }else doPublish();
+      }
+      if(a.id&&!a.desk_id&&deskSelect&&deskSelect.value){
+       showFeedback("در حال ثبت دپارتمان انتخاب‌شده…");
+       withTimeout(api("/api/articles/"+encodeURIComponent(a.id),"PATCH",{desk_id:deskSelect.value})).then(function(){
+        a.desk_id=deskSelect.value;showFeedback("دپارتمان ثبت شد؛ در حال تأیید نهایی و انتشار خبر…");approveAndPublish();
+       }).catch(function(e){actionError(e,publish,"تأیید نهایی و انتشار")});
+      }else approveAndPublish();
      });
      bar.appendChild(publish);
     }
     var reject=h("button",{class:"btn danger awaiting-reject-action",type:"button"},["رد سوژه"]);
     reject.addEventListener("click",function(){
-     reject.disabled=true;reject.textContent="در حال رد سوژه…";
-     api("/api/final-approval/reject","POST",{article_id:a.id||null,queue_id:q?q.id:null,workflow_id:w?w.id:null}).then(function(){
+     if(reject.disabled){showFeedback("رد سوژه در حال انجام است؛ چند لحظه صبر کنید.");return}
+     reject.disabled=true;reject.textContent="در حال رد سوژه…";showFeedback("در حال رد سوژه…");
+     withTimeout(api("/api/final-approval/reject","POST",{article_id:a.id||null,queue_id:q?q.id:null,workflow_id:w?w.id:null})).then(function(){
       card.remove();S.awaitingPublishCount=Math.max(0,(S.awaitingPublishCount||1)-1);
+      setNotice("سوژه رد شد و از فهرست منتظر تأیید انتشار کنار رفت.");
       toast("سوژه رد شد و از فهرست منتظر تأیید انتشار کنار رفت.");load();
-     }).catch(function(e){fail(e);reject.disabled=false;reject.textContent="رد سوژه"});
+     }).catch(function(e){actionError(e,reject,"رد سوژه")});
     });
     bar.appendChild(reject);
     if(a.id)bar.appendChild(h("button",{class:"btn ghost",type:"button",onclick:function(){openPage("articles","edit",a.id)}},["ویرایش خبر"]));
     card.appendChild(bar);
+    card.appendChild(feedback);
     card.appendChild(unifiedEditorialProgress(a||{},{status:sensitive?"waiting_manager":(w?w.status:"waiting_user")},"final-approval"));
     list.appendChild(card);
     if(a.id&&a.body!==undefined)addDetails(card,a);

@@ -200,6 +200,8 @@ test("workflow stuck over two hours with a ready draft parks at final approval i
 test("panel one-tap path and awaiting list include fact-check-parked standard news", () => {
   const panel = readFileSync(new URL("../src/panel.js", import.meta.url), "utf8");
   assert.ok(panel.includes('status=awaiting_fact_check'));
-  assert.ok(panel.includes('/editorial-approval","POST",{}).catch(function(){}).then(doPublish)'));
+  // خطای تأیید تحریریه بی‌صدا بلعیده نمی‌شود؛ روی کارت دیده می‌شود
+  assert.ok(panel.includes("تأیید تحریریه ثبت نشد"));
+  assert.ok(!panel.includes('/editorial-approval","POST",{}).catch(function(){})'));
   assert.ok(panel.includes('openPage("finalapproval","view")}},["تأیید نهایی و انتشار"]'));
 });

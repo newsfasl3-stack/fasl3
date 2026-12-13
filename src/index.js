@@ -1118,6 +1118,7 @@ async function api(req, env, ctx) {
     const contentChanged=title!==old.title||lead!==old.lead||body!==old.body;
     if(b.status===undefined&&contentChanged&& !["published","corrected","archived"].includes(old.status))status="editing";
     if(status==="published"&&b.explicit_publish!==true)return json({error:"انتشار فقط از مسیر نهایی صفحه ویرایش و با تأیید صریح کاربر مجاز است."},403);
+    if(status==="published"&&!deskId)return json({error:"دپارتمان خبر مشخص نیست؛ ابتدا یکی از شش دپارتمان خبری را انتخاب کنید، سپس دوباره «تأیید نهایی و انتشار» را بزنید.",code:"DEPARTMENT_REQUIRED",next_action:"انتخاب دپارتمان خبر روی همان کارت منتظر تأیید انتشار"},409);
     const statuses=["draft","fact_check","editing","seo_review","approved","published","corrected","archived"];
     if (!title || !slug || !statuses.includes(status)) return json({error:"عنوان، نشانی یا وضعیت مطلب معتبر نیست."},400);
     if (departmentEditor && (!deskId || !departmentDeskIds.includes(deskId))) return json({error:"مطلب باید در بخش اختصاصی دپارتمان باقی بماند."},403);
@@ -1248,7 +1249,7 @@ async function api(req, env, ctx) {
       const publishedArticle = await env.DB.prepare("SELECT a.id,a.desk_id,a.title,a.slug,a.lead,a.image_url,d.title desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 WHERE a.id=?").bind(id).first();
       telegram = await sendPublishedArticleToTelegram(env, publishedArticle);
     }
-    return json({ok:true,status,published_at:publishedAt,telegram,workflow_status:savedWorkflowState?.status||null,can_publish:savedWorkflowState?.canPublish===true,workflow_blockers:savedWorkflowState?.blockers||[]});
+    return json({ok:true,status,published_at:publishedAt,telegram,article:{id,title,slug,desk_id:deskId,status},workflow_status:savedWorkflowState?.status||null,can_publish:savedWorkflowState?.canPublish===true,workflow_blockers:savedWorkflowState?.blockers||[]});
   }
   const asrc = path.match(/^\/api\/articles\/([^/]+)\/sources$/);
   if (asrc && (method === "GET" || method === "POST")) {
