@@ -38,10 +38,97 @@ export function classifyApprovedSubject(row, now = Date.now()) {
   return "fresh";
 }
 
-async function audit(env, action, entityType, entityId, details) {
+async function audit(env, action, entityType, entityId, details, actorId = null) {
   await env.DB.prepare(
-    "INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,NULL,?,?,?,?)"
-  ).bind(uid(), action, entityType, entityId, JSON.stringify(details)).run();
+    "INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)"
+  ).bind(uid(), actorId, action, entityType, entityId, JSON.stringify(details)).run();
+}
+
+// بستن یک مورد «منتظر تأیید انتشار» — رد دستی آنی (دستور شهرام:
+// «یک گزینه رد سوژه هم بگذار») و انقضای ۴۸ ساعته هر دو از همین مسیر
+// می‌گذرند تا مورد از فهرست بیرون برود و هیچ صف/گردشی باز نماند:
+// خبر منتشرنشده بایگانی، صف بازبینی ردشده، گردش لغوشده، پرونده سوژه
+// رد/بایگانی و قلم رادار dismissed می‌شود؛ خبر منتشرشده هرگز دست
+// نمی‌خورد و رد آن با پیام روشن برمی‌گردد.
+export async function closeAwaitingApprovalItem(env, options = {}) {
+  const nowIso = stamp(options.now || Date.now());
+  const reason = options.reason || "سوژه از فهرست منتظر تأیید انتشار رد شد.";
+  const code = options.code || "EDITORIAL_REJECTED";
+  let queue = null, workflow = null, article = null;
+  if (options.queueId) queue = await env.DB.prepare(
+    "SELECT id,article_id,radar_item_id,status FROM editorial_review_queue WHERE id=?"
+  ).bind(options.queueId).first();
+  if (options.workflowId) workflow = await env.DB.prepare(
+    "SELECT id,article_id,radar_item_id,story_idea_id,status FROM publication_workflows WHERE id=?"
+  ).bind(options.workflowId).first();
+  const articleId = options.articleId || queue?.article_id || workflow?.article_id || null;
+  if (articleId) article = await env.DB.prepare(
+    "SELECT id,title,status,desk_id,story_idea_id FROM articles WHERE id=?"
+  ).bind(articleId).first();
+  if (!article && !queue && !workflow) return { ok: false, status: 404, error: "مورد منتظر تأیید انتشار پیدا نشد." };
+  if (article && ["published", "corrected"].includes(article.status) || queue?.status === "published") {
+    return { ok: false, status: 409, error: "این خبر منتشر شده است و رد سوژه ممکن نیست؛ برای اصلاح یا حذف خبر منتشرشده از مسیر ویرایش خبر اقدام کنید." };
+  }
+  const storyId = article?.story_idea_id || workflow?.story_idea_id || null;
+  const radarId = queue?.radar_item_id || workflow?.radar_item_id || null;
+  const closed = { article_archived: 0, queue_rejected: 0, workflows_cancelled: 0, story_closed: 0, radar_dismissed: 0 };
+  if (article && article.status !== "archived") {
+    const upd = await env.DB.prepare(
+      "UPDATE articles SET status='archived',updated_at=? WHERE id=? AND status NOT IN ('published','corrected','archived')"
+    ).bind(nowIso, article.id).run();
+    closed.article_archived = Number(upd.meta?.changes || 0);
+  }
+  const queueWhere = [], queueBind = [];
+  if (queue) { queueWhere.push("id=?"); queueBind.push(queue.id); }
+  if (article) { queueWhere.push("article_id=?"); queueBind.push(article.id); }
+  if (!article && radarId) { queueWhere.push("radar_item_id=?"); queueBind.push(radarId); }
+  if (queueWhere.length) {
+    const upd = await env.DB.prepare(
+      "UPDATE editorial_review_queue SET status='rejected',reason=?,decision_at=?,decision_note=?,dept_editor_approved_by=NULL,dept_editor_approved_at=NULL,dept_editor_approval_note=NULL,updated_at=? " +
+      "WHERE status IN ('awaiting_fact_check','manager_review','approved','blocked') AND (" + queueWhere.join(" OR ") + ")"
+    ).bind(reason, nowIso, reason, nowIso, ...queueBind).run();
+    closed.queue_rejected = Number(upd.meta?.changes || 0);
+  }
+  const workflowWhere = [], workflowBind = [];
+  if (workflow) { workflowWhere.push("id=?"); workflowBind.push(workflow.id); }
+  if (article) { workflowWhere.push("article_id=?"); workflowBind.push(article.id); }
+  if (!article && radarId) { workflowWhere.push("radar_item_id=?"); workflowBind.push(radarId); }
+  if (!article && storyId) { workflowWhere.push("story_idea_id=?"); workflowBind.push(storyId); }
+  if (workflowWhere.length) {
+    const upd = await env.DB.prepare(
+      "UPDATE publication_workflows SET status='cancelled',current_step=?,input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason',?,'$.stop_code',?),updated_at=? " +
+      "WHERE status NOT IN ('completed','cancelled') AND (" + workflowWhere.join(" OR ") + ")"
+    ).bind(options.step || "ردشده در فهرست منتظر تأیید انتشار", reason, code, nowIso, ...workflowBind).run();
+    closed.workflows_cancelled = Number(upd.meta?.changes || 0);
+  }
+  if (storyId) {
+    const upd = await env.DB.prepare(
+      "UPDATE story_ideas SET status=?,updated_at=? WHERE id=? AND status NOT IN ('published','archived','rejected')"
+    ).bind(options.storyStatus || "rejected", nowIso, storyId).run();
+    closed.story_closed = Number(upd.meta?.changes || 0);
+  }
+  const radarWhere = [], radarBind = [];
+  if (radarId) { radarWhere.push("id=?"); radarBind.push(radarId); }
+  if (storyId) { radarWhere.push("story_idea_id=?"); radarBind.push(storyId); }
+  if (radarWhere.length) {
+    const upd = await env.DB.prepare(
+      "UPDATE radar_items SET status='dismissed' WHERE status IN ('new','reviewing','promoted') AND (" + radarWhere.join(" OR ") + ")"
+    ).bind(...radarBind).run();
+    closed.radar_dismissed = Number(upd.meta?.changes || 0);
+  }
+  if (article) {
+    try {
+      await env.DB.prepare("UPDATE smart_publication_items SET status='rejected',decision_reason=? WHERE article_id=?")
+        .bind(reason, article.id).run();
+    } catch { /* جدول انتشار هوشمند در همه محیط‌ها نیست */ }
+  }
+  await audit(env, options.auditAction || "awaiting_approval_rejected",
+    article ? "article" : queue ? "editorial_review_queue" : "publication_workflow",
+    article?.id || queue?.id || workflow?.id,
+    { title: article?.title || null, reason, code, previous_article_status: article?.status || null,
+      queue_id: queue?.id || null, workflow_id: workflow?.id || null, closed },
+    options.actorId || null);
+  return { ok: true, status: "rejected", article_id: article?.id || null, desk_id: article?.desk_id || null, closed };
 }
 
 export async function auditCleanStaleApprovedAndWatchdog(env, options = {}) {
@@ -53,7 +140,8 @@ export async function auditCleanStaleApprovedAndWatchdog(env, options = {}) {
   const result = {
     audited: 0, published: 0, active: 0, waiting: 0, fresh: 0,
     stale_cleaned: 0, workflows_cancelled: 0, queue_rejected: 0,
-    radar_dismissed: 0, watchdog_flagged: 0, waiting_named: 0
+    radar_dismissed: 0, watchdog_flagged: 0, waiting_named: 0,
+    awaiting_expired: 0
   };
 
   // --- ۱. ممیزی و پاک‌سازی سوژه‌های تأییدشده کهنه ---
@@ -118,6 +206,76 @@ export async function auditCleanStaleApprovedAndWatchdog(env, options = {}) {
         source_at: row.source_at || null, cutoff, previous_status: row.status
       });
     }
+  }
+
+  // --- ۱ب. انقضای موارد «منتظر تأیید انتشار» کهنه ---
+  // شکاف پاک‌سازی قبلی: خبر آماده (approved) یا گردش/صف منتظر تأیید
+  // نهایی که پرونده سوژه‌اش approved/assigned نبود (مثل موارد منتظر از
+  // ۱۷ آذر) هرگز منقضی نمی‌شد و در فهرست می‌ماند. حالا هر مورد منتظر
+  // تأیید با منبع کهنه‌تر از ۴۸ ساعت، مگر در ویرایش/تولید تازه فعال،
+  // از فهرست کنار می‌رود؛ خبر منتشرشده دست نمی‌خورد.
+  const expiryReason = "مطلب منتظر تأیید انتشار بیش از ۴۸ ساعت از انتشار منبع گذشته و منقضی شد.";
+  const staleAwaitingArticles = await env.DB.prepare(
+    "SELECT * FROM (SELECT a.id,a.title,a.status,a.updated_at," +
+    "COALESCE((SELECT MIN(COALESCE(NULLIF(ri.published_at,''),ri.discovered_at)) FROM radar_items ri " +
+    "WHERE ri.story_idea_id=a.story_idea_id " +
+    "OR ri.id IN (SELECT radar_item_id FROM publication_workflows WHERE article_id=a.id) " +
+    "OR ri.id IN (SELECT radar_item_id FROM editorial_review_queue WHERE article_id=a.id)),a.created_at) AS source_at " +
+    "FROM articles a WHERE a.status NOT IN ('published','corrected','archived') " +
+    "AND (a.status='approved' " +
+    "OR EXISTS(SELECT 1 FROM publication_workflows w WHERE w.article_id=a.id AND w.status IN ('waiting_user','waiting_manager','ready_to_publish')) " +
+    "OR EXISTS(SELECT 1 FROM editorial_review_queue q WHERE q.article_id=a.id AND q.status IN ('manager_review','awaiting_fact_check','approved')))) " +
+    "WHERE source_at<? AND updated_at<? " +
+    "AND NOT EXISTS(SELECT 1 FROM publication_workflows w2 WHERE w2.article_id=id AND w2.status='in_progress' AND w2.updated_at>=?) " +
+    "ORDER BY source_at ASC LIMIT ?"
+  ).bind(cutoff, activeCutoff, activeCutoff, limit).all();
+  for (const row of staleAwaitingArticles.results || []) {
+    const closed = await closeAwaitingApprovalItem(env, {
+      articleId: row.id, now, reason: expiryReason, code: "STALE_AWAITING_EXPIRED",
+      step: "منقضی‌شده در فهرست منتظر تأیید انتشار", storyStatus: "archived",
+      auditAction: "awaiting_approval_expired"
+    });
+    if (closed.ok) {
+      result.awaiting_expired++;
+      result.queue_rejected += closed.closed.queue_rejected;
+      result.workflows_cancelled += closed.closed.workflows_cancelled;
+      result.radar_dismissed += closed.closed.radar_dismissed;
+    }
+  }
+  // صف منتظر بدون خبر (فقط قلم رادار) با منبع کهنه هم کنار می‌رود.
+  const staleAwaitingQueues = await env.DB.prepare(
+    "SELECT q.id,COALESCE(NULLIF(ri.published_at,''),ri.discovered_at,q.created_at) AS source_at " +
+    "FROM editorial_review_queue q LEFT JOIN radar_items ri ON ri.id=q.radar_item_id " +
+    "WHERE q.article_id IS NULL AND q.status IN ('manager_review','awaiting_fact_check','approved') " +
+    "AND COALESCE(NULLIF(ri.published_at,''),ri.discovered_at,q.created_at)<? AND q.updated_at<? LIMIT ?"
+  ).bind(cutoff, activeCutoff, limit).all();
+  for (const row of staleAwaitingQueues.results || []) {
+    const closed = await closeAwaitingApprovalItem(env, {
+      queueId: row.id, now, reason: expiryReason, code: "STALE_AWAITING_EXPIRED",
+      step: "منقضی‌شده در فهرست منتظر تأیید انتشار", storyStatus: "archived",
+      auditAction: "awaiting_approval_expired"
+    });
+    if (closed.ok) result.awaiting_expired++;
+  }
+  // گردش منتظر بدون خبر و صف، با منبع یا انتظار کهنه‌تر از ۴۸ ساعت.
+  const staleAwaitingWorkflows = await env.DB.prepare(
+    "SELECT w.id,w.updated_at,w.input_json,COALESCE(NULLIF(ri.published_at,''),ri.discovered_at) AS source_at " +
+    "FROM publication_workflows w LEFT JOIN radar_items ri ON ri.id=w.radar_item_id " +
+    "WHERE w.article_id IS NULL AND w.status IN ('waiting_user','waiting_manager','ready_to_publish') LIMIT ?"
+  ).bind(limit).all();
+  for (const row of staleAwaitingWorkflows.results || []) {
+    let input = {};
+    try { input = JSON.parse(row.input_json || "{}"); } catch { input = {}; }
+    const basis = row.source_at || input.waiting_since || row.updated_at;
+    const basisAt = Date.parse(basis || "");
+    if (!Number.isFinite(basisAt) || now - basisAt <= STALE_APPROVED_MS) continue;
+    if (Date.parse(row.updated_at || "") >= now - ACTIVE_FRESH_MS && row.source_at) continue;
+    const closed = await closeAwaitingApprovalItem(env, {
+      workflowId: row.id, now, reason: expiryReason, code: "STALE_AWAITING_EXPIRED",
+      step: "منقضی‌شده در فهرست منتظر تأیید انتشار", storyStatus: "archived",
+      auditAction: "awaiting_approval_expired"
+    });
+    if (closed.ok) result.awaiting_expired++;
   }
 
   // --- ۲. نگهبان انتظار بی‌صدا ---

@@ -39,3 +39,14 @@ test("incomplete items cannot publish and show regeneration instead", () => {
   assert.ok(panel.includes("ناقص — در انتظار تولید مجدد"));
   assert.ok(panel.includes('action:"complete_short_draft",article_id:a.id'));
 });
+
+test("every awaiting card has instant reject with no confirm modal", () => {
+  assert.ok(panel.includes('"رد سوژه"'));
+  assert.ok(panel.includes("awaiting-reject-action"));
+  assert.ok(panel.includes('api("/api/final-approval/reject","POST",{article_id:a.id||null,queue_id:q?q.id:null,workflow_id:w?w.id:null})'));
+  assert.ok(panel.includes("سوژه رد شد و از فهرست منتظر تأیید انتشار کنار رفت."));
+  assert.ok(index.includes('path === "/api/final-approval/reject"'));
+  assert.ok(index.includes("closeAwaitingApprovalItem"));
+  const rejectBlock = panel.slice(panel.indexOf("awaiting-reject-action") - 200, panel.indexOf("awaiting-reject-action") + 700);
+  assert.ok(!rejectBlock.includes("confirm("));
+});
