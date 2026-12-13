@@ -27,7 +27,9 @@ test("ready/awaiting cards publish in place with feedback, desk select and dual-
   assert.ok(articles.includes("جایگاه باقی‌مانده"));
   assert.ok(articles.includes('class:"draft-department-select"'));
   assert.ok(articles.includes("در حال تأیید نهایی و انتشار خبر…"));
-  assert.ok(articles.includes("خبر با موفقیت منتشر شد: https://faslesevom.ir/news/"));
+  // موفقیت انتشار کارت تیتر و دکمه مشاهده دارد، نه نشانی خام
+  assert.ok(articles.includes('setNotice("خبر منتشر شد",slug,a.title)'));
+  assert.ok(!articles.includes("خبر با موفقیت منتشر شد: https://"));
   assert.ok(articles.includes('class:"draft-action-feedback"'));
   // آماده‌بودن مشروط به کامل‌بودن متن است؛ ناقص دکمه انتشار نمی‌گیرد
   assert.ok(articles.includes('var awaiting=!terminal&&!a.incomplete&&Number(a.word_count||0)>=250'));
