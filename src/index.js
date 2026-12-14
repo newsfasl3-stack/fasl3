@@ -254,9 +254,9 @@ export async function publicationReadiness(db, articleId, article, opts = {}) {
       ? "برای انتشار با تأیید تحریریه، دست‌کم یک منبع معتبر لازم است."
       : "برای انتشار، دست‌کم دو منبع مستقل لازم است." };
   }
-  if (editorialApproval && !sources.some((source) => trustedSourceAssessment(source.url) != null)) {
-    return { ok:false, reason:"تأیید تحریریه دبیر دپارتمان فقط با دست‌کم یک منبع رسمی یا خبرگزاری معتبر شناخته‌شده معتبر است." };
-  }
+  // مسیر انسانی: یک منبع HTTPS دسترس‌پذیر کافی است و اعتبار آن را
+  // تأییدکننده انسانی با مسئولیت ثبت‌شده سنجیده است؛ فهرست دامنه‌های
+  // شناخته‌شده (trusted) فقط امتیاز بررسی زنده است، نه گیت انتشار دستی.
   const domains = new Set();
   const sourceChecks = sources.map((source) => {
     const sourceName = (source.title || source.url || "بدون عنوان").toString().trim().slice(0, 120) || "بدون عنوان";
@@ -267,12 +267,12 @@ export async function publicationReadiness(db, articleId, article, opts = {}) {
     }
     if (!parsed.hostname) return { sourceName, failure:"منبع «"+sourceName+"» میزبان معتبر ندارد." };
     const trusted = trustedSourceAssessment(source.url) != null;
-    if (!source.reliability_note?.trim() && !(editorialApproval && trusted)) {
+    if (!source.reliability_note?.trim() && !editorialApproval) {
       return { sourceName, failure:"برای منبع «"+sourceName+"» ارزیابی اعتبار ثبت نشده است؛ از بخش منابع، «ثبت/اصلاح ارزیابی اعتبار» را تکمیل کنید." };
     }
     const host = parsed.hostname.toLowerCase();
     domains.add(host.startsWith("www.") ? host.slice(4) : host);
-    if (/not independently verified|unverified|تأیید نشده|بررسی نشده/i.test(source.reliability_note || "") && !(editorialApproval && trusted)) {
+    if (/not independently verified|unverified|تأیید نشده|بررسی نشده/i.test(source.reliability_note || "") && !editorialApproval) {
       return { sourceName, failure:"اعتبار منبع «"+sourceName+"» هنوز مستقلاً بررسی نشده است؛ ارزیابی اعتبار آن را به‌روزرسانی کنید." };
     }
     return { sourceName, url: parsed.toString(), trusted };
@@ -294,7 +294,7 @@ export async function publicationReadiness(db, articleId, article, opts = {}) {
     "SELECT id,claim_text,status,assessment,checked_by,checked_at FROM article_claims WHERE article_id=?"
   ).bind(articleId).all();
   const claims = claimsResult.results || [];
-  if (!claims.length) return { ok:false, reason:"ادعاهای اصلی خبر هنوز برای راستی‌آزمایی ثبت نشده‌اند؛ از بخش «ادعاها و راستی‌آزمایی» دست‌کم یک ادعای قابل بررسی ثبت کنید." };
+  if (!claims.length && !editorialApproval) return { ok:false, reason:"ادعاهای اصلی خبر هنوز برای راستی‌آزمایی ثبت نشده‌اند؛ از بخش «ادعاها و راستی‌آزمایی» دست‌کم یک ادعای قابل بررسی ثبت کنید." };
   const evidenceRows = await Promise.all(claims.map((claim) =>
     db.prepare("SELECT id,source_id,evidence_url,relation FROM claim_evidence WHERE claim_id=?").bind(claim.id).all()
   ));
@@ -327,9 +327,10 @@ export async function publicationReadiness(db, articleId, article, opts = {}) {
     const machineVerified = claim.status === "verified" &&
       /^تطبیق ماشینی با دو یا چند خوراک مستقل/.test(String(claim.assessment || "")) &&
       Boolean(claim.checked_at);
-    if (editorialApproval && ["unverified", "unverifiable"].includes(claim.status)) {
-      // مسئولیت ادعای راستی‌آزمایی‌نشده با دبیر نام‌برده‌ای است که تأیید
-      // تحریریه را ثبت کرده؛ ادعای verified همچنان کنترل مستند زنده دارد.
+    if (editorialApproval) {
+      // تأیید تحریریه انسانی جایگزین راستی‌آزمایی ماشینی ناتمام است؛
+      // مسئولیت با تأییدکننده نام‌برده است. ادعای ناقض بالاتر مانع
+      // مطلق ماند و این مسیر آن را برنمی‌دارد.
       continue;
     }
     if (claim.status !== "verified" || !claim.assessment?.trim() || (!claim.checked_by && !machineVerified) || !claim.checked_at) {
@@ -1490,7 +1491,11 @@ async function api(req, env, ctx) {
     let savedWorkflowState=null;
     if(b.status===undefined&&contentChanged&&status==="editing"){
       // ذخیره صرف فقط کنترل ساختاری می‌خواهد؛ fetch زنده در انتشار انجام می‌شود.
-      const readiness=await publicationReadiness(env.DB,id,{...old,title,lead,body:publicationBody,image_url:imageUrl,image_source_url:imageSource,image_license:imageLicense},{live:false});
+      // آماده‌بودن با مسیر تحریریه سنجیده می‌شود تا علت توقف ذخیره‌شده
+      // «دو منبع» نباشد؛ آن شرط فقط انتشار خودکار/هوشمند است.
+      const saveApprovalContext=await editorialApprovalContext(env.DB,id);
+      const saveEditorialPath=currentRisk.classification==="standard"&&((actor.departmentDeskIds||[]).includes(deskId)||hasRole(actor,["chief_editor","admin"]))&&editorialApprovalEligibility({classification:currentRisk.classification,status:status,sources:saveApprovalContext.sources,claims:saveApprovalContext.claims}).eligible;
+      const readiness=await publicationReadiness(env.DB,id,{...old,title,lead,body:publicationBody,image_url:imageUrl,image_source_url:imageSource,image_license:imageLicense},{live:false,editorialApproval:saveEditorialPath});
       const workflow=await env.DB.prepare("SELECT status,COALESCE(json_extract(input_json,'$.stop_reason'),json_extract(input_json,'$.last_publish_error')) AS stop_reason,json_extract(input_json,'$.image_error') AS image_error,radar_item_id,story_idea_id,article_id,input_json FROM publication_workflows WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(id).first()||{};
       const review=await env.DB.prepare("SELECT id,classification,status,decision_by,reason FROM editorial_review_queue WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(id).first()||{};
       savedWorkflowState=evaluateArticleWorkflowState({

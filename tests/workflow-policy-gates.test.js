@@ -76,7 +76,7 @@ test("dual approval needs two distinct users in chief and site-manager slots", (
   assert.equal(evaluateDualApproval({ queue: empty, actorId: "u1", roles: ["media_manager"], decision: "reject" }).status, 403);
 });
 
-test("department-editor approval eligibility requires standard risk, trusted source and no contradiction", () => {
+test("department-editor approval eligibility requires standard risk, one HTTPS source and no contradiction", () => {
   const trusted = [{ url: "https://www.irna.ir/news/1" }];
   assert.equal(editorialApprovalEligibility({
     classification: "standard", status: "editing", sources: trusted,
@@ -88,12 +88,23 @@ test("department-editor approval eligibility requires standard risk, trusted sou
   assert.equal(editorialApprovalEligibility({
     classification: "blocked", status: "editing", sources: trusted, claims: []
   }).eligible, false);
+  // منبع بیرون از فهرست دامنه‌های شناخته‌شده هم با مسئولیت تأییدکننده
+  // انسانی واجد شرایط است؛ فهرست trusted گیت مسیر انسانی نیست.
   assert.equal(editorialApprovalEligibility({
     classification: "standard", status: "editing",
     sources: [{ url: "https://unknown.example/news" }], claims: []
-  }).eligible, false);
+  }).eligible, true);
   assert.equal(editorialApprovalEligibility({
-    classification: "standard", status: "draft", sources: trusted, claims: []
+    classification: "standard", status: "editing",
+    sources: [{ url: "http://unknown.example/news" }], claims: []
+  }).eligible, false);
+  for (const status of ["draft", "fact_check", "editing", "seo_review", "approved"]) {
+    assert.equal(editorialApprovalEligibility({
+      classification: "standard", status, sources: trusted, claims: []
+    }).eligible, true, status);
+  }
+  assert.equal(editorialApprovalEligibility({
+    classification: "standard", status: "published", sources: trusted, claims: []
   }).eligible, false);
   for (const claims of [
     [{ status: "false", evidence: [] }],
