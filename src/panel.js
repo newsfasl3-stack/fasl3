@@ -1575,11 +1575,11 @@ function finalApprovalView(box){
 }
 
 function sourcesView(box){
- var title=inp("text","عنوان منبع"),type=h("select",{},[["official","رسمی"],["media","رسانه"],["social","شبکه اجتماعی"],["document","سند"],["other","سایر"]].map(function(x){return h("option",{value:x[0]},[x[1]])})),url=inp("url","نشانی اینترنتی منبع"),note=inp("text","یادداشت اعتبارسنجی");
- var form=h("form",{class:"card"},[h("strong",{},["ثبت منبع"]),field("عنوان",title),field("نوع",type),field("نشانی",url),field("یادداشت",note),h("button",{class:"btn",type:"submit"},["ثبت منبع"])]);
+ var title=inp("text","نام منبع"),type=h("select",{},[["official","رسمی"],["media","رسانه"],["social","شبکه اجتماعی"],["document","سند"],["other","سایر"]].map(function(x){return h("option",{value:x[0]},[x[1]])})),url=inp("url","نشانی صفحه اصلی منبع");
+ var form=h("form",{class:"card"},[h("strong",{},["ثبت منبع"]),h("p",{class:"mut"},["در بانک منابع فقط نام و نشانی صفحه اصلی منبع ثبت می‌شود و هر منبع یک بار می‌آید؛ پیوند منبع هر خبر زیر همان خبر است. فهرست هر روز خودکار تکمیل می‌شود."]),field("نام منبع",title),field("نوع",type),field("نشانی صفحه اصلی",url),h("button",{class:"btn",type:"submit"},["ثبت منبع"])]);
  var list=h("div",{});
- function load(){api("/api/sources?limit=100").then(function(d){list.textContent="";(d.sources||[]).forEach(function(x){list.appendChild(h("div",{class:"card"},[h("strong",{},[x.title]),h("div",{class:"meta"},[x.source_type,x.url?h("span",{class:"url-text",dir:"ltr"},[x.url]):"بدون نشانی"]),x.reliability_note?h("p",{},[x.reliability_note]):null]))})}).catch(fail)}
- form.addEventListener("submit",function(e){e.preventDefault();api("/api/sources","POST",{title:title.value,source_type:type.value,url:url.value,reliability_note:note.value}).then(function(){toast("منبع ثبت شد.");title.value="";url.value="";note.value="";load()}).catch(fail)});
+ function load(){api("/api/sources?limit=500").then(function(d){list.textContent="";(d.sources||[]).forEach(function(x){list.appendChild(h("div",{class:"card"},[h("strong",{},[x.title]),h("div",{class:"meta"},[x.url?h("a",{class:"url-text",dir:"ltr",href:x.url,target:"_blank",rel:"noopener"},[x.url]):"بدون نشانی"])]))})}).catch(fail)}
+ form.addEventListener("submit",function(e){e.preventDefault();api("/api/sources","POST",{title:title.value,source_type:type.value,url:url.value}).then(function(){toast("منبع ثبت شد.");title.value="";url.value="";load()}).catch(fail)});
  box.appendChild(form);box.appendChild(list);load()
 }
 function assignmentsView(box,allowCreate){

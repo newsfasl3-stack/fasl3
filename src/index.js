@@ -7,6 +7,7 @@ import { closeAwaitingApprovalItem } from "./workflow-watchdog.js";
 import { acceptInvitation, createInvitation, listInvitations, markInviteEmailResult, previewInvitation, resendInvitation, revokeInvitation } from "./invitations.js";
 import { emailConfigured, inviteEmailSendingEnabled, sendInviteEmail } from "./email.js";
 import { applyRoleView, requestedActiveRole, DEPT_ROLE_DESK } from "./role-view.js";
+import { syncSourceBank, sourceDomain, homepageUrl } from "./source-bank.js";
 const HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" };
 const json = (data, status = 200, extra = {}) => new Response(JSON.stringify(data), { status, headers: { ...HEADERS, ...extra } });
 const uid = () => crypto.randomUUID();
@@ -958,20 +959,25 @@ async function api(req, env, ctx) {
 
   if (path === "/api/sources" && method === "GET") {
     if (!hasRole(actor, ["admin","media_manager","chief_editor","desk_editor","reporter","researcher","fact_checker"]) && !(actor.departmentDeskIds||[]).length) return json({ error: "اجازه دسترسی ندارید." }, 403);
-    const limit = Math.min(Math.max(Number(url.searchParams.get("limit") || 50), 1), 100);
-    const rows = await env.DB.prepare("SELECT id,title,source_type,url,reliability_note,created_by,created_at FROM sources ORDER BY created_at DESC LIMIT ?").bind(limit).all();
+    // بانک منابع فقط نام و صفحه اصلی هر منبع است؛ پیش از نمایش با
+    // منابع خبرها و رادار همگام می‌شود تا فهرست همیشه کامل و بی‌تکرار باشد.
+    await syncSourceBank(env).catch(() => null);
+    const limit = Math.min(Math.max(Number(url.searchParams.get("limit") || 200), 1), 500);
+    const rows = await env.DB.prepare("SELECT id,name AS title,source_type,homepage_url AS url,domain,created_at FROM source_bank ORDER BY name LIMIT ?").bind(limit).all();
     return json({ sources: rows.results || [] });
   }
   if (path === "/api/sources" && method === "POST") {
     if (!hasRole(actor, ["admin","media_manager","chief_editor","desk_editor","reporter","researcher","fact_checker"]) && !(actor.departmentDeskIds||[]).length) return json({ error: "اجازه ثبت منبع ندارید." }, 403);
-    const b = await bodyOf(req), title = text(b.title, 240), type = text(b.source_type || "other", 20), sourceUrl = text(b.url, 1000);
-    const note = text(b.reliability_note, 1000) || trustedSourceAssessment(sourceUrl) || "";
-    if (!title || !["official","media","social","document","other"].includes(type)) return json({ error: "عنوان یا نوع منبع معتبر نیست." }, 400);
-    if (sourceUrl && !/^https?:\/\//i.test(sourceUrl)) return json({ error: "نشانی منبع باید با http یا https آغاز شود." }, 400);
+    const b = await bodyOf(req), title = text(b.title, 240), type = text(b.source_type || "media", 20), sourceUrl = text(b.url, 1000);
+    if (!title || !["official","media","social","document","other"].includes(type)) return json({ error: "نام یا نوع منبع معتبر نیست." }, 400);
+    const domain = sourceDomain(sourceUrl), homepage = homepageUrl(sourceUrl);
+    if (!domain || !homepage) return json({ error: "نشانی صفحه اصلی منبع را وارد کنید؛ مثلاً https://example.ir" }, 400);
+    const existing = await env.DB.prepare("SELECT id,name,homepage_url FROM source_bank WHERE domain=?").bind(domain).first();
+    if (existing) return json({ error: `این منبع قبلاً در بانک منابع ثبت شده است: ${existing.name} (${existing.homepage_url})` }, 409);
     const id = uid();
-    await env.DB.prepare("INSERT INTO sources (id,title,source_type,url,reliability_note,created_by) VALUES (?,?,?,?,?,?)").bind(id,title,type,sourceUrl || null,note || null,actor.id).run();
-    await audit(env.DB, actor, "source_created", "source", id, { source_type: type });
-    return json({ ok: true, source: { id,title,source_type:type,url:sourceUrl || null,reliability_note:note || null } }, 201);
+    await env.DB.prepare("INSERT INTO source_bank (id,name,domain,homepage_url,source_type) VALUES (?,?,?,?,?)").bind(id,title,domain,homepage,type).run();
+    await audit(env.DB, actor, "source_bank_created", "source", id, { domain });
+    return json({ ok: true, source: { id,title,source_type:type,url:homepage,domain } }, 201);
   }
 
   const sourceMatch = path.startsWith("/api/sources/") ? path.slice("/api/sources/".length) : "";

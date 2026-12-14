@@ -5,6 +5,7 @@ import { runImagePlan, imagesFetch } from "./images.js";
 import { runSmartPublicationMonitor } from "./publication-workflows.js";
 import { sendPendingPublishedArticlesToTelegram, processTelegramDeletionRequests } from "./telegram-publication.js";
 import { auditCleanStaleApprovedAndWatchdog } from "./workflow-watchdog.js";
+import { syncSourceBank } from "./source-bank.js";
 
 // خبرهای تازه منتشرشده (از جمله انتشار با مهاجرت پایگاه داده که ارسال
 // خودکار پنل را دور می‌زند) باید بدون اقدام دستی به تلگرام برسند؛ فقط
@@ -34,6 +35,10 @@ export default {
       if (deletions.processed) console.log("حذف پست‌های تلگرام:", JSON.stringify(deletions));
     } catch (error) { console.error("Telegram deletion requests failed", error); }
     await sendFreshPublishedToTelegram(env);
+    // بانک منابع هر روز (در هر چرخه زمان‌بندی‌شده) از منابع خبرهای
+    // تولیدشده و رادار تکمیل می‌شود؛ فقط نام و صفحه اصلی، بی‌تکرار.
+    try { const bank = await syncSourceBank(env); console.log("بانک منابع:", JSON.stringify(bank)); }
+    catch (error) { console.error("Source bank sync failed", error); }
     if (controller.cron === "*/15 * * * *") {
       // نگهبان ضدتوقف: سوژه تأییدشده کهنه‌تر از ۴۸ ساعت از صف‌ها
       // کنار می‌رود و انتظار بی‌علت علامت می‌خورد؛ پیش از بازیابی.
