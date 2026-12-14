@@ -55,6 +55,19 @@ async function passwordMatches(password, stored) {
   return diff === 0;
 }
 const text = (v, max = 500) => typeof v === "string" ? v.trim().slice(0, max) : "";
+// نشانی عکس خود سایت ممکن است نسبی ذخیره شده باشد (مثل جلدهای تولیدشده
+// ‎/cover-….jpg‎ یا ‎/media/…‎). چنین نشانی‌ای معتبر و امن است و نباید
+// ذخیره ویرایش خبر را با خطای «نشانی تصویر باید HTTPS باشد» متوقف کند؛
+// به نشانی کامل دامنه اصلی تبدیل می‌شود. نشانی خارجی فقط HTTPS پذیرفته است.
+const normalizeImageUrl = (value) => {
+  const v = typeof value === "string" ? value.trim() : "";
+  if (!v) return null;
+  if (/^https:\/\//i.test(v)) return v;
+  if (/^\/(?!\/)/.test(v)) return "https://faslesevom.ir" + v;
+  const own = /^http:\/\/(?:www\.)?(?:faslesevom\.ir|dlf\.ir)(\/.*)?$/i.exec(v);
+  if (own) return "https://faslesevom.ir" + (own[1] || "/");
+  return v;
+};
 // جستجوی خبر در پنل: نویسه‌های عربی/فارسی و رقم‌های فارسی، عربی و لاتین
 // یکسان‌سازی می‌شوند تا «وكالت» و «وکالت» و «۱۴۰۵» و «1405» یک نتیجه بدهند.
 const SEARCH_CHAR_MAP = [["ي","ی"],["ى","ی"],["ك","ک"],["ة","ه"],["ؤ","و"],["إ","ا"],["أ","ا"],["آ","ا"],["‌"," "],
@@ -366,7 +379,7 @@ export async function publicationReadiness(db, articleId, article, opts = {}) {
   if (!article.image_url) {
     return { ok:false, reason:"تصویر خبر پیوست نشده است." };
   }
-  if (!String(article.image_url).startsWith("https://")) {
+  if (!String(normalizeImageUrl(article.image_url)||"").startsWith("https://")) {
     return { ok:false, reason:"نشانی تصویر باید امن و معتبر باشد." };
   }
   return { ok:true, sources:sources.length, independent_domains:domains.size, claims:claims.length, editorial_approval:editorialApproval };
@@ -1390,7 +1403,7 @@ async function api(req, env, ctx) {
     const slug=publishedEdit?old.slug:(b.slug===undefined?old.slug:text(b.slug,180).toLowerCase().replace(/[^a-z0-9-]/g,"-").replace(/-+/g,"-").replace(/^-|-$/g,""));
     if(publishedEdit&&!hasRole(actor,["admin","chief_editor"])&&!departmentEditor)return json({error:"ویرایش خبر منتشرشده فقط برای مدیر، سردبیر یا دبیر همان دپارتمان مجاز است."},403);
     const seoTitle=b.seo_title===undefined?old.seo_title:(seo?text(b.seo_title,240):old.seo_title), meta=b.meta_description===undefined?old.meta_description:(seo?text(b.meta_description,320):old.meta_description);
-    const imageUrl=b.image_url===undefined?old.image_url:(text(b.image_url,2000)||null), imageAlt=b.image_alt===undefined?old.image_alt:(text(b.image_alt,300)||null), imageCredit=b.image_credit===undefined?old.image_credit:text(b.image_credit,300), imageLicense=b.image_license===undefined?old.image_license:(text(b.image_license,300)||null), imageSource=b.image_source_url===undefined?old.image_source_url:(text(b.image_source_url,2000)||null);
+    const imageUrl=normalizeImageUrl(b.image_url===undefined?old.image_url:(text(b.image_url,2000)||null)), imageAlt=b.image_alt===undefined?old.image_alt:(text(b.image_alt,300)||null), imageCredit=b.image_credit===undefined?old.image_credit:text(b.image_credit,300), imageLicense=b.image_license===undefined?old.image_license:(text(b.image_license,300)||null), imageSource=normalizeImageUrl(b.image_source_url===undefined?old.image_source_url:(text(b.image_source_url,2000)||null));
     if(imageUrl && !/^https:\/\//i.test(imageUrl)) return json({error:"نشانی تصویر باید HTTPS باشد."},400);
     let status=b.status===undefined?old.status:text(b.status,30);
     const contentChanged=title!==old.title||lead!==old.lead||body!==old.body;

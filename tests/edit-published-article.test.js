@@ -146,3 +146,48 @@ test("published article edits live: slug/date/status fixed, audit, permissions, 
     db.close();
   }
 });
+
+// رگرسیون اسکرین‌شات شهرام (۲۳ آذر ۱۴۰۵): جلد خبر مسدودسازی حساب با
+// نشانی نسبی ‎/cover-….jpg‎ ذخیره شده بود و ذخیره ویرایش با خطای
+// «نشانی تصویر باید HTTPS باشد» رد می‌شد، هرچند عکس دستی انتخاب شده بود.
+test("published edit with relative own cover saves and manual JPEG upload succeeds", async () => {
+  const { db, env } = makeEnv();
+  try {
+    const publishedAt = "2026-12-14T12:30:00.000Z";
+    db.exec(`
+      INSERT INTO users (id,display_name,email,password_hash,status) VALUES
+        ('admin-1','مدیر سایت','admin@example.com','x','active');
+      INSERT INTO user_roles (user_id,role_id) VALUES ('admin-1','role-admin');
+    `);
+    db.prepare("INSERT INTO articles (id,desk_id,title,slug,lead,body,seo_title,meta_description,image_url,status,published_at,created_at,updated_at) VALUES ('pub-2','desk-rights','مسدودسازی حساب بانکی بدون تذکر قبلی ممنوع شد','bank-account-blocking-test','لید خبر',?,'سئو','متا','/cover-bank-account-warning.jpg','published',?,?,?)").run(BODY, publishedAt, publishedAt, publishedAt);
+    const token = await tokenFor(env, "admin-1");
+    // همان بار پنل: ذخیره ویرایش بدون image_url، پیش از بارگذاری عکس.
+    const save = await worker.fetch(new Request("https://faslesevom.ir/api/articles/pub-2", {
+      method: "PATCH",
+      headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+      body: JSON.stringify({ title: "مسدودسازی حساب بانکی بدون تذکر قبلی ممنوع شد", lead: "لید خبر", body: BODY, seo_title: "سئو", meta_description: "متا", desk_id: "desk-rights" })
+    }), env, { waitUntil() {} });
+    assert.equal(save.status, 200, await save.clone().text());
+    assert.equal(db.prepare("SELECT image_url FROM articles WHERE id='pub-2'").get().image_url,
+      "https://faslesevom.ir/cover-bank-account-warning.jpg");
+    // بارگذاری عکس دستی JPEG و ذخیره دوباره هر دو موفق‌اند.
+    const jpeg = new Uint8Array(2048); jpeg[0] = 0xff; jpeg[1] = 0xd8; jpeg[2] = 0xff;
+    const form = new FormData();
+    form.set("image", new File([jpeg], "IMG_2624.jpeg", { type: "image/jpeg" }));
+    const upload = await worker.fetch(new Request("https://faslesevom.ir/api/articles/pub-2/image", {
+      method: "POST", headers: { authorization: "Bearer " + token }, body: form
+    }), env, { waitUntil() {} });
+    assert.equal(upload.status, 200, await upload.clone().text());
+    const uploadBody = await upload.json();
+    assert.match(uploadBody.image_url, /^https:\/\/faslesevom\.ir\/media\/articles\/pub-2\//);
+    const save2 = await worker.fetch(new Request("https://faslesevom.ir/api/articles/pub-2", {
+      method: "PATCH",
+      headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+      body: JSON.stringify({ lead: "لید پس از تغییر عکس" })
+    }), env, { waitUntil() {} });
+    assert.equal(save2.status, 200, await save2.clone().text());
+    assert.equal(db.prepare("SELECT image_url FROM articles WHERE id='pub-2'").get().image_url, uploadBody.image_url);
+  } finally {
+    db.close();
+  }
+});
