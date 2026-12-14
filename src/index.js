@@ -1261,7 +1261,12 @@ async function api(req, env, ctx) {
     const approvalContext=await editorialApprovalContext(env.DB,id);
     const approvalEligibility=editorialApprovalEligibility({classification:risk.classification,status:article.status,sources:approvalContext.sources,claims:approvalContext.claims});
     const storedEditorialApproval=Boolean(article.dept_editor_approved_by)&&risk.classification==="standard";
-    const readiness=await publicationReadiness(env.DB,id,article,{editorialApproval:storedEditorialApproval});
+    // کلیک انتشار دبیر دپارتمان/سردبیر/مدیر خودش تأیید تحریریه است؛
+    // آماده‌بودن برای همین کاربر با مسیر تحریریه سنجیده می‌شود تا خبر
+    // تک‌منبع معتبر بن‌بست «دو منبع» نگیرد (دو منبع فقط انتشار خودکار).
+    const actorCanApprove=(actor.departmentDeskIds||[]).includes(article.desk_id)||hasRole(actor,["chief_editor","admin"]);
+    const editorialPath=storedEditorialApproval||(actorCanApprove&&approvalEligibility.eligible);
+    const readiness=await publicationReadiness(env.DB,id,article,{editorialApproval:editorialPath});
     const workflow=await env.DB.prepare("SELECT status,COALESCE(json_extract(input_json,'$.stop_reason'),json_extract(input_json,'$.last_publish_error')) AS stop_reason,json_extract(input_json,'$.image_error') AS image_error,radar_item_id,story_idea_id,article_id,input_json FROM publication_workflows WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(id).first()||{};
     const state=evaluateArticleWorkflowState({
       article,
@@ -1271,7 +1276,7 @@ async function api(req, env, ctx) {
       publicationReadiness:readiness
     });
     const reason=state.blockers.map(item=>item.message).filter(Boolean).join("؛ ")||(!state.canPublish&&state.status==="editing"?"کنترل نهایی انتشار هنوز تکمیل نشده است.":"");
-    return json({readiness:{ready:state.canPublish,status:state.status,classification:risk.classification,reason:reason||"کنترل‌های انتشار کامل است؛ انتشار فقط با کلیک صریح کاربر انجام می‌شود.",next_action:state.canPublish?"انتشار از انتهای صفحه ویرایش خبر":state.status==="waiting_manager"?"انتظار تأیید دوگانه سردبیر و مدیر سایت":state.status==="image_blocked"?"زنجیره تصویر با سقف زمانی مشخص همین حالا اجرا می‌شود و در نبود نامزد معتبر به تصویر تولیدشده یا عمومی می‌رسد؛ برای اقدام فوری دکمه «تلاش دوباره برای پیوست تصویر» را بزنید":"رفع مانع اعلام‌شده و تکمیل مرحله مربوط",blockers:state.blockers,editorial_approval:{eligible:approvalEligibility.eligible,approved_by:article.dept_editor_approved_by||null,approved_at:article.dept_editor_approved_at||null,reason:approvalEligibility.reason}}});
+    return json({readiness:{ready:state.canPublish,status:state.status,classification:risk.classification,reason:reason||"کنترل‌های انتشار کامل است؛ انتشار فقط با کلیک صریح کاربر انجام می‌شود.",next_action:state.canPublish?(editorialPath&&!storedEditorialApproval?"انتشار با تأیید تحریریه از انتهای صفحه ویرایش خبر":"انتشار از انتهای صفحه ویرایش خبر"):state.status==="waiting_manager"?"انتظار تأیید دوگانه سردبیر و مدیر سایت":state.status==="image_blocked"?"زنجیره تصویر با سقف زمانی مشخص همین حالا اجرا می‌شود و در نبود نامزد معتبر به تصویر تولیدشده یا عمومی می‌رسد؛ برای اقدام فوری دکمه «تلاش دوباره برای پیوست تصویر» را بزنید":"رفع مانع اعلام‌شده و تکمیل مرحله مربوط",blockers:state.blockers,editorial_approval:{eligible:approvalEligibility.eligible,approved_by:article.dept_editor_approved_by||null,approved_at:article.dept_editor_approved_at||null,reason:approvalEligibility.reason}}});
   }
 
   const editorialApprovalMatch = path.match(/^\/api\/articles\/([^/]+)\/editorial-approval$/);
@@ -1403,9 +1408,18 @@ async function api(req, env, ctx) {
     const autoDraftBanner = "[پیش‌نویس تولیدشده خودکار؛ تا تکمیل راستی‌آزمایی و کنترل‌های انتشار عمومی نیست.]";
     const publicationBody = status==="published" && body.startsWith(autoDraftBanner) ? body.slice(autoDraftBanner.length).replace(/^\s+/, "") : body;
     if (status==="published" && countPublicationWords(publicationBody) < 250) return json({error:"متن برای انتشار باید دست‌کم ۲۵۰ واژه داشته باشد."},409);
+    let implicitEditorialApproval=false;
     if (status==="published") {
       const storedEditorialApproval = !contentChanged && currentRisk.classification === "standard" && Boolean(editorialQueue?.dept_editor_approved_by);
-      const readiness = await publicationReadiness(env.DB,id,{...old,title,lead,body:publicationBody,image_url:imageUrl,image_source_url:imageSource,image_license:imageLicense},{editorialApproval:storedEditorialApproval});
+      // دستور انتشار صریح دبیر دپارتمان/سردبیر/مدیر برای خبر عادی، همان
+      // تأیید تحریریه است و ثبت می‌شود؛ گیت دو منبع فقط انتشار خودکار/
+      // هوشمند را می‌بندد. ادعای ناقض و دسته ممنوعه همچنان مانع مطلق‌اند.
+      const actorCanApprove=(actor.departmentDeskIds||[]).includes(deskId)||hasRole(actor,["chief_editor","admin"]);
+      if(!storedEditorialApproval&&actorCanApprove&&currentRisk.classification==="standard"){
+        const approvalContext=await editorialApprovalContext(env.DB,id);
+        implicitEditorialApproval=editorialApprovalEligibility({classification:currentRisk.classification,status:old.status,sources:approvalContext.sources,claims:approvalContext.claims}).eligible;
+      }
+      const readiness = await publicationReadiness(env.DB,id,{...old,title,lead,body:publicationBody,image_url:imageUrl,image_source_url:imageSource,image_license:imageLicense},{editorialApproval:storedEditorialApproval||implicitEditorialApproval});
       const workflow = await env.DB.prepare("SELECT status,COALESCE(json_extract(input_json,'$.stop_reason'),json_extract(input_json,'$.last_publish_error')) AS stop_reason,json_extract(input_json,'$.image_error') AS image_error,radar_item_id,story_idea_id,article_id,input_json FROM publication_workflows WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(id).first() || {};
       const review = await env.DB.prepare("SELECT id,classification,status,decision_by,reason FROM editorial_review_queue WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(id).first() || {};
       const workflowState = evaluateArticleWorkflowState({
@@ -1448,6 +1462,12 @@ async function api(req, env, ctx) {
       await env.DB.prepare("UPDATE publication_workflows SET status=?,current_step=?,input_json=json_set(COALESCE(input_json,'{}'),'$.last_publish_error',''),updated_at=? WHERE article_id=? AND status NOT IN ('completed','blocked','image_blocked')")
         .bind(restoredClassification==="manager_review"?"waiting_manager":"waiting_user",restoredClassification==="manager_review"?"در انتظار تأیید مدیر یا سردبیر":"ویرایش خبر",stamp(),id).run();
       await audit(env.DB,actor,"article_restored_from_archive","article",id,{classification:restoredClassification});
+    }
+    if(status==="published"&&implicitEditorialApproval){
+      const approvedAt=stamp();
+      if(editorialQueue)await env.DB.prepare("UPDATE editorial_review_queue SET dept_editor_approved_by=?,dept_editor_approved_at=?,dept_editor_approval_note=?,updated_at=? WHERE id=?").bind(actor.id,approvedAt,"تأیید تحریریه با دستور صریح انتشار دبیر/سردبیر/مدیر",approvedAt,editorialQueue.id).run();
+      else await env.DB.prepare("INSERT INTO editorial_review_queue (id,article_id,classification,status,reason,dept_editor_approved_by,dept_editor_approved_at,dept_editor_approval_note) VALUES (?,?,'standard','awaiting_fact_check',?,?,?,?)").bind(uid(),id,currentRisk.reason,actor.id,approvedAt,"تأیید تحریریه با دستور صریح انتشار دبیر/سردبیر/مدیر").run();
+      await audit(env.DB,actor,"editorial_department_approval","article",id,{note:"implicit_publish_click",desk_id:deskId});
     }
     if(status==="published"){
       const finalSteps=["ثبت خبر","تدوین","راستی‌آزمایی","کنترل تحریریه","تصمیم مدیر","آماده انتشار","منتشرشده"].map((label,index)=>({key:String(index+1),label,status:"completed"}));
