@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { evaluate, fetchCommonsFile, buildImageSteps, selectImageTargets, attach } from "../src/images.js";
+import { evaluate, fetchCommonsFile, buildImageSteps, selectImageTargets, attach, isEditorManualCover, GENERIC_BRANDED_IMAGE } from "../src/images.js";
 import { FALLBACK, IMAGE_PLAN } from "../src/image-plan.js";
 
 const makePage = (thumburl) => ({
@@ -102,7 +102,7 @@ test("selectImageTargets: بی‌عکس داخل برنامه می‌آید، ب
   assert.deepEqual(targets.map((r) => r.id), ["a"]);
 });
 
-test("selectImageTargets: خبر عکس‌دار فقط وقتی پین تازه دارد هدف می‌شود", () => {
+test("selectImageTargets: عکس موجود هرگز با پین قدیمی جایگزین نمی‌شود", () => {
   const plan = planFor({
     "a": SEARCH_ENTRY,
     "b": [{ pin: PIN, alt: "x" }],
@@ -113,7 +113,27 @@ test("selectImageTargets: خبر عکس‌دار فقط وقتی پین تازه
     row("b", "https://faslesevom.ir/media/x.jpg", PIN),
     row("c", "https://faslesevom.ir/media/x.jpg", "https://commons.wikimedia.org/wiki/File:Old.jpg"),
   ], plan);
-  assert.deepEqual(targets.map((r) => r.id), ["c"]);
+  assert.deepEqual(targets, []);
+});
+
+test("تغییر عکس دستی دبیر روی خبر پین‌شده از چرخه تصویر جان سالم می‌برد", () => {
+  const manual = {
+    ...row("restored-education-02", "https://faslesevom.ir/media/articles/restored-education-02/editor.jpg", "https://faslesevom.ir/media/articles/restored-education-02/editor.jpg"),
+    image_license: "عکس پیوست‌شده توسط دبیر",
+    image_credit: "شهرام مختاری",
+  };
+  assert.equal(isEditorManualCover(manual), true);
+  // پین قدیمی همین خبر در IMAGE_PLAN هست؛ بااین‌حال هدف چرخه نمی‌شود.
+  assert.ok(IMAGE_PLAN["restored-education-02"].some((x) => x.pin));
+  assert.deepEqual(selectImageTargets([manual], IMAGE_PLAN), []);
+});
+
+test("selectImageTargets: پین فقط جای‌نگهدار عمومی را پر می‌کند، نه عکس واقعی را", () => {
+  const plan = planFor({ "g": [{ pin: PIN, alt: "x" }] });
+  const generic = row("g", GENERIC_BRANDED_IMAGE.imageUrl, GENERIC_BRANDED_IMAGE.sourceUrl);
+  assert.deepEqual(selectImageTargets([generic], plan).map((r) => r.id), ["g"]);
+  const real = row("g", "https://faslesevom.ir/media/real.jpg", "https://example.com/real.jpg");
+  assert.deepEqual(selectImageTargets([real], plan), []);
 });
 
 test("اظهارنامه رسمی: پین پاکت روسی حذف شده و جلد مرتبط با مهاجرت برنمی‌گردد", () => {
