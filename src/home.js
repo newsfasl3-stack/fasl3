@@ -95,7 +95,7 @@ const page = (title, description, body, canonical, jsonLd = null, breaking = {},
 <meta property="og:url" content="${escUrl(canonical)}">
 ${ogImageTags}
 <meta name="twitter:card" content="summary_large_image">
-<meta name="theme-color" content="#22668d">
+<meta name="theme-color" content="#013765">
 <link rel="icon" type="image/x-icon" href="/favicon.ico?v=2">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -176,33 +176,34 @@ footer{margin-top:20px;background:#22668d;color:#d5e0e9;padding:30px 0 18px;font
 @media(max-width:600px){.masthead-inner{min-height:145px!important;padding:17px 0 36px!important}.masthead .brandmark{width:48px!important;height:48px!important;bottom:-28px!important}.nav-inner{padding-top:30px!important}}
 
 /* سربرگ و پانوشت روشن به سبک سایت مختاری: کرم روشن، نام متنی، جست‌وجو در سربرگ */
-.utility{background:#22668d!important;color:#d0dce4!important;border-bottom:1px solid rgba(255,255,255,.15)!important}
+.utility{background:#013765!important;color:#e6f0f7!important;border-bottom:1px solid rgba(255,255,255,.15)!important}
 .utility a{color:#daa521!important}
-.masthead{background:#22668d!important;color:#fff!important;border-bottom:3px solid var(--gold)!important}
+.masthead{background:#013765!important;color:#fff!important;border-bottom:3px solid var(--gold)!important}
 .masthead-inner{min-height:0!important;padding:14px 0!important;justify-content:space-between!important;align-items:center!important;flex-wrap:wrap!important;gap:12px!important}
 .masthead .brand{display:flex!important;align-items:center!important;gap:6px!important;min-width:0!important;width:auto!important}
 .masthead .brandmark{position:static!important;transform:none!important;left:auto!important;right:auto!important;top:auto!important;bottom:auto!important;width:52px!important;height:52px!important;flex:0 0 52px!important;margin:0!important;background:transparent!important;padding:0!important;border:0!important;border-radius:0!important;box-shadow:none!important;object-fit:contain!important;color:#daa521!important;order:0!important}
 .masthead .brand-text{display:flex!important;flex-direction:column!important;line-height:1.4!important}
 .masthead .brandname{font-size:16px!important;color:#fff!important;font-weight:700!important;letter-spacing:0!important;white-space:nowrap!important}
-.masthead .brand-text small{font-size:11px!important;color:#c5d3df!important;font-weight:500!important;margin-top:2px!important;white-space:nowrap!important}
+.masthead .brand-text small{font-size:11px!important;color:#cfe0ee!important;font-weight:500!important;margin-top:2px!important;white-space:nowrap!important}
 .masthead .brand-text-en{display:flex!important;flex-direction:column!important;line-height:1.4!important;direction:ltr!important;text-align:left!important;align-self:center!important}
 .masthead .brand-text-en strong{font-size:15px!important;color:#fff!important;font-weight:800!important;letter-spacing:0!important;white-space:nowrap!important}
-.masthead .brand-text-en small{font-size:10px!important;color:#c5d3df!important;font-weight:500!important;margin-top:2px!important;white-space:nowrap!important}
+.masthead .brand-text-en small{font-size:10px!important;color:#cfe0ee!important;font-weight:500!important;margin-top:2px!important;white-space:nowrap!important}
 .masthead .masthead-note{display:none!important}
 .masthead-center{max-width:none!important;flex:0 0 auto!important}
 .masthead .site-search{display:flex!important;gap:6px!important;align-items:center!important;margin:0!important;padding:0!important;flex:1 1 100%!important}
 .masthead .site-search input{flex:1!important;width:auto!important;min-width:0!important;background:#fff!important;border:1px solid #d8d2c4!important;border-radius:6px!important;padding:8px 12px!important;font:12px Vazirmatn,Tahoma,sans-serif!important;color:#172633!important}
-.masthead .site-search button{background:var(--gold)!important;color:#172633!important;border:0!important;border-radius:6px!important;padding:8px 14px!important;font:700 12px Vazirmatn,Tahoma,sans-serif!important;cursor:pointer!important}
+.masthead .site-search button{background:var(--gold)!important;color:#013765!important;border:0!important;border-radius:6px!important;padding:8px 14px!important;font:700 12px Vazirmatn,Tahoma,sans-serif!important;cursor:pointer!important}
 .navbar{background:#fff!important;color:#22668d!important;border-bottom:1px solid #e2e8eb!important}
 .navbar .nav-inner{min-height:46px!important;padding-top:0!important;padding-bottom:0!important;justify-content:center!important}
 .navbar .nav a{color:#22668d!important;font-size:13px!important;padding:10px 15px!important;border-left:1px solid #eef1f3!important}
 .navbar .nav a:hover,.navbar .nav a.active{color:#8a6d1b!important;background:#fffadd!important}
-footer{background:#8ecdde!important;color:#172633!important;border-top:1px solid rgba(34,102,141,.25)!important}
-footer .footer-brand{color:#22668d!important}
-footer .footer-grid p{color:#22668d!important}
-footer .footer-grid h3{color:#22668d!important}
-footer .footer-links a{color:#40586a!important;display:block!important}
-footer .copyright{border-top:1px solid rgba(34,102,141,.25)!important;color:#22668d!important}
+footer{background:#013765!important;color:#e6f0f7!important;border-top:3px solid var(--gold)!important}
+footer .footer-brand{color:#fff!important}
+footer .footer-grid p{color:#d7e6f2!important}
+footer .footer-grid h3{color:#e6c98f!important}
+footer .footer-links a{color:#d7e6f2!important;display:block!important}
+footer a:hover{color:#f0d39a!important}
+footer .copyright{border-top:1px solid rgba(255,255,255,.18)!important;color:#b9d2e6!important}
 @media(max-width:700px){.masthead .brand-text-en{display:none!important}}
 @media(max-width:600px){.masthead-inner{flex-wrap:wrap!important;gap:10px!important}.masthead .site-search{flex:1 1 100%!important}.masthead .site-search input{flex:1!important;width:auto!important}.masthead .brandname{font-size:14px!important}.masthead .brandmark{width:48px!important;height:48px!important;flex-basis:48px!important}.navbar .nav-inner{justify-content:flex-start!important;min-height:44px!important}.navbar .nav a{font-size:12px!important;padding:9px 11px!important}}
 /* منوی کشویی صفحه اصلی؛ لینک‌ها تا زمان نیاز فضای نوار را اشغال نمی‌کنند */
@@ -222,7 +223,7 @@ footer .copyright{border-top:1px solid rgba(34,102,141,.25)!important;color:#226
 @media(prefers-reduced-motion:reduce){.home-nav-chevron{transition:none}}
 /* ناوبری ثابت پایین صفحه به سبک سایت مختاری */
 body{padding-bottom:calc(64px + env(safe-area-inset-bottom,0px))!important}
-.bottom-nav{position:fixed!important;z-index:40!important;left:0!important;right:0!important;bottom:0!important;display:grid!important;grid-template-columns:repeat(5,minmax(0,1fr))!important;padding:.45rem .3rem max(.45rem,env(safe-area-inset-bottom))!important;background:rgba(34,102,141,.98)!important;border-top:1px solid rgba(255,255,255,.15)!important;box-shadow:0 -5px 24px rgba(34,102,141,.22)!important;backdrop-filter:blur(14px)!important}
+.bottom-nav{position:fixed!important;z-index:40!important;left:0!important;right:0!important;bottom:0!important;display:grid!important;grid-template-columns:repeat(5,minmax(0,1fr))!important;padding:.45rem .3rem max(.45rem,env(safe-area-inset-bottom))!important;background:rgba(1,55,101,.98)!important;border-top:1px solid rgba(255,255,255,.15)!important;box-shadow:0 -5px 24px rgba(1,55,101,.28)!important;backdrop-filter:blur(14px)!important}
 .bottom-nav a,.bottom-nav button,.bottom-nav summary{min-width:0!important;display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:center!important;gap:.1rem!important;color:#f5f5ed!important;text-decoration:none!important;background:transparent!important;border:0!important;font:inherit!important;padding:.2rem!important;cursor:pointer!important}
 .bottom-nav svg{width:22px!important;height:22px!important}
 .bottom-nav small{font-size:.67rem!important}
