@@ -35,7 +35,7 @@ test("unknown, spoofed, and invalid sources get no automatic assessment", () => 
 
 test("article sources auto-fill the assessment; source bank keeps name and homepage only", () => {
   assert.match(drafts, /trustedSourceAssessment\(sourceUrl\)/);
-  assert.match(index, /INSERT INTO source_bank \(id,name,domain,homepage_url,source_type\)/);
+  assert.match(index, /INSERT INTO source_bank \(id,name,domain,homepage_url,source_type,category,category_manual\)/);
   assert.match(index, /این منبع قبلاً در بانک منابع ثبت شده است/);
 });
 

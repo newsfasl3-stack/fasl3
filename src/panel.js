@@ -1575,12 +1575,36 @@ function finalApprovalView(box){
 }
 
 function sourcesView(box){
- var title=inp("text","نام منبع"),type=h("select",{},[["official","رسمی"],["media","رسانه"],["social","شبکه اجتماعی"],["document","سند"],["other","سایر"]].map(function(x){return h("option",{value:x[0]},[x[1]])})),url=inp("url","نشانی صفحه اصلی منبع");
- var form=h("form",{class:"card"},[h("strong",{},["ثبت منبع"]),h("p",{class:"mut"},["در بانک منابع فقط نام و نشانی صفحه اصلی منبع ثبت می‌شود و هر منبع یک بار می‌آید؛ پیوند منبع هر خبر زیر همان خبر است. فهرست هر روز خودکار تکمیل می‌شود."]),field("نام منبع",title),field("نوع",type),field("نشانی صفحه اصلی",url),h("button",{class:"btn",type:"submit"},["ثبت منبع"])]);
- var list=h("div",{});
- function load(){api("/api/sources?limit=500").then(function(d){list.textContent="";(d.sources||[]).forEach(function(x){list.appendChild(h("div",{class:"card"},[h("strong",{},[x.title]),h("div",{class:"meta"},[x.url?h("a",{class:"url-text",dir:"ltr",href:x.url,target:"_blank",rel:"noopener"},[x.url]):"بدون نشانی"])]))})}).catch(fail)}
- form.addEventListener("submit",function(e){e.preventDefault();api("/api/sources","POST",{title:title.value,source_type:type.value,url:url.value}).then(function(){toast("منبع ثبت شد.");title.value="";url.value="";load()}).catch(fail)});
- box.appendChild(form);box.appendChild(list);load()
+ var cats=[["official_regulations","رسمی و مقررات"],["judiciary","قوه قضاییه و دادگستری"],["advocacy","وکالت و داوری"],["government_parliament","دولت و مجلس"],["agencies","خبرگزاری‌ها"],["economic","اقتصادی و مالی"],["international","بین‌المللی"],["provincial","استانی"],["other","سایر"]];
+ var catLabel={};cats.forEach(function(c){catLabel[c[0]]=c[1]});
+ var title=inp("text","نام منبع"),type=h("select",{},[["official","رسمی"],["media","رسانه"],["social","شبکه اجتماعی"],["document","سند"],["other","سایر"]].map(function(x){return h("option",{value:x[0]},[x[1]])}));
+ var category=h("select",{},[h("option",{value:""},["تشخیص خودکار دسته"])].concat(cats.map(function(c){return h("option",{value:c[0]},[c[1]])})));
+ var url=inp("url","نشانی صفحه اصلی منبع");
+ var form=h("form",{class:"card"},[h("strong",{},["ثبت منبع"]),h("p",{class:"mut"},["در بانک منابع فقط نام و نشانی صفحه اصلی منبع ثبت می‌شود و هر منبع یک بار می‌آید؛ پیوند منبع هر خبر زیر همان خبر است. فهرست هر روز خودکار تکمیل و دسته‌بندی می‌شود."]),field("نام منبع",title),field("دسته",category),field("نوع",type),field("نشانی صفحه اصلی",url),h("button",{class:"btn",type:"submit"},["ثبت منبع"])]);
+ var summary=h("div",{class:"card"}),search=inp("search","جست‌وجو در بانک منابع"),list=h("div",{});
+ var rows=[],counts={},total=0,activeCat="";
+ function render(){
+  summary.textContent="";
+  summary.appendChild(h("strong",{},["دسته‌های منابع — مجموع "+fa(total)+" منبع"]));
+  var chips=h("div",{style:"display:flex;flex-wrap:wrap;gap:7px"});
+  chips.appendChild(h("button",{class:"btn "+(activeCat?"ghost":""),type:"button",onclick:function(){activeCat="";render()}},["همه ("+fa(total)+")"]));
+  cats.forEach(function(c){chips.appendChild(h("button",{class:"btn "+(activeCat===c[0]?"":"ghost"),type:"button",onclick:function(){activeCat=activeCat===c[0]?"":c[0];render()}},[c[1]+" ("+fa(counts[c[0]]||0)+")"]))});
+  summary.appendChild(chips);
+  var q=search.value.trim();
+  var visible=rows.filter(function(x){return (!activeCat||x.category===activeCat)&&(!q||(x.title||"").indexOf(q)>-1||(x.domain||"").indexOf(q.toLowerCase())>-1)});
+  list.textContent="";
+  if(!visible.length){list.appendChild(h("div",{class:"card"},[h("p",{class:"mut"},["منبعی با این دسته یا جست‌وجو پیدا نشد."])]));return}
+  cats.forEach(function(c){
+   var inCat=visible.filter(function(x){return x.category===c[0]});
+   if(!inCat.length)return;
+   list.appendChild(h("div",{class:"card"},[h("strong",{},[c[1]+" — "+fa(counts[c[0]]||0)+" منبع"])]));
+   inCat.forEach(function(x){list.appendChild(h("div",{class:"card"},[h("div",{class:"row"},[h("strong",{},[x.title]),h("span",{class:"tag"},[catLabel[x.category]||"سایر"])]),h("div",{class:"meta"},[x.url?h("a",{class:"url-text",dir:"ltr",href:x.url,target:"_blank",rel:"noopener"},[x.url]):"بدون نشانی"])]))});
+  });
+ }
+ search.addEventListener("input",render);
+ function load(){api("/api/sources?limit=500").then(function(d){rows=d.sources||[];counts={};(d.categories||[]).forEach(function(c){counts[c.key]=c.count});if(!d.categories)rows.forEach(function(x){counts[x.category]=(counts[x.category]||0)+1});total=d.total!=null?d.total:rows.length;render()}).catch(fail)}
+ form.addEventListener("submit",function(e){e.preventDefault();api("/api/sources","POST",{title:title.value,source_type:type.value,category:category.value,url:url.value}).then(function(){toast("منبع ثبت شد.");title.value="";url.value="";category.value="";load()}).catch(fail)});
+ box.appendChild(form);box.appendChild(summary);box.appendChild(h("div",{class:"card"},[field("جست‌وجو",search)]));box.appendChild(list);load()
 }
 function assignmentsView(box,allowCreate){
  var typeLabels={desk_editor:"دبیر دپارتمان",provincial_liaison:"رابط استانی",reporter:"خبرنگار"};

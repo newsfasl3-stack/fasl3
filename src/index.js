@@ -7,7 +7,7 @@ import { closeAwaitingApprovalItem } from "./workflow-watchdog.js";
 import { acceptInvitation, createInvitation, listInvitations, markInviteEmailResult, previewInvitation, resendInvitation, revokeInvitation } from "./invitations.js";
 import { emailConfigured, inviteEmailSendingEnabled, sendInviteEmail } from "./email.js";
 import { applyRoleView, requestedActiveRole, DEPT_ROLE_DESK } from "./role-view.js";
-import { syncSourceBank, sourceDomain, homepageUrl } from "./source-bank.js";
+import { syncSourceBank, sourceDomain, homepageUrl, sourceCategory, SOURCE_CATEGORIES, SOURCE_CATEGORY_KEYS } from "./source-bank.js";
 const HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" };
 const json = (data, status = 200, extra = {}) => new Response(JSON.stringify(data), { status, headers: { ...HEADERS, ...extra } });
 const uid = () => crypto.randomUUID();
@@ -963,21 +963,27 @@ async function api(req, env, ctx) {
     // منابع خبرها و رادار همگام می‌شود تا فهرست همیشه کامل و بی‌تکرار باشد.
     await syncSourceBank(env).catch(() => null);
     const limit = Math.min(Math.max(Number(url.searchParams.get("limit") || 200), 1), 500);
-    const rows = await env.DB.prepare("SELECT id,name AS title,source_type,homepage_url AS url,domain,created_at FROM source_bank ORDER BY name LIMIT ?").bind(limit).all();
-    return json({ sources: rows.results || [] });
+    const rows = await env.DB.prepare("SELECT id,name AS title,source_type,category,homepage_url AS url,domain,created_at FROM source_bank ORDER BY name LIMIT ?").bind(limit).all();
+    const countRows = await env.DB.prepare("SELECT category,COUNT(*) count FROM source_bank GROUP BY category").all();
+    const counts = Object.fromEntries((countRows.results || []).map((r) => [r.category, r.count]));
+    const categories = SOURCE_CATEGORIES.map((c) => ({ ...c, count: counts[c.key] || 0 }));
+    return json({ sources: rows.results || [], categories, total: categories.reduce((sum, c) => sum + c.count, 0) });
   }
   if (path === "/api/sources" && method === "POST") {
     if (!hasRole(actor, ["admin","media_manager","chief_editor","desk_editor","reporter","researcher","fact_checker"]) && !(actor.departmentDeskIds||[]).length) return json({ error: "اجازه ثبت منبع ندارید." }, 403);
     const b = await bodyOf(req), title = text(b.title, 240), type = text(b.source_type || "media", 20), sourceUrl = text(b.url, 1000);
+    const requestedCategory = text(b.category || "", 40);
     if (!title || !["official","media","social","document","other"].includes(type)) return json({ error: "نام یا نوع منبع معتبر نیست." }, 400);
+    if (requestedCategory && !SOURCE_CATEGORY_KEYS.includes(requestedCategory)) return json({ error: "دسته منبع معتبر نیست." }, 400);
     const domain = sourceDomain(sourceUrl), homepage = homepageUrl(sourceUrl);
     if (!domain || !homepage) return json({ error: "نشانی صفحه اصلی منبع را وارد کنید؛ مثلاً https://example.ir" }, 400);
     const existing = await env.DB.prepare("SELECT id,name,homepage_url FROM source_bank WHERE domain=?").bind(domain).first();
     if (existing) return json({ error: `این منبع قبلاً در بانک منابع ثبت شده است: ${existing.name} (${existing.homepage_url})` }, 409);
     const id = uid();
-    await env.DB.prepare("INSERT INTO source_bank (id,name,domain,homepage_url,source_type) VALUES (?,?,?,?,?)").bind(id,title,domain,homepage,type).run();
-    await audit(env.DB, actor, "source_bank_created", "source", id, { domain });
-    return json({ ok: true, source: { id,title,source_type:type,url:homepage,domain } }, 201);
+    const category = requestedCategory || sourceCategory(domain, title, type);
+    await env.DB.prepare("INSERT INTO source_bank (id,name,domain,homepage_url,source_type,category,category_manual) VALUES (?,?,?,?,?,?,?)").bind(id,title,domain,homepage,type,category,requestedCategory ? 1 : 0).run();
+    await audit(env.DB, actor, "source_bank_created", "source", id, { domain, category });
+    return json({ ok: true, source: { id,title,source_type:type,category,url:homepage,domain } }, 201);
   }
 
   const sourceMatch = path.startsWith("/api/sources/") ? path.slice("/api/sources/".length) : "";
