@@ -92,7 +92,7 @@ main{min-width:0;max-width:1160px;margin:0 auto}.workspace{display:grid;grid-tem
 body{background:linear-gradient(180deg,#edf5ff 0,#f6f9fd 240px,var(--bg) 100%);color:var(--ink)}
 #app{max-width:1680px;padding:0 30px 42px}
 header{padding:18px 22px;margin:18px 0 22px;background:rgba(255,255,255,.92);border:1px solid #e3ecf8;border-radius:20px;box-shadow:0 8px 26px rgba(28,74,130,.06)}
-.brand-mark{background:#22668d;border-radius:14px;box-shadow:0 7px 16px rgba(34,102,141,.25);padding:5px;box-sizing:border-box;flex:0 0 auto}.brand-mark img{width:100%;height:100%;object-fit:contain;display:block}
+.brand-mark{background:#013765;border-radius:14px;box-shadow:0 7px 16px rgba(1,55,101,.25);padding:5px;box-sizing:border-box;flex:0 0 auto}.brand-mark img{width:100%;height:100%;object-fit:contain;display:block}
 header h1{font-size:19px;color:#18365f}
 .user-chip{background:#f7faff;border-color:#e4edf8;color:#49617f}
 .user-dot{background:#27966b}
