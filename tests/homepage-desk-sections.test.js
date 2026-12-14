@@ -23,7 +23,8 @@ test("homepage desk sections follow the automatic-publication structure", () => 
 
 test("latest section and slider stay publish-date ordered", () => {
   assert.match(home, /ORDER BY a\.published_at DESC,a\.id DESC LIMIT 12/);
-  assert.match(home, /WHERE a\.status='published' ORDER BY a\.published_at DESC LIMIT 5/);
+  assert.match(home, /WHERE a\.status='published' ORDER BY a\.published_at DESC,a\.id DESC LIMIT 10/);
+  assert.ok(home.includes('const slides = items.slice(0, 10);'));
 });
 
 test("desktop homepage grids have complete rows without orphan boxes", () => {
