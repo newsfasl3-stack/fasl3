@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { evaluate, fetchCommonsFile, buildImageSteps, selectImageTargets, attach } from "../src/images.js";
-import { FALLBACK } from "../src/image-plan.js";
+import { FALLBACK, IMAGE_PLAN } from "../src/image-plan.js";
 
 const makePage = (thumburl) => ({
   title: "File:Courthouse building.jpg",
@@ -114,6 +114,14 @@ test("selectImageTargets: خبر عکس‌دار فقط وقتی پین تازه
     row("c", "https://faslesevom.ir/media/x.jpg", "https://commons.wikimedia.org/wiki/File:Old.jpg"),
   ], plan);
   assert.deepEqual(targets.map((r) => r.id), ["c"]);
+});
+
+test("اظهارنامه رسمی: پین پاکت روسی حذف شده و جلد مرتبط با مهاجرت برنمی‌گردد", () => {
+  assert.equal(IMAGE_PLAN["restored-education-08"], undefined);
+  const targets = selectImageTargets([
+    row("restored-education-08", "https://a.storyblok.com/f/252228/1920x1080/7df77aa030/what-you-should-say-in-your-resignation-letter.jpg", "https://a.storyblok.com/f/252228/1920x1080/7df77aa030/what-you-should-say-in-your-resignation-letter.jpg"),
+  ], IMAGE_PLAN);
+  assert.deepEqual(targets, []);
 });
 
 function fakeDb() {
