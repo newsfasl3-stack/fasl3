@@ -45,7 +45,7 @@ test("panel backfill sends only unsent articles and never resets delivery record
  assert.ok(panel.includes("lastPending"));
 });
 test("scheduled runs auto-send fresh unsent articles to Telegram, guarded and paced",()=>{
- assert.ok(main.includes('import { sendPendingPublishedArticlesToTelegram } from "./telegram-publication.js"'));
+ assert.ok(main.includes("sendPendingPublishedArticlesToTelegram"));assert.ok(main.includes('from "./telegram-publication.js"'));
  assert.ok(main.includes("sendPendingPublishedArticlesToTelegram(env, { limit: 5, sinceDays: 7 })"));
  assert.ok(main.includes("await sendFreshPublishedToTelegram(env);"));
  assert.ok(delivery.includes("sinceDays"));

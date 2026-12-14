@@ -82,3 +82,54 @@ export async function sendPendingPublishedArticlesToTelegram(env,options={}){
  }
  return {enabled:true,processed,sent,errors,selected:articles.length};
 }
+
+// حذف پست تلگرامی خبر (دستور شهرام، ۲۳ آذر ۱۴۰۵): پیام ارسال‌شده با
+// deleteMessage از کانال حذف می‌شود و رکورد ارسال با deleted_at علامت
+// می‌خورد تا ارسال خودکار هرگز آن را دوباره نفرستد؛ ارسال دوباره فقط
+// با درخواست صریح تازه ممکن است، نه خودکار.
+async function deleteDeliveryMessage(env,row){
+ const response=await fetch("https://api.telegram.org/bot"+env.TELEGRAM_BOT_TOKEN+"/deleteMessage",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({chat_id:row.chat_id,message_id:row.telegram_message_id}),signal:AbortSignal.timeout(10000)});
+ const result=await response.json().catch(()=>({}));
+ if(response.ok&&result.ok)return {ok:true};
+ const description=clean(result.description||("Telegram "+response.status),220);
+ if(/message to delete not found|message_id_invalid/i.test(description))return {ok:true,alreadyGone:true};
+ return {ok:false,error:description};
+}
+
+export async function deleteArticleFromTelegram(env,articleId,actor=null){
+ if(!env?.DB||!articleId)return {ok:false,deleted:0,errors:1,reason:"پرونده معتبر برای حذف از تلگرام در دسترس نیست."};
+ if(!env.TELEGRAM_BOT_TOKEN)return {ok:false,deleted:0,errors:1,reason:"توکن ربات تنظیم نشده است."};
+ const rows=await env.DB.prepare("SELECT id,chat_id,telegram_message_id FROM article_telegram_deliveries WHERE article_id=? AND status='sent' AND deleted_at IS NULL").bind(articleId).all();
+ let deleted=0,errors=0;const failures=[];
+ for(const row of rows.results||[]){
+  if(!row.telegram_message_id){errors++;failures.push("شناسه پیام تلگرام برای این ارسال ثبت نشده است.");continue}
+  try{
+   const result=await deleteDeliveryMessage(env,row);
+   if(result.ok){
+    await env.DB.prepare("UPDATE article_telegram_deliveries SET deleted_at=?,delete_requested_at=NULL,error=NULL,updated_at=? WHERE id=?").bind(stamp(),stamp(),row.id).run();
+    deleted++;
+   }else{
+    errors++;failures.push(result.error);
+    await env.DB.prepare("UPDATE article_telegram_deliveries SET error=?,updated_at=? WHERE id=?").bind(clean(result.error,240),stamp(),row.id).run();
+   }
+  }catch(error){errors++;failures.push(clean(error?.message||"حذف از تلگرام ناموفق بود.",220))}
+ }
+ try{
+  await env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)")
+   .bind(uid(),actor?.id||null,"telegram_post_deleted","article",articleId,JSON.stringify({deleted,errors,failures})).run();
+ }catch{}
+ return {ok:errors===0,deleted,errors,failures,found:(rows.results||[]).length};
+}
+
+// درخواست‌های حذف ثبت‌شده (از جمله مهاجرت) در چرخه زمان‌بندی‌شده اجرا
+// می‌شوند تا حذف بدون کلیک پنل هم انجام شود.
+export async function processTelegramDeletionRequests(env){
+ if(!env?.DB||!env.TELEGRAM_BOT_TOKEN)return {processed:0,deleted:0,errors:0};
+ const rows=await env.DB.prepare("SELECT DISTINCT article_id FROM article_telegram_deliveries WHERE delete_requested_at IS NOT NULL AND deleted_at IS NULL AND status='sent' LIMIT 10").all();
+ let deleted=0,errors=0;
+ for(const row of rows.results||[]){
+  const result=await deleteArticleFromTelegram(env,row.article_id);
+  deleted+=result.deleted;errors+=result.errors;
+ }
+ return {processed:(rows.results||[]).length,deleted,errors};
+}

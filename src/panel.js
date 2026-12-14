@@ -1093,6 +1093,17 @@ function articlesView(box){
      actions.appendChild(resume);
     }
     if(["published","corrected"].includes(a.status)&&a.slug)actions.appendChild(h("a",{class:"btn ghost draft-published-link",href:"https://faslesevom.ir/news/"+a.slug,target:"_blank",rel:"noopener"},["مشاهده خبر منتشرشده"]));
+    if(["published","corrected"].includes(a.status)&&Number(a.telegram_sent_count||0)>0&&has(["admin","chief_editor"])){
+     var tgDelete=h("button",{class:"btn danger telegram-delete-action",type:"button"},["حذف از تلگرام"]);
+     tgDelete.addEventListener("click",function(){
+      if(tgDelete.disabled)return;tgDelete.disabled=true;tgDelete.textContent="در حال حذف از تلگرام…";showFeedback("حذف پست خبر از تلگرام در حال انجام است…");
+      withTimeout(api("/api/articles/"+encodeURIComponent(a.id)+"/telegram-delete","POST",{})).then(function(result){
+       setNotice(result.message||"پست خبر از تلگرام حذف شد.");showFeedback(result.message||"پست خبر از تلگرام حذف شد.");load();
+      }).catch(function(e){actionError(e,tgDelete,"حذف از تلگرام");tgDelete.disabled=false;tgDelete.textContent="حذف از تلگرام"});
+     });
+     actions.appendChild(tgDelete);
+    }
+    if(["published","corrected"].includes(a.status)&&Number(a.telegram_deleted_count||0)>0&&Number(a.telegram_sent_count||0)===0)actions.appendChild(h("span",{class:"mut telegram-deleted-note"},["پست تلگرام حذف شده است"]));
     if(canEdit&&!terminal)actions.appendChild(h("button",{class:"btn ghost",type:"button",onclick:function(){mem("returnWorkflowMode",w?"automatic":null);openPage("articles","edit",a.id)}},["ویرایش خبر"]));
     if(canEdit&&w&&w.status==="image_blocked"){
      var imageRetry=h("button",{class:"btn ghost image-retry-action",type:"button"},["تلاش دوباره برای پیوست تصویر"]);
