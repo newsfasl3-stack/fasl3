@@ -38,7 +38,9 @@ test("news and story ideas have independent list, create, edit, and detail route
 test("article list and idea list contain links rather than embedded forms or expanded details", () => {
   const articles = between(panel, "function articlesView(box)", "function articleEditorView(box,id)");
   const ideas = between(panel, "function ideasView(box)", "function ideaCreateView(box)");
-  assert.doesNotMatch(articles, /h\("form"|textarea|ویرایش متن خبر|مشاهده متن کامل خبر/);
+  // تنها فرم مجاز فهرست، فرم جستجوی خبر است؛ ویرایش و متن کامل در صفحه پرونده‌اند.
+  assert.match(articles, /class:"card article-search"/);
+  assert.doesNotMatch(articles, /textarea|ویرایش متن خبر|مشاهده متن کامل خبر/);
   assert.doesNotMatch(ideas, /ideaForm\(|h\("form"|شرح کامل سوژه/);
 });
 

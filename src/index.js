@@ -55,6 +55,14 @@ async function passwordMatches(password, stored) {
   return diff === 0;
 }
 const text = (v, max = 500) => typeof v === "string" ? v.trim().slice(0, max) : "";
+// جستجوی خبر در پنل: نویسه‌های عربی/فارسی و رقم‌های فارسی، عربی و لاتین
+// یکسان‌سازی می‌شوند تا «وكالت» و «وکالت» و «۱۴۰۵» و «1405» یک نتیجه بدهند.
+const SEARCH_CHAR_MAP = [["ي","ی"],["ى","ی"],["ك","ک"],["ة","ه"],["ؤ","و"],["إ","ا"],["أ","ا"],["آ","ا"],["‌"," "],
+  ["۰","0"],["۱","1"],["۲","2"],["۳","3"],["۴","4"],["۵","5"],["۶","6"],["۷","7"],["۸","8"],["۹","9"],
+  ["٠","0"],["١","1"],["٢","2"],["٣","3"],["٤","4"],["٥","5"],["٦","6"],["٧","7"],["٨","8"],["٩","9"]];
+const normalizeSearchText = (value) => SEARCH_CHAR_MAP.reduce((acc,[from,to])=>acc.split(from).join(to), String(value||"")).toLowerCase().replace(/\s+/g," ").trim();
+const sqlNormalized = (expr) => SEARCH_CHAR_MAP.reduce((acc,[from,to])=>`replace(${acc},'${from}','${to}')`, `lower(COALESCE(${expr},''))`);
+const escapeLike = (value) => value.replace(/[\\%_]/g, (ch)=>"\\"+ch);
 // نتیجه بررسی بصری جلد از سند حسابرسی خوانده می‌شود و فقط وقتی معتبر است
 // که منشأ ثبت‌شده همان منشأ فعلی عکس باشد؛ عکس جایگزین‌شده وضعیت کهنه نمی‌گیرد.
 const imageVisualSql = (field) =>
@@ -1075,21 +1083,32 @@ async function api(req, env, ctx) {
     const offset = Math.max(0, Math.min(Number(url.searchParams.get("offset") || 0),100000));
     const status = text(url.searchParams.get("status"),30);
     const requestedDeskId = text(url.searchParams.get("desk_id"),80);
+    const searchQuery = normalizeSearchText(text(url.searchParams.get("q"),200));
     const globalArticleEditor = hasRole(actor,["admin","media_manager","chief_editor","desk_editor","seo_editor","fact_checker"]);
     const departmentDeskIds = actor.departmentDeskIds || [];
     // بازرس پنل را می‌بیند (مشاهده همه مطالب) اما ویرایش/حذف/تأیید ندارد.
     const canSeeAll = globalArticleEditor || hasRole(actor,["auditor"]);
     let sql = "SELECT a.id,a.title,a.slug,a.lead,a.body,substr(COALESCE(a.lead,''),1,190) AS lead_excerpt,a.status,a.seo_title,a.meta_description,a.image_url,a.image_alt,a.image_credit,a.image_license,a.image_source_url,"+IMAGE_VISUAL_COLUMNS+",a.desk_id,a.author_id,a.editor_id,a.published_at,a.created_at,a.updated_at,d.title desk_title,u.display_name author_name,q.status editorial_status,q.classification editorial_classification,q.reason editorial_reason,q.decision_note manager_decision_note,(SELECT COUNT(*) FROM editorial_review_comments ec WHERE ec.queue_id=q.id) editorial_comment_count,(SELECT COUNT(*) FROM article_telegram_deliveries td WHERE td.article_id=a.id AND td.status='sent' AND td.deleted_at IS NULL AND td.telegram_message_id IS NOT NULL) telegram_sent_count,(SELECT COUNT(*) FROM article_telegram_deliveries td WHERE td.article_id=a.id AND td.deleted_at IS NOT NULL) telegram_deleted_count FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 LEFT JOIN users u ON u.id=a.author_id LEFT JOIN editorial_review_queue q ON q.id=(SELECT q2.id FROM editorial_review_queue q2 WHERE q2.article_id=a.id ORDER BY q2.updated_at DESC LIMIT 1)";
     const where=[], values=[];
-    if (status === "workflow") { where.push("a.status NOT IN ('published','corrected','archived')"); } else if (status) { where.push("a.status=?"); values.push(status); }
+    if (status === "workflow") { where.push("a.status NOT IN ('published','corrected','archived')"); }
+    else if (status === "published_all") { where.push("a.status IN ('published','corrected')"); }
+    else if (status) { where.push("a.status=?"); values.push(status); }
+    if (searchQuery) {
+      const like = "%" + escapeLike(searchQuery) + "%";
+      const fields = ["a.title","a.lead","a.body","a.slug","d.title"];
+      where.push("(" + fields.map((f)=>sqlNormalized(f) + " LIKE ? ESCAPE '\\'").join(" OR ") + ")");
+      values.push(...fields.map(()=>like));
+    }
     if (requestedDeskId) { const allowed = canSeeAll || departmentDeskIds.includes(requestedDeskId); if (!allowed) return json({error:"اجازه مشاهده مطالب این دپارتمان را ندارید."},403); const desk = await env.DB.prepare("SELECT id FROM desks WHERE id=? AND is_active=1").bind(requestedDeskId).first(); if (!desk) return json({error:"دپارتمان معتبر نیست."},404); where.push("a.desk_id=?"); values.push(requestedDeskId); }
     if (!canSeeAll && departmentDeskIds.length) { where.push("a.desk_id IN (" + departmentDeskIds.map(() => "?").join(",") + ")"); values.push(...departmentDeskIds); }
     else if (!canSeeAll) { where.push("a.author_id=?"); values.push(actor.id); }
-    if (where.length) sql += " WHERE " + where.join(" AND ");
+    const whereSql = where.length ? " WHERE " + where.join(" AND ") : "";
+    const countRow = await env.DB.prepare("SELECT COUNT(*) AS total FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1" + whereSql).bind(...values).first();
+    sql += whereSql;
     sql += " ORDER BY a.updated_at DESC LIMIT ? OFFSET ?"; values.push(limit,offset);
     const rows = await env.DB.prepare(sql).bind(...values).all();
     const articles=(rows.results||[]).map((row)=>{const wordCount=countPublicationWords(row.body||"");const {body:_body,...rest}=row;return {...rest,word_count:wordCount,incomplete:Boolean(String(row.body||"").trim())&&wordCount<250&&!["published","corrected","archived"].includes(row.status)};});
-    return json({articles});
+    return json({articles,total:Number(countRow&&countRow.total||0),limit,offset});
   }
   if (path === "/api/articles" && method === "POST") {
     const departmentDeskIds = actor.departmentDeskIds || [];
