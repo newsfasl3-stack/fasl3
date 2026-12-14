@@ -61,6 +61,6 @@ test("پربازدیدترین‌ها باکس با تیتر و عکس کوچک 
   assert.match(home, /SELECT a\.title,a\.slug,a\.image_url,a\.image_alt,a\.published_at,d\.title AS desk_title,v\.view_count FROM article_views/);
 });
 
-test("بخش پربازدیدترین صفحه اصلی دست‌کم ۱۵ خبر می‌آورد", () => {
-  assert.match(home, /ORDER BY v\.view_count DESC,v\.last_viewed_at DESC LIMIT 15/);
+test("بخش پربازدیدترین صفحه اصلی ۱۶ خبر می‌آورد", () => {
+  assert.match(home, /ORDER BY v\.view_count DESC,v\.last_viewed_at DESC LIMIT 16/);
 });
