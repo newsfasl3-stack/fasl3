@@ -1,6 +1,7 @@
 // افزودن خودکار تصویر آرشیوی با مجوز آزاد به خبرهای منتشرشده فاقد تصویر.
 // فقط مطالبی که در IMAGE_PLAN آمده‌اند بررسی می‌شوند؛ منبع تصویر Wikimedia Commons است و فقط مجوزهای آزاد پذیرفته می‌شوند.
-// ورودی پین‌شده ({pin, alt}) فایل دقیق و از پیش بررسی‌شده را می‌گیرد و اگر عکس فعلی همان پین نباشد، آن را جایگزین می‌کند؛ برای آن‌ها جست‌وجوی جایگزین (FALLBACK) انجام نمی‌شود.
+// ورودی پین‌شده ({pin, alt}) فایل دقیق و از پیش بررسی‌شده را فقط برای خبر بی‌عکس (یا دارای تصویر عمومی جای‌نگهدار) می‌گیرد؛
+// عکس موجود — دستی دبیر یا اصلاح‌شده — هرگز با پین قدیمی جایگزین نمی‌شود. برای پین‌ها جست‌وجوی جایگزین (FALLBACK) انجام نمی‌شود.
 import { IMAGE_PLAN, FALLBACK } from "./image-plan.js";
 import { classifyEditorialRisk } from "./editorial-policy.js";
 import {
@@ -710,6 +711,10 @@ export async function attachRelevantImageWithResult(env, article, queries, alt, 
   if (risk.classification === "blocked") {
     return { ok: false, code: "EDITORIAL_POLICY_BLOCKED", reason: risk.reason };
   }
+  // عکس دستی دبیر بازبینی انسانی شده و بر هر زنجیره خودکار و پین قدیمی مقدم است.
+  if (article?.image_url && isEditorManualCover(article)) {
+    return { ok: true, image: { imageUrl: article.image_url, file: "عکس پیوست‌شده توسط دبیر", license: article.image_license || "عکس پیوست‌شده توسط دبیر", fallbackKind: "editor_manual" } };
+  }
   const plan = buildImageSearchPlan(article, queries);
   const used = new Set();
   const rejected = {};
@@ -954,11 +959,25 @@ export function buildImageSteps(entry, fallback) {
   return steps;
 }
 
-// انتخاب خبرهای هدف هر اجرا: بی‌عکس‌های داخل برنامه، به‌علاوه خبرهای عکس‌داری که
-// برنامه برایشان پین تازه‌ای دارد و عکس فعلی‌شان همان پین نیست (جایگزینی عکس).
+// عکس پیوست‌شده/تغییریافته توسط دبیر با این نشان ثبت می‌شود و بر هر پین قدیمی مقدم است.
+export function isEditorManualCover(a) {
+  return Boolean(a) && (
+    String(a.image_license || "").includes("عکس پیوست‌شده توسط دبیر") ||
+    String(a.image_credit || "").includes("عکس پیوست‌شده توسط دبیر")
+  );
+}
+
+const isGenericPlaceholderCover = (a) =>
+  a.image_url === GENERIC_BRANDED_IMAGE.imageUrl || a.image_source_url === GENERIC_BRANDED_IMAGE.sourceUrl;
+
+// انتخاب خبرهای هدف هر اجرا: فقط خبر بی‌عکس، یا خبر دارای تصویر عمومی جای‌نگهدار
+// که برنامه برایش پین دارد. عکس واقعی موجود — دستی دبیر یا اصلاح‌شده با مهاجرت —
+// هرگز هدف چرخه تصویر و پین‌های قدیمی نمی‌شود؛ تغییر عکس دبیر (حتی پس از انتشار)
+// با اجرای بعدی چرخه برنمی‌گردد.
 export function selectImageTargets(rows, plan) {
   const hasImage = (a) => a.image_url && String(a.image_url).trim() !== "";
   return (rows || []).filter((a) => {
+    if (hasImage(a) && !isGenericPlaceholderCover(a)) return false;
     if (a.image_blocked && !hasImage(a)) return true;
     if (!plan[a.id]) {
       // پیش‌نویس بی‌عکس و بی‌پین هم هدف است تا با جست‌وجوی جایگزین تصویر بگیرد؛
