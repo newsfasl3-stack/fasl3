@@ -407,10 +407,21 @@ function api(path,method,body,hdr,retried){
    console.error("[Fasl3 API request failed]",{endpoint:error.endpoint,status:error.status||0,message:error.message||"unknown",response:error.response||null,stack:error.stack||null});
    throw error;
   })}
+function shrinkImageFile(file){
+ if(!file||file.size<=900000||!/^image\//.test(file.type||"")||file.type==="image/gif")return Promise.resolve(file);
+ return new Promise(function(resolve){
+  var url=URL.createObjectURL(file),img=new Image();
+  img.onload=function(){try{var scale=Math.min(1,1600/Math.max(img.naturalWidth,img.naturalHeight));var canvas=document.createElement("canvas");canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));canvas.getContext("2d").drawImage(img,0,0,canvas.width,canvas.height);canvas.toBlob(function(blob){URL.revokeObjectURL(url);resolve(blob&&blob.size<file.size?new File([blob],(file.name||"photo").replace(/\.[^.]+$/,"")+".jpg",{type:"image/jpeg"}):file)},"image/jpeg",0.85)}catch(e){URL.revokeObjectURL(url);resolve(file)}};
+  img.onerror=function(){URL.revokeObjectURL(url);resolve(file)};
+  img.src=url;
+ });
+}
 function uploadImage(path,file,meta){
+ return shrinkImageFile(file).then(function(file){
  var fd=new FormData();fd.append("image",file);fd.append("image_alt",meta.alt||"");fd.append("image_credit",meta.credit||"");fd.append("image_license",meta.license||"");fd.append("image_source_url",meta.source||"");
  var headers={};if(S.token)headers.Authorization="Bearer "+S.token;if(S.activeRole)headers["x-active-role"]=S.activeRole;
- return fetch(path,{method:"POST",headers:headers,body:fd}).then(function(r){return r.json().catch(function(){return {}}).then(function(d){if(!r.ok)throw new Error(d.error||("خطا ("+fa(r.status)+")"));return d})})
+ return fetch(path,{method:"POST",headers:headers,body:fd}).then(function(r){return r.json().catch(function(){return {}}).then(function(d){if(!r.ok)throw new Error(d.error||("خطا ("+fa(r.status)+")"));return d})});
+ });
 }
 function enter(d,tab){S.token=d.token;mem("t",d.token);S.tab=tab||"publication";S.history=[];S.renderedTab=null;window.history.replaceState({panelTab:S.tab},"","/panel/"+S.tab);api("/api/auth/me").then(function(x){S.user=x.user;render()}).catch(function(){S.user=d.user;render()})}
 function logout(){if(S.workflowTimer){clearTimeout(S.workflowTimer);S.workflowTimer=null}S.managerReviewCount=null;S.awaitingPublishCount=null;S.activeRole=null;mem("active-role",null);S.token=null;S.user=null;S.tab="dashboard";S.page=null;S.history=[];S.renderedTab=null;mem("t",null);if(!inviteToken)window.history.replaceState({},"","/panel");render();loadInvite()}
@@ -1148,10 +1159,10 @@ function articleEditorView(box,id){
    if(imagePreview&&imagePreview.parentNode)imagePreview.parentNode.removeChild(imagePreview);
    imagePreview=null;
    imagePreviewWrap.textContent="";
-   var imageReady=!!(a.image_url&&a.image_source_url&&a.image_license);
+   var manualImage=!!(a.image_url&&/\/media\//.test(a.image_url));var imageReady=!!a.image_url;
    if(a.image_url){imagePreview=h("img",{src:imgSrc(a.image_url),alt:a.image_alt||"پیش‌نمایش تصویر خبر",loading:"lazy",style:"display:block;max-width:100%;max-height:240px;object-fit:contain;border-radius:10px"});imagePreviewWrap.appendChild(imagePreview)}
    else imagePreviewWrap.appendChild(h("p",{class:"mut"},["پیش‌نمایش در دسترس نیست؛ تصویر معتبر هنوز به پرونده پیوست نشده است."]));
-   imageStatus.textContent=imageReady?"تصویر معتبر پیوست شده است؛ نشانی منبع و مجوز آن ثبت شده‌اند.":a.image_url?"تصویر وجود دارد، اما منشأ یا مجوز آن کامل نیست و برای انتشار معتبر محسوب نمی‌شود.":"تصویر معتبر پیوست نشده است؛ سامانه در حال تلاش برای یافتن و پیوست خودکار تصویر مرتبط است.";
+   imageStatus.textContent=manualImage?"عکس پیوست‌شده توسط دبیر پذیرفته شده است و جلد خبر خواهد بود.":imageReady?"تصویر معتبر پیوست شده است؛ نشانی منبع و مجوز آن ثبت شده‌اند.":a.image_url?"تصویر پیوست شده است.":"تصویر پیوست نشده است؛ عکس مناسب را دستی پیوست کنید یا بگذارید سامانه تصویر مرتبط بیابد.";
    if(a.incomplete){generationStatus.textContent="این مطلب ناقص تولید شده است (کمتر از حداقل ۲۵۰ واژه) و آماده انتشار نیست؛ تولید مجدد آن در گردش کار انجام می‌شود و پس از تکمیل همه کنترل‌ها، دکمه انتشار فعال خواهد شد. ";var regenBtn=h("button",{class:"btn ghost regenerate-incomplete-action",type:"button"},["تولید مجدد"]);regenBtn.addEventListener("click",function(){regenBtn.disabled=true;regenBtn.textContent="در حال تولید مجدد…";api("/api/drafts/run","POST",{action:"complete_short_draft",article_id:a.id}).then(function(){toast("تولید مجدد در گردش کار آغاز شد.");pollDraft(0)}).catch(function(e){fail(e);regenBtn.disabled=false;regenBtn.textContent="تولید مجدد"})});generationStatus.appendChild(regenBtn)}
    var publishRole=has(["admin","chief_editor"])||deptIds.includes(a.desk_id),stageReady=["editing","approved"].includes(a.status),managerWait=(a.editorial_classification==="manager_review"||a.editorial_status==="manager_review")&&!a.manager_approved_by,hardBlock=["blocked","image_blocked"].includes(a.workflow_status||a.workflowStatus||a.workflow_status_code);
    publishBtn.hidden=!id;
@@ -1187,7 +1198,7 @@ function articleEditorView(box,id){
   function allowManual(message,a){
    if(a)fillArticle(a);
    generationStatus.textContent=message+" می‌توانید متن را دستی وارد کنید یا دوباره تلاش کنید.";
-   var hasBody=!!String(a&&a.body||"").trim(),hasImage=!!(a&&a.image_url&&a.image_source_url&&a.image_license);
+   var hasBody=!!String(a&&a.body||"").trim(),hasImage=!!(a&&a.image_url);
    var retry=h("button",{class:"btn ghost",type:"button"},[hasBody&&!hasImage?"تلاش دوباره برای پیوست تصویر":"تلاش دوباره برای تولید متن"]);
    retry.addEventListener("click",function(){if(hasBody&&!hasImage){imageAttachAttempted=false;startImageAttach(currentArticle)}else startDraft(currentArticle)});
    generationStatus.appendChild(document.createTextNode(" "));
@@ -1197,7 +1208,7 @@ function articleEditorView(box,id){
   function pollDraft(attempt){
    api("/api/articles/"+encodeURIComponent(id)).then(function(latest){
     var a=latest.article||{};
-    if(String(a.body||"").trim()&&a.image_url&&a.image_source_url&&a.image_license){
+    if(String(a.body||"").trim()&&a.image_url){
      fillArticle(a);
      generationStatus.textContent="متن کامل خبر تولید و در همین پرونده ذخیره شد؛ اکنون می‌توانید آن را ویرایش کنید.";
      submit.disabled=false;
@@ -1205,7 +1216,7 @@ function articleEditorView(box,id){
      return;
     }
     if(attempt>=24){
-     if(String(a.body||"").trim()&&!(a.image_url&&a.image_source_url&&a.image_license)){
+     if(String(a.body||"").trim()&&!a.image_url){
       if(!imageAttachAttempted){startImageAttach(a);return}
       allowManual("متن خبر ذخیره شده، اما تصویر دارای منشأ و مجوز هنوز پیوست نشده است.",a);return;
      }
@@ -1247,7 +1258,7 @@ function articleEditorView(box,id){
    if(!String(a.body||"").trim()&&a.story_idea_id&&!["published","corrected","archived"].includes(a.status)){startDraft(a);return}
    fillArticle(a);
    if(!String(a.body||"").trim())generationStatus.textContent="این پرونده هنوز متن ندارد و به سوژه قابل تدوین متصل نیست؛ متن را دستی وارد کنید.";
-   else if(!(a.image_url&&a.image_source_url&&a.image_license)){generationStatus.textContent="متن خبر بارگذاری شد؛ تصویر مرتبط به‌صورت خودکار در حال پیوست است.";startImageAttach(a)}
+   else if(!a.image_url){generationStatus.textContent="متن خبر بارگذاری شد؛ تصویر مرتبط به‌صورت خودکار در حال پیوست است.";startImageAttach(a)}
    else generationStatus.textContent="متن و تصویر خبر بارگذاری شدند.";
    submit.disabled=false;
   }).catch(function(error){generationStatus.textContent="دریافت پرونده ناموفق بود: "+(error.message||"خطای ارتباط");submit.disabled=false});

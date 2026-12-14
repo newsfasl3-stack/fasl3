@@ -348,11 +348,16 @@ export async function publicationReadiness(db, articleId, article, opts = {}) {
       }
     }
   }
-  if (!article.image_url || !article.image_source_url || !article.image_license) {
-    return { ok:false, reason:"تصویر خبر، منشأ تصویر و مجوز انتشار آن باید کامل باشد." };
+  // قاعده شهرام: عکسی که هیچ نوشته‌ای آن را منتسب به منبع خاصی نمی‌کند
+  // (بدون واترمارک/لوگو/اعتبار منبع در خود عکس) قابل انتشار است؛ ناقص‌بودن
+  // فراداده منشأ/مجوز مانع انتشار نیست. زنجیره تصویر و بررسی بصری، عکس
+  // دارای نوشته انتسابی، شخص، اسکرین‌شات و سند را رد می‌کنند و منشأ
+  // شناخته‌شده صادقانه در فراداده ثبت می‌شود.
+  if (!article.image_url) {
+    return { ok:false, reason:"تصویر خبر پیوست نشده است." };
   }
-  if (!String(article.image_url).startsWith("https://") || !String(article.image_source_url).startsWith("https://")) {
-    return { ok:false, reason:"نشانی تصویر و منبع تصویر باید امن و معتبر باشد." };
+  if (!String(article.image_url).startsWith("https://")) {
+    return { ok:false, reason:"نشانی تصویر باید امن و معتبر باشد." };
   }
   return { ok:true, sources:sources.length, independent_domains:domains.size, claims:claims.length, editorial_approval:editorialApproval };
 }
@@ -1126,7 +1131,7 @@ async function api(req, env, ctx) {
     const sourceUrl = text(form.get("image_source_url"),2000);
     if (!file || typeof file.arrayBuffer !== "function") return json({error:"فایل تصویر انتخاب نشده است."},400);
     
-    if (file.size < 1 || file.size > 1024 * 1024) return json({error:"حجم تصویر باید حداکثر ۱ مگابایت باشد."},413);
+    if (file.size < 1 || file.size > 4 * 1024 * 1024) return json({error:"حجم تصویر باید حداکثر ۴ مگابایت باشد."},413);
     const mime = String(file.type||"").toLowerCase();
     const extensions = {"image/jpeg":"jpg","image/png":"png","image/webp":"webp","image/gif":"gif","image/avif":"avif"};
     if (!extensions[mime]) return json({error:"فقط تصویرهای JPEG، PNG، WebP، GIF و AVIF پذیرفته می‌شوند."},415);
@@ -1146,12 +1151,15 @@ async function api(req, env, ctx) {
     const imageUrl = "https://faslesevom.ir/media/"+key;
     await env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,?,?,?,?)")
       .bind(uid(),articleId,Number((await env.DB.prepare("SELECT COALESCE(MAX(version_number),0)+1 n FROM article_versions WHERE article_id=?").bind(articleId).first()).n),JSON.stringify({title:article.title,slug:article.slug,lead:article.lead,body:article.body,status:article.status,seo_title:article.seo_title,meta_description:article.meta_description,image_url:article.image_url,image_alt:article.image_alt,image_credit:article.image_credit,image_license:article.image_license,image_source_url:article.image_source_url}),actor.id,"ثبت نسخه پیش از بارگذاری تصویر").run();
+    // عکس پیوست‌شده توسط دبیر، بازبینی انسانی شده و پذیرفته است؛ گیت
+    // منشأ/مجوز فقط برای نامزدهای خودکار است و هرگز عکس دستی را مسدود
+    // نمی‌کند. اعتبار عکس اختیاری است و پیش‌فرض آن نام بارگذارنده است.
     await env.DB.prepare("UPDATE articles SET image_url=?,image_alt=?,image_credit=?,image_license=?,image_source_url=?,editor_id=?,updated_at=? WHERE id=?")
-      .bind(imageUrl,alt||null,credit||null,license||null,/^https:\/\//i.test(sourceUrl)?sourceUrl:null,globalEditor||departmentEditor?actor.id:null,stamp(),articleId).run();
+      .bind(imageUrl,alt||article.title||null,credit||actor.display_name||"دبیر فصل سوم",license||"عکس پیوست‌شده توسط دبیر",/^https:\/\//i.test(sourceUrl)?sourceUrl:imageUrl,globalEditor||departmentEditor?actor.id:null,stamp(),articleId).run();
     const previousKey = mediaStorageKey(article.image_url);
     if (previousKey && previousKey !== key) await env.DB.prepare("DELETE FROM article_images WHERE storage_key=?").bind(previousKey).run();
-    await audit(env.DB,actor,"article_image_uploaded","article",articleId,{mime,size:file.size});
-    return json({ok:true,image_url:imageUrl,image_alt:alt});
+    await audit(env.DB,actor,"article_image_uploaded","article",articleId,{mime,size:file.size,manual:true,uploader:actor.display_name||actor.email||actor.id,origin:"عکس پیوست‌شده توسط دبیر"});
+    return json({ok:true,image_url:imageUrl,image_alt:alt||article.title||null,image_credit:credit||actor.display_name||"دبیر فصل سوم",image_license:license||"عکس پیوست‌شده توسط دبیر",image_source_url:/^https:\/\//i.test(sourceUrl)?sourceUrl:imageUrl,manual:true});
   }
   const qualityMatch = path.match(/^\/api\/articles\/([^/]+)\/quality$/);
   if (qualityMatch && method === "GET") {
@@ -1603,7 +1611,7 @@ export async function publishAutomaticArticle(env, { articleId, workflowId = nul
     await markArticleEditorialBlocked(env, articleId, risk.reason);
     return { published: false, status: "blocked", reason: risk.reason };
   }
-  const imagePresent = Boolean(article.image_url && article.image_source_url && article.image_license);
+  const imagePresent = Boolean(article.image_url && (/\/media\//.test(article.image_url) || (article.image_source_url && article.image_license)));
   const hardBlockers = imagePresent ? [
     ...(countPublicationWords(article.body) < 250 ? [{code:"MINIMUM_WORD_COUNT",message:"متن خبر برای انتشار باید دست‌کم ۲۵۰ واژه داشته باشد."}] : []),
     ...(!article.desk_id || article.desk_active !== 1 || !["rights","society","education-public","economy","multimedia","world"].includes(article.desk_code) ? [{code:"INVALID_NEWS_DEPARTMENT",message:"دپارتمان خبر فعال یا مجاز نیست."}] : [])
