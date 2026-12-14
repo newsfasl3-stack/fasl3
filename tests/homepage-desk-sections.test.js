@@ -22,6 +22,19 @@ test("homepage desk sections follow the automatic-publication structure", () => 
 });
 
 test("latest section and slider stay publish-date ordered", () => {
-  assert.match(home, /ORDER BY a\.published_at DESC,a\.id DESC LIMIT 13/);
+  assert.match(home, /ORDER BY a\.published_at DESC,a\.id DESC LIMIT 12/);
   assert.match(home, /WHERE a\.status='published' ORDER BY a\.published_at DESC LIMIT 5/);
+});
+
+test("desktop homepage grids have complete rows without orphan boxes", () => {
+  // تازه‌ترین‌ها: ۱۲ خبر در ردیف‌های چهارتایی؛ پربازدیدها: ۱۶ خبر چهارتایی؛
+  // بخش‌های خبری: شش باکس (پنج بخش + سایر اخبار) در یک ردیف دسکتاپ.
+  assert.match(home, /\.news-grid\{display:grid;grid-template-columns:repeat\(4,minmax\(0,1fr\)\)/);
+  assert.match(home, /\.popular-list\{display:grid;grid-template-columns:repeat\(4,minmax\(0,1fr\)\)/);
+  assert.match(home, /\.desks\{display:grid;grid-template-columns:repeat\(6,minmax\(0,1fr\)\)/);
+  assert.match(home, /ORDER BY v\.view_count DESC,v\.last_viewed_at DESC LIMIT 16/);
+  // موبایل بدون تغییر: خبرها تک‌ستونه، پربازدیدها و بخش‌ها دو ستونه.
+  assert.match(home, /@media\(max-width:600px\)[\s\S]*\.news-grid\{grid-template-columns:1fr\}/);
+  assert.match(home, /\.popular-list\{grid-template-columns:1fr 1fr/);
+  assert.match(home, /\.desks,\.desks:has\(>:nth-child\(7\)\)\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\);gap:8px\}/);
 });
