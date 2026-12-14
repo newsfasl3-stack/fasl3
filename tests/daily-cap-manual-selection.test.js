@@ -57,5 +57,5 @@ test("creating an automatic workflow no longer returns the daily-cap error", () 
 
 test("publication rules are untouched: explicit publish is still required", () => {
   const index = readFileSync(new URL("../src/index.js", import.meta.url), "utf8");
-  assert.ok(index.includes('status==="published"&&b.explicit_publish!==true'));
+  assert.ok(index.includes('status==="published"&&old.status!=="published"&&b.explicit_publish!==true'));
 });

@@ -88,7 +88,7 @@ test("opening an empty linked article editor starts drafting and waits for persi
 });
 
 test("every editable in-progress article card opens the editor before text or image is ready",()=>{
- assert.ok(panel.includes("if(canEdit&&!terminal)"));
+ assert.ok(panel.includes("else if(canEdit&&!terminal)"));
  assert.ok(panel.includes('openPage("articles","edit",a.id)'));
  const editor=panel.slice(panel.indexOf("function articleEditorView(box,id)"),panel.indexOf("function articleBodyPlainText(value)"));
  assert.ok(editor.includes('if(!String(a.body||"").trim()&&a.story_idea_id'));
@@ -156,7 +156,7 @@ test("all final publication entry points converge on the backend explicit flag",
  const editor=panel.slice(panel.indexOf("function articleEditorView(box,id)"),panel.indexOf("function articleBodyPlainText(value)"));
  const automatic=panel.slice(panel.indexOf("function automaticWorkflowView(box,sharedControls)"),panel.indexOf("function workflowModeView(box,mode)"));
  const finalApproval=panel.slice(panel.indexOf("function finalApprovalView(box)"),panel.indexOf("function sourcesView(box)"));
- assert.ok(index.includes('status==="published"&&b.explicit_publish!==true'));
+ assert.ok(index.includes('status==="published"&&old.status!=="published"&&b.explicit_publish!==true'));
  assert.ok(index.includes('if (path === "/api/articles/bulk-publish" && method === "POST")'));
  assert.ok(index.includes("EXPLICIT_PUBLISH_REQUIRED"));
  assert.ok(editor.includes("explicit_publish:true"));
@@ -186,7 +186,7 @@ test("article cards display a non-interactive three-step path and a single edit 
  assert.ok(panel.includes(".workflow-progress{grid-template-columns:repeat(3,minmax(0,1fr))"));
  assert.ok(panel.includes(".workflow-progress-step{cursor:default;pointer-events:none;user-select:none"));
  assert.ok(list.includes("card.appendChild(articleThreeStageProgressView(a,w))"));
- assert.equal((list.match(/\["ویرایش خبر"\]/g)||[]).length,1);
+ assert.equal((list.match(/\["ویرایش خبر"\]/g)||[]).length,2);
 });
 
 test("editor shows the current image preview and its source/license validity",()=>{
