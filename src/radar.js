@@ -330,6 +330,17 @@ export async function triageRadarItems(env,options={}) {
 }
 
 const RECOMMENDED_RADAR_SOURCES = [
+ // منابع رسمی مقررات — اولویت مهم (دستور شهرام ۲۴ آذر ۱۴۰۵): دستورالعمل‌ها،
+ // آیین‌نامه‌ها، تصویب‌نامه‌های هیئت وزیران و ابلاغیه‌های رئیس قوه قضاییه.
+ // وکلاپرس همین‌ها را بازنشر می‌کند؛ فصل سوم فقط از منبع اصلی می‌گیرد.
+ {id:"radar-seed-rrk",title:"روزنامه رسمی جمهوری اسلامی ایران",feed_url:"https://news.google.com/rss/search?q=site%3Arrk.ir&hl=fa&gl=IR&ceid=IR:fa",desk_id:"desk-rights"},
+ {id:"radar-seed-qavanin",title:"سامانه ملی قوانین و مقررات",feed_url:"https://news.google.com/rss/search?q=site%3Aqavanin.ir&hl=fa&gl=IR&ceid=IR:fa",desk_id:"desk-rights"},
+ {id:"radar-seed-dotic",title:"پایگاه اطلاع‌رسانی قوانین و مقررات کشور",feed_url:"https://news.google.com/rss/search?q=site%3Adotic.ir&hl=fa&gl=IR&ceid=IR:fa",desk_id:"desk-rights"},
+ {id:"radar-seed-dolat",title:"پایگاه اطلاع‌رسانی دولت؛ مصوبات هیئت وزیران",feed_url:"https://news.google.com/rss/search?q=site%3Adolat.ir&hl=fa&gl=IR&ceid=IR:fa",desk_id:"desk-rights"},
+ {id:"radar-seed-mizan",title:"خبرگزاری میزان",feed_url:"https://news.google.com/rss/search?q=site%3Amizanonline.ir&hl=fa&gl=IR&ceid=IR:fa",desk_id:"desk-judiciary"},
+ {id:"radar-seed-sccr",title:"شورای عالی انقلاب فرهنگی",feed_url:"https://news.google.com/rss/search?q=site%3Asccr.ir&hl=fa&gl=IR&ceid=IR:fa",desk_id:"desk-society"},
+ {id:"radar-seed-intamedia",title:"سازمان امور مالیاتی؛ رسانه مالیاتی",feed_url:"https://news.google.com/rss/search?q=site%3Aintamedia.ir&hl=fa&gl=IR&ceid=IR:fa",desk_id:"desk-economy"},
+ {id:"radar-seed-tax",title:"سازمان امور مالیاتی کشور",feed_url:"https://news.google.com/rss/search?q=site%3Atax.gov.ir&hl=fa&gl=IR&ceid=IR:fa",desk_id:"desk-economy"},
  {id:"radar-seed-ibanet",title:"انجمن بین‌المللی وکلا (IBA)",feed_url:"https://news.google.com/rss/search?q=site%3Aibanet.org&hl=en-US&gl=US&ceid=US:en",desk_id:"desk-world"},
  {id:"radar-seed-echr-press",title:"دادگاه اروپایی حقوق بشر؛ اطلاعیه‌ها",feed_url:"https://hudoc.echr.coe.int/app/transform/rss?length=20&library=echrengpress&query=contentsitename%3AECHR+AND+doctype%3DPR&rankingModelId=11111111-0000-0000-0000-000000000000&sort=kpdate+Descending&start=0",desk_id:"desk-world"},
  {id:"radar-seed-un-geneva",title:"سازمان ملل؛ دفتر ژنو",feed_url:"https://www.ungeneva.org/news-media/press-releases-list/rss.xml",desk_id:"desk-world"},
@@ -352,14 +363,11 @@ const RECOMMENDED_RADAR_SOURCES = [
  {id:"radar-seed-irna",title:"ایرنا",feed_url:"https://news.google.com/rss/search?q=site%3Airna.ir&hl=fa&gl=IR&ceid=IR:fa",desk_id:"desk-politics"},
  {id:"radar-seed-tasnim",title:"تسنیم",feed_url:"https://news.google.com/rss/search?q=site%3Atasnimnews.com&hl=fa&gl=IR&ceid=IR:fa",desk_id:"desk-politics"},
  {id:"radar-seed-fars",title:"فارس",feed_url:"https://news.google.com/rss/search?q=site%3Afarsnews.ir&hl=fa&gl=IR&ceid=IR:fa",desk_id:"desk-politics"},
- {id:"radar-seed-mizan",title:"خبرگزاری میزان",feed_url:"https://news.google.com/rss/search?q=site%3Amizanonline.ir&hl=fa&gl=IR&ceid=IR:fa",desk_id:"desk-judiciary"},
  {id:"radar-seed-ilna",title:"ایلنا",feed_url:"https://news.google.com/rss/search?q=site%3Ailna.ir&hl=fa&gl=IR&ceid=IR:fa",desk_id:"desk-society"},
  {id:"radar-seed-donyaeqtesad",title:"دنیای اقتصاد",feed_url:"https://news.google.com/rss/search?q=site%3Adonya-e-eqtesad.com&hl=fa&gl=IR&ceid=IR:fa",desk_id:"desk-economy"},
  {id:"radar-seed-ecoiran",title:"اکوایران",feed_url:"https://news.google.com/rss/search?q=site%3Aecoiran.com&hl=fa&gl=IR&ceid=IR:fa",desk_id:"desk-economy"},
  {id:"radar-seed-khabaronline",title:"خبرآنلاین",feed_url:"https://news.google.com/rss/search?q=site%3Akhabaronline.ir&hl=fa&gl=IR&ceid=IR:fa",desk_id:"desk-politics"},
  {id:"radar-seed-asriran",title:"عصر ایران",feed_url:"https://news.google.com/rss/search?q=site%3Aasriran.com&hl=fa&gl=IR&ceid=IR:fa",desk_id:"desk-society"},
- {id:"radar-seed-dotic",title:"پایگاه اطلاع‌رسانی قوانین و مقررات کشور",feed_url:"https://news.google.com/rss/search?q=site%3Adotic.ir&hl=fa&gl=IR&ceid=IR:fa",desk_id:"desk-rights"},
- {id:"radar-seed-rrk",title:"روزنامه رسمی جمهوری اسلامی ایران",feed_url:"https://news.google.com/rss/search?q=site%3Arrk.ir&hl=fa&gl=IR&ceid=IR:fa",desk_id:"desk-rights"},
  {id:"radar-seed-bbcpersian",title:"بی‌بی‌سی فارسی",feed_url:"https://news.google.com/rss/search?q=site%3Abbc.com%2Fpersian%20OR%20site%3Abbc.com%2Fnews&hl=fa&gl=IR&ceid=IR:fa",desk_id:"desk-world"},
  {id:"radar-seed-euronewspersian",title:"یورونیوز فارسی",feed_url:"https://news.google.com/rss/search?q=site%3Aper.euronews.com&hl=fa&gl=IR&ceid=IR:fa",desk_id:"desk-world"},
  {id:"radar-seed-dwpersian",title:"دویچه‌وله فارسی",feed_url:"https://news.google.com/rss/search?q=site%3Adw.com%2Ffa&hl=fa&gl=IR&ceid=IR:fa",desk_id:"desk-world"}
