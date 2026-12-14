@@ -72,8 +72,8 @@ const page = (title, description, body, canonical, jsonLd = null, breaking = {},
     if (proxied.startsWith("/")) return origin + proxied;
     return proxied;
   };
-  const ogImage = absImage(image) || (origin ? origin + "/og-image.jpg?v=3" : "");
-  const isDefaultImage = ogImage === origin + "/og-image.jpg?v=3";
+  const ogImage = absImage(image) || (origin ? origin + "/og-image.jpg?v=4" : "");
+  const isDefaultImage = ogImage === origin + "/og-image.jpg?v=4";
   const ogImageTags = ogImage
     ? `<meta property="og:image" content="${escUrl(ogImage)}">\n${isDefaultImage ? `<meta property="og:image:width" content="1200">\n<meta property="og:image:height" content="630">\n` : ""}<meta property="og:image:alt" content="${esc(title)}">\n<meta name="twitter:image" content="${escUrl(ogImage)}">`
     : "";
@@ -369,7 +369,7 @@ export async function renderArticle(request, env, slug) {
   const eventHtml = rawEventDate ? `<span class="event-date">تاریخ رویداد: ${esc(rawEventDate)}</span>` : "";
   const backNav = `<nav class="article-topline"><a class="back" href="/">← بازگشت به صفحه اصلی</a>${article.desk_code ? `<a class="back" href="/desk/${encodeURIComponent(article.desk_code)}">بازگشت به بخش ${esc(article.desk_title || "")}</a>` : ""}</nav>`;
   const body = `<main class="wrap">${backNav}<article class="article"><h1>${esc(article.title)}</h1><div class="meta"><span>انتشار: ${esc(dateFa(article.published_at))}</span><span>بازدید: ${faNum(viewCount)}</span>${eventHtml}</div>${lead ? `<p class="lead">${esc(lead)}</p>` : ""}${article.image_url ? `<figure class="article-cover"><img src="${escUrl(proxiedImageUrl(article.image_url))}" alt="${esc(article.image_alt || article.title)}" fetchpriority="high"></figure>` : ""}<div class="article-actions"><button type="button" class="share-article" data-title="${esc(article.title)}">اشتراک‌گذاری گزارش</button><button type="button" class="copy-article-link">کپی پیوند گزارش</button></div><div class="articlebody">${cleanBody}</div>${sourcesHtml}</article>${backNav}<script>(function(){var s=document.querySelector(".share-article"),c=document.querySelector(".copy-article-link");if(s)s.addEventListener("click",async function(){var data={title:s.dataset.title,url:location.href};try{if(navigator.share)await navigator.share(data);else{await navigator.clipboard.writeText(data.url);s.textContent="پیوند کپی شد";}}catch(e){}});if(c)c.addEventListener("click",async function(){try{await navigator.clipboard.writeText(location.href);c.textContent="پیوند کپی شد";}catch(e){c.textContent="کپی پیوند ممکن نشد";}});})();</script></main>`;
-  const schema = { "@context": "https://schema.org", "@type": "NewsArticle", headline: article.title, datePublished: article.published_at, articleBody: clip(plainBody, 5000), description, mainEntityOfPage: canonical, image: article.image_url ? url.origin + proxiedImageUrl(article.image_url) : url.origin + "/og-image.jpg?v=3", publisher: { "@type": "Organization", name: "فصل سوم" } };
+  const schema = { "@context": "https://schema.org", "@type": "NewsArticle", headline: article.title, datePublished: article.published_at, articleBody: clip(plainBody, 5000), description, mainEntityOfPage: canonical, image: article.image_url ? url.origin + proxiedImageUrl(article.image_url) : url.origin + "/og-image.jpg?v=4", publisher: { "@type": "Organization", name: "فصل سوم" } };
   return new Response(page(((article.seo_title || "").trim() || article.title) + " | فصل سوم", description, body, canonical, schema, {}, "", false, article.image_url || null), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
 }
 
