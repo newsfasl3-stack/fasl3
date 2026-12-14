@@ -273,17 +273,21 @@ export function hasContradictedClaim(claims = []) {
 }
 
 // واجد شرایط بودن تأیید تحریریه دبیر دپارتمان (تصمیم ۲): فقط خبر عادی
-// در وضعیت editing/approved، دست‌کم یک منبع معتبر شناخته‌شده (رسمی یا
-// خبرگزاری معتبر) و بدون ادعای contradicted. این تأیید فقط جایگزین
-// راستی‌آزمایی ماشینی ناتمام در مسیر انتشار دستی است.
+// منتشرنشده، دست‌کم یک منبع HTTPS دسترس‌پذیر و بدون ادعای contradicted.
+// اعتبار منبع را دبیر/سردبیر/مدیرِ تأییدکننده با مسئولیت ثبت‌شده می‌سنجد؛
+// فهرست دامنه‌های شناخته‌شده نباید خبر تک‌منبعِ رادار را در مسیر انسانی
+// به بن‌بست «دو منبع» بیندازد. این تأیید فقط جایگزین راستی‌آزمایی
+// ماشینی ناتمام در مسیر انتشار دستی است؛ انتشار خودکار دست‌نخورده است.
 export function editorialApprovalEligibility({ classification = "", status = "", sources = [], claims = [] } = {}) {
   if (classification === "blocked") return { eligible: false, reason: "این موضوع در دسته ممنوعه قرار دارد و تأیید تحریریه برای آن ممکن نیست." };
   if (classification !== "standard") return { eligible: false, reason: "تأیید دبیر دپارتمان فقط برای خبر عادی است؛ خبر حساس به تأیید دوگانه سردبیر و مدیر سایت نیاز دارد." };
-  if (!["editing", "approved"].includes(status)) return { eligible: false, reason: "تأیید تحریریه فقط برای خبر در وضعیت تدوین یا تأییدشده ممکن است." };
-  const trusted = (Array.isArray(sources) ? sources : []).some((source) => trustedSourceAssessment(source?.url || source || "") != null);
-  if (!trusted) return { eligible: false, reason: "برای تأیید تحریریه دست‌کم یک منبع رسمی یا خبرگزاری معتبر شناخته‌شده لازم است." };
+  if (!["draft", "fact_check", "editing", "seo_review", "approved"].includes(status)) return { eligible: false, reason: "تأیید تحریریه فقط برای خبر منتشرنشده ممکن است." };
+  const hasHttpsSource = (Array.isArray(sources) ? sources : []).some((source) => {
+    try { return new URL(String(source?.url || source || "")).protocol === "https:"; } catch { return false; }
+  });
+  if (!hasHttpsSource) return { eligible: false, reason: "برای تأیید تحریریه دست‌کم یک منبع با نشانی HTTPS لازم است." };
   if (hasContradictedClaim(claims)) return { eligible: false, reason: "ادعای ردشده یا گمراه‌کننده یا مستند ناقض وجود دارد؛ انتشار تا رفع آن ممکن نیست." };
-  return { eligible: true, reason: "خبر عادی با منبع معتبر و بدون ادعای ناقض، واجد شرایط تأیید تحریریه دبیر دپارتمان است." };
+  return { eligible: true, reason: "خبر عادی با یک منبع دسترس‌پذیر و بدون ادعای ناقض، با مسئولیت تأییدکننده انسانی واجد شرایط تأیید تحریریه است؛ شرط دو منبع فقط انتشار خودکار است." };
 }
 
 export function canAutoPublish(input = {}) {

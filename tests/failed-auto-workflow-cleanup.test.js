@@ -27,7 +27,9 @@ test("automatic workflow panel omits cleanup controls and run card shows one nex
 test("stopped article-list cards retain the three-stage indicator and one edit action",()=>{
  const list=panel.slice(panel.indexOf("function articlesView(box)"),panel.indexOf("function articleEditorView(box,id)"));
  assert.ok(list.includes("stopped=workflowIsStopped(w)"));
- assert.ok(list.includes('if(stopped)card.appendChild(h("p",{class:"workflow-stop-reason"},["علت توقف: "+workflowStopReason(w)]))'));
+ assert.ok(list.includes('else if(stopped&&!(awaiting&&!sensitive&&workflowStopReason(w).indexOf("دو منبع")>=0))'));
+ assert.ok(list.includes('["علت توقف: "+workflowStopReason(w)]'));
+ assert.ok(list.includes("شرط دو منبع فقط برای انتشار خودکار است"));
  assert.ok(list.includes("card.appendChild(articleThreeStageProgressView(a,w))"));
  assert.ok(list.includes("if(canEdit&&!terminal)"));
  assert.equal((list.match(/\[\"ویرایش خبر\"\]/g)||[]).length,1);
