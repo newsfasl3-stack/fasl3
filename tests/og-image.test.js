@@ -56,9 +56,9 @@ test("صفحه خبر بدون عکس، og:image پیش‌فرض سایت را �
   const response = await renderArticle({ url: "https://faslesevom.ir/news/test-article", method: "GET" }, mockEnv(noImage), "test-article");
   assert.equal(response.status, 200);
   const html = await response.text();
-  assert.match(html, /<meta property="og:image" content="https:\/\/faslesevom\.ir\/og-image\.jpg\?v=5">/);
+  assert.match(html, /<meta property="og:image" content="https:\/\/faslesevom\.ir\/og-image\.jpg\?v=6">/);
   assert.match(html, /<meta property="og:image:width" content="1200">/);
-  assert.match(html, /<meta property="og:image:height" content="1200">/);
+  assert.match(html, /<meta property="og:image:height" content="630">/);
 });
 
 test("تابع page همیشه og:image و og:site_name دارد", () => {
@@ -77,7 +77,7 @@ test("تصویر پیش‌فرض og-image.jpg در public هست، JPEG است �
   assert.equal(buf[buf.length - 2], 0xff);
   assert.equal(buf[buf.length - 1], 0xd9);
   assert.ok(buf.length < 300 * 1024, `og-image.jpg باید زیر ۳۰۰ کیلوبایت باشد (الان ${buf.length} بایت)`);
-  // ابعاد استاندارد اشتراک لینک: ۱۲۰۰×۱۲۰۰ (از نشانگر SOF جی‌پگ خوانده می‌شود)
+  // ابعاد استاندارد اشتراک لینک: ۱۲۰۰×۶۳۰ (از نشانگر SOF جی‌پگ خوانده می‌شود)
   let width = 0, height = 0;
   for (let i = 2; i < buf.length - 9; i++) {
     if (buf[i] !== 0xff) continue;
@@ -89,5 +89,5 @@ test("تصویر پیش‌فرض og-image.jpg در public هست، JPEG است �
     }
   }
   assert.equal(width, 1200);
-  assert.equal(height, 1200);
+  assert.equal(height, 630);
 });
