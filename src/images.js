@@ -127,7 +127,7 @@ export function commonsFileUrl(descriptionUrl) {
   let name;
   try { name = decodeURIComponent(m[1]); } catch { return null; }
   if (!name) return null;
-  return "https://commons.wikimedia.org/wiki/Special:FilePath/" + encodeURIComponent(name) + "?width=1024";
+  return "https://commons.wikimedia.org/wiki/Special:FilePath/" + encodeURIComponent(name) + "?width=1280";
 }
 const clamp = (value, fallback, min, max) => {
   const n = Number(value);
@@ -149,7 +149,7 @@ async function searchCommons(query, timeoutMs = IMAGE_SEARCH_TIMEOUT_MS) {
   url.search = new URLSearchParams({
     action: "query", format: "json", formatversion: "2", origin: "*",
     generator: "search", gsrsearch: query + " filetype:bitmap" + NEGATIVE, gsrnamespace: "6", gsrlimit: String(SEARCH_LIMIT),
-    prop: "imageinfo", iiprop: "url|size|mime|extmetadata", iiurlwidth: "1024",
+    prop: "imageinfo", iiprop: "url|size|mime|extmetadata", iiurlwidth: "1280",
     iiextmetadatafilter: "LicenseShortName|Artist|ImageDescription|ObjectName|Restrictions|Categories"
   }).toString();
   const response = await fetch(url, { headers: { "user-agent": UA, accept: "application/json" }, signal: AbortSignal.timeout(Math.max(500, Math.min(timeoutMs || IMAGE_SEARCH_TIMEOUT_MS, IMAGE_SEARCH_TIMEOUT_MS))) });
@@ -174,7 +174,7 @@ export async function fetchCommonsFile(pinUrl, timeoutMs = IMAGE_SEARCH_TIMEOUT_
   const url = new URL(API);
   url.search = new URLSearchParams({
     action: "query", format: "json", formatversion: "2", origin: "*",
-    titles: title, prop: "imageinfo", iiprop: "url|size|mime|extmetadata", iiurlwidth: "1024",
+    titles: title, prop: "imageinfo", iiprop: "url|size|mime|extmetadata", iiurlwidth: "1280",
     iiextmetadatafilter: "LicenseShortName|Artist|ImageDescription|ObjectName|Restrictions|Categories"
   }).toString();
   const response = await fetch(url, { headers: { "user-agent": UA, accept: "application/json" }, signal: AbortSignal.timeout(Math.max(500, Math.min(timeoutMs || IMAGE_SEARCH_TIMEOUT_MS, IMAGE_SEARCH_TIMEOUT_MS))) });
@@ -191,10 +191,14 @@ export function evaluate(page, re, used, opts = {}) {
   const val = (k) => strip(meta[k] && meta[k].value);
   if (!/^image\/(jpeg|png|webp)$/.test(info.mime || "")) return "mime";
   const w = Number(info.width), h = Number(info.height);
-  // نیاز واقعی نمایش: کارت ۱۶:۹ و جلد مقاله حداکثر حدود ۸۵۰×۵۲۰ است؛
-  // عرض ۸۰۰ و نسبت افقی ۱٫۲ تا ۳ با object-fit:cover کافی است. سقف قبلی
-  // (۱۰۰۰ پیکسل و نسبت حداکثر ۲٫۲) تصویر معتبر ۹۲۲×۶۹۲ را هم رد می‌کرد.
-  if (!(w >= 800 && h >= 400)) return "small";
+  // کف کیفیت تصویری (درخواست شهرام پس از جلد دانه‌دار پالایشگاه آبادان
+  // ۱۰۰۵×۸۹۵): نامزد خودکار دست‌کم ۱۲۸۰×۶۴۰ باشد تا روی جلد مقاله و
+  // نمایشگرهای تیز بزرگ‌نمایی و تار نشود. عکس پین‌شده توسط دبیر معاف است.
+  if (!opts.pinned && !(w >= 1280 && h >= 640)) return "small";
+  // ابتکار فشردگی بیش‌ازحد: JPEG با کمتر از ۰٫۰۴ بایت بر پیکسل عملاً
+  // محو و بی‌جزئیات است، حتی اگر ابعادش بزرگ باشد.
+  const fileBytes = Number(info.size);
+  if (!opts.pinned && info.mime === "image/jpeg" && fileBytes > 0 && fileBytes / (w * h) < 0.04) return "low_quality";
   const ratio = w / h;
   if (ratio < 1.2 || ratio > 3) return "ratio";
   const license = val("LicenseShortName");
@@ -241,7 +245,7 @@ export function thumbnailUrlVariants(url) {
   // بندانگشتی ۱۰۲۴ پیکسلی PNG/JPEG گاهی از سقف ۱ مگابایت می‌گذرد؛ به‌جای
   // رد نامزد، نسخه ۸۰۰ و سپس ۶۴۰ پیکسلی همان فایل گرفته می‌شود که برای
   // کارت و جلد مقاله کافی است.
-  for (const width of [800, 640]) {
+  for (const width of [1024, 800, 640]) {
     const smaller = value.replace(/\/(?:1024|1280)px-/, "/" + width + "px-").replace(/([?&]width=)(?:1024|1280)\b/, "$1" + width);
     if (smaller !== value && !variants.includes(smaller)) variants.push(smaller);
   }

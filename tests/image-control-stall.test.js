@@ -34,7 +34,7 @@ function page({ title, width = 1600, height = 1000, license = "CC BY 4.0", artis
   };
 }
 
-test("football no-person candidate and 922px landscape image pass technical control", () => {
+test("football no-person candidate passes and sub-1280px image fails quality floor", () => {
   const goal = page({
     title: "Small soccer goal on a foggy field (Unsplash).jpg",
     width: 3264, height: 2448, license: "CC0", artist: "Glen Carrie",
@@ -43,7 +43,8 @@ test("football no-person candidate and 922px landscape image pass technical cont
   assert.equal(evaluate(goal, /\b(soccer|goal|field)\b/i, new Set()), null);
 
   const stadium = page({ title: "Azadi Stadium 2013 (3).jpg", width: 922, height: 692, license: "CC BY 3.0" });
-  assert.equal(evaluate(stadium, /\b(stadium)\b/i, new Set()), null);
+  assert.equal(evaluate(stadium, /\b(stadium)\b/i, new Set()), "small");
+  assert.equal(evaluate(stadium, /\b(stadium)\b/i, new Set(), { pinned: true }), null);
 });
 
 test("conceptual illustration is not rejected by filename alone, but text and people are", () => {
