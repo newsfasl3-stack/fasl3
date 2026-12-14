@@ -832,7 +832,7 @@ async function parkForFinalApproval(env, row, reason, sources, claims) {
   });
   if (!eligibility.eligible) return false;
   const article = await env.DB.prepare("SELECT body,image_url,image_source_url,image_license FROM articles WHERE id=?").bind(row.id).first();
-  if (!article?.image_url || !article.image_source_url || !article.image_license) return false;
+  if (!article?.image_url) return false;
   if (countPublicationWords(article.body || "") < 250) return false;
   const cleanBody = String(article.body || "").startsWith(BANNER)
     ? String(article.body).slice(BANNER.length).replace(/^\s+/, "") : article.body;
@@ -1582,7 +1582,7 @@ export async function draftsFetch(request, env, ctx) {
       await markEditorialBlocked(env,{articleId,reason:attachRisk.reason});
       return json({error:attachRisk.reason,classification:"blocked"},409);
     }
-    if(article.image_url&&article.image_source_url&&article.image_license)return json({ok:true,imageAttached:true,alreadyAttached:true});
+    if(article.image_url)return json({ok:true,imageAttached:true,alreadyAttached:true});
     const task=(async()=>{
       try{
         const storedSteps=await draftImageQuerySteps(env,articleId);

@@ -19,8 +19,8 @@ test("an empty article detail page starts draft generation and polls the persist
 });
 
 test("the article editor remains accessible while automatic image attachment is retried", () => {
-  assert.ok(panel.includes('String(a.body||"").trim()&&a.image_url&&a.image_source_url&&a.image_license'));
-  assert.ok(panel.includes("تصویر معتبر پیوست نشده است؛ سامانه در حال تلاش برای یافتن و پیوست خودکار تصویر مرتبط است."));
+  assert.ok(panel.includes('var imageReady=!!a.image_url'));
+  assert.ok(panel.includes("عکس پیوست‌شده توسط دبیر پذیرفته شده است"));
   assert.ok(panel.includes('action:"attach_image"'));
   assert.ok(panel.includes('class:"article-image-preview"'));
 });

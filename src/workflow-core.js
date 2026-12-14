@@ -115,7 +115,7 @@ function imageState(article, workflow) {
   ));
   const explicitFailure = ["failed", "missing", "blocked", "rejected", "unavailable"].includes(imageStatus) ||
     lower(workflow?.status) === "image_blocked" || workflow?.images_missing === true || workflow?.imagesMissing === true;
-  const attached = hasText(url) && hasText(source) && hasText(license);
+  const attached = hasText(url);
   return { attached, explicitFailure, imageStatus };
 }
 

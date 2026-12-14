@@ -80,7 +80,7 @@ test("opening an empty linked article editor starts drafting and waits for persi
  assert.ok(editor.includes('if(!String(a.body||"").trim()&&a.story_idea_id'));
  assert.ok(editor.includes('api("/api/drafts/run","POST",{article_id:id})'));
  assert.ok(editor.includes('if(result.queued||Number(result.created||0)>0){pollDraft(0);return}'));
- assert.ok(editor.includes('if(String(a.body||"").trim()&&a.image_url&&a.image_source_url&&a.image_license)'));
+ assert.ok(editor.includes('/\\/media\\//.test(a.image_url)'));
  assert.ok(editor.includes('setTimeout(function(){pollDraft(attempt+1)},5000)'));
  assert.ok(editor.includes("submit.disabled=true"));
  assert.ok(editor.includes("submit.disabled=false"));
@@ -100,14 +100,14 @@ test("every editable in-progress article card opens the editor before text or im
 test("editor has an explicit bottom publish action gated by persisted text, approved stage and licensed image",()=>{
  const editor=panel.slice(panel.indexOf("function articleEditorView(box,id)"),panel.indexOf("function articleBodyPlainText(value)"));
  assert.ok(editor.includes('["انتشار خبر"]'));
- assert.ok(editor.includes('a.image_url&&a.image_source_url&&a.image_license'));
+ assert.ok(editor.includes('var imageReady=!!a.image_url'));
  assert.ok(editor.includes('["editing","approved"].includes(a.status)'));
  assert.ok(editor.includes('{status:"published",explicit_publish:true}'));
 });
 
 test("editor waits for the automatic image attachment before marking an automatic draft ready",()=>{
  const editor=panel.slice(panel.indexOf("function articleEditorView(box,id)"),panel.indexOf("function articleBodyPlainText(value)"));
- assert.ok(editor.includes('if(String(a.body||"").trim()&&a.image_url&&a.image_source_url&&a.image_license)'));
+ assert.ok(editor.includes('/\\/media\\//.test(a.image_url)'));
  assert.ok(editor.includes('action:"attach_image"'));
  assert.ok(editor.includes("startImageAttach(a)"));
 });
@@ -194,7 +194,8 @@ test("editor shows the current image preview and its source/license validity",()
  assert.ok(editor.includes('class:"article-image-panel"'));
  assert.ok(editor.includes('class:"article-image-preview"'));
  assert.ok(editor.includes("تصویر معتبر پیوست شده است"));
- assert.ok(editor.includes("منشأ یا مجوز آن کامل نیست"));
+ assert.ok(editor.includes("عکس پیوست‌شده توسط دبیر پذیرفته شده است"));
+ assert.ok(!editor.includes("برای انتشار معتبر محسوب نمی‌شود"));
  assert.ok(editor.includes("پیش‌نمایش در دسترس نیست"));
  assert.ok(editor.includes('action:"attach_image"'));
 });
