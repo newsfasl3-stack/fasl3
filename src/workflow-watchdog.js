@@ -397,7 +397,7 @@ export async function auditCleanStaleApprovedAndWatchdog(env, options = {}) {
     await env.DB.prepare(
       "UPDATE publication_workflows SET input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason',?,'$.stop_code','WATCHDOG_NO_GATE_REASON','$.watchdog_flagged_at',?) WHERE id=?"
     ).bind(
-      "گردش بیش از ۳۰ دقیقه بدون علت دروازه تحریریه در انتظار مانده است؛ بازیابی خودکار در چرخه بعدی ادامه می‌یابد و اقدام بعدی ادامه پردازش یا بازتولید خبر است.",
+      "گردش بیش از ۳۰ دقیقه بدون علت دروازه تحریریه در انتظار مانده است؛ بازیابی خودکار در چرخه جاری ادامه می‌یابد و اقدام بعدی ادامه پردازش یا بازتولید خبر است.",
       nowIso, row.id
     ).run();
     await audit(env, "workflow_watchdog_flagged", "publication_workflow", row.id, {

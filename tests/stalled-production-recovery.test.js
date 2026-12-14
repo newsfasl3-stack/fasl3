@@ -19,7 +19,9 @@ function makeDb() {
       steps_json TEXT, input_json TEXT, radar_item_id TEXT, article_id TEXT,
       created_at TEXT, updated_at TEXT
     );
-    CREATE TABLE articles (id TEXT PRIMARY KEY, story_idea_id TEXT, status TEXT, body TEXT, image_url TEXT, title TEXT, lead TEXT, desk_id TEXT, updated_at TEXT);
+    CREATE TABLE articles (id TEXT PRIMARY KEY, story_idea_id TEXT, status TEXT, body TEXT, image_url TEXT, title TEXT, lead TEXT, desk_id TEXT, updated_at TEXT, slug TEXT, seo_title TEXT, meta_description TEXT, image_alt TEXT, image_credit TEXT, image_license TEXT, image_source_url TEXT);
+    CREATE TABLE article_versions (id TEXT PRIMARY KEY, article_id TEXT, version_number INTEGER, snapshot_json TEXT, changed_by TEXT, change_note TEXT);
+    CREATE TABLE article_images (storage_key TEXT, article_id TEXT, mime_type TEXT, image_data BLOB, byte_size INTEGER, created_at TEXT, created_by TEXT);
     CREATE TABLE radar_execution_locks (lock_key TEXT PRIMARY KEY, owner_token TEXT, acquired_at TEXT, expires_at TEXT);
     CREATE TABLE radar_sources (id TEXT PRIMARY KEY, desk_id TEXT, title TEXT, is_active INTEGER DEFAULT 1);
     CREATE TABLE story_ideas (id TEXT PRIMARY KEY, status TEXT);
@@ -29,14 +31,14 @@ function makeDb() {
       reason TEXT, updated_at TEXT
     );
     CREATE TABLE article_claims (id TEXT PRIMARY KEY, article_id TEXT, claim_text TEXT, status TEXT, checked_at TEXT);
-    CREATE TABLE audit_logs (id TEXT PRIMARY KEY, action TEXT, entity_id TEXT, created_at TEXT);
+    CREATE TABLE audit_logs (id TEXT PRIMARY KEY, actor_user_id TEXT, action TEXT, entity_type TEXT, entity_id TEXT, details_json TEXT, created_at TEXT);
     CREATE TABLE article_sources (article_id TEXT, source_id TEXT);
     CREATE TABLE sources (id TEXT PRIMARY KEY, title TEXT, url TEXT, source_type TEXT);
-    CREATE TABLE desks (id TEXT PRIMARY KEY, title TEXT);
+    CREATE TABLE desks (id TEXT PRIMARY KEY, title TEXT, code TEXT);
     CREATE TABLE radar_items (
       id TEXT PRIMARY KEY, source_id TEXT, status TEXT, story_idea_id TEXT,
-      published_at TEXT, discovered_at TEXT, ai_score INTEGER,
-      ai_desk_code TEXT, translated_at TEXT, title TEXT, summary TEXT, item_url TEXT, ai_geography TEXT
+      published_at TEXT, discovered_at TEXT, ai_score INTEGER, summary TEXT, item_url TEXT, ai_geography TEXT,
+      ai_desk_code TEXT, translated_at TEXT, title TEXT
     );
   `);
   const DB = {
@@ -71,10 +73,15 @@ test("stale threshold matches the panel warning at five minutes", () => {
   assert.equal(isStaleWorkflow("", now), false);
 });
 
-test("stale image-stage workflow is handed to the image rescue instead of staying falsely active", async () => {
+test("stale image-stage workflow completes the image chain in the same recovery run", async (t) => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = originalFetch; });
+  // جست‌وجوی کامنز در دسترس نیست و تولید هوش مصنوعی هم نیست؛ زنجیره باید
+  // در همان اجرا به تصویر عمومی برسد، نه پارک image_blocked تا چرخه بعد.
+  globalThis.fetch = async () => { throw new Error("network down"); };
   const { db, env } = makeDb();
   db.exec(`
-    INSERT INTO articles (id,story_idea_id,status,body,image_url) VALUES ('a1','idea1','draft','متن خبر',NULL);
+    INSERT INTO articles (id,story_idea_id,status,body,image_url,title,lead) VALUES ('a1','idea1','draft','متن خبر',NULL,'تأخیر پروازها','مسافران در فرودگاه سرگردان شدند');
     INSERT INTO publication_workflows VALUES (
       'w1','automatic','in_progress','کنترل تصویر',43,'[]','{}','r1','a1',
       '${minutesAgo(30)}','${minutesAgo(12)}'
@@ -83,9 +90,12 @@ test("stale image-stage workflow is handed to the image rescue instead of stayin
   const result = await recoverStaleAutomaticWorkflows(env, { limit: 4 });
   assert.deepEqual(result, { checked: 1, recovered: 1, skipped: 0, failed: 0, errors: 0 });
   const row = db.prepare("SELECT status,current_step,input_json FROM publication_workflows WHERE id='w1'").get();
-  assert.equal(row.status, "image_blocked");
-  assert.equal(row.current_step, "کنترل تصویر");
+  assert.equal(row.status, "in_progress");
+  assert.equal(row.current_step, "راستی‌آزمایی ادعاها");
   assert.equal(JSON.parse(row.input_json).stall_recovery_attempts, 1);
+  const article = db.prepare("SELECT status,image_url FROM articles WHERE id='a1'").get();
+  assert.equal(article.status, "editing");
+  assert.match(article.image_url, /og-image\.jpg/);
   db.close();
 });
 

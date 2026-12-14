@@ -375,7 +375,7 @@ test("visual rejection without AI generation ends at branded generic", async (t)
 test("panel, API, archive path and bounds expose visual verification", () => {
   assert.ok(images.includes('stageKind: "archive-documentary"'));
   assert.ok(images.includes("پین دقیق، فایل ازپیش بررسی‌شده انسانی است"));
-  assert.ok(vision.includes("VISUAL_IMAGE_TIMEOUT_MS = 12000"));
+  assert.ok(vision.includes("VISUAL_IMAGE_TIMEOUT_MS = 8000"));
   assert.ok(vision.includes("VISUAL_THUMBNAIL_WIDTH = 512"));
   assert.ok(wrangler.includes('IMAGE_VISUAL_MAX_CHECKS = "6"'));
   assert.ok(index.includes("image_visual_status"));

@@ -10,7 +10,8 @@
 // زنجیره به تصویر تولیدشده مرتبط و سپس تصویر عمومی اختصاصی می‌رود.
 
 export const VISUAL_IMAGE_DEFAULT_MAX_CHECKS = 6;
-export const VISUAL_IMAGE_TIMEOUT_MS = 12000;
+export const VISUAL_IMAGE_TIMEOUT_MS = 8000;
+export const VISUAL_THUMBNAIL_TIMEOUT_MS = 3000;
 export const VISUAL_THUMBNAIL_WIDTH = 512;
 export const VISUAL_THUMBNAIL_MAX_BYTES = 512 * 1024;
 
@@ -42,10 +43,10 @@ function signatureMime(bytes) {
 
 // بندانگشتی کوچک فقط برای دیدن نامزد است، نه فایل نهایی جلد؛ سقف حجم و
 // قالب همان کنترل‌های فایل اصلی را دارد تا پاسخ غیرتصویری وارد مدل نشود.
-export async function downloadVisualThumbnail(url) {
+export async function downloadVisualThumbnail(url, timeoutMs = VISUAL_THUMBNAIL_TIMEOUT_MS) {
   const response = await fetch(visualThumbnailUrl(url), {
     headers: { "user-agent": "Fasl3ImageBot/1.0 (https://faslesevom.ir/)" },
-    signal: AbortSignal.timeout(8000)
+    signal: AbortSignal.timeout(Math.max(500, Math.min(timeoutMs || VISUAL_THUMBNAIL_TIMEOUT_MS, VISUAL_THUMBNAIL_TIMEOUT_MS)))
   });
   if (!response.ok) throw new Error("دریافت بندانگشتی بررسی بصری " + response.status);
   const declared = (response.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
@@ -177,7 +178,7 @@ export async function verifyImageVisually(env, article, file, options = {}) {
             }
           }
         }),
-        signal: AbortSignal.timeout(VISUAL_IMAGE_TIMEOUT_MS)
+        signal: AbortSignal.timeout(Math.max(500, Math.min(Number(options.timeoutMs) || VISUAL_IMAGE_TIMEOUT_MS, VISUAL_IMAGE_TIMEOUT_MS)))
       }
     );
   } catch (error) {

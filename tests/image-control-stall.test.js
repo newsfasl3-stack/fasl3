@@ -118,5 +118,58 @@ test("retry backoff is bounded and rescue runs every 15 minutes with a panel nex
   assert.ok(main.includes("onlyBlocked: true"));
   assert.ok(panel.includes("تلاش دوباره برای پیوست تصویر"));
   assert.ok(panel.includes("image-retry-action"));
-  assert.ok(index.includes("چرخه ۱۵ دقیقه‌ای بعدی"));
+  assert.ok(index.includes("زنجیره تصویر با سقف زمانی مشخص همین حالا اجرا می‌شود"));
+});
+
+test("vision timeout falls through to generic fallback inside the stage budget, never parking", async (t) => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = originalFetch; });
+  const jpeg = new Uint8Array(6000);
+  jpeg.set([0xff, 0xd8, 0xff]);
+  const candidate = page({
+    title: "Airport terminal empty seats.jpg",
+    description: "Airport terminal empty seats and departure board area"
+  });
+  let visionCalls = 0;
+  globalThis.fetch = async (url, options = {}) => {
+    const href = String(url);
+    if (href.includes("commons.wikimedia.org/w/api.php")) {
+      return { ok: true, json: async () => ({ query: { pages: [{ ...candidate, index: 1 }] } }) };
+    }
+    if (href.includes("upload.wikimedia.org")) {
+      return { ok: true, headers: new Headers({ "content-type": "image/jpeg", "content-length": String(jpeg.length) }), arrayBuffer: async () => jpeg.buffer };
+    }
+    if (href.includes("generativelanguage.googleapis.com")) {
+      visionCalls++;
+      // مدل بصری پاسخ نمی‌دهد؛ مهلت بودجه باید آن را قطع کند.
+      return new Promise((_, reject) => {
+        options.signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+      });
+    }
+    throw new Error("unexpected fetch " + href);
+  };
+  const DB = {
+    prepare() {
+      return {
+        bind() { return this; },
+        async all() { return { results: [] }; },
+        async first() { return { n: 1 }; },
+        async run() { return { meta: { changes: 1 } }; }
+      };
+    },
+    async batch(statements) { return statements.map(() => ({ meta: { changes: 1 } })); }
+  };
+  const started = Date.now();
+  const result = await attachRelevantImageWithResult(
+    { DB, GEMINI_API_KEY: "test-key" },
+    { id: "flight-1", title: "Airport terminal delays", lead: "Passengers wait in the airport terminal", desk_title: "بین‌الملل", desk_code: "world", geography: "international" },
+    ["airport terminal empty seats"],
+    "",
+    { budgetMs: 8000, allowAiFallback: false }
+  );
+  const elapsed = Date.now() - started;
+  assert.equal(result.ok, true);
+  assert.equal(result.image.fallbackKind, "generic_branded");
+  assert.ok(visionCalls >= 1);
+  assert.ok(elapsed < 9000, "image stage exceeded budget: " + elapsed + "ms");
 });

@@ -70,7 +70,7 @@ test("policy-blocked, exhausted and fresh stopped workflows are not auto-resumed
     "r2", null, minutesAgo(60), minutesAgo(60));
   ins.run("w-fresh", "automatic", "blocked", "تدوین خبر", 10, "[]",
     JSON.stringify({ stop_code: "DAILY_DRAFT_LIMIT" }),
-    "r3", null, minutesAgo(5), minutesAgo(5));
+    "r3", null, minutesAgo(2), minutesAgo(2));
   const result = await resumeStoppedAutomaticWorkflows(env, { limit: 2 });
   assert.equal(result.resumed, 0);
   assert.equal(result.checked, 0);
