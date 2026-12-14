@@ -13,7 +13,7 @@ test("panel brand mark is the site logo, not the letter ف", () => {
   assert.equal(panel.split("brandMark()").length - 1, 4); // تعریف + سربرگ + دو صفحه ورود
 });
 
-test("white scales sit on the dark petroleum tile, contained", () => {
-  assert.ok(panel.includes(".brand-mark{background:#22668d;"));
+test("white scales sit on the deep navy site tile, contained", () => {
+  assert.ok(panel.includes(".brand-mark{background:#013765;"));
   assert.ok(panel.includes(".brand-mark img{width:100%;height:100%;object-fit:contain;display:block}"));
 });

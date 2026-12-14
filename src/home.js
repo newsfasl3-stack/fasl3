@@ -96,7 +96,7 @@ const page = (title, description, body, canonical, jsonLd = null, breaking = {},
 ${ogImageTags}
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#013765">
-<link rel="icon" type="image/x-icon" href="/favicon.ico?v=2">
+<link rel="icon" type="image/x-icon" href="/favicon.ico?v=3">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
