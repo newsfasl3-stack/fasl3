@@ -29,7 +29,7 @@ test("automatic drafting fills the existing empty article instead of creating a 
 
 test("article detail exposes an explicit publication-readiness explanation",()=>{
  assert.ok(index.includes('path.match(/^\\/api\\/articles\\/([^/]+)\\/readiness$/)'));
- assert.ok(index.includes("publicationReadiness(env.DB,id,article,{editorialApproval:storedEditorialApproval})"));
+ assert.ok(index.includes("publicationReadiness(env.DB,id,article,{editorialApproval:editorialPath})"));
  assert.ok(panel.includes('["بررسی موانع انتشار"]'));
  assert.ok(panel.includes('api("/api/articles/"+encodeURIComponent(a.id)+"/readiness")'));
 });
