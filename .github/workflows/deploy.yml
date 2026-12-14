@@ -84,6 +84,7 @@ jobs:
             ["protected claim evidence API", "https://faslesevom.ir/api/claims/sample/evidence", 401],
             ["protected Telegram channel API", "https://faslesevom.ir/api/radar/telegram-channels", 401],
             ["sitemap", "https://faslesevom.ir/sitemap.xml", 200],
+            ["branded share image", "https://faslesevom.ir/share/married-women-passport-renewal-abroad-analysis.jpg", 200],
             ["RSS feed", "https://faslesevom.ir/feed.xml", 200],
             ["robots.txt", "https://faslesevom.ir/robots.txt", 200],
             ["www canonical redirect", "https://www.faslesevom.ir/", 301],
@@ -112,6 +113,9 @@ jobs:
             if (name === "RSS feed" && response && status === 200) {
               const body = await response.clone().text();
               ok = ok && body.includes("<rss") && body.includes("<channel>");
+            }
+            if (name === "branded share image" && response && status === 200) {
+              console.log("share image branded header:", response.headers.get("x-share-branded"), "content-type:", response.headers.get("content-type"));
             }
             if (name === "robots.txt" && response && status === 200) {
               const body = await response.clone().text();
