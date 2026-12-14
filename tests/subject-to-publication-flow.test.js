@@ -78,7 +78,7 @@ test("subject detail leads straight to the editor and the editor ends with a gat
   assert.ok(branch.includes('!String(a.body||"").trim()||!String(a.lead||"").trim()'));
   // انتشار فقط با دستور صریح کاربر.
   assert.ok(editor.includes('{status:"published",explicit_publish:true'));
-  assert.ok(index.includes('status==="published"&&b.explicit_publish!==true'));
+  assert.ok(index.includes('status==="published"&&old.status!=="published"&&b.explicit_publish!==true'));
 });
 
 test("save re-runs verification: editing text moves the article back to the editing state", () => {
