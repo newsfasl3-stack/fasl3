@@ -33,9 +33,10 @@ test("unknown, spoofed, and invalid sources get no automatic assessment", () => 
   assert.equal(trustedSourceAssessment(""), null);
 });
 
-test("new sources and radar sources auto-fill the assessment when none is given", () => {
-  assert.match(index, /trustedSourceAssessment\(sourceUrl\)/);
+test("article sources auto-fill the assessment; source bank keeps name and homepage only", () => {
   assert.match(drafts, /trustedSourceAssessment\(sourceUrl\)/);
+  assert.match(index, /INSERT INTO source_bank \(id,name,domain,homepage_url,source_type\)/);
+  assert.match(index, /این منبع قبلاً در بانک منابع ثبت شده است/);
 });
 
 test("migration backfills existing trusted sources without touching manual assessments", () => {

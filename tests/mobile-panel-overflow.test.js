@@ -17,7 +17,7 @@ test("panel page cannot overflow horizontally on mobile", () => {
 test("long URLs wrap and render left-to-right", () => {
   assert.ok(panel.includes(".url-text{direction:ltr;text-align:left;unicode-bidi:plaintext;overflow-wrap:anywhere;word-break:break-word;min-width:0;max-width:100%}"));
   // بانک منابع: نشانی خام دیگر مستقیم در meta نمی‌نشیند
-  assert.ok(panel.includes('x.url?h("span",{class:"url-text",dir:"ltr"},[x.url]):"بدون نشانی"'));
+  assert.ok(panel.includes('x.url?h("a",{class:"url-text",dir:"ltr",href:x.url,target:"_blank",rel:"noopener"},[x.url]):"بدون نشانی"'));
   assert.ok(!panel.includes('[x.source_type,x.url||"بدون نشانی"]'));
   // منابع رادار و ایمیل دعوت‌ها هم همان رفتار را دارند
   assert.ok(panel.includes('h("span",{class:"url-text",dir:"ltr"},[s.feed_url||""])'));
