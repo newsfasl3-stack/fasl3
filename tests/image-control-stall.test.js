@@ -143,7 +143,8 @@ test("vision timeout falls through to generic fallback inside the stage budget, 
       visionCalls++;
       // مدل بصری پاسخ نمی‌دهد؛ مهلت بودجه باید آن را قطع کند.
       return new Promise((_, reject) => {
-        options.signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+        const keepAlive = setInterval(() => {}, 1000);
+        options.signal.addEventListener("abort", () => { clearInterval(keepAlive); reject(new Error("aborted")); }, { once: true });
       });
     }
     throw new Error("unexpected fetch " + href);
