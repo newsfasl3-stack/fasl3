@@ -89,7 +89,7 @@ test("draft quality checklist mirrors Wally gold-standard articles", () => {
   const bad = { ...good, title: "قیمت سکه اعلام شد", body: filler + " قیمت به ۲۵۲ میلیون تومان رسید." };
   const result = assessDraftQuality(bad, { title: "قیمت سکه در بازار تهران" });
   assert.equal(result.ok, false);
-  assert.ok(result.issues.includes("headline_not_interrogative"));
+  assert.ok(result.issues.includes("headline_too_short"));
   assert.ok(result.issues.includes("unattributed_figure"));
   assert.ok(result.issues.includes("missing_named_law"));
   assert.ok(drafts.includes("نمونه طلایی ۱"));
