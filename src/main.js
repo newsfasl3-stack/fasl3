@@ -3,7 +3,7 @@ import { runScheduledArticlePublication } from "./index.js";
 import { draftsFetch, recoverStaleAutomaticWorkflows, resumeImageBlockedArticle, resumeStoppedAutomaticWorkflows } from "./drafts.js";
 import { runImagePlan, imagesFetch } from "./images.js";
 import { runSmartPublicationMonitor } from "./publication-workflows.js";
-import { sendPendingPublishedArticlesToTelegram } from "./telegram-publication.js";
+import { sendPendingPublishedArticlesToTelegram, processTelegramDeletionRequests } from "./telegram-publication.js";
 import { auditCleanStaleApprovedAndWatchdog } from "./workflow-watchdog.js";
 
 // خبرهای تازه منتشرشده (از جمله انتشار با مهاجرت پایگاه داده که ارسال
@@ -29,6 +29,10 @@ export default {
   async scheduled(controller, env, ctx) {
     // ارسال تلگرام اول اجرا می‌شود: سریع و مستقل است و نباید پشت
     // مرحله‌های سنگین هوش مصنوعی بماند یا با پایان مهلت اجرا از دست برود.
+    try {
+      const deletions = await processTelegramDeletionRequests(env);
+      if (deletions.processed) console.log("حذف پست‌های تلگرام:", JSON.stringify(deletions));
+    } catch (error) { console.error("Telegram deletion requests failed", error); }
     await sendFreshPublishedToTelegram(env);
     if (controller.cron === "*/15 * * * *") {
       // نگهبان ضدتوقف: سوژه تأییدشده کهنه‌تر از ۴۸ ساعت از صف‌ها
