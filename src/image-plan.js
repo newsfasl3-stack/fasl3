@@ -33,7 +33,6 @@ export const IMAGE_PLAN = {
   "restored-education-05": [{ pin: "https://commons.wikimedia.org/wiki/File:Car_collision_with_tree.jpg", alt: "تصویر آرشیوی از خودروی آسیب‌دیده در تصادف" }], // CC0 — Car collision with tree.jpg
   "restored-education-06": [{ pin: "https://commons.wikimedia.org/wiki/File:Legal_Gavel_(27571702173).jpg", alt: "چکش قاضی روی پایه چوبی در دادگاه" }], // CC BY 2.0 (Blogtrepreneur) — Legal Gavel (27571702173).jpg (5065×3838، نسبت ۱٫۳۲) — تأییدشده، پیش از انتشار
   "restored-education-07": [{ pin: "https://commons.wikimedia.org/wiki/File:Supreme_Court_Building,_Washington_(Unsplash).jpg", alt: "نمای ساختمان دیوان عالی آمریکا در واشینگتن" }], // CC0 (Claire Anderson) — Supreme Court Building, Washington (Unsplash).jpg (5184×3456، نسبت ۱٫۵) — تأییدشده، پیش از انتشار
-  "restored-education-08": [{ pin: "https://commons.wikimedia.org/wiki/File:Denis_Diderot_Postal_stationery_envelope_Russia_2013_No_246.jpg", alt: "تصویر آرشیوی از نامه رسمی و پاکت" }], // Public domain — Denis Diderot Postal stationery envelope Russia 2013 No 246.jpg
   "restored-education-09": [{ pin: "https://commons.wikimedia.org/wiki/File:Reading_Braille.jpg", alt: "تصویر آرشیوی از آموزش و دسترس‌پذیری" }], // CC BY 2.0 — Reading Braille.jpg
   "restored-education-10": [{ pin: "https://commons.wikimedia.org/wiki/File:Newspaper_Stack_(8582618448).jpg", alt: "تصویر آرشیوی از مطبوعات و رسانه" }], // CC BY 2.0 — Newspaper Stack (8582618448).jpg
 
