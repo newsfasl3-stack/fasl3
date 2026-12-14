@@ -165,11 +165,11 @@ test("vision timeout falls through to generic fallback inside the stage budget, 
     { id: "flight-1", title: "Airport terminal delays", lead: "Passengers wait in the airport terminal", desk_title: "بین‌الملل", desk_code: "world", geography: "international" },
     ["airport terminal empty seats"],
     "",
-    { budgetMs: 8000, allowAiFallback: false }
+    { budgetMs: 5500, allowAiFallback: false }
   );
   const elapsed = Date.now() - started;
   assert.equal(result.ok, true);
   assert.equal(result.image.fallbackKind, "generic_branded");
   assert.ok(visionCalls >= 1);
-  assert.ok(elapsed < 9000, "image stage exceeded budget: " + elapsed + "ms");
+  assert.ok(elapsed < 6500, "image stage exceeded budget: " + elapsed + "ms");
 });
