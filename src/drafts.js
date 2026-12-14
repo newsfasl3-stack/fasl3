@@ -1318,6 +1318,38 @@ export async function resumeImageBlockedArticle(env, articleId) {
   return retryPendingVerifications(env, model, null, null, articleId);
 }
 
+
+// اجرای فوری مرحله تصویر برای گردش متوقف: زنجیره bounded تصویر همین حالا
+// اجرا می‌شود (مستند ← تولید هوش مصنوعی ← عمومی) و خبر در همان اجرا به
+// راستی‌آزمایی/تأیید نهایی می‌رسد؛ پارک‌کردن در image_blocked تا چرخه
+// بعدی دیگر مسیر بازیابی نیست.
+export async function runImageStageNow(env, articleId) {
+  const article = await env.DB.prepare(
+    "SELECT a.id,a.title,a.slug,a.lead,a.body,a.status,a.seo_title,a.meta_description,a.image_url,a.image_alt,a.image_credit,a.image_license,a.image_source_url,a.desk_id,d.title AS desk_title,d.code AS desk_code,i.ai_geography " +
+    "FROM articles a LEFT JOIN desks d ON d.id=a.desk_id LEFT JOIN radar_items i ON i.story_idea_id=a.story_idea_id WHERE a.id=? ORDER BY i.discovered_at DESC LIMIT 1"
+  ).bind(articleId).first();
+  if (!article) return { ok: false, code: "ARTICLE_NOT_FOUND", reason: "پرونده خبر پیدا نشد." };
+  if (String(article.image_url || "").trim()) {
+    const verification = await resumeImageBlockedArticle(env, articleId);
+    return { ok: true, alreadyAttached: true, verification };
+  }
+  const storedSteps = await draftImageQuerySteps(env, articleId);
+  const result = await attachRelevantImageWithResult(
+    env,
+    { ...article, geography: article.ai_geography || null },
+    storedSteps.map((step) => step.q),
+    storedSteps[0]?.alt || article.title
+  );
+  if (!result.ok) {
+    await env.DB.prepare(
+      "UPDATE publication_workflows SET status='image_blocked',current_step='کنترل تصویر',progress=?,steps_json=?,input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason',?,'$.stop_code',?,'$.image_status','blocked'),updated_at=? WHERE article_id=? AND mode='automatic' AND status NOT IN ('completed','cancelled')"
+    ).bind(automaticWorkflowProgress(3), JSON.stringify(automaticWorkflowStepRows(3, "blocked")), line(result.reason || "پیوست تصویر انجام نشد.", 500), line(result.code || "IMAGE_NOT_VALID", 80), stamp(), articleId).run();
+    return result;
+  }
+  const verification = await resumeImageBlockedArticle(env, articleId);
+  return { ok: true, image: result.image, elapsedMs: result.elapsedMs, verification };
+}
+
 // بازیابی گردش تولیدی که ضربانش قطع شده است. چرخه ۱۵ دقیقه‌ای این را
 // صدا می‌زند؛ پیش‌تر تنها واکنش، ناموفق‌کردن گردش پس از ۲۰ دقیقه در
 // خواندن فهرست پنل بود و ادامه کار تا چرخه ساعتی یا کلیک دستی می‌ماند.
@@ -1334,7 +1366,7 @@ export const NON_RESUMABLE_STOP_CODES = ["EDITORIAL_POLICY_BLOCKED","FACT_CHECK_
 export async function resumeStoppedAutomaticWorkflows(env, options = {}) {
   if (!env.DB) return { checked: 0, resumed: 0, skipped: 0, errors: 0 };
   const now = Number.isFinite(options.now) ? options.now : Date.now();
-  const cutoff = new Date(now - 15 * 60 * 1000).toISOString();
+  const cutoff = new Date(now - STALE_WORKFLOW_MS).toISOString();
   const limit = clamp(options.limit, 2, 1, 5);
   const rows = await env.DB.prepare(
     "SELECT id,radar_item_id,article_id,status,input_json,updated_at FROM publication_workflows " +
@@ -1414,12 +1446,15 @@ export async function recoverStaleAutomaticWorkflows(env, options = {}) {
     try {
       const hasBody = Boolean(String(row.article_body || "").trim());
       if (row.article_id && hasBody && !String(row.article_image_url || "").trim()) {
-        // مرحله تصویر قطع شده است: گردش به image_blocked می‌رود تا همان
-        // چرخه ۱۵ دقیقه‌ای زنجیره تصویر را کامل کند.
+        // مرحله تصویر قطع شده است: زنجیره bounded تصویر همین حالا در
+        // همین اجرا کامل می‌شود و خبر به راستی‌آزمایی/تأیید نهایی
+        // می‌رسد؛ دیگر تا چرخه بعدی در image_blocked پارک نمی‌شود.
         await env.DB.prepare(
-          "UPDATE publication_workflows SET status='image_blocked',current_step='کنترل تصویر',progress=?,steps_json=?,input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason','پردازش کنترل تصویر متوقف شده بود؛ زنجیره تصویر در چرخه بعدی خودکار ادامه می‌یابد.','$.stop_code','IMAGE_RECOVERY_PENDING','$.image_status','blocked'),updated_at=? WHERE id=? AND status='in_progress'"
+          "UPDATE publication_workflows SET status='image_blocked',current_step='کنترل تصویر',progress=?,steps_json=?,input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason','پردازش کنترل تصویر متوقف شده بود؛ زنجیره تصویر همین حالا دوباره اجرا می‌شود.','$.stop_code','IMAGE_RECOVERY_RUNNING','$.image_status','blocked'),updated_at=? WHERE id=? AND status='in_progress'"
         ).bind(automaticWorkflowProgress(3), JSON.stringify(automaticWorkflowStepRows(3, "blocked")), stamp(), row.id).run();
-        recovered++;
+        const imageResult = await runImageStageNow(env, row.article_id);
+        if (imageResult.ok) recovered++;
+        else { errors++; console.error("Image-stage recovery did not attach:", row.article_id, line(imageResult.reason, 200)); }
       } else if (row.article_id && hasBody) {
         // متن و تصویر آماده‌اند، پس مراحل انتخاب، منابع مکمل، تدوین و
         // تصویر کامل‌اند و بازیابی دقیقاً از راستی‌آزمایی ادامه می‌یابد؛
@@ -1629,6 +1664,16 @@ export async function draftsFetch(request, env, ctx) {
       const w=await env.DB.prepare("SELECT id,actor_user_id,mode,status,radar_item_id,article_id,updated_at,json_extract(input_json,'$.stop_code') AS stop_code FROM publication_workflows WHERE id=?").bind(workflowId).first();
       if(!w||w.mode!=="automatic"||!["selected","in_progress","failed","blocked","image_blocked"].includes(w.status)||w.radar_item_id!==radarItemId||(w.actor_user_id!==actor.id&&!manager))return json({error:"گردش انتخاب سوژه معتبر یا متعلق به شما نیست."},409);
       if(w.status==="blocked"&&NON_RESUMABLE_STOP_CODES.includes(w.stop_code))return json({error:"این گردش به دلیل کنترل سیاستی یا مانع قطعی متوقف است و با ادامه پردازش باز نمی‌شود."},409);
+      if(w.status==="image_blocked"&&w.article_id&&body.action==="resume_stalled"){
+        // «ادامه پردازش» برای توقف تصویر، همان مرحله تصویر را همین حالا
+        // اجرا می‌کند؛ بازتدوین کامل از مرحله منابع لازم نیست و خبر را
+        // دوباره پشت تدوین و تصویر طولانی نمی‌اندازد.
+        const task=runImageStageNow(env,w.article_id)
+          .catch(error=>console.error("Manual image-stage resume failed",w.article_id,line(error&&error.message,220)));
+        if(ctx&&typeof ctx.waitUntil==="function"){ctx.waitUntil(task);return json({ok:true,queued:true,resumed:true,status:w.status,radar_item_id:radarItemId,message:"ادامه پردازش آغاز شد؛ مرحله تصویر همین حالا اجرا می‌شود و پیشرفت آن در همین کارت دیده می‌شود."},202)}
+        const result=await task;
+        return json({ok:Boolean(result?.ok),queued:false,resumed:true,result,radar_item_id:radarItemId,message:result?.ok?"مرحله تصویر انجام شد؛ خبر به راستی‌آزمایی و تأیید نهایی رسید.":"مرحله تصویر به نتیجه نرسید؛ علت دقیق روی کارت ثبت شد."});
+      }
       if(["failed","blocked","image_blocked"].includes(w.status)){
         // بازتولید صریح گردش ناموفق (مثل خروجی کوتاه): گردش دوباره فعال و
         // علت توقف پاک می‌شود تا همان پرونده تدوین شود؛ گردش مسدود سیاستی
