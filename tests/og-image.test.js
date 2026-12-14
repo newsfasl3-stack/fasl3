@@ -56,7 +56,7 @@ test("صفحه خبر بدون عکس، og:image پیش‌فرض سایت را �
   const response = await renderArticle({ url: "https://faslesevom.ir/news/test-article", method: "GET" }, mockEnv(noImage), "test-article");
   assert.equal(response.status, 200);
   const html = await response.text();
-  assert.match(html, /<meta property="og:image" content="https:\/\/faslesevom\.ir\/og-image\.jpg\?v=2">/);
+  assert.match(html, /<meta property="og:image" content="https:\/\/faslesevom\.ir\/og-image\.jpg\?v=3">/);
   assert.match(html, /<meta property="og:image:width" content="1200">/);
   assert.match(html, /<meta property="og:image:height" content="630">/);
 });
