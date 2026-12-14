@@ -23,8 +23,9 @@ test("homepage desk sections follow the automatic-publication structure", () => 
 
 test("latest section and slider stay publish-date ordered", () => {
   assert.match(home, /ORDER BY a\.published_at DESC,a\.id DESC LIMIT 12/);
-  assert.match(home, /WHERE a\.status='published' ORDER BY a\.published_at DESC,a\.id DESC LIMIT 10/);
-  assert.ok(home.includes('const slides = items.slice(0, 10);'));
+  assert.match(home, /ROW_NUMBER\(\) OVER \(PARTITION BY a\.desk_id ORDER BY a\.published_at DESC,a\.id DESC\)/);
+  assert.match(home, /desk_rank<=2 ORDER BY published_at DESC,id DESC/);
+  assert.ok(home.includes('const slides = items.slice(0, 14);'));
 });
 
 test("desktop homepage grids have complete rows without orphan boxes", () => {
