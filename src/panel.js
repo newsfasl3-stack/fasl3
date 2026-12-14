@@ -221,14 +221,20 @@ img,table{max-width:100%}
 .src-cat-box:not(.ghost) .src-cat-count{background:rgba(255,255,255,.22);color:inherit}
 @media(max-width:640px){.src-cat-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.src-cat-box{min-height:52px;padding:9px 10px;font-size:13px}}
 /* جستجوی خبر در فهرست خبرها و مطالب منتشرشده (دستور شهرام، ۲۳ آذر ۱۴۰۵) */
-.article-search{display:flex;flex-wrap:wrap;gap:9px;align-items:end;margin-bottom:8px;min-width:0}
-.article-search .f{flex:1 1 150px;min-width:0}
-.article-search .article-search-q{flex:2 1 220px}
-.article-search .btn{min-height:44px}
+/* چیدمان شبکه‌ای مرتب: ورودی تمام‌عرض، وضعیت و دپارتمان دو ستون هم‌اندازه،
+   دکمه‌ها ردیف هم‌اندازه؛ برچسب‌ها راست‌چین بالای هر فیلد (گزارش شهرام) */
+.article-search{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;width:100%;margin-bottom:8px;min-width:0}
+.article-search .f{min-width:0;width:100%}
+.article-search .f span{text-align:right}
+.article-search .article-search-q{grid-column:1/-1}
+.article-search input,.article-search select{width:100%;min-height:46px}
+.article-search-actions{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;min-width:0}
+.article-search .btn{width:100%;min-height:46px}
 .article-search-count{margin:0 0 12px;font-weight:750;color:var(--mut)}
 .article-search-pager{display:flex;flex-wrap:wrap;gap:9px;align-items:center;justify-content:space-between;margin-top:6px}
 .article-search-pager .btn{min-height:44px}
-@media(max-width:600px){.article-search .f,.article-search .article-search-q{flex:1 1 100%}.article-search .btn{flex:1 1 auto}}
+@media(max-width:340px){.article-search{grid-template-columns:minmax(0,1fr)}}
+@media(min-width:900px){.article-search{grid-template-columns:minmax(220px,2.2fr) minmax(0,1fr) minmax(0,1fr) minmax(0,.65fr) minmax(0,.85fr);align-items:end}.article-search .article-search-q{grid-column:auto}.article-search-actions{display:contents}}
 </style>
 </head>
 <body>
@@ -936,7 +942,8 @@ function articlesView(box){
  var clearBtn=h("button",{class:"btn ghost",type:"button"},["پاک‌کردن جستجو"]);
  var searchForm=h("form",{class:"card article-search"},[
   h("label",{class:"f article-search-q"},[h("span",{},["جستجوی خبر"]),searchInput]),
-  field("وضعیت",statusFilter),field("دپارتمان",deskFilter),searchBtn,clearBtn
+  field("وضعیت",statusFilter),field("دپارتمان",deskFilter),
+  h("div",{class:"article-search-actions"},[searchBtn,clearBtn])
  ]);
  var searchCount=h("p",{class:"article-search-count","aria-live":"polite"},[]);
  var pager=h("div",{class:"article-search-pager"},[]);

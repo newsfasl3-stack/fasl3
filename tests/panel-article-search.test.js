@@ -21,7 +21,12 @@ test("panel news list has search box, filters, count, clear and pager", () => {
   assert.ok(panel.includes('"خبری با این جستجو پیدا نشد؛'));
   assert.ok(panel.includes('"&q="+encodeURIComponent(searchInput.value.trim())'));
   assert.ok(panel.includes('"&desk_id="+encodeURIComponent(deskFilter.value)'));
-  assert.ok(panel.includes(".article-search .article-search-q{flex:1 1 100%}"), "mobile search must not overflow");
+  // چیدمان مرتب فرم جستجو (گزارش شهرام «جستجوی خبر بهم ریخته است»):
+  // ورودی تمام‌عرض، وضعیت و دپارتمان دو ستون هم‌اندازه، دکمه‌ها ردیف هم‌اندازه.
+  assert.ok(panel.includes(".article-search{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))"), "search form must be an equal two-column grid");
+  assert.ok(panel.includes(".article-search .article-search-q{grid-column:1/-1}"), "search input must span full width");
+  assert.ok(panel.includes(".article-search-actions{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))"), "search buttons must be an equal row");
+  assert.ok(panel.includes('h("div",{class:"article-search-actions"},[searchBtn,clearBtn])'), "search buttons must be wrapped in the actions row");
 });
 
 function makeEnv() {

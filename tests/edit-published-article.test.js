@@ -32,7 +32,9 @@ function makeEnv() {
     prepare(sql) {
       return {
         _values: [],
-        bind(...values) { this._values = values; return this; },
+        // D1 مقدار ArrayBuffer را برای BLOB می‌پذیرد، اما node:sqlite در
+        // Node 22 (CI) فقط Uint8Array را می‌بندد؛ تبدیل در پوشش تست است.
+        bind(...values) { this._values = values.map(v => v instanceof ArrayBuffer ? new Uint8Array(v) : v); return this; },
         async all() { return { results: db.prepare(sql).all(...this._values) }; },
         async first() { return db.prepare(sql).get(...this._values) || null; },
         async run() {
