@@ -1,5 +1,6 @@
 import { proxiedImageUrl } from "./image-proxy.js";
 import { paragraphizeHtml } from "./paragraphs.js";
+import { shareImagePath } from "./share-image.js";
 const faText = (v = "") => String(v ?? "").replace(/[0-9]/g, d => "۰۱۲۳۴۵۶۷۸۹"[Number(d)]);
 const esc = (v = "") => faText(v).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const escUrl = (v = "") => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -63,7 +64,7 @@ const dateFa = (v) => {
   try { return new Intl.DateTimeFormat("fa-IR-u-ca-persian-nu-arabext", { dateStyle: "long", calendar: "persian", numberingSystem: "arabext", timeZone: "Asia/Tehran" }).format(new Date(v)); }
   catch { return ""; }
 };
-const page = (title, description, body, canonical, jsonLd = null, breaking = {}, featuredSlides = "", collapsibleNav = false, image = null) => {
+const page = (title, description, body, canonical, jsonLd = null, breaking = {}, featuredSlides = "", collapsibleNav = false, image = null, ogTitle = null) => {
   const ld = jsonLd ? '<script type="application/ld+json">' + JSON.stringify(jsonLd).replace(/</g, "\\u003c") + "</script>" : "";
   const origin = String(canonical || "").replace(/^(https?:\/\/[^\/]+).*$/, "$1");
   const absImage = (u) => {
@@ -76,8 +77,9 @@ const page = (title, description, body, canonical, jsonLd = null, breaking = {},
   };
   const ogImage = absImage(image) || (origin ? origin + "/og-image.jpg?v=6" : "");
   const isDefaultImage = ogImage === origin + "/og-image.jpg?v=6";
+  const isShareImage = ogImage.startsWith(origin + "/share/");
   const ogImageTags = ogImage
-    ? `<meta property="og:image" content="${escUrl(ogImage)}">\n${isDefaultImage ? `<meta property="og:image:width" content="1200">\n<meta property="og:image:height" content="630">\n` : ""}<meta property="og:image:alt" content="${esc(title)}">\n<meta name="twitter:image" content="${escUrl(ogImage)}">`
+    ? `<meta property="og:image" content="${escUrl(ogImage)}">\n${isDefaultImage || isShareImage ? `<meta property="og:image:width" content="1200">\n<meta property="og:image:height" content="630">\n<meta property="og:image:type" content="image/jpeg">\n` : ""}<meta property="og:image:alt" content="${esc(title)}">\n<meta name="twitter:image" content="${escUrl(ogImage)}">`
     : "";
   const nav = collapsibleNav ? `<nav class="navbar nav home-collapsible-nav" aria-label="دپارتمان‌های خبری"><div class="wrap nav-inner"><details class="home-nav-dropdown"><summary aria-label="باز کردن فهرست دپارتمان‌ها"><span class="home-nav-hamburger" aria-hidden="true"><i></i><i></i><i></i></span><span>دپارتمان‌ها</span><span class="home-nav-chevron" aria-hidden="true">⌄</span></summary><div class="home-nav-panel"><a href="/desk/rights">حقوق شهروندی</a><a href="/desk/society">حقوق و جامعه</a><a href="/desk/education-public">آموزش حقوقی</a><a href="/desk/economy">حقوق کسب‌وکار و اقتصاد</a><a href="/desk/multimedia">چندرسانه‌ای</a><a href="/desk/world">بین‌الملل</a><form class="site-search" action="/" method="get" role="search"><input name="q" type="search" placeholder="جست‌وجو در خبرها" aria-label="جست‌وجو در خبرها"><button type="submit">جست‌وجو</button></form></div></details></div></nav>` : `<nav class="navbar nav" aria-label="دپارتمان‌های خبری"><div class="wrap nav-inner"><a href="/desk/rights">حقوق شهروندی</a><a href="/desk/society">حقوق و جامعه</a><a href="/desk/education-public">آموزش حقوقی</a><a href="/desk/economy">حقوق کسب‌وکار و اقتصاد</a><a href="/desk/multimedia">چندرسانه‌ای</a><a href="/desk/world">بین‌الملل</a><form class="site-search" action="/" method="get" role="search"><input name="q" type="search" placeholder="جست‌وجو در خبرها" aria-label="جست‌وجو در خبرها"><button type="submit">جست‌وجو</button></form></div></nav>`;`<nav class="navbar nav" aria-label="دپارتمان‌های خبری"><div class="wrap nav-inner"><a href="/desk/rights">حقوق شهروندی</a><a href="/desk/society">حقوق و جامعه</a><a href="/desk/education-public">آموزش حقوقی</a><a href="/desk/economy">حقوق کسب‌وکار و اقتصاد</a><a href="/desk/multimedia">چندرسانه‌ای</a><a href="/desk/world">بین‌الملل</a><form class="site-search" action="/" method="get" role="search"><input name="q" type="search" placeholder="جست‌وجو در خبرها" aria-label="جست‌وجو در خبرها"><button type="submit">جست‌وجو</button></form></div></nav>`;
   return `<!doctype html>
@@ -92,11 +94,13 @@ const page = (title, description, body, canonical, jsonLd = null, breaking = {},
 <meta property="og:type" content="website">
 <meta property="og:locale" content="fa_IR">
 <meta property="og:site_name" content="فصل سوم">
-<meta property="og:title" content="${esc(title)}">
+<meta property="og:title" content="${esc(ogTitle || title)}">
 <meta property="og:description" content="${esc(description)}">
 <meta property="og:url" content="${escUrl(canonical)}">
 ${ogImageTags}
 <meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="${esc(ogTitle || title)}">
+<meta name="twitter:description" content="${esc(description)}">
 <meta name="theme-color" content="#013765">
 <link rel="icon" type="image/x-icon" href="/favicon.ico?v=3">
 <link rel="manifest" href="/manifest.webmanifest">
@@ -323,7 +327,7 @@ export async function renderArticle(request, env, slug) {
   const url = new URL(request.url);
   let article = null;
   try {
-    article = await env.DB.prepare("SELECT a.id,a.desk_id,a.title,a.slug,a.lead,a.seo_title,a.meta_description,a.body,a.image_url,a.image_alt,a.image_credit,a.image_license,a.image_source_url,a.published_at,d.code AS desk_code,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 WHERE a.slug=? AND a.status='published' LIMIT 1").bind(slug).first();
+    article = await env.DB.prepare("SELECT a.id,a.desk_id,a.title,a.slug,a.lead,a.seo_title,a.meta_description,a.body,a.image_url,a.image_alt,a.image_credit,a.image_license,a.image_source_url,a.published_at,a.updated_at,d.code AS desk_code,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 WHERE a.slug=? AND a.status='published' LIMIT 1").bind(slug).first();
   } catch (e) { console.error("Article D1 read failed", e); }
   if (!article) return new Response("مطلب موردنظر پیدا نشد.", { status: 404, headers: { "content-type": "text/plain; charset=utf-8", "x-content-type-options": "nosniff" } });
   const canonical = url.origin + "/news/" + encodeURIComponent(article.slug);
@@ -371,8 +375,8 @@ export async function renderArticle(request, env, slug) {
   const eventHtml = rawEventDate ? `<span class="event-date">تاریخ رویداد: ${esc(rawEventDate)}</span>` : "";
   const backNav = `<nav class="article-topline"><a class="back" href="/">← بازگشت به صفحه اصلی</a>${article.desk_code ? `<a class="back" href="/desk/${encodeURIComponent(article.desk_code)}">بازگشت به بخش ${esc(article.desk_title || "")}</a>` : ""}</nav>`;
   const body = `<main class="wrap">${backNav}<article class="article"><h1>${esc(article.title)}</h1><div class="meta"><span>انتشار: ${esc(dateFa(article.published_at))}</span><span>بازدید: ${faNum(viewCount)}</span>${eventHtml}</div>${lead ? `<p class="lead">${esc(lead)}</p>` : ""}${article.image_url ? `<figure class="article-cover"><img src="${escUrl(proxiedImageUrl(article.image_url))}" alt="${esc(article.image_alt || article.title)}" fetchpriority="high"></figure>` : ""}<div class="article-actions"><button type="button" class="share-article" data-title="${esc(article.title)}">اشتراک‌گذاری گزارش</button><button type="button" class="copy-article-link">کپی پیوند گزارش</button></div><div class="articlebody">${cleanBody}</div>${sourcesHtml}</article>${backNav}<script>(function(){var s=document.querySelector(".share-article"),c=document.querySelector(".copy-article-link");if(s)s.addEventListener("click",async function(){var data={title:s.dataset.title,url:location.href};try{if(navigator.share)await navigator.share(data);else{await navigator.clipboard.writeText(data.url);s.textContent="پیوند کپی شد";}}catch(e){}});if(c)c.addEventListener("click",async function(){try{await navigator.clipboard.writeText(location.href);c.textContent="پیوند کپی شد";}catch(e){c.textContent="کپی پیوند ممکن نشد";}});})();</script></main>`;
-  const schema = { "@context": "https://schema.org", "@type": "NewsArticle", headline: article.title, datePublished: article.published_at, articleBody: clip(plainBody, 5000), description, mainEntityOfPage: canonical, image: article.image_url ? url.origin + proxiedImageUrl(article.image_url) : url.origin + "/og-image.jpg?v=6", publisher: { "@type": "Organization", name: "فصل سوم" } };
-  return new Response(page(((article.seo_title || "").trim() || article.title) + " | فصل سوم", description, body, canonical, schema, {}, "", false, article.image_url || null), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
+  const schema = { "@context": "https://schema.org", "@type": "NewsArticle", headline: article.title, datePublished: article.published_at, articleBody: clip(plainBody, 5000), description, mainEntityOfPage: canonical, image: shareImagePath(article) ? url.origin + shareImagePath(article) : url.origin + "/og-image.jpg?v=6", publisher: { "@type": "Organization", name: "فصل سوم" } };
+  return new Response(page(((article.seo_title || "").trim() || article.title) + " | فصل سوم", description, body, canonical, schema, {}, "", false, shareImagePath(article) || null, article.title), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
 }
 
 export function renderAbout(request) {

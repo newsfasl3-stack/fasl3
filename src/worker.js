@@ -6,6 +6,7 @@ import { runDrafts, draftsFetch } from "./drafts.js";
 import { downloadImageFile, bytesToArrayBuffer, storedImageToBytes, commonsFileUrl } from "./images.js";
 import { publicationWorkflowFetch } from "./publication-workflows.js";
 import { handleImageProxy } from "./image-proxy.js";
+import { handleShareImage } from "./share-image.js";
 
 const PANEL_HEADERS = {
   "content-type": "text/html; charset=utf-8",
@@ -169,6 +170,15 @@ export default {
     // جلد خبر از دامنه خود سایت سرو می‌شود؛ هات‌لینک بیرونی (Wikimedia)
     // برای خواننده در ایران جای عکس خالی می‌گذاشت.
     if (pathname.startsWith("/img/") && (request.method === "GET" || request.method === "HEAD")) return handleImageProxy(request, env, ctx);
+    // تصویر اشتراک‌گذاری خبر: قالب فصل سوم روی عکس جلد، فقط برای پیش‌نمایش
+    // پیوند؛ عکس صفحه خبر تمیز می‌ماند. /share/<slug>.jpg
+    if (pathname.startsWith("/share/") && pathname.endsWith(".jpg") && (request.method === "GET" || request.method === "HEAD")) {
+      let slug;
+      try { slug = decodeURIComponent(pathname.slice("/share/".length, -".jpg".length)); }
+      catch { return new Response("نشانی معتبر نیست.", { status: 400 }); }
+      if (!slug || slug.includes("/")) return new Response("تصویر اشتراک پیدا نشد.", { status: 404 });
+      return handleShareImage(request, env, slug);
+    }
     if (pathname.startsWith("/api/publication-workflows")) return publicationWorkflowFetch(request, env);
     if (pathname === "/api/telegram/webhook" && request.method === "POST") return telegramWebhook(request, env, ctx);
     // گفت‌وگوی پیگیری صف بازبینی نشانی /api/editorial-review/<queue>/comments

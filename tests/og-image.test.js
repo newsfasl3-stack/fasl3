@@ -44,11 +44,22 @@ test("صفحه خبر og:image را با عکس خود خبر می‌گذارد"
   const response = await renderArticle({ url: "https://faslesevom.ir/news/test-article", method: "GET" }, mockEnv(baseArticle), "test-article");
   assert.equal(response.status, 200);
   const html = await response.text();
-  // og:image نشانی مطلق هم‌دامنه است و جلد بیرونی از پروکسی /img می‌گذرد.
-  assert.match(html, /<meta property="og:image" content="https:\/\/faslesevom\.ir\/img\/[A-Za-z0-9_-]+">/);
-  assert.match(html, /<meta name="twitter:image" content="https:\/\/faslesevom\.ir\/img\//);
+  // og:image نسخه برنددار اشتراک‌گذاری است؛ جلد صفحه خبر تمیز می‌ماند.
+  assert.match(html, /<meta property="og:image" content="https:\/\/faslesevom\.ir\/share\/test-article\.jpg\?v=[a-z0-9]+">/);
+  assert.match(html, /<meta name="twitter:image" content="https:\/\/faslesevom\.ir\/share\/test-article\.jpg\?v=[a-z0-9]+">/);
+  assert.match(html, /<meta property="og:image:width" content="1200">/);
+  assert.match(html, /<meta property="og:image:height" content="630">/);
   assert.doesNotMatch(html, /(?:content|src)="https:\/\/(?:upload|thumb)\.wikimedia\.org/);
   assert.match(html, /<meta property="og:image:alt" content="خبر آزمایشی \| فصل سوم">/);
+});
+
+test("og:title و twitter:title تیتر جاری خبرند، نه seo_title مانده از تیتر قبلی", async () => {
+  const stale = { ...baseArticle, seo_title: "تیتر قدیمی پیش از اصلاح" };
+  const response = await renderArticle({ url: "https://faslesevom.ir/news/test-article", method: "GET" }, mockEnv(stale), "test-article");
+  const html = await response.text();
+  assert.match(html, /<meta property="og:title" content="خبر آزمایشی">/);
+  assert.match(html, /<meta name="twitter:title" content="خبر آزمایشی">/);
+  assert.doesNotMatch(html, /<meta property="og:title" content="تیتر قدیمی/);
 });
 
 test("صفحه خبر بدون عکس، og:image پیش‌فرض سایت را می‌گذارد", async () => {
