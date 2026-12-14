@@ -213,6 +213,13 @@ input,select,textarea{max-width:100%;min-width:0}
 pre{max-width:100%;overflow-wrap:anywhere}
 img,table{max-width:100%}
 @media(max-width:600px){.card{overflow-wrap:anywhere}.meta{overflow-wrap:anywhere}}
+/* بانک منابع: دسته‌ها در باکس‌های هم‌اندازه شبکه‌ای، نه چیپ‌های نامنظم (گزارش شهرام، ۲۳ آذر ۱۴۰۵) */
+.src-cat-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;min-width:0}
+.src-cat-box{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-width:0;min-height:54px;padding:10px 12px;text-align:right;line-height:1.6}
+.src-cat-name{min-width:0;overflow-wrap:anywhere}
+.src-cat-count{flex:0 0 auto;min-width:30px;padding:1px 8px;border-radius:999px;background:var(--accent-soft);color:var(--accent);font-size:12px;font-weight:800;text-align:center}
+.src-cat-box:not(.ghost) .src-cat-count{background:rgba(255,255,255,.22);color:inherit}
+@media(max-width:640px){.src-cat-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.src-cat-box{min-height:52px;padding:9px 10px;font-size:13px}}
 </style>
 </head>
 <body>
@@ -1586,9 +1593,10 @@ function sourcesView(box){
  function render(){
   summary.textContent="";
   summary.appendChild(h("strong",{},["دسته‌های منابع — مجموع "+fa(total)+" منبع"]));
-  var chips=h("div",{style:"display:flex;flex-wrap:wrap;gap:7px"});
-  chips.appendChild(h("button",{class:"btn "+(activeCat?"ghost":""),type:"button",onclick:function(){activeCat="";render()}},["همه ("+fa(total)+")"]));
-  cats.forEach(function(c){chips.appendChild(h("button",{class:"btn "+(activeCat===c[0]?"":"ghost"),type:"button",onclick:function(){activeCat=activeCat===c[0]?"":c[0];render()}},[c[1]+" ("+fa(counts[c[0]]||0)+")"]))});
+  var chips=h("div",{class:"src-cat-grid"});
+  function catBox(key,label,count){var on=key?activeCat===key:!activeCat;return h("button",{class:"btn src-cat-box "+(on?"":"ghost"),type:"button","aria-pressed":on?"true":"false",onclick:function(){activeCat=key?(activeCat===key?"":key):"";render()}},[h("span",{class:"src-cat-name"},[label]),h("span",{class:"src-cat-count"},[fa(count)])])}
+  chips.appendChild(catBox("","همه",total));
+  cats.forEach(function(c){chips.appendChild(catBox(c[0],c[1],counts[c[0]]||0))});
   summary.appendChild(chips);
   var q=search.value.trim();
   var visible=rows.filter(function(x){return (!activeCat||x.category===activeCat)&&(!q||(x.title||"").indexOf(q)>-1||(x.domain||"").indexOf(q.toLowerCase())>-1)});

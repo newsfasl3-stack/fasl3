@@ -29,3 +29,13 @@ test("form controls and grids stay inside the card", () => {
   assert.ok(panel.includes(".grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:10px;min-width:0}"));
   assert.ok(panel.includes("pre{max-width:100%;overflow-wrap:anywhere}"));
 });
+
+test("source bank categories are uniform grid boxes, not irregular chips", () => {
+  // گزارش شهرام (۲۳ آذر ۱۴۰۵): چیپ‌های دسته نامنظم و به‌هم‌ریخته بودند.
+  assert.ok(panel.includes(".src-cat-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;min-width:0}"));
+  assert.ok(panel.includes("@media(max-width:640px){.src-cat-grid{grid-template-columns:repeat(2,minmax(0,1fr))"));
+  assert.ok(panel.includes('h("div",{class:"src-cat-grid"})'));
+  assert.ok(panel.includes('class:"btn src-cat-box "+(on?"":"ghost")'));
+  assert.ok(panel.includes('h("span",{class:"src-cat-count"},[fa(count)])'));
+  assert.ok(!panel.includes('var chips=h("div",{style:"display:flex;flex-wrap:wrap;gap:7px"})'));
+});
