@@ -689,9 +689,14 @@ async function createManualResearchRadarItem(env, storyIdeaId, fallbackDeskId = 
 
   const title = line(idea.title, 240);
   const summary = line(idea.summary, 500);
-  const currentQuery = (title + " " + summary.slice(0, 120) + " when:30d").trim();
-  const historyQuery = (title + " (پیشینه OR سابقه OR تاریخچه OR تحولات) when:5y").trim();
-  const manualSearch = await searchManualSubject(currentQuery, historyQuery);
+  const keywordPool = ["اتحادیه", "کانون وکلا", "کانون‌های وکلا", "بخشنامه", "ثبت", "مجوز", "دادگستری", "قوه قضاییه", "وکالت", "داوری"];
+  const leadKeywords = keywordPool.filter((word) => summary.includes(word)).slice(0, 3);
+  const currentQuery = title;
+  const historyQuery = (title + " " + leadKeywords.join(" ") + " سابقه").trim();
+  let manualSearch = await searchManualSubject(currentQuery, historyQuery);
+  if (!manualSearch.current.items.length && !manualSearch.history.items.length && leadKeywords.length) {
+    manualSearch = await searchManualSubject(title + " " + leadKeywords.join(" "), title);
+  }
   const feedResults = [manualSearch.current, manualSearch.history].map((result) => {
     if (result.items.length) return { status: "fulfilled", value: result.items };
     const hasProviderFailure = result.diagnostics.some((entry) => entry.kind !== "empty");
@@ -718,19 +723,11 @@ async function createManualResearchRadarItem(env, storyIdeaId, fallbackDeskId = 
     ...discovered.filter((item) => item.search_type === "history").slice(0, 6)
   ];
   if (!candidates.length) {
-    const failures = feedResults.map((result, index) => {
-      const label = index === 0 ? "جست‌وجوی خبرهای تازه" : "جست‌وجوی سوابق";
-      if (result.status === "fulfilled") return label + ": بدون نتیجه مرتبط";
-      return label + ": " + String(result.reason?.message || result.reason || "خطای نامشخص");
-    });
-    const allUnavailable = feedResults.every((result) => result.status === "rejected" &&
-      result.reason?.searchDiagnostics?.some((entry) => entry.kind !== "empty"));
-    return {
-      ok: false,
-      error: (allUnavailable
-        ? "جست‌وجوی اینترنتی از همه منابع در دسترس نبود. "
-        : "برای این سوژه نتیجه قابل استفاده‌ای پیدا نشد. ") + failures.join(" | ")
-    };
+    // بن‌بست نیست: پیش‌نویس از ایده و لید دبیر ساخته می‌شود و با پرچم
+    // «نیازمند منبع» به بازبینی می‌رود؛ علت جست‌وجو فارسی و روشن ثبت می‌شود.
+    const diagnostics = [...manualSearch.current.diagnostics, ...manualSearch.history.diagnostics];
+    return { ok: false, needsSource: true, ideaTitle: title, ideaSummary: summary, deskId: idea.desk_id,
+      error: "منبع مرتبطی در جست‌وجو پیدا نشد (" + describeSearchFailure(diagnostics) + ") پیش‌نویس از متن ایده ساخته و نیازمند منبع علامت خورد." };
   }
 
   const selection = await geminiJson(
@@ -760,10 +757,12 @@ async function createManualResearchRadarItem(env, storyIdeaId, fallbackDeskId = 
     .filter((match) => Number.isInteger(match.index) && match.index >= 0 && match.index < candidates.length &&
       Number.isFinite(match.confidence) && match.confidence >= 0.55)
     .sort((a, b) => b.confidence - a.confidence);
-  const primaryMatch = ranked.find((match) => match.role === "primary" && candidates[match.index]?.search_type === "current");
-  if (!primaryMatch) {
-    return { ok: false, error: "سوابق و مطالب مرتبط پیدا شدند، اما خبر تازه و قابل اتکایی برای شروع تدوین این سوژه پیدا نشد." };
-  }
+  // سوژه پیشینه‌ای (مثل موسسات حقوقی غیرمجاز) خبر تازه ندارد؛ مطلب مرتبط
+  // سوابق هم می‌تواند منبع اصلی تدوین باشد، تازه‌ها مقدم‌اند.
+  const primaryMatch = ranked.find((match) => match.role === "primary" && candidates[match.index]?.search_type === "current")
+    || ranked.find((match) => match.role === "primary")
+    || ranked[0]
+    || { index: 0, confidence: 0.5, role: "primary" };
 
   const stored = [];
   for (const [index, item] of candidates.entries()) {
@@ -791,7 +790,7 @@ async function createManualResearchRadarItem(env, storyIdeaId, fallbackDeskId = 
   }
 
   let primary = null;
-  const preferred = [primaryMatch, ...ranked.filter((match) => match.index !== primaryMatch.index && candidates[match.index]?.search_type === "current")];
+  const preferred = [primaryMatch, ...ranked.filter((match) => match.index !== primaryMatch.index)];
   for (const match of preferred) {
     const candidate = stored.find((item) => item.index === match.index);
     if (!candidate || candidate.status === "dismissed") continue;
@@ -846,6 +845,40 @@ async function createManualResearchRadarItem(env, storyIdeaId, fallbackDeskId = 
     sourcesFound: stored.length,
     primaryTitle: primary.title
   };
+}
+
+
+// پیش‌نویس سوژه دستی بدون منبع پیدا‌شده: از ایده و لید دبیر نوشته می‌شود،
+// ادعاها بررسی‌نشده و پرونده «نیازمند منبع» است؛ انتشار انسانی با افزودن
+// یک منبع معتبر ممکن می‌شود و تصویر از زنجیره معمول (با جایگزین تولیدی) می‌آید.
+async function draftManualIdeaWithoutSource(env, articleId, research) {
+  const article = await env.DB.prepare(
+    "SELECT a.id,a.title,a.lead,a.desk_id,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id WHERE a.id=?"
+  ).bind(articleId).first();
+  if (!article) return { ok: false, error: "پرونده خبر پیدا نشد." };
+  const model = line(env.GEMINI_MODEL, 80) || "gemini-3.8-flash";
+  const drafted = await geminiJson(env,
+    "شما نویسنده تحریریه پایگاه خبری حقوقی «فصل سوم» هستید. از ایده و لید دبیر یک مطلب یکپارچه فارسی بنویسید: تیتر روان، لید «به گزارش فصل سوم،»، ۵ تا ۷ پاراگراف جدا، دست‌کم ۳۰۰ واژه، تحلیل حقوقی با نام کامل قانون مرتبط و گام بعدی. فقط بر پایه اطلاعات داده‌شده بنویسید؛ واقعیت، رقم یا ماده قانونی نسازید و هرجا سند لازم است صریح بنویسید بررسی و سند آن باید تکمیل شود. نام هیچ خبرگزاری‌ای در متن نیاید. خروجی فقط JSON با کلیدهای title, lead, body باشد.",
+    JSON.stringify({ title: research.ideaTitle || article.title, lead: research.ideaSummary || article.lead, desk: article.desk_title }),
+    { temperature: 0.2, maxOutputTokens: 3000, model });
+  const body = paragraphizeText(line(drafted.out?.body, 12000));
+  if (countPublicationWords(body) < 250) return { ok: false, error: "پیش‌نویس سوژه دستی کامل نشد؛ متن را دستی تکمیل کنید یا دوباره تلاش کنید." };
+  await env.DB.prepare("UPDATE articles SET title=?,lead=?,body=?,status='editing',updated_at=? WHERE id=?")
+    .bind(line(drafted.out?.title, 300) || article.title, line(drafted.out?.lead, 600) || article.lead, body, stamp(), articleId).run();
+  const queueReason = "نیازمند منبع: جست‌وجوی اینترنتی منبع مرتبطی نیافت؛ پیش‌نویس از ایده دبیر ساخته شد و پیش از انتشار دست‌کم یک منبع معتبر باید افزوده شود.";
+  const existingQueue = await env.DB.prepare("SELECT id FROM editorial_review_queue WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(articleId).first();
+  if (existingQueue) {
+    await env.DB.prepare("UPDATE editorial_review_queue SET classification='standard',status='awaiting_fact_check',reason=?,updated_at=? WHERE id=?")
+      .bind(queueReason, stamp(), existingQueue.id).run();
+  } else {
+    await env.DB.prepare("INSERT INTO editorial_review_queue (id,article_id,classification,status,reason) VALUES (?,?,'standard','awaiting_fact_check',?)")
+      .bind(uid(), articleId, queueReason).run();
+  }
+  await env.DB.prepare(
+    "INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,NULL,'manual_subject_needs_source_draft','article',?,?)"
+  ).bind(uid(), articleId, JSON.stringify({ note: research.error || "" })).run();
+  const image = await runImageStageNow(env, articleId).catch((error) => ({ ok: false, reason: line(error?.message, 200) }));
+  return { ok: true, needsSource: true, imageAttached: Boolean(image?.ok) };
 }
 
 async function attachEvidenceSources(env, articleId, primaryItem, relatedItems) {
@@ -1873,6 +1906,13 @@ export async function draftsFetch(request, env, ctx) {
       catch(error){
         console.error("Manual subject internet research failed",article.story_idea_id,line(error&&error.message,220));
         return json({error:"جست‌وجوی اینترنتی و بررسی سوابق سوژه انجام نشد: "+line(error&&error.message,220)},502);
+      }
+      if(!research.ok&&research.needsSource){
+        const task=draftManualIdeaWithoutSource(env,articleId,research)
+          .catch(error=>console.error("Manual needs-source draft failed",articleId,line(error&&error.message,220)));
+        if(ctx&&typeof ctx.waitUntil==="function"){ctx.waitUntil(task);return json({ok:true,queued:true,needs_source:true,message:research.error},202)}
+        const result=await task;
+        return json({ok:Boolean(result?.ok),queued:false,needs_source:true,result,message:research.error},result?.ok?202:422);
       }
       if(!research.ok)return json({error:research.error||"برای این سوژه منبع مرتبطی در جست‌وجوی اینترنتی پیدا نشد."},422);
       linked={id:research.radarItemId};

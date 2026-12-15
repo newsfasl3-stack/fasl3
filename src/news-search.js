@@ -1,16 +1,57 @@
-const SEARCH_TIMEOUT_MS = 6000;
+const SEARCH_TIMEOUT_MS = 7000;
 const MAX_ATTEMPTS = 2; // one initial request plus one retry
 const RETRYABLE_STATUS = (status) => status === 429 || status >= 500;
+// منابع ایرانی اول‌اند: جست‌وجوی داخلی میزان و خبرآنلاین از Worker دسترس‌پذیر
+// و برای موضوعات حقوقی فارسی نتیجه واقعی می‌دهد؛ گوگل‌نیوز/بینگ پشتیبان‌اند
+// (گوگل از IP کلادفلر مرتب timeout می‌شود و بینگ نتیجه خالی برمی‌گرداند).
 const DEFAULT_PROVIDERS = [
-  {
-    id: "google-news",
-    url: (query) => "https://news.google.com/rss/search?q=" + encodeURIComponent(query) + "&hl=fa&gl=IR&ceid=IR:fa"
-  },
-  {
-    id: "bing-news",
-    url: (query) => "https://www.bing.com/news/search?q=" + encodeURIComponent(query) + "&format=RSS&setlang=fa-IR"
-  }
+  { id: "mizan", label: "خبرگزاری میزان", kind: "html", base: "https://www.mizanonline.ir",
+    url: (query) => "https://www.mizanonline.ir/fa/search?query=" + encodeURIComponent(cleanSearchQuery(query)) },
+  { id: "khabaronline", label: "خبرآنلاین", kind: "html", base: "https://www.khabaronline.ir",
+    url: (query) => "https://www.khabaronline.ir/search?q=" + encodeURIComponent(cleanSearchQuery(query)) },
+  { id: "google-news", label: "گوگل‌نیوز", kind: "rss", maxAttempts: 1,
+    url: (query) => "https://news.google.com/rss/search?q=" + encodeURIComponent(query) + "&hl=fa&gl=IR&ceid=IR:fa" },
+  { id: "bing-news", label: "بینگ", kind: "rss", maxAttempts: 1,
+    url: (query) => "https://www.bing.com/news/search?q=" + encodeURIComponent(query) + "&format=RSS&setlang=fa-IR" }
 ];
+
+export function cleanSearchQuery(query) {
+  return String(query || "")
+    .replace(/\bwhen:\S+/gi, " ").replace(/\bsite:\S+/gi, " ")
+    .replace(/\b(OR|AND)\b/g, " ").replace(/[()"]/g, " ")
+    .replace(/غیر\s+مجاز/g, "غیرمجاز").replace(/مؤسسات/g, "موسسات")
+    .replace(/\s+/g, " ").trim();
+}
+
+function normalizeFa(value) {
+  return String(value || "").replace(/ي/g, "ی").replace(/ك/g, "ک")
+    .replace(/ؤ/g, "و").replace(/[\u200c\u0640]/g, " ").replace(/\s+/g, " ").trim();
+}
+
+export function parseSearchHtml(html, base, query) {
+  const terms = normalizeFa(cleanSearchQuery(query)).split(" ")
+    .filter((term) => term.length >= 3 && !["برای","این","آن","های","ها","در","از","به","با","که","است","شد","می"].includes(term));
+  const items = [];
+  const seen = new Set();
+  const anchorRe = /<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
+  let match;
+  while ((match = anchorRe.exec(String(html || ""))) && items.length < 20) {
+    let url;
+    try { url = new URL(decodeEntities(match[1]), base); } catch { continue; }
+    if (!/^https:$/.test(url.protocol)) continue;
+    if (!/\/news\//.test(url.pathname)) continue;
+    const title = cleanXmlText(match[2]);
+    if (title.length < 15) continue;
+    const normalizedTitle = normalizeFa(title);
+    const hits = terms.filter((term) => normalizedTitle.includes(term)).length;
+    if (terms.length && hits === 0) continue;
+    const key = url.origin + url.pathname;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    items.push({ title, url: url.toString(), summary: "", date: "", source_title: "", source_url: base, hits });
+  }
+  return items.sort((a, b) => b.hits - a.hits).map(({ hits, ...item }) => item);
+}
 
 function decodeEntities(value) {
   return String(value || "")
@@ -20,7 +61,7 @@ function decodeEntities(value) {
       try { return Number.isFinite(n) ? String.fromCodePoint(n) : ""; } catch { return ""; }
     })
     .replace(/&amp;/gi, "&").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">")
-    .replace(/&quot;/gi, '"').replace(/&apos;/gi, "'").replace(/&#39;/gi, "'").replace(/&nbsp;/gi, " ");
+    .replace(/&quot;/gi, '"').replace(/&apos;/gi, "'").replace(/&#39;/gi, "'").replace(/&nbsp;/gi, " ").replace(/&zwnj;/gi, "\u200c");
 }
 
 function cleanXmlText(value) {
@@ -86,7 +127,7 @@ async function requestProvider(provider, query, options) {
   const fetchImpl = options.fetchImpl || globalThis.fetch;
   const logger = options.logger === undefined ? console : options.logger;
   const timeoutMs = options.timeoutMs || SEARCH_TIMEOUT_MS;
-  const maxAttempts = Math.max(1, Math.min(2, options.maxAttempts || MAX_ATTEMPTS));
+  const maxAttempts = Math.max(1, Math.min(2, options.maxAttempts || provider.maxAttempts || MAX_ATTEMPTS));
   const diagnostics = [];
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     const started = Date.now();
@@ -96,7 +137,7 @@ async function requestProvider(provider, query, options) {
     let message = "";
     try {
       const response = await fetchImpl(provider.url(query), {
-        headers: { accept: "application/rss+xml, application/xml, text/xml;q=0.9", "user-agent": "Fasl3EditorialResearch/1.0" },
+        headers: { accept: provider.kind === "html" ? "text/html" : "application/rss+xml, application/xml, text/xml;q=0.9", "user-agent": "Mozilla/5.0 (compatible; Fasl3EditorialResearch/1.0)" },
         redirect: "follow",
         signal: AbortSignal.timeout(timeoutMs)
       });
@@ -111,8 +152,8 @@ async function requestProvider(provider, query, options) {
         return { items: [], diagnostics };
       }
       const xml = await response.text();
-      if (xml.length > 700000) throw Object.assign(new Error("RSS response exceeds size limit"), { failureKind: "parse" });
-      const items = parseNewsRss(xml);
+      if (xml.length > 900000) throw Object.assign(new Error("response exceeds size limit"), { failureKind: "parse" });
+      const items = provider.kind === "html" ? parseSearchHtml(xml, provider.base, query) : parseNewsRss(xml);
       count = items.length;
       kind = count ? "success" : "empty";
       message = count ? "" : "HTTP 200 با صفر نتیجه";
@@ -137,13 +178,20 @@ async function requestProvider(provider, query, options) {
 
 export async function searchNews(query, options = {}) {
   const providers = options.providers || DEFAULT_PROVIDERS;
-  const diagnostics = [];
-  for (const provider of providers) {
-    const result = await requestProvider(provider, query, options);
-    diagnostics.push(...result.diagnostics);
-    if (result.items.length) return { items: result.items, diagnostics };
+  // همه منابع هم‌زمان: timeout یک منبع، بقیه را پشت سرش نگه نمی‌دارد.
+  const results = await Promise.all(providers.map((provider) => requestProvider(provider, query, options)));
+  const diagnostics = results.flatMap((result) => result.diagnostics);
+  const items = [];
+  const seen = new Set();
+  for (const result of results) {
+    for (const item of result.items) {
+      const key = item.url.split("?")[0];
+      if (seen.has(key)) continue;
+      seen.add(key);
+      items.push(item);
+    }
   }
-  return { items: [], diagnostics };
+  return { items: items.slice(0, 24), diagnostics };
 }
 
 export async function searchManualSubject(currentQuery, historyQuery, options = {}) {
@@ -155,12 +203,14 @@ export async function searchManualSubject(currentQuery, historyQuery, options = 
 }
 
 export function describeSearchFailure(diagnostics = []) {
-  if (!diagnostics.length) return "هیچ منبع جست‌وجویی پیکربندی نشده است.";
+  if (!diagnostics.length) return "منبع جست‌وجویی در دسترس نبود.";
+  const labels = Object.fromEntries(DEFAULT_PROVIDERS.map((provider) => [provider.id, provider.label || provider.id]));
+  const reasons = { timeout: "پاسخ نداد", network: "در دسترس نبود", http: "پاسخ خطا داد", parse: "پاسخ خوانا نبود", empty: "نتیجه‌ای نداشت" };
   const latest = new Map();
   for (const item of diagnostics) latest.set(item.provider, item);
-  return [...latest.values()].map((item) =>
-    item.provider + ": " + item.kind + (item.status ? " " + item.status : "") + (item.message ? " (" + item.message + ")" : "")
-  ).join(" | ");
+  return [...latest.values()]
+    .map((item) => (labels[item.provider] || "منبع جست‌وجو") + " " + (reasons[item.kind] || "نتیجه‌ای نداشت"))
+    .join("؛ ") + ".";
 }
 
 export const NEWS_SEARCH_PROVIDERS = Object.freeze(DEFAULT_PROVIDERS.map(({ id }) => id));
