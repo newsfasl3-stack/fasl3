@@ -136,6 +136,13 @@ test("selectImageTargets: پین فقط جای‌نگهدار عمومی را پ
   assert.deepEqual(selectImageTargets([real], plan), []);
 });
 
+test("selectImageTargets: خبر منتشرشده با جلد لوگو و بی‌پین هم هدف نجات است", () => {
+  // رگرسیون بندر بیروت/کالابرگ: منتشرشده + og-image + بدون پین = هدف.
+  const logo = row("beirut", GENERIC_BRANDED_IMAGE.imageUrl, GENERIC_BRANDED_IMAGE.sourceUrl);
+  const logoRelative = row("kalabarg", "/og-image.jpg", "/og-image.jpg");
+  assert.deepEqual(selectImageTargets([logo, logoRelative], {}).map((r) => r.id), ["beirut", "kalabarg"]);
+});
+
 test("اظهارنامه رسمی: پین پاکت روسی حذف شده و جلد مرتبط با مهاجرت برنمی‌گردد", () => {
   assert.equal(IMAGE_PLAN["restored-education-08"], undefined);
   const targets = selectImageTargets([
