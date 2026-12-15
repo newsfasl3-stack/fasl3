@@ -626,8 +626,8 @@ async function findCorroboratingSources(env, item, model) {
   const result = await env.DB.prepare(
     "SELECT i.id,i.title,i.summary,i.item_url,i.published_at,i.ai_score,s.id AS source_id,s.title AS source_title " +
     "FROM radar_items i JOIN radar_sources s ON s.id=i.source_id " +
-    "WHERE i.id<>? AND i.status IN ('new','promoted') AND s.is_active=1 AND i.discovered_at>=datetime('now','-72 hours') " +
-    "AND i.summary IS NOT NULL AND length(i.summary)>=70 AND (s.is_active=1 OR s.id LIKE 'manual-search-%') ORDER BY COALESCE(i.ai_score,0) DESC,i.discovered_at DESC LIMIT 100"
+    "WHERE i.id<>? AND i.status IN ('new','promoted') AND (s.is_active=1 OR s.id LIKE 'manual-search-%') AND i.discovered_at>=datetime('now','-72 hours') " +
+    "AND i.summary IS NOT NULL AND length(i.summary)>=70 ORDER BY COALESCE(i.ai_score,0) DESC,i.discovered_at DESC LIMIT 100"
   ).bind(item.item_id).all();
   const byHost = new Map();
   for (const row of result.results || []) {
