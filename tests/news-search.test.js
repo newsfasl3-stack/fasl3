@@ -17,6 +17,17 @@ test("RSS parser decodes entities and extracts source metadata", () => {
   assert.equal(item.source_url, "https://example.com");
 });
 
+test("incomplete XML is classified as a parse failure", async () => {
+  const result = await searchNews("آزمون", {
+    logger: () => {},
+    fetchImpl: async (url) => url.includes("news.google.com")
+      ? response(200, "<rss><channel><item><title>خبر")
+      : response(200, rss())
+  });
+  assert.equal(result.items.length, 1);
+  assert.equal(result.diagnostics[0].kind, "parse");
+});
+
 test("Google News is preferred and Bing is used when Google is forbidden", async () => {
   const calls = [];
   const result = await searchNews("آزمون", {
