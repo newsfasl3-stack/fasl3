@@ -185,6 +185,17 @@ input,select,textarea{border-color:#dfe8f3!important;border-radius:11px!importan
 .draft-publish-action{font-weight:850;background:#174f72;border-color:#174f72}
 .draft-action-feedback{margin:0;padding:9px 11px;border:1px solid var(--line);border-radius:10px;background:var(--surface2);font-size:12px;line-height:1.9;overflow-wrap:anywhere}
 .draft-action-feedback.bad{border-color:#e8c6c6;background:#fff7f7;color:#9b3030}
+.regenerate-feedback-control{grid-column:1/-1;width:100%;min-width:0;display:grid;gap:9px}
+.regenerate-feedback-control>.regenerate-article-action{width:100%;min-height:48px;display:inline-flex;align-items:center;justify-content:center;text-align:center}
+.regenerate-feedback-form{display:grid;gap:9px;padding:12px;border:1px solid var(--accent);border-radius:12px;background:var(--surface2);min-width:0}
+.regenerate-feedback-form[hidden]{display:none}
+.regenerate-feedback-form label{display:grid;gap:6px;font-weight:800;color:var(--ink)}
+.regenerate-feedback-form textarea{width:100%;min-height:104px;resize:vertical;line-height:1.9}
+.regenerate-feedback-help,.regenerate-feedback-status{margin:0;font-size:12px;line-height:1.9;color:var(--mut);overflow-wrap:anywhere}
+.regenerate-feedback-status{font-weight:750}
+.regenerate-feedback-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.regenerate-feedback-actions .btn{width:100%;min-height:48px}
+@media(max-width:420px){.regenerate-feedback-actions{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:600px){.drafts-delete-bar{top:4px}.drafts-delete-bar .btn{flex:1 1 100%}.drafts-delete-bar label,.drafts-delete-count{flex:1 1 auto}.draft-delete-action{width:100%}.draft-card-actions .btn{flex-basis:100%}.bar .btn{flex:1 1 auto}.bar select{min-width:0}img,table{max-width:100%}.card{min-width:0;overflow-wrap:anywhere}}
 /* شمارنده زنده فعالیت گردش: نشان می‌دهد پردازش هنوز کار می‌کند یا به‌روزرسانی آن متوقف شده است */
 .live-activity{display:flex;align-items:center;gap:8px;margin:6px 0 2px;padding:7px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface);font-size:12px;font-weight:700;line-height:1.8}
@@ -434,6 +445,55 @@ function fail(e){toast(e&&e.message?e.message:"خطای ناشناخته",true)}
 function has(r){return !!S.user&&S.user.roles.some(function(x){return r.indexOf(x)>-1})}
 function field(l,i){return h("label",{class:"f"},[h("span",{},[l]),i])}
 function inp(type,ph){return h("input",{type:type,placeholder:ph||""})}
+
+function regenerateFeedbackControl(options){
+ options=options||{};
+ var open=false,submitting=false;
+ var toggle=h("button",{class:"btn ghost regenerate-article-action",type:"button","aria-expanded":"false"},[ "تنظیم دوباره مطلب"]);
+ var inputId="regenerate-feedback-"+String(options.articleId||"article").replace(/[^A-Za-z0-9_-]/g,"-");
+ var textarea=h("textarea",{class:"regenerate-feedback-input",id:inputId,rows:"4",maxlength:"2000",placeholder:"مثلاً: تحلیل کلی است و قانون حاکم را نام نبرده؛ تیتر هم معنای روشنی ندارد."});
+ var status=h("p",{class:"regenerate-feedback-status",role:"status","aria-live":"polite"},[]);
+ var cancel=h("button",{class:"btn ghost regenerate-feedback-cancel",type:"button"},["بستن"]);
+ var submit=h("button",{class:"btn regenerate-feedback-submit",type:"submit"},["تنظیم دوباره با همین ایراد"]);
+ var form=h("form",{class:"regenerate-feedback-form"},[
+  h("label",{for:inputId},["ایراد متن فعلی چیست؟",textarea]),
+  h("p",{class:"regenerate-feedback-help"},["اختیاری است، اما هرچه دقیق‌تر بنویسید، در تنظیم دوباره همان ایراد تکرار نمی‌شود. عکس دستی حفظ و تأییدهای قبلی باطل می‌شود."]),
+  status,
+  h("div",{class:"regenerate-feedback-actions"},[submit,cancel])
+ ]);
+ form.hidden=true;
+ function setOpen(next){
+  open=!!next;form.hidden=!open;toggle.setAttribute("aria-expanded",open?"true":"false");
+  if(open)setTimeout(function(){textarea.focus()},0);
+ }
+ toggle.addEventListener("click",function(){
+  if(submitting){options.showFeedback("تنظیم دوباره مطلب در حال انجام است؛ چند لحظه صبر کنید.");return}
+  setOpen(!open);
+ });
+ cancel.addEventListener("click",function(){if(!submitting)setOpen(false)});
+ form.addEventListener("submit",function(event){
+  event.preventDefault();
+  if(submitting){options.showFeedback("تنظیم دوباره مطلب در حال انجام است؛ چند لحظه صبر کنید.");return}
+  submitting=true;
+  var feedback=textarea.value.trim();
+  toggle.disabled=true;textarea.disabled=true;cancel.disabled=true;submit.disabled=true;
+  submit.textContent="در حال تنظیم دوباره مطلب…";
+  status.textContent=feedback?"ایراد شما ثبت و تنظیم دوباره مطلب با همان دستور آغاز شد؛ متن تازه جای متن قبلی می‌نشیند.":"تنظیم دوباره مطلب آغاز شد؛ متن تازه جای متن قبلی می‌نشیند.";
+  options.showFeedback(status.textContent);
+  options.withTimeout(api("/api/drafts/run","POST",{action:"regenerate_article",article_id:options.articleId,feedback:feedback})).then(function(r){
+   var message=(r&&r.message)||options.successMessage||"تنظیم دوباره مطلب آغاز شد.";
+   status.textContent=message;
+   options.setNotice(message);
+   options.showFeedback(message);
+   setTimeout(options.load,1500);
+  }).catch(function(e){
+   submitting=false;toggle.disabled=false;textarea.disabled=false;cancel.disabled=false;
+   status.textContent="تنظیم دوباره انجام نشد؛ ایراد نوشته‌شده حفظ شده است و می‌توانید دوباره بفرستید.";
+   options.actionError(e,submit,"تنظیم دوباره با همین ایراد");
+  });
+ });
+ return h("div",{class:"regenerate-feedback-control"},[toggle,form]);
+}
 
 function api(path,method,body,hdr,retried){
  var o={method:method||"GET",headers:hdr||{}};
@@ -1219,18 +1279,7 @@ function articlesView(box){
      actions.appendChild(regen);
     }
     if(canEdit&&!terminal&&!a.incomplete&&Number(a.word_count||0)>=250){
-     var regenArticle2=h("button",{class:"btn ghost regenerate-article-action",type:"button"},["تنظیم دوباره مطلب"]);
-     regenArticle2.addEventListener("click",function(){
-      if(regenArticle2.disabled){showFeedback("تنظیم دوباره مطلب در حال انجام است؛ چند لحظه صبر کنید.");return}
-      regenArticle2.disabled=true;regenArticle2.textContent="در حال تنظیم دوباره مطلب…";
-      showFeedback("تنظیم دوباره مطلب آغاز شد؛ متن تازه جای متن قبلی می‌نشیند، عکس دستی حفظ می‌شود و تأییدهای قبلی باطل است.");
-      withTimeout(api("/api/drafts/run","POST",{action:"regenerate_article",article_id:a.id})).then(function(r){
-       setNotice((r&&r.message)||"تنظیم دوباره مطلب آغاز شد.");
-       showFeedback((r&&r.message)||"تنظیم دوباره مطلب آغاز شد.");
-       setTimeout(load,1500);
-      }).catch(function(e){actionError(e,regenArticle2,"تنظیم دوباره مطلب")});
-     });
-     actions.appendChild(regenArticle2);
+     actions.appendChild(regenerateFeedbackControl({articleId:a.id,showFeedback:showFeedback,setNotice:setNotice,load:load,withTimeout:withTimeout,actionError:actionError,successMessage:"تنظیم دوباره مطلب آغاز شد."}));
     }
     if(a.status==="archived"&&(has(["admin","media_manager","chief_editor","desk_editor"])||(S.user.departmentDeskIds||[]).includes(a.desk_id))){
      var restore=h("button",{class:"btn workflow-primary-action draft-restore-action",type:"button"},["بازگرداندن به گردش کار"]);
@@ -1727,18 +1776,7 @@ function finalApprovalView(box){
      }).catch(function(e){actionError(e,reject,"رد سوژه")});
     });
     if(canFinalApprove&&a.id&&!a.incomplete){
-     var regenArticle=h("button",{class:"btn ghost regenerate-article-action",type:"button"},["تنظیم دوباره مطلب"]);
-     regenArticle.addEventListener("click",function(){
-      if(regenArticle.disabled){showFeedback("تنظیم دوباره مطلب در حال انجام است؛ چند لحظه صبر کنید.");return}
-      regenArticle.disabled=true;regenArticle.textContent="در حال تنظیم دوباره مطلب…";
-      showFeedback("تنظیم دوباره مطلب آغاز شد؛ متن تازه جای متن قبلی می‌نشیند، عکس دستی حفظ می‌شود و تأییدهای قبلی باطل است.");
-      withTimeout(api("/api/drafts/run","POST",{action:"regenerate_article",article_id:a.id})).then(function(r){
-       setNotice((r&&r.message)||"تنظیم دوباره مطلب آغاز شد؛ پس از تکمیل، متن تازه در همین فهرست برای بازبینی می‌آید.");
-       showFeedback((r&&r.message)||"تنظیم دوباره مطلب آغاز شد.");
-       setTimeout(load,1500);
-      }).catch(function(e){actionError(e,regenArticle,"تنظیم دوباره مطلب")});
-     });
-     bar.appendChild(regenArticle);
+     bar.appendChild(regenerateFeedbackControl({articleId:a.id,showFeedback:showFeedback,setNotice:setNotice,load:load,withTimeout:withTimeout,actionError:actionError,successMessage:"تنظیم دوباره مطلب آغاز شد؛ پس از تکمیل، متن تازه در همین فهرست برای بازبینی می‌آید."}));
     }
     if(canFinalApprove)bar.appendChild(reject);
     if(a.id&&(canFinalApprove||a.author_id===S.user.id))bar.appendChild(h("button",{class:"btn ghost",type:"button",onclick:function(){openPage("articles","edit",a.id)}},["ویرایش خبر"]));
