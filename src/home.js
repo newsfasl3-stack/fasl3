@@ -251,6 +251,19 @@ body{padding-bottom:calc(64px + env(safe-area-inset-bottom,0px))!important}
 .home-sec>summary::-webkit-details-marker{display:none!important}
 .home-sec .sec-chev{display:inline-grid!important;place-items:center!important;width:26px!important;height:26px!important;border:1px solid #d8d2c4!important;border-radius:50%!important;background:#fff!important;color:#22668d!important;font-size:15px!important;line-height:1!important;flex:0 0 auto!important;transition:transform .2s ease!important}
 .home-sec[open] .sec-chev{transform:rotate(180deg)!important}
+/* قاب موبایل سایت عمومی: بدون سرریز افقی و لرزش صفحه */
+html,body{width:100%;max-width:100%;overflow-x:clip}
+body{position:relative}
+img,video,iframe,canvas,svg,table,pre{max-width:100%}
+pre{overflow-wrap:anywhere;white-space:pre-wrap}
+:where(.news-grid,.department-grid,.most-viewed-grid,.slider-track)>*{min-width:0;max-width:100%}
+@media(max-width:640px){
+ .brand{min-width:0}
+ .masthead-inner{flex-wrap:wrap;gap:10px}
+ .masthead-note{max-width:100%}
+ input,select,textarea{font-size:16px}
+ .wrap{width:calc(100% - 24px)}
+}
 </style>
 ${ld}
 </head>

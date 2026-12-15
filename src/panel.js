@@ -270,6 +270,26 @@ img,table{max-width:100%}
  .radar-tab-box{min-height:52px;padding:9px 10px;font-size:13px}
 }
 @media(max-width:340px){.bar,.radar-tabs{grid-template-columns:minmax(0,1fr)}.bar>*:last-child:nth-child(odd){grid-column:auto}}
+/* قاب موبایل: هیچ صفحه‌ای نباید از کادر گوشی بیرون بزند یا لرزان شود (گزارش شهرام، ۲۵ آذر ۱۴۰۵) */
+html,body{width:100%;max-width:100%;overflow-x:clip}
+body{position:relative}
+#app{width:100%}
+img,video,iframe,canvas,svg{max-width:100%}
+table{display:block;max-width:100%;overflow-x:auto}
+pre,code{max-width:100%;overflow-wrap:anywhere;white-space:pre-wrap}
+:where(.workspace,.dashboard-metrics,.dashboard-bar-row,.workflow-summary,.workflow-progress,.publication-steps,.journey-steps,.chat-layout,.grid,.src-cat-grid,.radar-tabs,.article-search,.bar,.draft-card-actions)>*{min-width:0;max-width:100%}
+:where(.row,.bar,.meta,.content-head,.header-actions,.brand,.drafts-delete-bar)>*{min-width:0}
+.tag{white-space:normal;overflow-wrap:anywhere}
+.dashboard-metric .mut,.dashboard-metric-def,.dashboard-bar-label{overflow-wrap:anywhere}
+@media(max-width:640px){
+ input,select,textarea{font-size:16px}
+ header h1,.brand-text .mut{white-space:normal;overflow-wrap:anywhere}
+ .bar select{min-width:0}
+ .dashboard-bar-row{grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) 34px;gap:6px}
+ .dashboard-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .content-head{flex-wrap:wrap}
+ .btn{max-width:100%;white-space:normal;overflow-wrap:anywhere;text-align:center}
+}
 </style>
 </head>
 <body>
