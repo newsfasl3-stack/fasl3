@@ -90,9 +90,9 @@ test("oversized thumbnail retries at smaller widths instead of rejecting the can
 });
 
 test("generic fallback is honest and never presented as an event photo", () => {
-  assert.match(GENERIC_BRANDED_IMAGE.alt, /عمومی اختصاصی/);
-  assert.match(GENERIC_BRANDED_IMAGE.alt, /تصویر رویداد خبر نیست/);
-  assert.match(GENERIC_BRANDED_IMAGE.credit, /عکس رویداد خبر نیست/);
+  assert.match(GENERIC_BRANDED_IMAGE.alt, /نیازمند عکس/);
+  assert.match(GENERIC_BRANDED_IMAGE.alt, /تصویر خبر نیست/);
+  assert.match(GENERIC_BRANDED_IMAGE.credit, /عکس خبر نیست/);
   assert.equal(GENERIC_BRANDED_IMAGE.license, "تصویر اختصاصی فصل سوم");
 });
 
