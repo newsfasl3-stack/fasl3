@@ -4,7 +4,7 @@ import { attachRelevantImageWithResult, draftImageQuerySteps, imageMetadataRelev
 import { beginRadarSubjectDrafting } from "./subject-selection.js";
 import { publishAutomaticArticle } from "./index.js";
 import { paragraphizeText } from "./paragraphs.js";
-import { searchNews, describeSearchFailure } from "./news-search.js";
+import { searchManualSubject, describeSearchFailure } from "./news-search.js";
 // چرخه خودکار: کشف منبع مکمل، تطبیق ادعا با متن کامل و ثبت شواهد؛ انتشار نهایی فقط با دستور انسانی.
 // موتور پیش‌نویس هوشمند فصل سوم
 // فقط برای سوژه‌هایی اجرا می‌شود که دبیر آن‌ها را به سوژه تحریریه تبدیل کرده است (radar_items.status = 'promoted').
@@ -661,17 +661,6 @@ async function findCorroboratingSources(env, item, model) {
 // جست‌وجوی مستقل برای سوژه‌هایی که مستقیماً در تحریریه ثبت شده‌اند.
 // این مسیر به وجود رکورد قبلی در رادار وابسته نیست: خبرهای تازه و سوابق موضوع
 // از جست‌وجوی عمومی Google News RSS بازیابی و سپس با تطبیق هوشمند پالایش می‌شوند.
-async function fetchManualSearchFeed(query) {
-  const result = await searchNews(query);
-  if (result.items.length) return result.items;
-  const hasProviderFailure = result.diagnostics.some((entry) => entry.kind !== "empty");
-  const error = new Error(hasProviderFailure
-    ? "منابع جست‌وجو نتیجه ندادند: " + describeSearchFailure(result.diagnostics)
-    : "همه منابع جست‌وجو پاسخ دادند، اما نتیجه‌ای برای این عبارت پیدا نشد.");
-  error.searchDiagnostics = result.diagnostics;
-  throw error;
-}
-
 function manualPublisherHost(item) {
   let host = "";
   try { if (item.source_url) host = new URL(item.source_url).hostname.toLowerCase().replace(/^www\./, ""); } catch {}
@@ -702,10 +691,16 @@ async function createManualResearchRadarItem(env, storyIdeaId, fallbackDeskId = 
   const summary = line(idea.summary, 500);
   const currentQuery = (title + " " + summary.slice(0, 120) + " when:30d").trim();
   const historyQuery = (title + " (پیشینه OR سابقه OR تاریخچه OR تحولات) when:5y").trim();
-  const feedResults = await Promise.allSettled([
-    fetchManualSearchFeed(currentQuery),
-    fetchManualSearchFeed(historyQuery)
-  ]);
+  const manualSearch = await searchManualSubject(currentQuery, historyQuery);
+  const feedResults = [manualSearch.current, manualSearch.history].map((result) => {
+    if (result.items.length) return { status: "fulfilled", value: result.items };
+    const hasProviderFailure = result.diagnostics.some((entry) => entry.kind !== "empty");
+    const error = new Error(hasProviderFailure
+      ? "منابع جست‌وجو نتیجه ندادند: " + describeSearchFailure(result.diagnostics)
+      : "همه منابع جست‌وجو پاسخ دادند، اما نتیجه‌ای برای این عبارت پیدا نشد.");
+    error.searchDiagnostics = result.diagnostics;
+    return { status: "rejected", reason: error };
+  });
   const discovered = [];
   const seenUrls = new Set();
   for (const [feedIndex, result] of feedResults.entries()) {
