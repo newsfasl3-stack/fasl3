@@ -313,7 +313,7 @@ function faText(v){return String(v==null?"":v).split(/(https?:\/\/[^\s]+)/g).map
   if(!a||!a.image_url)return[];
   if(a.image_visual_status==="verified")return["عکس بررسی بصری شد"+(a.image_visual_description?": "+a.image_visual_description:"")];
   if(String(a.image_source_url||"").indexOf("workers-ai://")===0||String(a.image_license||"").indexOf("تولیدشده با هوش مصنوعی")>=0)return["تصویر تولیدشده مرتبط؛ نامزد مستندِ بررسی‌بصری‌شده پیدا نشد"];
-  if(String(a.image_source_url||"").indexOf("/og-image.jpg")>=0)return["تصویر عمومی اختصاصی؛ عکس رویداد نیست"];
+  if(String(a.image_source_url||"").indexOf("/og-image.jpg")>=0)return["نیازمند عکس؛ تصویر عمومی فصل سوم است و عکس خبر نیست"];
   return["بررسی بصری عکس ثبت نشده است"];
  }
  function publishSuccessCard(title,slug){
@@ -1010,19 +1010,38 @@ function articlesView(box){
  clearBtn.addEventListener("click",function(){searchInput.value="";statusFilter.value="";deskFilter.value="";resetSearch()});
  box.appendChild(searchForm);box.appendChild(searchCount);
  function canDeleteArticle(a){return !["published","corrected"].includes(a.status)&&(has(["admin","chief_editor"])||(S.user.departmentDeskIds||[]).includes(a.desk_id))}
+ // حذف با تأیید درون‌صفحه‌ای دوضربه‌ای: confirm مرورگر در بعضی
+ // مرورگرهای درون‌برنامه‌ای بی‌صدا رد می‌شود و دکمه «کار نمی‌کند».
+ // هر لمس پاسخ دیداری دارد: آماده‌باش، پیشرفت، نتیجه یا علت دقیق.
  function deleteArticles(ids,buttons){
-  if(!ids.length){toast("ابتدا دست‌کم یک پیش‌نویس را انتخاب کنید.",true);return}
-  var question=ids.length===1?"این پیش‌نویس حذف شود؟ این عملیات قابل بازگشت نیست.":fa(ids.length)+" پیش‌نویس انتخاب‌شده حذف شوند؟ این عملیات قابل بازگشت نیست.";
-  if(!confirm(question))return;
-  (buttons||[]).forEach(function(btn){btn.disabled=true});
+  var btns=(buttons||[]).filter(Boolean),mainBtn=btns[0];
+  function feedback(message,bad){
+   toast(message,bad);
+   var bar=list.querySelector(".drafts-delete-feedback");
+   if(bar){bar.textContent=message;bar.style.display="block";bar.className="drafts-delete-feedback"+(bad?" bad":"")}
+  }
+  if(!ids.length){feedback("ابتدا دست‌کم یک پیش‌نویس را انتخاب کنید.",true);return}
+  var key=ids.slice().sort().join(",");
+  if(!mainBtn||mainBtn.dataset.deleteArmed!==key){
+   btns.forEach(function(btn){btn.dataset.deleteArmed=key;btn.dataset.deleteLabel=btn.textContent;btn.textContent="برای حذف قطعی دوباره بزنید"});
+   feedback((ids.length===1?"این پیش‌نویس":fa(ids.length)+" پیش‌نویس انتخاب‌شده")+" حذف شود؟ برای تأیید، دکمه حذف را دوباره بزنید. این عملیات قابل بازگشت نیست.",true);
+   setTimeout(function(){btns.forEach(function(btn){if(btn.dataset.deleteArmed===key){delete btn.dataset.deleteArmed;if(btn.dataset.deleteLabel)btn.textContent=btn.dataset.deleteLabel}})},8000);
+   return;
+  }
+  btns.forEach(function(btn){delete btn.dataset.deleteArmed;btn.disabled=true;btn.textContent="در حال حذف…"});
+  feedback("در حال حذف پیش‌نویس…",false);
   api("/api/articles/delete","POST",{ids:ids}).then(function(result){
    var deleted=result.deleted_count||0,failed=result.failed_count||0;
    (result.deleted||[]).forEach(function(item){selected.delete(item.id)});
-   if(deleted&&!failed)toast(fa(deleted)+" پیش‌نویس حذف شد.");
-   else if(deleted&&failed)toast(fa(deleted)+" پیش‌نویس حذف شد؛ "+fa(failed)+" مورد حذف نشد: "+(result.failures||[]).map(function(x){return x.error}).join("؛ "),true);
-   else toast("هیچ پیش‌نویسی حذف نشد: "+(result.failures||[]).map(function(x){return x.error}).join("؛ "),true);
-   load();
-  }).catch(function(e){fail(e);(buttons||[]).forEach(function(btn){btn.disabled=false})});
+   if(deleted&&!failed)feedback(fa(deleted)+" پیش‌نویس حذف شد.",false);
+   else if(deleted&&failed)feedback(fa(deleted)+" پیش‌نویس حذف شد؛ "+fa(failed)+" مورد حذف نشد: "+(result.failures||[]).map(function(x){return x.error}).join("؛ "),true);
+   else feedback("هیچ پیش‌نویسی حذف نشد: "+((result.failures||[]).map(function(x){return x.error}).join("؛ ")||"علت از سرور نرسید؛ دوباره تلاش کنید."),true);
+   btns.forEach(function(btn){btn.disabled=false;if(btn.dataset.deleteLabel)btn.textContent=btn.dataset.deleteLabel});
+   if(deleted)load();
+  }).catch(function(e){
+   feedback("حذف انجام نشد: "+(e&&e.message?e.message:"خطای ناشناخته"),true);
+   btns.forEach(function(btn){btn.disabled=false;if(btn.dataset.deleteLabel)btn.textContent=btn.dataset.deleteLabel});
+  });
  }
  function load(){
   list.textContent="در حال دریافت فهرست خبرها…";
@@ -1061,7 +1080,7 @@ function articlesView(box){
      syncBar();
     });
     bulkBtn.addEventListener("click",function(){deleteArticles(Array.from(selected),[bulkBtn])});
-    list.appendChild(h("div",{class:"drafts-delete-bar"},[h("label",{},[selectAll,"انتخاب همه"]),count,bulkBtn]));
+    list.appendChild(h("div",{class:"drafts-delete-bar"},[h("label",{},[selectAll,"انتخاب همه"]),count,bulkBtn,h("p",{class:"drafts-delete-feedback",role:"status","aria-live":"polite",style:"display:none;flex:1 1 100%;margin:0;font-weight:750"},[])]));
     list._syncDraftDeleteBar=syncBar;syncBar();
    }
    rows.forEach(function(a){

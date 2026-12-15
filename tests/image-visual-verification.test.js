@@ -86,7 +86,7 @@ function installFetch(t, { pages, verdicts = [], geminiStatus = 200, searchPages
       const body = JSON.parse(options.body);
       calls.gemini.push(body);
       if (geminiStatus !== 200) return { ok: false, status: geminiStatus, json: async () => ({}) };
-      const current = typeof verdicts === "function" ? verdicts(verdictIndex, body) : verdicts[Math.min(verdictIndex, verdicts.length - 1)];
+      const current = typeof verdicts === "function" ? verdicts(verdictIndex, body) : (verdictIndex < verdicts.length ? verdicts[verdictIndex] : verdict());
       verdictIndex++;
       return {
         ok: true,
@@ -230,7 +230,7 @@ for (const scenario of failures) {
     assert.equal(result.image.fallbackKind, "ai_generated");
     assert.equal(result.visualChecks, 1);
     assert.equal(result.rejected[scenario.rejection], 1);
-    assert.equal(calls.gemini.length, 1);
+    assert.equal(calls.gemini.length, 2, "candidate + generated image check");
     assert.equal(calls.visualThumbs.length, 1);
     assert.match(calls.visualThumbs[0], /\/512px-/);
     assert.equal(calls.fullDownloads.length, 0, "rejected candidate is never downloaded as cover");
@@ -314,7 +314,7 @@ test("conceptual tier is also visually verified", async (t) => {
   );
   assert.equal(result.image.fallbackKind, "ai_generated");
   assert.equal(result.visualVerdicts[0].stage, "conceptual");
-  assert.equal(calls.gemini.length, 1);
+  assert.equal(calls.gemini.length, 2, "candidate + generated image check");
 });
 
 test("Gemini quota or missing key never accepts an unverified candidate", async (t) => {
@@ -335,7 +335,7 @@ test("Gemini quota or missing key never accepts an unverified candidate", async 
   );
   assert.equal(noKey.image.fallbackKind, "ai_generated");
   assert.equal(noKey.visualUnavailable.code, "visual_unavailable");
-  assert.equal(calls.gemini.length, 1, "missing key does not call Gemini");
+  assert.equal(calls.gemini.length, 2, "quota candidate + generated check; missing key adds none");
 });
 
 test("visual checks are bounded per article", async (t) => {
@@ -346,7 +346,7 @@ test("visual checks are bounded per article", async (t) => {
   }));
   const calls = installFetch(t, {
     pages: candidates,
-    verdicts: () => verdict({ relevant: false, recognizable_at_glance: false })
+    verdicts: (i) => i < 2 ? verdict({ relevant: false, recognizable_at_glance: false }) : verdict()
   });
   const result = await attachRelevantImageWithResult(
     envWithAi(fakeDb(), { IMAGE_VISUAL_MAX_CHECKS: "2" }),
@@ -354,7 +354,7 @@ test("visual checks are bounded per article", async (t) => {
   );
   assert.equal(result.image.fallbackKind, "ai_generated");
   assert.equal(result.visualChecks, 2);
-  assert.equal(calls.gemini.length, 2);
+  assert.equal(calls.gemini.length, 3, "2 candidates + generated image check");
   assert.equal(calls.visualThumbs.length, 2);
   assert.equal(result.rejected.visual_budget_exhausted, 1);
 });

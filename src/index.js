@@ -1250,7 +1250,9 @@ async function api(req, env, ctx) {
     if (ids.length > 100) return json({ error: "در هر نوبت حداکثر ۱۰۰ پیش‌نویس قابل حذف است." }, 400);
     const deleted = [], failures = [];
     for (const id of ids) {
-      const result = await deleteUnpublishedArticle(env, actor, id, { bulk: ids.length > 1 });
+      let result;
+      try { result = await deleteUnpublishedArticle(env, actor, id, { bulk: ids.length > 1 }); }
+      catch (error) { result = { ok: false, id, error: "حذف انجام نشد: " + String(error && error.message || error).slice(0, 180) }; }
       if (result.ok) deleted.push({ id: result.id, title: result.title });
       else failures.push({ id, error: result.error });
     }

@@ -45,13 +45,13 @@ export const GENERIC_BRANDED_IMAGE = Object.freeze({
   imageUrl: "https://faslesevom.ir/og-image.jpg",
   sourceUrl: "https://faslesevom.ir/og-image.jpg",
   license: "تصویر اختصاصی فصل سوم",
-  credit: "تصویر عمومی اختصاصی فصل سوم؛ عکس رویداد خبر نیست",
-  alt: "تصویر عمومی اختصاصی فصل سوم؛ تصویر رویداد خبر نیست"
+  credit: "نیازمند عکس؛ تصویر عمومی فصل سوم، عکس خبر نیست",
+  alt: "نیازمند عکس؛ تصویر عمومی فصل سوم، تصویر خبر نیست"
 });
 const EXT = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
 const LICENSE_OK = /^(CC0|CC BY(-SA)? [\d.]+|Creative Commons Attribution( ShareAlike)? [\d.]+|Public domain|PD\b)/i;
 const LICENSE_BAD = /(^|[-\s])(NC|ND)([-\s]|$)|GFDL|fair use|non-?free|copyrighted/i;
-const BAD_TITLE = /(logo|flag of|coat of arms|\bmap\b|icon|diagram|chart|poster|screenshot|stamp|\.svg|cartoon|portrait|bust of)/i;
+const BAD_TITLE = /(logo|wordmark|emblem|seal of|flag of|coat of arms|\bmap\b|icon|diagram|chart|poster|screenshot|stamp|\.svg|cartoon|portrait|bust of|og-image|advocate-scales)/i;
 // تصویر مفهومی بدون نوشته در سیاست تحریریه مجاز است؛ رد همه فایل‌های
 // illustration/drawing/painting صرفاً بر اساس نام فایل، نامزد معتبر را حذف
 // می‌کرد. این‌ها فقط در مرحله مستند رد و در مرحله مفهومی با کنترل نوشته/
@@ -310,6 +310,11 @@ const TOPIC_IMAGE_QUERIES = [
     documentary: ["empty football stadium seats pitch", "soccer goal empty field", "football pitch goal net"],
     conceptual: ["football stadium illustration", "soccer goal illustration"], fa: ["فوتبال", "ورزشگاه"], requiredTerms: ["football", "soccer", "stadium", "goal"],
     recognizableTerms: ["pitch", "goal", "seats", "stadium interior", "field"] },
+  // وکالت و مؤسسات حقوقی موضوع اختصاصی است، نه دادگاه عمومی: جلد باید
+  // دفتر وکالت، کیف وکیل یا کتاب قانون را نشان دهد، نه ترازوی کلی.
+  { pattern: /مؤسسه حقوقی|موسسه حقوقی|مؤسسات حقوقی|موسسات حقوقی|کانون وکلا|اتحادیه.*وکلا|وکیل|وکلا|وکالت|پروانه وکالت|law firm|lawyer|attorney|bar association/i,
+    documentary: ["lawyer office desk briefcase law books", "attorney briefcase law office", "bar association building", "law books gavel desk office"],
+    conceptual: ["law office desk illustration", "attorney briefcase illustration"], fa: ["وکیل", "وکلا", "کانون وکلا", "مؤسسه حقوقی", "دفتر وکالت"], requiredTerms: ["lawyer", "attorney", "briefcase", "law", "legal", "bar"] },
   { pattern: /دادگاه|قوه قضاییه|دادگستری|قضایی|دیوان|court|judiciary|judicial/i,
     documentary: ["courthouse exterior", "empty courtroom bench", "gavel law books"],
     conceptual: ["scales of justice illustration", "courthouse illustration"], fa: ["دادگاه", "دادگستری"], requiredTerms: ["court", "courthouse", "courtroom", "gavel", "justice"] },
@@ -532,7 +537,7 @@ export function imageMetadataRelevant(article = {}) {
   const topic = TOPIC_IMAGE_QUERIES.find((entry) => entry.pattern.test(topicText));
   if (!topic || !(topic.requiredTerms || []).length) return true;
   const metadata = normalizeTopicText([article.image_alt, article.image_source_url, article.image_credit].join(" "));
-  if (/og-image|تصویر عمومی اختصاصی/.test(metadata)) return true;
+  if (/og-image|تصویر عمومی|نیازمند عکس/.test(metadata)) return false;
   if (!termsRe([...(topic.requiredTerms || []), ...(topic.fa || [])]).test(metadata)) return false;
   // موضوع مکانی/رویدادی: نام مکان به‌تنهایی کافی نیست؛ فراداده جلد باید
   // خود موضوعِ دیده‌شدنی را بگوید (سن/صندلی/پرده/داخل سالن)، وگرنه نمای
@@ -696,9 +701,25 @@ export async function tryAttachAiGeneratedImage(env, article, queries, timeoutMs
   if (!env || !env.AI || typeof env.AI.run !== "function") return null;
   if (!(await aiImageBudgetAvailable(env, article))) return null;
   const prompt = buildAiImagePrompt(article, queries);
-  const file = await generateAiImageFile(env, prompt, timeoutMs);
-  if (!file) return null;
-  return attachGeneratedImage(env, article, file, prompt);
+  // تصویر تولیدشده هم مثل نامزد مستند بررسی بصری می‌شود؛ رد صریح یعنی
+  // یک تولید دوباره با همان موضوع، و فقط پس از آن زنجیره به عمومی می‌رسد.
+  let lastError = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const file = await generateAiImageFile(env, prompt, timeoutMs);
+    if (!file) return null;
+    let visual = null;
+    try {
+      visual = await verifyImageVisually(env, article, file, { timeoutMs: 8000 });
+    } catch (error) { lastError = error; }
+    if (visual && !visual.unavailable && visual.verdict && !visual.verdict.accepted) {
+      console.error("تصویر تولیدشده در بررسی بصری رد شد:", article.id, visual.verdict.rejection || "");
+      continue;
+    }
+    const attached = await attachGeneratedImage(env, article, file, prompt);
+    return { ...attached, visual: visual && !visual.unavailable ? visual.verdict : null, visualUnavailable: visual?.unavailable || undefined };
+  }
+  if (lastError) throw lastError;
+  return null;
 }
 
 export async function attachRelevantImageWithResult(env, article, queries, alt, opts = {}) {
