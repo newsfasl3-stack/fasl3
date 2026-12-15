@@ -627,7 +627,7 @@ async function findCorroboratingSources(env, item, model) {
     "SELECT i.id,i.title,i.summary,i.item_url,i.published_at,i.ai_score,s.id AS source_id,s.title AS source_title " +
     "FROM radar_items i JOIN radar_sources s ON s.id=i.source_id " +
     "WHERE i.id<>? AND i.status IN ('new','promoted') AND s.is_active=1 AND i.discovered_at>=datetime('now','-72 hours') " +
-    "AND i.summary IS NOT NULL AND length(i.summary)>=70 ORDER BY COALESCE(i.ai_score,0) DESC,i.discovered_at DESC LIMIT 100"
+    "AND i.summary IS NOT NULL AND length(i.summary)>=70 AND (s.is_active=1 OR s.id LIKE 'manual-search-%') ORDER BY COALESCE(i.ai_score,0) DESC,i.discovered_at DESC LIMIT 100"
   ).bind(item.item_id).all();
   const byHost = new Map();
   for (const row of result.results || []) {
@@ -655,6 +655,217 @@ async function findCorroboratingSources(env, item, model) {
     if (selected.length >= 4) break;
   }
   return selected;
+}
+
+// جست‌وجوی مستقل برای سوژه‌هایی که مستقیماً در تحریریه ثبت شده‌اند.
+// این مسیر به وجود رکورد قبلی در رادار وابسته نیست: خبرهای تازه و سوابق موضوع
+// از جست‌وجوی عمومی Google News RSS بازیابی و سپس با تطبیق هوشمند پالایش می‌شوند.
+function manualRssText(value) {
+  return String(value || "")
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'")
+    .replace(/&#(\d+);/g, (_, n) => { const cp = Number(n); return cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : " "; })
+    .replace(/&#x([\da-f]+);/gi, (_, n) => { const cp = parseInt(n, 16); return cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : " "; })
+    .replace(/\s+/g, " ").trim();
+}
+
+function manualRssTag(block, name) {
+  const re = new RegExp("<" + name + "(?:\\s[^>]*)?>([\\s\\S]*?)<\\/" + name + "\\s*>", "i");
+  const match = String(block || "").match(re);
+  return match ? manualRssText(match[1]) : "";
+}
+
+function parseManualSearchFeed(xml) {
+  const blocks = String(xml || "").match(/<item(?:\s[^>]*)?>[\s\S]*?<\/item\s*>/gi) || [];
+  return blocks.slice(0, 30).map((block) => {
+    const sourceMatch = block.match(/<source\b([^>]*)>([\s\S]*?)<\/source\s*>/i);
+    const sourceUrlMatch = sourceMatch && sourceMatch[1].match(/\burl=["']([^"']+)["']/i);
+    return {
+      title: manualRssTag(block, "title"),
+      url: manualRssTag(block, "link") || manualRssTag(block, "guid"),
+      summary: manualRssTag(block, "description").slice(0, 2200),
+      date: manualRssTag(block, "pubDate"),
+      source_title: sourceMatch ? manualRssText(sourceMatch[2]) : "",
+      source_url: sourceUrlMatch ? sourceUrlMatch[1] : ""
+    };
+  }).filter((item) => item.title && /^https:\/\//i.test(item.url));
+}
+
+async function fetchManualSearchFeed(query) {
+  const url = "https://news.google.com/rss/search?q=" + encodeURIComponent(query) + "&hl=fa&gl=IR&ceid=IR:fa";
+  const response = await fetch(url, {
+    headers: { accept: "application/rss+xml, application/xml, text/xml;q=0.9", "user-agent": "Fasl3EditorialResearch/1.0" },
+    redirect: "follow",
+    signal: AbortSignal.timeout(12000)
+  });
+  if (!response.ok) throw new Error("جست‌وجوی اینترنتی پاسخ " + response.status + " داد.");
+  const xml = await response.text();
+  if (xml.length > 700000) throw new Error("حجم نتایج جست‌وجو بیش از حد مجاز است.");
+  return parseManualSearchFeed(xml);
+}
+
+function manualPublisherKey(item) {
+  let host = "";
+  try { host = new URL(item.source_url || item.url).hostname.toLowerCase().replace(/^www\./, ""); } catch {}
+  const name = line(item.source_title, 100).toLowerCase();
+  const raw = host || name || "unknown-publisher";
+  return raw.replace(/[^a-z0-9\u0600-\u06ff]+/gi, "-").replace(/^-+|-+$/g, "").slice(0, 48) || "unknown-publisher";
+}
+
+async function createManualResearchRadarItem(env, storyIdeaId, fallbackDeskId = null) {
+  const idea = await env.DB.prepare(
+    "SELECT si.id,si.title,si.summary,COALESCE(si.desk_id,?) AS desk_id,d.title AS desk_title,d.code AS desk_code " +
+    "FROM story_ideas si LEFT JOIN desks d ON d.id=COALESCE(si.desk_id,?) AND d.is_active=1 WHERE si.id=?"
+  ).bind(fallbackDeskId, fallbackDeskId, storyIdeaId).first();
+  if (!idea) return { ok: false, error: "سوژه تحریریه پیدا نشد." };
+  if (!idea.desk_id || !idea.desk_code) return { ok: false, error: "برای این سوژه دپارتمان فعال تعیین نشده است." };
+  if (!idea.title) return { ok: false, error: "عنوان سوژه برای جست‌وجوی اینترنتی خالی است." };
+  if (!idea.desk_id) return { ok: false, error: "دپارتمان سوژه مشخص نیست." };
+  if (!idea.desk_code) return { ok: false, error: "دپارتمان سوژه فعال نیست." };
+
+  const title = line(idea.title, 240);
+  const summary = line(idea.summary, 500);
+  const currentQuery = (title + " " + summary.slice(0, 120) + " when:30d").trim();
+  const historyQuery = (title + " (پیشینه OR سابقه OR تاریخچه OR تحولات) when:5y").trim();
+  const feedResults = await Promise.allSettled([
+    fetchManualSearchFeed(currentQuery),
+    fetchManualSearchFeed(historyQuery)
+  ]);
+  const discovered = [];
+  const seenUrls = new Set();
+  for (const result of feedResults) {
+    if (result.status !== "fulfilled") continue;
+    for (const item of result.value || []) {
+      if (!seenUrls.has(item.url)) {
+        seenUrls.add(item.url);
+        discovered.push(item);
+      }
+    }
+  }
+  const candidates = discovered.slice(0, 16);
+  if (!candidates.length) {
+    const failed = feedResults.every((result) => result.status === "rejected");
+    return {
+      ok: false,
+      error: failed
+        ? "جست‌وجوی اینترنتی فعلاً در دسترس نیست؛ اتصال جست‌وجو یا منبع خبر پاسخ نداده است."
+        : "در جست‌وجوی اینترنتی برای این سوژه مطلب مرتبطی پیدا نشد. عنوان یا شرح سوژه را دقیق‌تر کنید."
+    };
+  }
+
+  const selection = await geminiJson(
+    env,
+    "شما پژوهشگر تحریریه یک رسانه حقوقی و اجتماعی فارسی هستید. سوژه و نتایج جست‌وجوی عمومی را تطبیق دهید. فقط نتایجی را مرتبط بدانید که واقعاً به همین موضوع، رویداد، اشخاص یا نهادها مربوط‌اند؛ شباهت واژگانی کافی نیست. نتایج تازه را از مطالب پیشینه‌ای جدا کنید. هیچ واقعیتی نسازید. خروجی فقط JSON با کلید matches و آرایه‌ای مرتب‌شده از اشیای {index,confidence,role} باشد؛ role فقط primary یا context است. حداکثر ۶ نتیجه، confidence بین صفر و یک، و برای primary فقط یک نتیجه با بالاترین ارتباط انتخاب کنید.",
+    JSON.stringify({
+      subject: { title, summary, desk: idea.desk_title },
+      candidates: candidates.map((item, index) => ({
+        index,
+        title: item.title,
+        summary: item.summary,
+        publisher: item.source_title,
+        date: item.date,
+        url: item.url
+      }))
+    }),
+    { temperature: 0.05, maxOutputTokens: 1400, model: line(env.GEMINI_MODEL, 80) || "gemini-3.8-flash" }
+  );
+
+  const ranked = (Array.isArray(selection.out.matches) ? selection.out.matches : [])
+    .map((match) => ({
+      index: Number(match.index),
+      confidence: Number(match.confidence),
+      role: match.role === "context" ? "context" : "primary"
+    }))
+    .filter((match) => Number.isInteger(match.index) && match.index >= 0 && match.index < candidates.length &&
+      Number.isFinite(match.confidence) && match.confidence >= 0.55)
+    .sort((a, b) => b.confidence - a.confidence);
+  const primaryMatch = ranked.find((match) => match.role === "primary") || ranked[0];
+  if (!primaryMatch) {
+    return { ok: false, error: "نتایج اینترنتی پیدا شدند، اما ارتباط آن‌ها با سوژه برای تدوین خبر کافی تشخیص داده نشد." };
+  }
+
+  const stored = [];
+  for (const [index, item] of candidates.entries()) {
+    const publisherKey = manualPublisherKey(item);
+    const sourceId = "manual-search-" + storyIdeaId + "-" + publisherKey;
+    const sourceQuery = title + (item.source_url ? " site:" + (() => { try { return new URL(item.source_url).hostname; } catch { return ""; } })() : " " + line(item.source_title, 80));
+    const feedUrl = "https://news.google.com/rss/search?q=" + encodeURIComponent(sourceQuery) +
+      "&hl=fa&gl=IR&ceid=IR:fa&source=fasl3-" + encodeURIComponent(storyIdeaId + "-" + publisherKey);
+    await env.DB.prepare(
+      "INSERT OR IGNORE INTO radar_sources (id,title,feed_url,desk_id,is_active) VALUES (?,?,?,?,0)"
+    ).bind(sourceId, line(item.source_title, 180) || publisherKey, feedUrl, idea.desk_id).run();
+    const source = await env.DB.prepare("SELECT id FROM radar_sources WHERE id=? OR feed_url=? LIMIT 1")
+      .bind(sourceId, feedUrl).first();
+    if (!source) continue;
+
+    const publishedAt = item.date && Number.isFinite(Date.parse(item.date)) ? new Date(item.date).toISOString() : null;
+    await env.DB.prepare(
+      "INSERT OR IGNORE INTO radar_items (id,source_id,title,summary,item_url,published_at,status) VALUES (?,?,?,?,?,?,'new')"
+    ).bind(uid(), source.id, line(item.title, 500), line(item.summary, 2200) || null, item.url, publishedAt).run();
+    const saved = await env.DB.prepare(
+      "SELECT id,status,story_idea_id FROM radar_items WHERE item_url=? LIMIT 1"
+    ).bind(item.url).first();
+    if (saved) stored.push({ ...item, radar_item_id: saved.id, status: saved.status, story_idea_id: saved.story_idea_id, index });
+  }
+
+  let primary = null;
+  const preferred = [primaryMatch, ...ranked.filter((match) => match.index !== primaryMatch.index)];
+  for (const match of preferred) {
+    const candidate = stored.find((item) => item.index === match.index);
+    if (!candidate || candidate.status === "dismissed") continue;
+    if (candidate.story_idea_id && candidate.story_idea_id !== storyIdeaId) continue;
+    const promoted = await env.DB.prepare(
+      "UPDATE radar_items SET status='promoted',story_idea_id=? WHERE id=? AND status IN ('new','reviewing','promoted') AND (story_idea_id IS NULL OR story_idea_id=?)"
+    ).bind(storyIdeaId, candidate.radar_item_id, storyIdeaId).run();
+    const current = await env.DB.prepare(
+      "SELECT id,status,story_idea_id FROM radar_items WHERE id=?"
+    ).bind(candidate.radar_item_id).first();
+    if (current?.status === "promoted" && current.story_idea_id === storyIdeaId) {
+      primary = { ...candidate, radar_item_id: current.id };
+      break;
+    }
+  }
+  if (!primary) {
+    return { ok: false, error: "نتایج پیدا شدند، اما همه آن‌ها قبلاً به سوژه‌های دیگری پیوند خورده یا از رادار کنار گذاشته شده‌اند. جست‌وجوی دوباره با شرح دقیق‌تر لازم است." };
+  }
+
+  // اگر تیتر نتیجه خارجی باشد، آن را پیش از ورود به موتور تدوین به فارسی برمی‌گردانیم.
+  if (!/[\u0600-\u06ff]/.test(primary.title)) {
+    const translated = await geminiJson(
+      env,
+      "شما مترجم خبری فارسی هستید. تیتر و خلاصه ورودی را دقیق و روان به فارسی ترجمه کنید؛ هیچ واقعیت یا توضیحی اضافه نکنید. خروجی فقط JSON با کلید title_fa و summary_fa باشد.",
+      JSON.stringify({ title: primary.title, summary: primary.summary || "" }),
+      { temperature: 0.05, maxOutputTokens: 700, model: line(env.GEMINI_MODEL, 80) || "gemini-3.8-flash" }
+    );
+    const translatedTitle = line(translated.out.title_fa, 500);
+    const translatedSummary = line(translated.out.summary_fa, 2200);
+    if (!/[\u0600-\u06ff]/.test(translatedTitle)) {
+      return { ok: false, error: "نتیجه اصلی جست‌وجو پیدا شد، اما ترجمه فارسی آن کامل نشد؛ تولید خبر متوقف شد تا تیتر انگلیسی وارد تحریریه نشود." };
+    }
+    await env.DB.prepare("UPDATE radar_items SET title=?,summary=? WHERE id=?")
+      .bind(translatedTitle, translatedSummary || null, primary.radar_item_id).run();
+    primary.title = translatedTitle;
+    primary.summary = translatedSummary;
+  }
+
+  await env.DB.prepare(
+    "INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,NULL,'manual_subject_web_research','story_idea',?,?)"
+  ).bind(uid(), storyIdeaId, JSON.stringify({
+    current_query: currentQuery,
+    history_query: historyQuery,
+    results_found: candidates.length,
+    primary_url: primary.url,
+    primary_title: primary.title
+  })).run();
+
+  return {
+    ok: true,
+    radarItemId: primary.radar_item_id,
+    sourcesFound: stored.length,
+    primaryTitle: primary.title
+  };
 }
 
 async function attachEvidenceSources(env, articleId, primaryItem, relatedItems) {
@@ -1150,7 +1361,7 @@ export async function runDrafts(env, options = {}) {
   const rows = await env.DB.prepare(
     "SELECT i.id AS item_id,i.title,i.summary,i.item_url,i.published_at,i.story_idea_id,i.ai_geography,i.ai_score,s.title AS source_title,s.id AS source_id,si.desk_id,d.title AS desk_title,q.status AS review_status,q.classification AS review_classification,q.decision_by AS manager_decision_by,q.reason AS review_reason,target_article.id AS target_article_id,target_article.slug AS target_slug " +
     "FROM radar_items i JOIN radar_sources s ON s.id=i.source_id JOIN story_ideas si ON si.id=i.story_idea_id LEFT JOIN desks d ON d.id=si.desk_id AND d.is_active=1 LEFT JOIN editorial_review_queue q ON q.radar_item_id=i.id LEFT JOIN articles target_article ON target_article.story_idea_id=i.story_idea_id AND target_article.id=? " +
-    "WHERE i.status='promoted' AND s.is_active=1 AND d.id IS NOT NULL AND i.story_idea_id IS NOT NULL AND (q.status IS NULL OR (q.status<>'rejected' AND q.classification<>'blocked')) AND (? IS NULL OR i.id=?) AND (NOT EXISTS (SELECT 1 FROM articles a WHERE a.story_idea_id=i.story_idea_id) OR (target_article.id IS NOT NULL AND COALESCE(TRIM(target_article.body),'')='' AND target_article.status NOT IN ('published','corrected','archived'))) " +
+    "WHERE i.status='promoted' AND (s.is_active=1 OR s.id LIKE 'manual-search-%') AND d.id IS NOT NULL AND i.story_idea_id IS NOT NULL AND (q.status IS NULL OR (q.status<>'rejected' AND q.classification<>'blocked')) AND (? IS NULL OR i.id=?) AND (NOT EXISTS (SELECT 1 FROM articles a WHERE a.story_idea_id=i.story_idea_id) OR (target_article.id IS NOT NULL AND COALESCE(TRIM(target_article.body),'')='' AND target_article.status NOT IN ('published','corrected','archived'))) " +
     "ORDER BY CASE WHEN i.id=? THEN 0 ELSE 1 END,i.ai_score DESC,i.discovered_at DESC LIMIT 12"
   ).bind(targetArticleId,targetRadarItemId, targetRadarItemId, targetRadarItemId).all();
 
@@ -1671,8 +1882,17 @@ export async function draftsFetch(request, env, ctx) {
     if(!manager&&!ownArticle)return json({error:"این پرونده خارج از دپارتمان یا دسترسی شماست."},403);
     if(String(article.body||"").trim()||["published","corrected","archived"].includes(article.status))return json({error:"این پرونده متن دارد یا نهایی شده است؛ تولید مجدد از این مسیر مجاز نیست."},409);
     if(!article.story_idea_id)return json({error:"این پرونده به سوژه رادار متصل نیست؛ برای آن باید از مسیر تدوین دستی استفاده کنید."},409);
-    const linked=await env.DB.prepare("SELECT id FROM radar_items WHERE story_idea_id=? AND status='promoted' ORDER BY discovered_at DESC LIMIT 1").bind(article.story_idea_id).first();
-    if(!linked)return json({error:"سوژه تأییدشده رادار برای این پرونده پیدا نشد."},404);
+    let linked=await env.DB.prepare("SELECT id FROM radar_items WHERE story_idea_id=? AND status='promoted' ORDER BY discovered_at DESC LIMIT 1").bind(article.story_idea_id).first();
+    if(!linked){
+      let research;
+      try { research=await createManualResearchRadarItem(env,article.story_idea_id,article.desk_id); }
+      catch(error){
+        console.error("Manual subject internet research failed",article.story_idea_id,line(error&&error.message,220));
+        return json({error:"جست‌وجوی اینترنتی و بررسی سوابق سوژه انجام نشد: "+line(error&&error.message,220)},502);
+      }
+      if(!research.ok)return json({error:research.error||"برای این سوژه منبع مرتبطی در جست‌وجوی اینترنتی پیدا نشد."},422);
+      linked={id:research.radarItemId};
+    }
     radarItemId=linked.id;targetArticleId=articleId;
   }
   if(!manager&&!radarItemId)return json({error:"دبیر دپارتمان باید یک سوژه مشخص را برای تدوین انتخاب کند."},403);
