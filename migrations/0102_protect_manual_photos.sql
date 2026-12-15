@@ -14,7 +14,7 @@ WHERE COALESCE(image_license,'') LIKE '%عکس پیوست‌شده توسط دب
    OR EXISTS (
      SELECT 1 FROM article_images ai
      WHERE ai.article_id = articles.id AND ai.created_by IS NOT NULL
-       AND articles.image_url LIKE '%/media/' || ai.storage_key
+       AND instr(COALESCE(articles.image_url,''), '/media/' || ai.storage_key) > 0
    );
 
 -- Restore latest surviving editor-uploaded media where the current cover is
