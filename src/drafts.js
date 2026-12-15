@@ -746,7 +746,11 @@ async function createManualResearchRadarItem(env, storyIdeaId, fallbackDeskId = 
       }
     }
   }
-  const candidates = discovered.slice(0, 16);
+  // سهمیه جداگانه مانع می‌شود که نتایج تازه، تمام نتایج تاریخی را از فهرست پژوهش حذف کنند.
+  const candidates = [
+    ...discovered.filter((item) => item.search_type === "current").slice(0, 10),
+    ...discovered.filter((item) => item.search_type === "history").slice(0, 6)
+  ];
   if (!candidates.length) {
     const failed = feedResults.every((result) => result.status === "rejected");
     return {
