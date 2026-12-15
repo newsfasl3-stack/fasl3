@@ -79,6 +79,40 @@ test("network failure retries once and reports both providers if no source respo
   assert.match(reason, /bing-news: network/);
 });
 
+test("timeout retries once and succeeds when the provider recovers", async () => {
+  let calls = 0;
+  const result = await searchNews("آزمون", {
+    logger: () => {},
+    fetchImpl: async () => {
+      calls++;
+      if (calls === 1) {
+        const error = new Error("The operation timed out");
+        error.name = "TimeoutError";
+        throw error;
+      }
+      return response(200, rss());
+    }
+  });
+  assert.equal(calls, 2);
+  assert.equal(result.items.length, 1);
+  assert.equal(result.diagnostics[0].kind, "timeout");
+  assert.equal(result.diagnostics[1].kind, "success");
+});
+
+test("each request emits structured diagnostics without database writes", async () => {
+  const logs = [];
+  await searchNews("آزمون", {
+    logger: (line) => logs.push(JSON.parse(line)),
+    fetchImpl: async () => response(403, "")
+  });
+  assert.equal(logs.length, 2);
+  assert.equal(logs[0].component, "manual-news-search");
+  assert.equal(logs[0].provider, "google-news");
+  assert.equal(logs[0].kind, "http");
+  assert.equal(logs[0].status, 403);
+  assert.equal(typeof logs[0].duration_ms, "number");
+});
+
 test("manual current and history searches are independent", async () => {
   const result = await searchManualSubject("خبر تازه", "سوابق", {
     logger: () => {},
