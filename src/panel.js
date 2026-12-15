@@ -186,16 +186,12 @@ input,select,textarea{border-color:#dfe8f3!important;border-radius:11px!importan
 .draft-action-feedback{margin:0;padding:9px 11px;border:1px solid var(--line);border-radius:10px;background:var(--surface2);font-size:12px;line-height:1.9;overflow-wrap:anywhere}
 .draft-action-feedback.bad{border-color:#e8c6c6;background:#fff7f7;color:#9b3030}
 .regenerate-feedback-control{grid-column:1/-1;width:100%;min-width:0;display:grid;gap:9px}
-.regenerate-feedback-control>.regenerate-article-action{width:100%;min-height:48px;display:inline-flex;align-items:center;justify-content:center;text-align:center}
+.regenerate-feedback-form>.regenerate-article-action{width:100%;min-height:48px;display:inline-flex;align-items:center;justify-content:center;text-align:center}
 .regenerate-feedback-form{display:grid;gap:9px;padding:12px;border:1px solid var(--accent);border-radius:12px;background:var(--surface2);min-width:0}
-.regenerate-feedback-form[hidden]{display:none}
 .regenerate-feedback-form label{display:grid;gap:6px;font-weight:800;color:var(--ink)}
 .regenerate-feedback-form textarea{width:100%;min-height:104px;resize:vertical;line-height:1.9}
 .regenerate-feedback-help,.regenerate-feedback-status{margin:0;font-size:12px;line-height:1.9;color:var(--mut);overflow-wrap:anywhere}
 .regenerate-feedback-status{font-weight:750}
-.regenerate-feedback-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
-.regenerate-feedback-actions .btn{width:100%;min-height:48px}
-@media(max-width:420px){.regenerate-feedback-actions{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:600px){.drafts-delete-bar{top:4px}.drafts-delete-bar .btn{flex:1 1 100%}.drafts-delete-bar label,.drafts-delete-count{flex:1 1 auto}.draft-delete-action{width:100%}.draft-card-actions .btn{flex-basis:100%}.bar .btn{flex:1 1 auto}.bar select{min-width:0}img,table{max-width:100%}.card{min-width:0;overflow-wrap:anywhere}}
 /* شمارنده زنده فعالیت گردش: نشان می‌دهد پردازش هنوز کار می‌کند یا به‌روزرسانی آن متوقف شده است */
 .live-activity{display:flex;align-items:center;gap:8px;margin:6px 0 2px;padding:7px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface);font-size:12px;font-weight:700;line-height:1.8}
@@ -468,35 +464,23 @@ function inp(type,ph){return h("input",{type:type,placeholder:ph||""})}
 
 function regenerateFeedbackControl(options){
  options=options||{};
- var open=false,submitting=false;
- var toggle=h("button",{class:"btn ghost regenerate-article-action",type:"button","aria-expanded":"false"},[ "تنظیم دوباره مطلب"]);
+ var submitting=false;
  var inputId="regenerate-feedback-"+String(options.articleId||"article").replace(/[^A-Za-z0-9_-]/g,"-");
- var textarea=h("textarea",{class:"regenerate-feedback-input",id:inputId,rows:"4",maxlength:"2000",placeholder:"مثلاً: تحلیل کلی است و قانون حاکم را نام نبرده؛ تیتر هم معنای روشنی ندارد."});
+ var textarea=h("textarea",{class:"regenerate-feedback-input",id:inputId,rows:"3",maxlength:"2000",placeholder:"مثلاً: تحلیل کلی است و قانون حاکم را نام نبرده؛ تیتر هم معنای روشنی ندارد."});
  var status=h("p",{class:"regenerate-feedback-status",role:"status","aria-live":"polite"},[]);
- var cancel=h("button",{class:"btn ghost regenerate-feedback-cancel",type:"button"},["بستن"]);
- var submit=h("button",{class:"btn regenerate-feedback-submit",type:"submit"},["تنظیم دوباره با همین ایراد"]);
+ var submit=h("button",{class:"btn ghost regenerate-article-action regenerate-feedback-submit",type:"submit"},["تنظیم دوباره مطلب"]);
  var form=h("form",{class:"regenerate-feedback-form"},[
   h("label",{for:inputId},["ایراد متن فعلی چیست؟",textarea]),
-  h("p",{class:"regenerate-feedback-help"},["اختیاری است، اما هرچه دقیق‌تر بنویسید، در تنظیم دوباره همان ایراد تکرار نمی‌شود. مطلب از زاویه دیگری تنظیم می‌شود و متن قبلی تکرار نمی‌شود؛ عکس دستی حفظ و تأییدهای قبلی باطل می‌شود."]),
+  h("p",{class:"regenerate-feedback-help"},["هرچه دقیق‌تر بنویسید، در تنظیم دوباره همان ایراد تکرار نمی‌شود. مطلب از زاویه دیگری تنظیم می‌شود و متن قبلی تکرار نمی‌شود؛ عکس دستی حفظ و تأییدهای قبلی باطل می‌شود."]),
   status,
-  h("div",{class:"regenerate-feedback-actions"},[submit,cancel])
+  submit
  ]);
- form.hidden=true;
- function setOpen(next){
-  open=!!next;form.hidden=!open;toggle.setAttribute("aria-expanded",open?"true":"false");
-  if(open)setTimeout(function(){textarea.focus()},0);
- }
- toggle.addEventListener("click",function(){
-  if(submitting){options.showFeedback("تنظیم دوباره مطلب در حال انجام است؛ چند لحظه صبر کنید.");return}
-  setOpen(!open);
- });
- cancel.addEventListener("click",function(){if(!submitting)setOpen(false)});
  form.addEventListener("submit",function(event){
   event.preventDefault();
   if(submitting){options.showFeedback("تنظیم دوباره مطلب در حال انجام است؛ چند لحظه صبر کنید.");return}
   submitting=true;
   var feedback=textarea.value.trim();
-  toggle.disabled=true;textarea.disabled=true;cancel.disabled=true;submit.disabled=true;
+  textarea.disabled=true;submit.disabled=true;
   submit.textContent="در حال تنظیم دوباره مطلب…";
   status.textContent=feedback?"ایراد شما ثبت و تنظیم دوباره مطلب از زاویه دیگری با همان دستور آغاز شد؛ متن قبلی تکرار نمی‌شود.":"تنظیم دوباره مطلب از زاویه دیگری آغاز شد؛ متن قبلی تکرار نمی‌شود.";
   options.showFeedback(status.textContent);
@@ -507,12 +491,12 @@ function regenerateFeedbackControl(options){
    options.showFeedback(message);
    setTimeout(options.load,1500);
   }).catch(function(e){
-   submitting=false;toggle.disabled=false;textarea.disabled=false;cancel.disabled=false;
+   submitting=false;textarea.disabled=false;
    status.textContent="تنظیم دوباره انجام نشد؛ ایراد نوشته‌شده حفظ شده است و می‌توانید دوباره بفرستید.";
-   options.actionError(e,submit,"تنظیم دوباره با همین ایراد");
+   options.actionError(e,submit,"تنظیم دوباره مطلب");
   });
  });
- return h("div",{class:"regenerate-feedback-control"},[toggle,form]);
+ return h("div",{class:"regenerate-feedback-control"},[form]);
 }
 
 function api(path,method,body,hdr,retried){

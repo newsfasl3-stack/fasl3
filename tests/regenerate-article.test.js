@@ -12,19 +12,21 @@ import {
 const panel = readFileSync(new URL("../src/panel.js", import.meta.url), "utf8");
 const drafts = readFileSync(new URL("../src/drafts.js", import.meta.url), "utf8");
 
-test("awaiting and draft cards open an inline editor-feedback field before regenerating", () => {
+test("awaiting and draft cards always show the editor-feedback field above regenerate", () => {
   assert.ok(panel.includes('"تنظیم دوباره مطلب"'));
   assert.ok(panel.includes('"ایراد متن فعلی چیست؟"'));
   assert.ok(panel.includes('class:"regenerate-feedback-input"'));
   assert.ok(panel.includes('maxlength:"2000"'));
-  assert.ok(panel.includes('"تنظیم دوباره با همین ایراد"'));
+  assert.ok(!panel.includes("form.hidden=true"),"feedback field must not be hidden behind a toggle");
+  assert.ok(!panel.includes("regenerate-feedback-cancel"),"no cancel toggle hiding the field");
   assert.ok(panel.includes('action:"regenerate_article",article_id:options.articleId,feedback:feedback'));
   assert.equal((panel.match(/regenerateFeedbackControl\(\{articleId:a\.id/g) || []).length, 2);
-  assert.ok(panel.includes("اختیاری است، اما هرچه دقیق‌تر بنویسید"));
+  assert.ok(panel.includes("هرچه دقیق‌تر بنویسید"));
   assert.ok(panel.includes("مطلب از زاویه دیگری تنظیم می‌شود و متن قبلی تکرار نمی‌شود"));
   assert.ok(panel.includes("عکس دستی حفظ و تأییدهای قبلی باطل می‌شود"));
   assert.ok(panel.includes(".regenerate-feedback-control{grid-column:1/-1"));
-  assert.ok(panel.includes("@media(max-width:420px){.regenerate-feedback-actions"));
+  const control=panel.slice(panel.indexOf("function regenerateFeedbackControl"),panel.indexOf("function api("));
+  assert.ok(control.indexOf("ایراد متن فعلی چیست؟")<control.lastIndexOf("submit\n ]);"),"field sits above the regenerate button in the form");
 });
 
 test("regenerate feedback is an explicit prompt instruction with previous defects", () => {
