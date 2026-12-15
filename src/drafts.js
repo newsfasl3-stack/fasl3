@@ -814,7 +814,7 @@ async function createManualResearchRadarItem(env, storyIdeaId, fallbackDeskId = 
   }
 
   let primary = null;
-  const preferred = [primaryMatch, ...ranked.filter((match) => match.index !== primaryMatch.index)];
+  const preferred = [primaryMatch, ...ranked.filter((match) => match.index !== primaryMatch.index && candidates[match.index]?.search_type === "current")];
   for (const match of preferred) {
     const candidate = stored.find((item) => item.index === match.index);
     if (!candidate || candidate.status === "dismissed") continue;
