@@ -728,8 +728,8 @@ async function createManualResearchRadarItem(env, storyIdeaId, fallbackDeskId = 
       if (result.status === "fulfilled") return label + ": بدون نتیجه مرتبط";
       return label + ": " + String(result.reason?.message || result.reason || "خطای نامشخص");
     });
-    const allUnavailable = feedResults.every((result) => result.status === "rejected") &&
-      feedResults.some((result) => result.reason?.searchDiagnostics?.some((entry) => entry.kind !== "empty"));
+    const allUnavailable = feedResults.every((result) => result.status === "rejected" &&
+      result.reason?.searchDiagnostics?.some((entry) => entry.kind !== "empty"));
     return {
       ok: false,
       error: (allUnavailable
