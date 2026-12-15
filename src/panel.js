@@ -457,7 +457,7 @@ function regenerateFeedbackControl(options){
  var submit=h("button",{class:"btn regenerate-feedback-submit",type:"submit"},["تنظیم دوباره با همین ایراد"]);
  var form=h("form",{class:"regenerate-feedback-form"},[
   h("label",{for:inputId},["ایراد متن فعلی چیست؟",textarea]),
-  h("p",{class:"regenerate-feedback-help"},["اختیاری است، اما هرچه دقیق‌تر بنویسید، در تنظیم دوباره همان ایراد تکرار نمی‌شود. عکس دستی حفظ و تأییدهای قبلی باطل می‌شود."]),
+  h("p",{class:"regenerate-feedback-help"},["اختیاری است، اما هرچه دقیق‌تر بنویسید، در تنظیم دوباره همان ایراد تکرار نمی‌شود. مطلب از زاویه دیگری تنظیم می‌شود و متن قبلی تکرار نمی‌شود؛ عکس دستی حفظ و تأییدهای قبلی باطل می‌شود."]),
   status,
   h("div",{class:"regenerate-feedback-actions"},[submit,cancel])
  ]);
@@ -478,7 +478,7 @@ function regenerateFeedbackControl(options){
   var feedback=textarea.value.trim();
   toggle.disabled=true;textarea.disabled=true;cancel.disabled=true;submit.disabled=true;
   submit.textContent="در حال تنظیم دوباره مطلب…";
-  status.textContent=feedback?"ایراد شما ثبت و تنظیم دوباره مطلب با همان دستور آغاز شد؛ متن تازه جای متن قبلی می‌نشیند.":"تنظیم دوباره مطلب آغاز شد؛ متن تازه جای متن قبلی می‌نشیند.";
+  status.textContent=feedback?"ایراد شما ثبت و تنظیم دوباره مطلب از زاویه دیگری با همان دستور آغاز شد؛ متن قبلی تکرار نمی‌شود.":"تنظیم دوباره مطلب از زاویه دیگری آغاز شد؛ متن قبلی تکرار نمی‌شود.";
   options.showFeedback(status.textContent);
   options.withTimeout(api("/api/drafts/run","POST",{action:"regenerate_article",article_id:options.articleId,feedback:feedback})).then(function(r){
    var message=(r&&r.message)||options.successMessage||"تنظیم دوباره مطلب آغاز شد.";
