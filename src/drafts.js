@@ -706,9 +706,14 @@ async function fetchManualSearchFeed(query) {
   return parseManualSearchFeed(xml);
 }
 
-function manualPublisherKey(item) {
+function manualPublisherHost(item) {
   let host = "";
   try { if (item.source_url) host = new URL(item.source_url).hostname.toLowerCase().replace(/^www\./, ""); } catch {}
+  return host && !isRedirectorHost(host) ? host : "";
+}
+
+function manualPublisherKey(item) {
+  const host = manualPublisherHost(item);
   const name = line(item.source_title, 100).toLowerCase();
   const raw = host || name || "unknown-publisher";
   return raw.replace(/[^a-z0-9\u0600-\u06ff]+/gi, "-").replace(/^-+|-+$/g, "").slice(0, 48) || "unknown-publisher";
@@ -797,7 +802,8 @@ async function createManualResearchRadarItem(env, storyIdeaId, fallbackDeskId = 
   for (const [index, item] of candidates.entries()) {
     const publisherKey = manualPublisherKey(item);
     const sourceId = "manual-search-" + storyIdeaId + "-" + publisherKey;
-    const sourceQuery = title + (item.source_url ? " site:" + (() => { try { return new URL(item.source_url).hostname; } catch { return ""; } })() : " " + line(item.source_title, 80));
+    const publisherHost = manualPublisherHost(item);
+    const sourceQuery = title + (publisherHost ? " site:" + publisherHost : " " + line(item.source_title, 80));
     const feedUrl = "https://news.google.com/rss/search?q=" + encodeURIComponent(sourceQuery) +
       "&hl=fa&gl=IR&ceid=IR:fa&source=fasl3-" + encodeURIComponent(storyIdeaId + "-" + publisherKey);
     await env.DB.prepare(
