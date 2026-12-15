@@ -722,8 +722,10 @@ async function createManualResearchRadarItem(env, storyIdeaId, fallbackDeskId = 
   if (!idea) return { ok: false, error: "سوژه تحریریه پیدا نشد." };
   if (!idea.desk_id || !idea.desk_code) return { ok: false, error: "برای این سوژه دپارتمان فعال تعیین نشده است." };
   if (!idea.title) return { ok: false, error: "عنوان سوژه برای جست‌وجوی اینترنتی خالی است." };
-  if (!idea.desk_id) return { ok: false, error: "دپارتمان سوژه مشخص نیست." };
-  if (!idea.desk_code) return { ok: false, error: "دپارتمان سوژه فعال نیست." };
+  // اگر دپارتمان فقط روی پرونده خبر ثبت شده باشد، آن را به سوژه هم پیوند می‌دهیم؛
+  // موتور تدوین و گزارش‌های تحریریه از desk_id خود سوژه استفاده می‌کنند.
+  await env.DB.prepare("UPDATE story_ideas SET desk_id=?,updated_at=? WHERE id=? AND desk_id IS NULL")
+    .bind(idea.desk_id, stamp(), storyIdeaId).run();
 
   const title = line(idea.title, 240);
   const summary = line(idea.summary, 500);
