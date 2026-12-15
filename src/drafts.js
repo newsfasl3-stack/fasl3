@@ -1813,6 +1813,7 @@ export async function draftsFetch(request, env, ctx) {
   let radarItemId = line(body.radar_item_id, 100) || null;
   const articleId = line(body.article_id,100) || null;
   let targetStoryIdeaId = null;
+  let targetArticleOwnerId = null;
   if(body.action==="attach_image"&&articleId){
     const article=await env.DB.prepare("SELECT id,title,slug,lead,body,status,image_url,image_alt,image_credit,image_license,image_source_url,desk_id,author_id FROM articles WHERE id=?").bind(articleId).first();
     if(!article)return json({error:"پرونده خبر پیدا نشد."},404);
@@ -1891,6 +1892,7 @@ export async function draftsFetch(request, env, ctx) {
     if(String(article.body||"").trim()||["published","corrected","archived"].includes(article.status))return json({error:"این پرونده متن دارد یا نهایی شده است؛ تولید مجدد از این مسیر مجاز نیست."},409);
     if(!article.story_idea_id)return json({error:"این پرونده به سوژه تحریریه متصل نیست؛ ابتدا آن را به یک سوژه پیوند دهید."},409);
     targetStoryIdeaId=article.story_idea_id;
+    targetArticleOwnerId=article.author_id||null;
     let linked=await env.DB.prepare("SELECT id FROM radar_items WHERE story_idea_id=? AND status='promoted' ORDER BY discovered_at DESC LIMIT 1").bind(article.story_idea_id).first();
     if(!linked){
       let research;
@@ -1908,7 +1910,7 @@ export async function draftsFetch(request, env, ctx) {
   if (radarItemId) {
     const item = await env.DB.prepare("SELECT i.id,i.status,i.story_idea_id,s.desk_id,i.ai_desk_code FROM radar_items i JOIN radar_sources s ON s.id=i.source_id WHERE i.id=?").bind(radarItemId).first();
     const aiMap={citizenship:"rights",society:"society",education:"education-public",business:"economy",multimedia:"multimedia",international:"world"};
-    const own=(deptIds.includes(item?.desk_id)||(actor.departmentDeskCodes||[]).includes(aiMap[item?.ai_desk_code]));
+    const own=(deptIds.includes(item?.desk_id)||(actor.departmentDeskCodes||[]).includes(aiMap[item?.ai_desk_code])||targetArticleOwnerId===actor.id);
     if (!item || item.status !== "promoted" || !item.story_idea_id || (!manager&&!own)) return json({ error: "سوژه تأییدشده برای تدوین پیدا نشد یا خارج از دپارتمان شماست." }, 404);
   }
   try {
