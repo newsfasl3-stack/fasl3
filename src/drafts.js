@@ -1064,7 +1064,7 @@ async function parkForFinalApproval(env, row, reason, sources, claims) {
 
 async function retryPendingVerifications(env, model, preferredRadarItemId = null, suppressNotificationRadarItemId = null, targetArticleId = null) {
   const rows = await env.DB.prepare(
-    "SELECT a.id,a.title,a.lead,a.body,q.id AS queue_id,q.status AS review_status,i.id AS item_id,i.title AS item_title,i.summary AS item_summary,i.item_url,i.published_at,i.ai_geography,s.id AS source_id,s.title AS source_title,d.title AS desk_title " +
+    "SELECT a.id,a.title,a.lead,a.body,q.id AS queue_id,q.status AS review_status,i.id AS item_id,i.title AS item_title,i.summary AS item_summary,i.item_url,i.published_at,i.story_idea_id,i.ai_geography,s.id AS source_id,s.title AS source_title,d.title AS desk_title " +
     "FROM articles a JOIN editorial_review_queue q ON q.article_id=a.id JOIN radar_items i ON i.id=q.radar_item_id JOIN radar_sources s ON s.id=i.source_id LEFT JOIN desks d ON d.id=a.desk_id " +
     "WHERE a.status IN ('draft','editing') AND q.classification IN ('standard','manager_review') AND q.status IN ('awaiting_fact_check','manager_review') " +
     "AND EXISTS (SELECT 1 FROM article_claims pending_claim WHERE pending_claim.article_id=a.id AND pending_claim.status IN ('unverified','unverifiable')) AND NOT EXISTS (SELECT 1 FROM article_claims false_claim WHERE false_claim.article_id=a.id AND false_claim.status='false') AND (? IS NULL OR a.id=?) AND TRIM(COALESCE(a.image_url,''))<>'' " +
@@ -1092,7 +1092,7 @@ async function retryPendingVerifications(env, model, preferredRadarItemId = null
       const pendingClaims = allClaims.filter((x) => ["unverified", "unverifiable"].includes(x.status));
       const claims = pendingClaims.map((x, index) => ({ ...x, index }));
       if (!claims.length) { held++; continue; }
-      const item = { item_id: row.item_id, title: row.item_title, summary: row.item_summary, item_url: row.item_url, published_at: row.published_at, source_id: row.source_id, source_title: row.source_title };
+      const item = { item_id: row.item_id, title: row.item_title, summary: row.item_summary, item_url: row.item_url, published_at: row.published_at, story_idea_id: row.story_idea_id || null, source_id: row.source_id, source_title: row.source_title };
       const storedSources = await storedEvidenceSources(env, row.id);
       const unverifiableRetry = !pendingClaims.some((x) => x.status === "unverified");
       let sources = storedSources;
