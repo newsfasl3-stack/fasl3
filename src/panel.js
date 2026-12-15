@@ -187,7 +187,7 @@ input,select,textarea{border-color:#dfe8f3!important;border-radius:11px!importan
 .draft-action-feedback.bad{border-color:#e8c6c6;background:#fff7f7;color:#9b3030}
 .regenerate-feedback-control{grid-column:1/-1;width:100%;min-width:0;display:grid;gap:9px}
 .regenerate-feedback-form>.regenerate-article-action{width:100%;min-height:48px;display:inline-flex;align-items:center;justify-content:center;text-align:center}
-.regenerate-feedback-form{display:grid;gap:9px;padding:12px;border:1px solid var(--accent);border-radius:12px;background:var(--surface2);min-width:0}
+.regenerate-feedback-toggle{width:100%;min-height:48px}.regenerate-feedback-form[hidden]{display:none!important}.regenerate-feedback-form{display:grid;gap:9px;padding:12px;border:1px solid var(--accent);border-radius:12px;background:var(--surface2);min-width:0}
 .regenerate-feedback-form label{display:grid;gap:6px;font-weight:800;color:var(--ink)}
 .regenerate-feedback-form textarea{width:100%;min-height:104px;resize:vertical;line-height:1.9}
 .regenerate-feedback-help,.regenerate-feedback-status{margin:0;font-size:12px;line-height:1.9;color:var(--mut);overflow-wrap:anywhere}
@@ -468,13 +468,20 @@ function regenerateFeedbackControl(options){
  var inputId="regenerate-feedback-"+String(options.articleId||"article").replace(/[^A-Za-z0-9_-]/g,"-");
  var textarea=h("textarea",{class:"regenerate-feedback-input",id:inputId,rows:"3",maxlength:"2000",placeholder:"مثلاً: تحلیل کلی است و قانون حاکم را نام نبرده؛ تیتر هم معنای روشنی ندارد."});
  var status=h("p",{class:"regenerate-feedback-status",role:"status","aria-live":"polite"},[]);
- var submit=h("button",{class:"btn ghost regenerate-article-action regenerate-feedback-submit",type:"submit"},["تنظیم دوباره مطلب"]);
+ var submit=h("button",{class:"btn ghost regenerate-article-action regenerate-feedback-submit",type:"submit"},["تولید مجدد خبر"]);
+ var toggle=h("button",{class:"btn ghost regenerate-feedback-toggle",type:"button","aria-expanded":"false"},["ذکر ایرادات و تولید مجدد خبر"]);
  var form=h("form",{class:"regenerate-feedback-form"},[
   h("label",{for:inputId},["ایراد متن فعلی چیست؟",textarea]),
   h("p",{class:"regenerate-feedback-help"},["هرچه دقیق‌تر بنویسید، در تنظیم دوباره همان ایراد تکرار نمی‌شود. مطلب از زاویه دیگری تنظیم می‌شود و متن قبلی تکرار نمی‌شود؛ عکس دستی حفظ و تأییدهای قبلی باطل می‌شود."]),
   status,
   submit
  ]);
+ form.hidden=true;
+ toggle.addEventListener("click",function(){
+  form.hidden=!form.hidden;
+  toggle.setAttribute("aria-expanded",form.hidden?"false":"true");
+  if(!form.hidden)textarea.focus();
+ });
  form.addEventListener("submit",function(event){
   event.preventDefault();
   if(submitting){options.showFeedback("تنظیم دوباره مطلب در حال انجام است؛ همین کارت به‌روز می‌شود.");return}
@@ -492,7 +499,7 @@ function regenerateFeedbackControl(options){
   var ticker=setInterval(function(){paint(status.dataset.stage||"queued")},1000);
   function finish(ok,message){
    clearInterval(ticker);submitting=false;textarea.disabled=false;submit.disabled=false;
-   submit.textContent="تنظیم دوباره مطلب";
+   submit.textContent="تولید مجدد خبر";
    status.textContent=message;options.setNotice(message);options.showFeedback(message,!ok);
    if(ok)setTimeout(options.load,1200);
   }
@@ -515,7 +522,7 @@ function regenerateFeedbackControl(options){
    poll(0);
   });
  });
- return h("div",{class:"regenerate-feedback-control"},[form]);
+ return h("div",{class:"regenerate-feedback-control"},[toggle,form]);
 }
 
 function api(path,method,body,hdr,retried){

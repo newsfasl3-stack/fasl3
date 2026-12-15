@@ -12,13 +12,17 @@ import {
 const panel = readFileSync(new URL("../src/panel.js", import.meta.url), "utf8");
 const drafts = readFileSync(new URL("../src/drafts.js", import.meta.url), "utf8");
 
-test("awaiting and draft cards always show the editor-feedback field above regenerate", () => {
-  assert.ok(panel.includes('"تنظیم دوباره مطلب"'));
+test("awaiting and draft cards collapse the editor-feedback field behind its button", () => {
+  assert.ok(panel.includes('"ذکر ایرادات و تولید مجدد خبر"'));
+  assert.ok(panel.includes('"تولید مجدد خبر"'));
   assert.ok(panel.includes('"ایراد متن فعلی چیست؟"'));
   assert.ok(panel.includes('class:"regenerate-feedback-input"'));
   assert.ok(panel.includes('maxlength:"2000"'));
-  assert.ok(!panel.includes("form.hidden=true"),"feedback field must not be hidden behind a toggle");
-  assert.ok(!panel.includes("regenerate-feedback-cancel"),"no cancel toggle hiding the field");
+  assert.ok(panel.includes("form.hidden=true"),"feedback field starts collapsed");
+  assert.ok(panel.includes('"aria-expanded":"false"'));
+  assert.ok(panel.includes("toggle.addEventListener"));
+  assert.ok(panel.includes("form.hidden=!form.hidden"));
+  assert.ok(panel.includes(".regenerate-feedback-form[hidden]{display:none!important}"));
   assert.ok(panel.includes('action:"regenerate_article",article_id:options.articleId,feedback:feedback'));
   assert.equal((panel.match(/regenerateFeedbackControl\(\{articleId:a\.id/g) || []).length, 2);
   assert.ok(panel.includes("هرچه دقیق‌تر بنویسید"));
