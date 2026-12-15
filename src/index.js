@@ -1312,7 +1312,7 @@ async function api(req, env, ctx) {
     // آماده‌بودن برای همین کاربر با مسیر تحریریه سنجیده می‌شود تا خبر
     // تک‌منبع معتبر بن‌بست «دو منبع» نگیرد (دو منبع فقط انتشار خودکار).
     const actorCanApprove=(actor.departmentDeskIds||[]).includes(article.desk_id)||hasRole(actor,["chief_editor","admin"]);
-    const editorialPath=storedEditorialApproval||(actorCanApprove&&approvalEligibility.eligible);
+    const editorialPath=storedEditorialApproval||(actorCanApprove&&risk.classification==="standard");
     const readiness=await publicationReadiness(env.DB,id,article,{editorialApproval:editorialPath});
     const workflow=await env.DB.prepare("SELECT status,COALESCE(json_extract(input_json,'$.stop_reason'),json_extract(input_json,'$.last_publish_error')) AS stop_reason,json_extract(input_json,'$.image_error') AS image_error,radar_item_id,story_idea_id,article_id,input_json FROM publication_workflows WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(id).first()||{};
     const state=evaluateArticleWorkflowState({
