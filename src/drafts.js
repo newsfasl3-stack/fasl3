@@ -708,7 +708,7 @@ async function fetchManualSearchFeed(query) {
 
 function manualPublisherKey(item) {
   let host = "";
-  try { host = new URL(item.source_url || item.url).hostname.toLowerCase().replace(/^www\./, ""); } catch {}
+  try { if (item.source_url) host = new URL(item.source_url).hostname.toLowerCase().replace(/^www\./, ""); } catch {}
   const name = line(item.source_title, 100).toLowerCase();
   const raw = host || name || "unknown-publisher";
   return raw.replace(/[^a-z0-9\u0600-\u06ff]+/gi, "-").replace(/^-+|-+$/g, "").slice(0, 48) || "unknown-publisher";
