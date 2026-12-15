@@ -315,10 +315,21 @@ function tabFromPath(){var page=pageFromPath();if(page){if(page.type==="workflow
 function pageFromPathFromUrl(url){var u=new URL(url,window.location.origin),w=u.pathname.match(/^\/panel\/workflow\/(automatic|manual|radar|smart)\/?$/);if(w)return {type:"workflow",mode:w[1],action:"view"};var m=u.pathname.match(/^\/panel\/(articles|ideas)(?:\/([^/]+))?(?:\/(edit))?\/?$/);if(m){var id=m[2]||"";return {type:m[1],action:!id?"list":id==="new"?"new":m[3]?"edit":"detail",id:id&&id!=="new"?id:null,deskId:u.searchParams.get("desk_id")||"",status:u.searchParams.get("status")||""}}var p=u.pathname.match(/^\/panel\/(radar|factcheck|finalapproval|editorialreview)\/?$/);return p?{type:p[1],action:"view"}:null}
 function openWorkflow(mode){var url="/panel/workflow/"+mode;S.page=pageFromPathFromUrl(url);S.tab=mode==="smart"?"smart":"publication";window.history.pushState({panelPage:S.page},"",url);render()}
 function openPage(type,action,id){
- action=action||"list";var url="/panel/"+type;if(action==="new")url+="/new";else if(action==="detail"||action==="edit")url+="/"+encodeURIComponent(id)+(action==="edit"?"/edit":"");
+ action=action||"list";
+ if(action==="edit"&&S.page&&!(S.page.type===type&&S.page.action==="edit"))mem("editorReturn",JSON.stringify(S.page));var url="/panel/"+type;if(action==="new")url+="/new";else if(action==="detail"||action==="edit")url+="/"+encodeURIComponent(id)+(action==="edit"?"/edit":"");
  if(type==="articles"&&action==="list"&&id)url+="?desk_id="+encodeURIComponent(id);
  if(type==="ideas"&&action==="list"&&id)url+="?status="+encodeURIComponent(id);
  S.page=pageFromPathFromUrl(url);S.tab=type;window.history.pushState({panelPage:S.page},"",url);render();
+}
+function editorBackButton(){
+ return h("button",{class:"btn ghost editor-back-button",type:"button",onclick:function(){
+  var target=null;try{target=JSON.parse(mem("editorReturn")||"null")}catch(e){}
+  if(target&&target.type==="finalapproval"){openPage("finalapproval","view");return}
+  if(target&&target.type==="articles"&&target.action==="detail"&&target.id){openPage("articles","detail",target.id);return}
+  if(target&&target.type==="articles"){openPage("articles","list");return}
+  if(window.history.length>1){window.history.back();return}
+  openPage("articles","list");
+ }},["بازگشت"]);
 }
 /* ورود به پرونده خبر: خبر آماده تدوین مستقیماً به مرحله ویرایش می‌رود؛ خبر نهایی یا بدون متن به صفحه جزئیات */
 var ARTICLE_EDIT_STAGE_STATUSES=["editing","seo_review","approved"];
@@ -1516,7 +1527,7 @@ function articleEditorView(box,id){
   publishBtn.disabled=true;publishBtn.textContent="در حال بررسی انتشار…";
   api("/api/articles/"+encodeURIComponent(id),"PATCH",{status:"published",explicit_publish:true}).then(function(result){if(result.status==="waiting_manager"){toast("پرونده به صف تأیید مدیر یا سردبیر منتقل شد.");openPage("editorialreview","view");return}toast("خبر با موفقیت منتشر شد.");openPage("articles","detail",id)}).catch(function(error){fail(error);publishBtn.textContent="انتشار خبر";api("/api/articles/"+encodeURIComponent(id)).then(function(latest){fillArticle(latest.article||currentArticle)}).catch(function(){publishBtn.disabled=true;publishHint.textContent="انتشار انجام نشد و وضعیت تازه پرونده دریافت نشد؛ برای جلوگیری از انتشار بدون کنترل، دکمه غیرفعال ماند. راه‌حل: اتصال را بررسی و صفحه را بازخوانی کنید."})});
  });
- box.appendChild(h("button",{class:"btn ghost",type:"button",onclick:function(){openPage("articles","list")}},["بازگشت به فهرست خبرها"]));box.appendChild(form);
+ box.appendChild(editorBackButton());box.appendChild(form);box.appendChild(editorBackButton());
 }
 function articleBodyPlainText(value){
  var raw=String(value||"").replace(/<\s*br\s*\/?\s*>/gi,"\n").replace(/<\s*\/p\s*>/gi,"\n\n").replace(/<\s*\/div\s*>/gi,"\n");

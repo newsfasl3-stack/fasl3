@@ -129,3 +129,12 @@ test("regenerate state persists, recovers from queue, and status endpoint exists
   assert.ok(drafts.includes("onStage"));
   assert.ok(drafts.includes("errors.push(message)"));
 });
+
+test("editor page has visible back buttons returning to previous list", () => {
+  assert.ok(panel.includes('class:"btn ghost editor-back-button"'));
+  assert.ok(panel.includes('["بازگشت"]'));
+  assert.ok(panel.includes('mem("editorReturn",JSON.stringify(S.page))'));
+  assert.ok(panel.includes('target.type==="finalapproval"'));
+  assert.ok(panel.includes("window.history.back()"));
+  assert.equal((panel.match(/box\.appendChild\(editorBackButton\(\)\)/g) || []).length, 2);
+});
