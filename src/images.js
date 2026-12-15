@@ -574,18 +574,16 @@ export function imageRelevanceScore(page, query) {
 export async function attachGenericBrandedImage(env, article) {
   const next = await env.DB.prepare("SELECT COALESCE(MAX(version_number),0)+1 n FROM article_versions WHERE article_id=?").bind(article.id).first();
   const snapshot = JSON.stringify({ title: article.title, slug: article.slug, lead: article.lead, body: article.body, status: article.status, seo_title: article.seo_title, meta_description: article.meta_description, image_url: article.image_url, image_alt: article.image_alt, image_credit: article.image_credit, image_license: article.image_license, image_source_url: article.image_source_url });
-  const stmts = [
+  const updated = await env.DB.prepare("UPDATE articles SET image_url=?,image_alt=?,image_credit=?,image_license=?,image_source_url=?,image_manual=0,updated_at=? WHERE id=? AND " + AUTOMATIC_IMAGE_GUARD)
+    .bind(GENERIC_BRANDED_IMAGE.imageUrl, GENERIC_BRANDED_IMAGE.alt, GENERIC_BRANDED_IMAGE.credit, GENERIC_BRANDED_IMAGE.license, GENERIC_BRANDED_IMAGE.sourceUrl, stamp(), article.id).run();
+  assertAutomaticUpdateApplied(updated);
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM article_images WHERE article_id=? AND created_by IS NULL").bind(article.id),
     env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,?,?,NULL,?)")
       .bind(uid(), article.id, Number(next.n), snapshot, "ثبت نسخه پیش از پیوست تصویر عمومی اختصاصی فصل سوم"),
-    env.DB.prepare("UPDATE articles SET image_url=?,image_alt=?,image_credit=?,image_license=?,image_source_url=?,updated_at=? WHERE id=?")
-      .bind(GENERIC_BRANDED_IMAGE.imageUrl, GENERIC_BRANDED_IMAGE.alt, GENERIC_BRANDED_IMAGE.credit, GENERIC_BRANDED_IMAGE.license, GENERIC_BRANDED_IMAGE.sourceUrl, stamp(), article.id),
     env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,NULL,'article_image_generic_attached','article',?,?)")
       .bind(uid(), article.id, JSON.stringify({ fallback_kind: "generic_branded", source: GENERIC_BRANDED_IMAGE.sourceUrl, event_photo: false }))
-  ];
-  if (article.image_url && String(article.image_url).trim() !== "") {
-    stmts.unshift(env.DB.prepare("DELETE FROM article_images WHERE article_id=?").bind(article.id));
-  }
-  await env.DB.batch(stmts);
+  ]);
   return { imageUrl: GENERIC_BRANDED_IMAGE.imageUrl, file: "تصویر عمومی اختصاصی فصل سوم", license: GENERIC_BRANDED_IMAGE.license, fallbackKind: "generic_branded" };
 }
 
@@ -670,19 +668,16 @@ export async function attachGeneratedImage(env, article, file, prompt) {
   const alt = ("تصویر مرتبط با موضوع خبر: " + strip(article.title)).slice(0, 240);
   const next = await env.DB.prepare("SELECT COALESCE(MAX(version_number),0)+1 n FROM article_versions WHERE article_id=?").bind(article.id).first();
   const snapshot = JSON.stringify({ title: article.title, slug: article.slug, lead: article.lead, body: article.body, status: article.status, seo_title: article.seo_title, meta_description: article.meta_description, image_url: article.image_url, image_alt: article.image_alt, image_credit: article.image_credit, image_license: article.image_license, image_source_url: article.image_source_url });
-  const replacing = article.image_url && String(article.image_url).trim() !== "";
-  const stmts = [
+  const updated = await env.DB.prepare("UPDATE articles SET image_url=?,image_alt=?,image_credit=?,image_license=?,image_source_url=?,image_manual=0,updated_at=? WHERE id=? AND " + AUTOMATIC_IMAGE_GUARD)
+    .bind(imageUrl, alt, "فصل سوم", "تصویر تولیدشده با هوش مصنوعی (Cloudflare Workers AI)", "workers-ai://" + file.model, stamp(), article.id).run();
+  assertAutomaticUpdateApplied(updated);
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM article_images WHERE article_id=? AND created_by IS NULL").bind(article.id),
     env.DB.prepare("INSERT INTO article_images (storage_key,article_id,mime_type,image_data,byte_size,created_at,created_by) VALUES (?,?,?,?,?,?,NULL)").bind(key, article.id, file.mime, data, file.bytes.length, stamp()),
     env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,?,?,NULL,?)").bind(uid(), article.id, Number(next.n), snapshot, "ثبت نسخه پیش از پیوست تصویر تولیدشده مرتبط"),
-    // بدون برچسب نمایشی روی صفحه (دستور شهرام)؛ منشأ تولید در فراداده داخلی
-    // و سند حسابرسی صادقانه ثبت می‌شود و alt ادعای عکس مستند رویداد ندارد.
-    env.DB.prepare("UPDATE articles SET image_url=?,image_alt=?,image_credit=?,image_license=?,image_source_url=?,updated_at=? WHERE id=?")
-      .bind(imageUrl, alt, "فصل سوم", "تصویر تولیدشده با هوش مصنوعی (Cloudflare Workers AI)", "workers-ai://" + file.model, stamp(), article.id),
     env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,NULL,'article_image_ai_generated','article',?,?)")
       .bind(uid(), article.id, JSON.stringify({ fallback_kind: "ai_generated", model: file.model, prompt, event_photo: false }))
-  ];
-  if (replacing) stmts.unshift(env.DB.prepare("DELETE FROM article_images WHERE article_id=?").bind(article.id));
-  await env.DB.batch(stmts);
+  ]);
   return { imageUrl, file: "تصویر تولیدشده مرتبط با موضوع خبر", license: "تصویر تولیدشده با هوش مصنوعی (Cloudflare Workers AI)", fallbackKind: "ai_generated" };
 }
 
@@ -878,6 +873,7 @@ export async function attachRelevantImageWithResult(env, article, queries, alt, 
             elapsedMs: elapsedMs()
           };
         } catch (error) {
+          if (error?.code === "MANUAL_PHOTO_PROTECTED") return { ok: true, image: { imageUrl: article.image_url, file: "عکس پیوست‌شده توسط دبیر", fallbackKind: "editor_manual" }, rejected, visualChecks, visualVerdicts, elapsedMs: elapsedMs() };
           lastFileError = String(error && error.message || error).slice(0, 180);
           rejected.download_or_save_failed = (rejected.download_or_save_failed || 0) + 1;
           console.error("دریافت یا ذخیره تصویر مرتبط ناموفق:", article.id, lastFileError);
@@ -904,6 +900,7 @@ export async function attachRelevantImageWithResult(env, article, queries, alt, 
         : null;
       if (generated) return { ok: true, image: generated, rejected, visualChecks, visualVerdicts, visualUnavailable: visualUnavailable || undefined, searchError: searchError || undefined, elapsedMs: elapsedMs() };
     } catch (error) {
+      if (error?.code === "MANUAL_PHOTO_PROTECTED") return { ok: true, image: { imageUrl: article.image_url, file: "عکس پیوست‌شده توسط دبیر", fallbackKind: "editor_manual" }, rejected, visualChecks, visualVerdicts, elapsedMs: elapsedMs() };
       console.error("تولید تصویر مرتبط ناموفق:", article.id, String(error && error.message || error).slice(0, 180));
     }
   }
@@ -914,6 +911,7 @@ export async function attachRelevantImageWithResult(env, article, queries, alt, 
     const image = await attachGenericBrandedImage(env, article);
     return { ok: true, image, rejected, visualChecks, visualVerdicts, visualUnavailable: visualUnavailable || undefined, searchError: searchError || undefined, elapsedMs: elapsedMs() };
   } catch (error) {
+    if (error?.code === "MANUAL_PHOTO_PROTECTED") return { ok: true, image: { imageUrl: article.image_url, file: "عکس پیوست‌شده توسط دبیر", fallbackKind: "editor_manual" }, rejected, visualChecks, visualVerdicts, elapsedMs: elapsedMs() };
     return {
       ok: false,
       code: "IMAGE_FALLBACK_SAVE_FAILED",
@@ -941,10 +939,13 @@ export async function attach(env, article, candidate, file, alt, visual = null) 
   const next = await env.DB.prepare("SELECT COALESCE(MAX(version_number),0)+1 n FROM article_versions WHERE article_id=?").bind(article.id).first();
   const snapshot = JSON.stringify({ title: article.title, slug: article.slug, lead: article.lead, body: article.body, status: article.status, seo_title: article.seo_title, meta_description: article.meta_description, image_url: article.image_url, image_alt: article.image_alt, image_credit: article.image_credit, image_license: article.image_license, image_source_url: article.image_source_url });
   const replacing = article.image_url && String(article.image_url).trim() !== "";
-  const stmts = [
+  const updated = await env.DB.prepare("UPDATE articles SET image_url=?,image_alt=?,image_credit=?,image_license=?,image_source_url=?,image_manual=0,updated_at=? WHERE id=? AND " + AUTOMATIC_IMAGE_GUARD)
+    .bind(imageUrl, alt, credit, license, info.descriptionurl, stamp(), article.id).run();
+  assertAutomaticUpdateApplied(updated);
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM article_images WHERE article_id=? AND created_by IS NULL").bind(article.id),
     env.DB.prepare("INSERT INTO article_images (storage_key,article_id,mime_type,image_data,byte_size,created_at,created_by) VALUES (?,?,?,?,?,?,NULL)").bind(key, article.id, file.mime, data, file.bytes.length, stamp()),
     env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,?,?,NULL,?)").bind(uid(), article.id, Number(next.n), snapshot, "ثبت نسخه پیش از افزودن خودکار تصویر آرشیوی با مجوز آزاد"),
-    env.DB.prepare("UPDATE articles SET image_url=?,image_alt=?,image_credit=?,image_license=?,image_source_url=?,updated_at=? WHERE id=?").bind(imageUrl, alt, credit, license, info.descriptionurl, stamp(), article.id),
     env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,NULL,'article_image_auto_attached','article',?,?)").bind(uid(), article.id, JSON.stringify({
       file: candidate.title,
       license,
@@ -952,9 +953,7 @@ export async function attach(env, article, candidate, file, alt, visual = null) 
       ...(replacing ? { replaced: true } : {}),
       ...(visual ? { visual } : {})
     }))
-  ];
-  if (replacing) stmts.unshift(env.DB.prepare("DELETE FROM article_images WHERE article_id=?").bind(article.id));
-  await env.DB.batch(stmts);
+  ]);
   return { imageUrl, file: candidate.title, license, ...(visual ? { visual } : {}) };
 }
 
@@ -983,9 +982,22 @@ export function buildImageSteps(entry, fallback) {
 // عکس پیوست‌شده/تغییریافته توسط دبیر با این نشان ثبت می‌شود و بر هر پین قدیمی مقدم است.
 export function isEditorManualCover(a) {
   return Boolean(a) && (
+    Number(a.image_manual || 0) === 1 ||
     String(a.image_license || "").includes("عکس پیوست‌شده توسط دبیر") ||
     String(a.image_credit || "").includes("عکس پیوست‌شده توسط دبیر")
   );
+}
+
+// شرط اتمیک همه نویسنده‌های خودکار: اگر دبیر در فاصله جست‌وجوی طولانی
+// عکس دستی گذاشته باشد، UPDATE خودکار صفر ردیف تغییر می‌دهد و عکس دستی
+// و فایل رسانه‌ای آن دست‌نخورده می‌مانند.
+export const AUTOMATIC_IMAGE_GUARD = "COALESCE(image_manual,0)=0 AND COALESCE(image_license,'') NOT LIKE '%عکس پیوست‌شده توسط دبیر%' AND COALESCE(image_credit,'') NOT LIKE '%عکس پیوست‌شده توسط دبیر%'";
+export class ManualPhotoProtectedError extends Error {
+  constructor() { super("عکس دستی دبیر محافظت‌شده است و جایگزین خودکار نمی‌شود."); this.code = "MANUAL_PHOTO_PROTECTED"; }
+}
+function assertAutomaticUpdateApplied(result) {
+  const changes = Number(result?.meta?.changes ?? result?.changes ?? 1);
+  if (changes === 0) throw new ManualPhotoProtectedError();
 }
 
 export const isGenericPlaceholderCover = (a) =>
@@ -1004,6 +1016,7 @@ export const isGenericPlaceholderCover = (a) =>
 export function selectImageTargets(rows, plan) {
   const hasImage = (a) => a.image_url && String(a.image_url).trim() !== "";
   return (rows || []).filter((a) => {
+    if (isEditorManualCover(a)) return false;
     if (hasImage(a) && !isGenericPlaceholderCover(a)) return false;
     if (isGenericPlaceholderCover(a)) return true;
     if (a.image_blocked && !hasImage(a)) return true;
@@ -1044,7 +1057,7 @@ export async function runImagePlan(env, opts = {}) {
   const plan = opts.plan || IMAGE_PLAN, fallback = opts.fallback === undefined ? FALLBACK : opts.fallback;
   const perRun = clamp(opts.limit || env.IMAGE_PER_RUN, 3, 1, 6);
   const rows = await env.DB.prepare(
-    "SELECT a.id,a.title,a.slug,a.lead,a.body,a.status,a.seo_title,a.meta_description,a.image_url,a.image_alt,a.image_credit,a.image_license,a.image_source_url,a.updated_at,d.title AS desk_title,d.code AS desk_code,(SELECT q.classification FROM editorial_review_queue q WHERE q.article_id=a.id ORDER BY q.updated_at DESC LIMIT 1) AS editorial_classification,EXISTS (SELECT 1 FROM publication_workflows w WHERE w.article_id=a.id AND w.status='image_blocked') AS image_blocked FROM articles a LEFT JOIN desks d ON d.id=a.desk_id " +
+    "SELECT a.id,a.title,a.slug,a.lead,a.body,a.status,a.seo_title,a.meta_description,a.image_url,a.image_alt,a.image_credit,a.image_license,a.image_source_url,a.image_manual,a.updated_at,d.title AS desk_title,d.code AS desk_code,(SELECT q.classification FROM editorial_review_queue q WHERE q.article_id=a.id ORDER BY q.updated_at DESC LIMIT 1) AS editorial_classification,EXISTS (SELECT 1 FROM publication_workflows w WHERE w.article_id=a.id AND w.status='image_blocked') AS image_blocked FROM articles a LEFT JOIN desks d ON d.id=a.desk_id " +
     "WHERE a.status IN ('published','corrected','approved') OR (a.status='draft' AND EXISTS (SELECT 1 FROM editorial_review_queue q2 WHERE q2.article_id=a.id AND q2.status='awaiting_fact_check')) OR EXISTS (SELECT 1 FROM publication_workflows w WHERE w.article_id=a.id AND w.status='image_blocked') ORDER BY image_blocked DESC,a.updated_at DESC LIMIT 100"
   ).all();
   let todo = selectImageTargets(rows.results || [], plan)

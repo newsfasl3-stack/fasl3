@@ -19,6 +19,7 @@ function jpegBase64() {
 
 function fakeDb({ aiToday = 0, aiMine = 0 } = {}) {
   const batches = [];
+  const runs = [];
   const stmt = (sql) => ({
     bind: (...args) => ({
       sql, args,
@@ -26,14 +27,14 @@ function fakeDb({ aiToday = 0, aiMine = 0 } = {}) {
       first: async () => (sql.includes("article_image_ai_generated")
         ? { n: aiToday, mine: aiMine }
         : { n: 1 }),
-      run: async () => ({})
+      run: async () => { runs.push({ sql, args }); return { meta: { changes: 1 } }; }
     }),
     all: async () => ({ results: [] }),
     first: async () => ({ n: 1 }),
     run: async () => ({})
   });
   return {
-    batches,
+    batches, runs,
     prepare: (sql) => stmt(sql),
     batch: async (list) => { batches.push(list); return list.map(() => ({})); }
   };
@@ -75,7 +76,7 @@ test("no relevant licensed image falls through to AI generation before generic",
   assert.ok(calls[0].input.multipart, "klein uses multipart input");
   const audit = db.batches.flat().find((s) => s.sql.includes("article_image_ai_generated"));
   assert.ok(audit, "internal audit records AI generation");
-  const update = db.batches.flat().find((s) => s.sql.startsWith("UPDATE articles SET image_url"));
+  const update = db.runs.find((s) => s.sql.startsWith("UPDATE articles SET image_url"));
   assert.ok(update);
   assert.ok(!update.args.some((a) => String(a).includes("تصویر مفهومی")), "no visible conceptual label");
 });

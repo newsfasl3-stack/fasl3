@@ -19,7 +19,7 @@ function makeDb() {
       steps_json TEXT, input_json TEXT, radar_item_id TEXT, article_id TEXT,
       created_at TEXT, updated_at TEXT
     );
-    CREATE TABLE articles (id TEXT PRIMARY KEY, story_idea_id TEXT, status TEXT, body TEXT, image_url TEXT, title TEXT, lead TEXT, desk_id TEXT, updated_at TEXT, slug TEXT, seo_title TEXT, meta_description TEXT, image_alt TEXT, image_credit TEXT, image_license TEXT, image_source_url TEXT);
+    CREATE TABLE articles (id TEXT PRIMARY KEY, story_idea_id TEXT, status TEXT, body TEXT, image_url TEXT, title TEXT, lead TEXT, desk_id TEXT, updated_at TEXT, slug TEXT, seo_title TEXT, meta_description TEXT, image_alt TEXT, image_credit TEXT, image_license TEXT, image_source_url TEXT, image_manual INTEGER DEFAULT 0);
     CREATE TABLE article_versions (id TEXT PRIMARY KEY, article_id TEXT, version_number INTEGER, snapshot_json TEXT, changed_by TEXT, change_note TEXT);
     CREATE TABLE article_images (storage_key TEXT, article_id TEXT, mime_type TEXT, image_data BLOB, byte_size INTEGER, created_at TEXT, created_by TEXT);
     CREATE TABLE radar_execution_locks (lock_key TEXT PRIMARY KEY, owner_token TEXT, acquired_at TEXT, expires_at TEXT);

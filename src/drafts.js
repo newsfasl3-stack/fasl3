@@ -1284,7 +1284,7 @@ export async function completeShortAutoDrafts(env, model, options = {}) {
       let imageOk = Boolean(row.image_url) && imageMetadataRelevant({ title: row.article_title, lead: row.lead, image_alt: row.image_alt, image_source_url: row.image_source_url, image_credit: row.image_credit });
       if (!imageOk) {
         try {
-          const article = await env.DB.prepare("SELECT id,title,slug,lead,body,status,seo_title,meta_description,image_url,image_alt,image_credit,image_license,image_source_url FROM articles WHERE id=?").bind(row.article_id).first();
+          const article = await env.DB.prepare("SELECT id,title,slug,lead,body,status,seo_title,meta_description,image_url,image_alt,image_credit,image_license,image_source_url,image_manual FROM articles WHERE id=?").bind(row.article_id).first();
           const imageResult = await attachRelevantImageWithResult(env, { ...article, geography: row.ai_geography || null, desk_title: row.desk_title || "" }, draft.image_queries, draft.image_alt);
           imageOk = Boolean(imageResult?.ok);
           if (!imageOk) {
@@ -1476,7 +1476,7 @@ export async function runDrafts(env, options = {}) {
       await env.DB.prepare("UPDATE publication_workflows SET current_step='کنترل تصویر',progress=?,steps_json=?,article_id=?,updated_at=? WHERE radar_item_id=? AND mode='automatic' AND status='in_progress' AND (? IS NULL OR id=?)").bind(automaticWorkflowProgress(3),JSON.stringify(automaticWorkflowStepRows(3)),articleId,stamp(),item.item_id,workflowId,workflowId).run();
       let imageResult;
       try {
-        const article = await env.DB.prepare("SELECT id,title,slug,lead,body,status,seo_title,meta_description,image_url,image_alt,image_credit,image_license,image_source_url FROM articles WHERE id=?").bind(articleId).first();
+        const article = await env.DB.prepare("SELECT id,title,slug,lead,body,status,seo_title,meta_description,image_url,image_alt,image_credit,image_license,image_source_url,image_manual FROM articles WHERE id=?").bind(articleId).first();
         imageResult = await attachRelevantImageWithResult(env, { ...article, geography: item.ai_geography || null, desk_title: item.desk_title || "" }, draft.image_queries, draft.image_alt);
       } catch (imageError) {
         imageResult = { ok: false, code: "IMAGE_ATTACH_FAILED", reason: "کنترل، دریافت یا ذخیره تصویر با خطا متوقف شد: " + line(imageError.message, 180) };
@@ -1573,7 +1573,7 @@ export async function resumeImageBlockedArticle(env, articleId) {
 // بعدی دیگر مسیر بازیابی نیست.
 export async function runImageStageNow(env, articleId) {
   const article = await env.DB.prepare(
-    "SELECT a.id,a.title,a.slug,a.lead,a.body,a.status,a.seo_title,a.meta_description,a.image_url,a.image_alt,a.image_credit,a.image_license,a.image_source_url,a.desk_id,d.title AS desk_title,d.code AS desk_code,i.ai_geography " +
+    "SELECT a.id,a.title,a.slug,a.lead,a.body,a.status,a.seo_title,a.meta_description,a.image_url,a.image_alt,a.image_credit,a.image_license,a.image_source_url,a.image_manual,a.desk_id,d.title AS desk_title,d.code AS desk_code,i.ai_geography " +
     "FROM articles a LEFT JOIN desks d ON d.id=a.desk_id LEFT JOIN radar_items i ON i.story_idea_id=a.story_idea_id WHERE a.id=? ORDER BY i.discovered_at DESC LIMIT 1"
   ).bind(articleId).first();
   if (!article) return { ok: false, code: "ARTICLE_NOT_FOUND", reason: "پرونده خبر پیدا نشد." };
@@ -1821,7 +1821,7 @@ export async function draftsFetch(request, env, ctx) {
   let targetStoryIdeaId = null;
   let targetArticleOwnerId = null;
   if(body.action==="attach_image"&&articleId){
-    const article=await env.DB.prepare("SELECT id,title,slug,lead,body,status,image_url,image_alt,image_credit,image_license,image_source_url,desk_id,author_id FROM articles WHERE id=?").bind(articleId).first();
+    const article=await env.DB.prepare("SELECT id,title,slug,lead,body,status,image_url,image_alt,image_credit,image_license,image_source_url,image_manual,desk_id,author_id FROM articles WHERE id=?").bind(articleId).first();
     if(!article)return json({error:"پرونده خبر پیدا نشد."},404);
     const ownArticle=deptIds.includes(article.desk_id)||article.author_id===actor.id;
     if(!manager&&!ownArticle)return json({error:"این پرونده خارج از دپارتمان یا دسترسی شماست."},403);
