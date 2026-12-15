@@ -4,6 +4,7 @@ import { attachRelevantImageWithResult, draftImageQuerySteps, imageMetadataRelev
 import { beginRadarSubjectDrafting } from "./subject-selection.js";
 import { publishAutomaticArticle } from "./index.js";
 import { paragraphizeText } from "./paragraphs.js";
+import { searchNews, describeSearchFailure } from "./news-search.js";
 // چرخه خودکار: کشف منبع مکمل، تطبیق ادعا با متن کامل و ثبت شواهد؛ انتشار نهایی فقط با دستور انسانی.
 // موتور پیش‌نویس هوشمند فصل سوم
 // فقط برای سوژه‌هایی اجرا می‌شود که دبیر آن‌ها را به سوژه تحریریه تبدیل کرده است (radar_items.status = 'promoted').
@@ -660,50 +661,15 @@ async function findCorroboratingSources(env, item, model) {
 // جست‌وجوی مستقل برای سوژه‌هایی که مستقیماً در تحریریه ثبت شده‌اند.
 // این مسیر به وجود رکورد قبلی در رادار وابسته نیست: خبرهای تازه و سوابق موضوع
 // از جست‌وجوی عمومی Google News RSS بازیابی و سپس با تطبیق هوشمند پالایش می‌شوند.
-function manualRssText(value) {
-  return String(value || "")
-    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
-    .replace(/<[^>]*>/g, " ")
-    .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'")
-    .replace(/&#(\d+);/g, (_, n) => { const cp = Number(n); return cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : " "; })
-    .replace(/&#x([\da-f]+);/gi, (_, n) => { const cp = parseInt(n, 16); return cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : " "; })
-    .replace(/\s+/g, " ").trim();
-}
-
-function manualRssTag(block, name) {
-  const re = new RegExp("<" + name + "(?:\\s[^>]*)?>([\\s\\S]*?)<\\/" + name + "\\s*>", "i");
-  const match = String(block || "").match(re);
-  return match ? manualRssText(match[1]) : "";
-}
-
-function parseManualSearchFeed(xml) {
-  const blocks = String(xml || "").match(/<item(?:\s[^>]*)?>[\s\S]*?<\/item\s*>/gi) || [];
-  return blocks.slice(0, 30).map((block) => {
-    const sourceMatch = block.match(/<source\b([^>]*)>([\s\S]*?)<\/source\s*>/i);
-    const sourceUrlMatch = sourceMatch && sourceMatch[1].match(/\burl=["']([^"']+)["']/i);
-    return {
-      title: manualRssTag(block, "title"),
-      url: manualRssTag(block, "link") || manualRssTag(block, "guid"),
-      summary: manualRssTag(block, "description").slice(0, 2200),
-      date: manualRssTag(block, "pubDate"),
-      source_title: sourceMatch ? manualRssText(sourceMatch[2]) : "",
-      source_url: sourceUrlMatch ? sourceUrlMatch[1] : ""
-    };
-  }).filter((item) => item.title && /^https:\/\//i.test(item.url));
-}
-
 async function fetchManualSearchFeed(query) {
-  const url = "https://news.google.com/rss/search?q=" + encodeURIComponent(query) + "&hl=fa&gl=IR&ceid=IR:fa";
-  const response = await fetch(url, {
-    headers: { accept: "application/rss+xml, application/xml, text/xml;q=0.9", "user-agent": "Fasl3EditorialResearch/1.0" },
-    redirect: "follow",
-    signal: AbortSignal.timeout(12000)
-  });
-  if (!response.ok) throw new Error("جست‌وجوی اینترنتی پاسخ " + response.status + " داد.");
-  const xml = await response.text();
-  if (xml.length > 700000) throw new Error("حجم نتایج جست‌وجو بیش از حد مجاز است.");
-  return parseManualSearchFeed(xml);
+  const result = await searchNews(query);
+  if (result.items.length) return result.items;
+  const hasProviderFailure = result.diagnostics.some((entry) => entry.kind !== "empty");
+  const error = new Error(hasProviderFailure
+    ? "منابع جست‌وجو نتیجه ندادند: " + describeSearchFailure(result.diagnostics)
+    : "همه منابع جست‌وجو پاسخ دادند، اما نتیجه‌ای برای این عبارت پیدا نشد.");
+  error.searchDiagnostics = result.diagnostics;
+  throw error;
 }
 
 function manualPublisherHost(item) {
@@ -757,12 +723,18 @@ async function createManualResearchRadarItem(env, storyIdeaId, fallbackDeskId = 
     ...discovered.filter((item) => item.search_type === "history").slice(0, 6)
   ];
   if (!candidates.length) {
-    const failed = feedResults.every((result) => result.status === "rejected");
+    const failures = feedResults.map((result, index) => {
+      const label = index === 0 ? "جست‌وجوی خبرهای تازه" : "جست‌وجوی سوابق";
+      if (result.status === "fulfilled") return label + ": بدون نتیجه مرتبط";
+      return label + ": " + String(result.reason?.message || result.reason || "خطای نامشخص");
+    });
+    const allUnavailable = feedResults.every((result) => result.status === "rejected") &&
+      feedResults.some((result) => result.reason?.searchDiagnostics?.some((entry) => entry.kind !== "empty"));
     return {
       ok: false,
-      error: failed
-        ? "جست‌وجوی اینترنتی فعلاً در دسترس نیست؛ اتصال جست‌وجو یا منبع خبر پاسخ نداده است."
-        : "در جست‌وجوی اینترنتی برای این سوژه مطلب مرتبطی پیدا نشد. عنوان یا شرح سوژه را دقیق‌تر کنید."
+      error: (allUnavailable
+        ? "جست‌وجوی اینترنتی از همه منابع در دسترس نبود. "
+        : "برای این سوژه نتیجه قابل استفاده‌ای پیدا نشد. ") + failures.join(" | ")
     };
   }
 
