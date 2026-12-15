@@ -737,12 +737,12 @@ async function createManualResearchRadarItem(env, storyIdeaId, fallbackDeskId = 
   ]);
   const discovered = [];
   const seenUrls = new Set();
-  for (const result of feedResults) {
+  for (const [feedIndex, result] of feedResults.entries()) {
     if (result.status !== "fulfilled") continue;
     for (const item of result.value || []) {
       if (!seenUrls.has(item.url)) {
         seenUrls.add(item.url);
-        discovered.push(item);
+        discovered.push({ ...item, search_type: feedIndex === 0 ? "current" : "history" });
       }
     }
   }
@@ -768,6 +768,7 @@ async function createManualResearchRadarItem(env, storyIdeaId, fallbackDeskId = 
         summary: item.summary,
         publisher: item.source_title,
         date: item.date,
+        search_type: item.search_type,
         url: item.url
       }))
     }),
@@ -783,9 +784,9 @@ async function createManualResearchRadarItem(env, storyIdeaId, fallbackDeskId = 
     .filter((match) => Number.isInteger(match.index) && match.index >= 0 && match.index < candidates.length &&
       Number.isFinite(match.confidence) && match.confidence >= 0.55)
     .sort((a, b) => b.confidence - a.confidence);
-  const primaryMatch = ranked.find((match) => match.role === "primary") || ranked[0];
+  const primaryMatch = ranked.find((match) => match.role === "primary" && candidates[match.index]?.search_type === "current");
   if (!primaryMatch) {
-    return { ok: false, error: "نتایج اینترنتی پیدا شدند، اما ارتباط آن‌ها با سوژه برای تدوین خبر کافی تشخیص داده نشد." };
+    return { ok: false, error: "سوابق و مطالب مرتبط پیدا شدند، اما خبر تازه و قابل اتکایی برای شروع تدوین این سوژه پیدا نشد." };
   }
 
   const stored = [];
