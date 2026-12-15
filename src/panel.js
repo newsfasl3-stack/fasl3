@@ -477,23 +477,42 @@ function regenerateFeedbackControl(options){
  ]);
  form.addEventListener("submit",function(event){
   event.preventDefault();
-  if(submitting){options.showFeedback("تنظیم دوباره مطلب در حال انجام است؛ چند لحظه صبر کنید.");return}
+  if(submitting){options.showFeedback("تنظیم دوباره مطلب در حال انجام است؛ همین کارت به‌روز می‌شود.");return}
   submitting=true;
   var feedback=textarea.value.trim();
+  var startedAt=Date.now();
   textarea.disabled=true;submit.disabled=true;
   submit.textContent="در حال تنظیم دوباره مطلب…";
-  status.textContent=feedback?"ایراد شما ثبت و تنظیم دوباره مطلب از زاویه دیگری با همان دستور آغاز شد؛ متن قبلی تکرار نمی‌شود.":"تنظیم دوباره مطلب از زاویه دیگری آغاز شد؛ متن قبلی تکرار نمی‌شود.";
-  options.showFeedback(status.textContent);
+  var stageLabels={queued:"در صف تنظیم دوباره",sources:"در حال جست‌وجوی منابع",drafting:"در حال تدوین متن تازه",image:"در حال کنترل عکس",verification:"در حال راستی‌آزمایی",ready:"آماده بازبینی",failed:"ناموفق"};
+  function paint(stage){
+   var seconds=Math.max(0,Math.round((Date.now()-startedAt)/1000));
+   status.textContent="تنظیم دوباره شروع شد؛ معمولاً ۱ تا ۳ دقیقه طول می‌کشد. مرحله: "+(stageLabels[stage]||"در حال انجام")+" ("+fa(seconds)+" ثانیه). همین کارت به‌روز می‌شود و متن تازه در «منتظر تأیید انتشار» و «فهرست خبرها» می‌نشیند؛ صفحه را ترک کردید، چند دقیقه دیگر به همان بخش‌ها سر بزنید.";
+  }
+  paint("queued");options.showFeedback(status.textContent);
+  var ticker=setInterval(function(){paint(status.dataset.stage||"queued")},1000);
+  function finish(ok,message){
+   clearInterval(ticker);submitting=false;textarea.disabled=false;submit.disabled=false;
+   submit.textContent="تنظیم دوباره مطلب";
+   status.textContent=message;options.setNotice(message);options.showFeedback(message,!ok);
+   if(ok)setTimeout(options.load,1200);
+  }
+  function poll(attempt){
+   api("/api/drafts/run","POST",{action:"regenerate_status",article_id:options.articleId}).then(function(r){
+    var regen=(r&&r.regenerate)||{};
+    status.dataset.stage=regen.regenerate_stage||"queued";paint(status.dataset.stage);
+    if(regen.regenerate_status==="done"){finish(true,"مطلب دوباره تنظیم شد؛ تیتر و متن تازه روی همین کارت آمده و برای بازبینی در «منتظر تأیید انتشار» است.");return}
+    if(regen.regenerate_status==="failed"){finish(false,"تنظیم دوباره انجام نشد: "+(regen.regenerate_error||"علت نامشخص")+" ایراد نوشته‌شده حفظ شده است؛ دوباره بزنید.");return}
+    if(attempt>=72){finish(false,"تنظیم دوباره هنوز تمام نشده است؛ چند دقیقه دیگر به «منتظر تأیید انتشار» یا «فهرست خبرها» سر بزنید. درخواست در صف مانده و خودکار ادامه پیدا می‌کند.");return}
+    setTimeout(function(){poll(attempt+1)},5000);
+   }).catch(function(){if(attempt>=72){finish(false,"وضعیت تنظیم دوباره خوانده نشد؛ چند دقیقه دیگر به «منتظر تأیید انتشار» سر بزنید.");return}setTimeout(function(){poll(attempt+1)},5000)});
+  }
   options.withTimeout(api("/api/drafts/run","POST",{action:"regenerate_article",article_id:options.articleId,feedback:feedback})).then(function(r){
-   var message=(r&&r.message)||options.successMessage||"تنظیم دوباره مطلب آغاز شد.";
-   status.textContent=message;
-   options.setNotice(message);
-   options.showFeedback(message);
-   setTimeout(options.load,1500);
+   if(r&&r.queued===false&&r.ok){finish(true,(r&&r.message)||"مطلب دوباره تنظیم شد؛ متن تازه برای بازبینی آماده است.");return}
+   if(r&&r.queued===false&&!r.ok){finish(false,(r&&r.message)||"تنظیم دوباره به نتیجه نرسید؛ دوباره بزنید.");return}
+   poll(0);
   }).catch(function(e){
-   submitting=false;textarea.disabled=false;
-   status.textContent="تنظیم دوباره انجام نشد؛ ایراد نوشته‌شده حفظ شده است و می‌توانید دوباره بفرستید.";
-   options.actionError(e,submit,"تنظیم دوباره مطلب");
+   // پاسخ آغاز ممکن است گم شود ولی درخواست ثبت شده باشد؛ وضعیت واقعی را بپرس.
+   poll(0);
   });
  });
  return h("div",{class:"regenerate-feedback-control"},[form]);

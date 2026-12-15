@@ -1344,6 +1344,8 @@ export async function completeShortAutoDrafts(env, model, options = {}) {
     "ORDER BY a.updated_at ASC LIMIT 50"
   ).bind(line(options.articleId, 100) || null, line(options.articleId, 100) || null).all();
   let checked = 0, completed = 0, failed = 0, skipped = 0;
+  const errors = [];
+  const stage = async (name) => { try { await options.onStage?.(name); } catch {} };
   for (const row of rows.results || []) {
     if (completed + failed >= limit) break;
     if (options.force !== true && !needsProductionRegeneration(row)) continue;
@@ -1358,12 +1360,14 @@ export async function completeShortAutoDrafts(env, model, options = {}) {
     }
     try {
       let corroboratingSources = [];
+      await stage('sources');
       try { corroboratingSources = await findCorroboratingSources(env, row, model); }
       catch (sourceError) { console.error("Short-draft completion corroborating sources failed", row.item_id, line(sourceError.message, 180)); }
       if (isVokalapressSource(row) && !corroboratingSources.some((src) => !isVokalapressSource(src))) { skipped++; continue; }
       const previousVersion = options.force === true
         ? previousVersionContext(options.previousVersion || { title: row.article_title, lead: row.lead, body: row.body })
         : null;
+      await stage('drafting');
       const draft = await generate(env, row, model, corroboratingSources, options.editorialInstructions || "", { previousVersion });
       const finalRisk = classifyEditorialRisk({ title: draft.title, lead: draft.lead, body: draft.body, deskTitle: row.desk_title, geography: row.ai_geography || null });
       if (finalRisk.classification === "blocked") {
@@ -1395,6 +1399,7 @@ export async function completeShortAutoDrafts(env, model, options = {}) {
       // نبود تصویر، گردش را image_blocked می‌کند، نه آماده.
       let imageOk = Boolean(row.image_url) && (Number(row.image_manual || 0) === 1 || imageMetadataRelevant({ title: row.article_title, lead: row.lead, image_alt: row.image_alt, image_source_url: row.image_source_url, image_credit: row.image_credit }));
       if (!imageOk) {
+        await stage('image');
         try {
           const article = await env.DB.prepare("SELECT id,title,slug,lead,body,status,seo_title,meta_description,image_url,image_alt,image_credit,image_license,image_source_url,image_manual FROM articles WHERE id=?").bind(row.article_id).first();
           const imageResult = await attachRelevantImageWithResult(env, { ...article, geography: row.ai_geography || null, desk_title: row.desk_title || "" }, draft.image_queries, draft.image_alt);
@@ -1414,6 +1419,7 @@ export async function completeShortAutoDrafts(env, model, options = {}) {
     } catch (error) {
       failed++;
       const message = line(error && error.message, 240);
+      errors.push(message);
       console.error("Short-draft completion failed", row.story_idea_id, message);
       try {
         await env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,NULL,'ai_draft_failed','story_idea',?,?)")
@@ -1421,7 +1427,32 @@ export async function completeShortAutoDrafts(env, model, options = {}) {
       } catch {}
     }
   }
-  return { checked, completed, failed, skipped };
+  return { checked, completed, failed, skipped, errors };
+}
+
+// وضعیت تنظیم دوباره روی گردش کار می‌نشیند تا پنل زنده نشانش دهد و اگر
+// اجرای پس‌زمینه کشته شد، چرخه زمان‌بندی‌شده همان درخواست را ادامه دهد.
+export async function updateRegenerateState(env, articleId, state, stageName, error = null) {
+  try {
+    await env.DB.prepare("UPDATE publication_workflows SET input_json=json_set(COALESCE(input_json,'{}'),'$.regenerate_status',?,'$.regenerate_stage',?,'$.regenerate_error',?,'$.regenerate_updated_at',?),updated_at=? WHERE id=(SELECT id FROM publication_workflows WHERE article_id=? AND status NOT IN ('completed','cancelled') ORDER BY updated_at DESC LIMIT 1)")
+      .bind(state, stageName, error ? line(error, 300) : null, stamp(), stamp(), articleId).run();
+  } catch (e) { console.error('Regenerate state store failed', articleId, line(e && e.message, 200)); }
+}
+export async function processQueuedRegenerates(env, model) {
+  const rows = await env.DB.prepare("SELECT article_id,json_extract(input_json,'$.regenerate_feedback') AS feedback,json_extract(input_json,'$.regenerate_previous_defects') AS defects FROM publication_workflows WHERE article_id IS NOT NULL AND json_extract(input_json,'$.regenerate_status') IN ('queued','running') AND COALESCE(json_extract(input_json,'$.regenerate_updated_at'),json_extract(input_json,'$.regenerate_requested_at')) < datetime('now','-3 minutes') ORDER BY updated_at ASC LIMIT 2").all().catch(() => ({ results: [] }));
+  let recovered = 0;
+  for (const row of rows.results || []) {
+    const article = await env.DB.prepare('SELECT id,title,lead,body FROM articles WHERE id=?').bind(row.article_id).first().catch(() => null);
+    if (!article) continue;
+    let defects = []; try { defects = JSON.parse(row.defects || '[]'); } catch {}
+    const previousVersion = previousVersionContext(article);
+    const feedback = text(row.feedback, 2000);
+    await updateRegenerateState(env, row.article_id, 'running', 'sources');
+    const result = await completeShortAutoDrafts(env, model, { articleId: row.article_id, explicit: true, force: true, limit: 1, editorialInstructions: buildRegenerateInstructions(feedback, defects, previousVersion), editorFeedback: feedback, previousDefects: defects, previousVersion, onStage: (name) => updateRegenerateState(env, row.article_id, 'running', name) }).catch((e) => ({ completed: 0, errors: [line(e && e.message, 240)] }));
+    if (result.completed > 0) { await updateRegenerateState(env, row.article_id, 'done', 'ready'); recovered++; }
+    else await updateRegenerateState(env, row.article_id, 'failed', 'failed', (result.errors || [])[0] || 'تنظیم دوباره به نتیجه نرسید.');
+  }
+  return { recovered };
 }
 
 export async function runDrafts(env, options = {}) {
@@ -1451,7 +1482,7 @@ export async function runDrafts(env, options = {}) {
   // انجام می‌شود تا هیچ پیش‌نویس زیر ۲۵۰ واژه در ویرایشگر نماند.
   let shortCompletion = null;
   if (!manualSelection && !skipBackground) {
-    try { shortCompletion = await completeShortAutoDrafts(env, model); }
+    try { await processQueuedRegenerates(env, model); shortCompletion = await completeShortAutoDrafts(env, model); }
     catch (error) { console.error("Short-draft completion sweep failed", line(error && error.message, 200)); }
   }
   if (room <= 0) {
@@ -1979,6 +2010,14 @@ export async function draftsFetch(request, env, ctx) {
     const result=await task;
     return json({ok:result.completed>0,queued:false,result,message:result.completed>0?"تولید مجدد انجام شد؛ خبر در مرحله راستی‌آزمایی است.":"تولید مجدد به نتیجه نرسید؛ علت در وضعیت گردش ثبت شده است."});
   }
+  if(body.action==="regenerate_status"&&articleId){
+    const article=await env.DB.prepare("SELECT id,desk_id,author_id,status,title,lead,updated_at FROM articles WHERE id=?").bind(articleId).first();
+    if(!article)return json({error:"پرونده خبر پیدا نشد."},404);
+    const ownArticle=deptIds.includes(article.desk_id)||article.author_id===actor.id;
+    if(!manager&&!ownArticle)return json({error:"این پرونده خارج از دپارتمان یا دسترسی شماست."},403);
+    const workflow=await env.DB.prepare("SELECT json_extract(input_json,'$.regenerate_status') AS regenerate_status,json_extract(input_json,'$.regenerate_stage') AS regenerate_stage,json_extract(input_json,'$.regenerate_error') AS regenerate_error,json_extract(input_json,'$.regenerate_requested_at') AS regenerate_requested_at,json_extract(input_json,'$.regenerate_updated_at') AS regenerate_updated_at FROM publication_workflows WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(articleId).first().catch(()=>null);
+    return json({ok:true,article:{id:article.id,title:article.title,lead:article.lead,status:article.status,updated_at:article.updated_at},regenerate:workflow||{regenerate_status:null,regenerate_stage:null,regenerate_error:null}});
+  }
   if(body.action==="regenerate_article"&&articleId){
     const article=await env.DB.prepare("SELECT id,story_idea_id,desk_id,author_id,status,title,lead,body,image_manual FROM articles WHERE id=?").bind(articleId).first();
     if(!article)return json({error:"پرونده خبر پیدا نشد."},404);
@@ -1994,20 +2033,27 @@ export async function draftsFetch(request, env, ctx) {
       .bind(uid(),actor.id,articleId,JSON.stringify({feedback:editorFeedback||null,previous_defects:previousDefects,previous_title:previousVersion.title||null,previous_lead:previousVersion.lead||null,previous_body_excerpt:previousVersion.body.slice(0,1200)||null,story_idea_id:article.story_idea_id||null,requested_at:requestedAt})).run();
     try {
       await env.DB.prepare(
-        "UPDATE publication_workflows SET input_json=json_set(COALESCE(input_json,'{}'),'$.regenerate_feedback',?,'$.regenerate_previous_defects',json(?),'$.regenerate_requested_at',?,'$.regenerate_requested_by',?),updated_at=? " +
+        "UPDATE publication_workflows SET input_json=json_set(COALESCE(input_json,'{}'),'$.regenerate_feedback',?,'$.regenerate_previous_defects',json(?),'$.regenerate_requested_at',?,'$.regenerate_requested_by',?,'$.regenerate_status','queued','$.regenerate_stage','queued','$.regenerate_error',NULL,'$.regenerate_updated_at',?),updated_at=? " +
         "WHERE id=(SELECT id FROM publication_workflows WHERE article_id=? AND status NOT IN ('completed','cancelled') ORDER BY updated_at DESC LIMIT 1)"
-      ).bind(editorFeedback||null,JSON.stringify(previousDefects),previousVersion.title||null,requestedAt,actor.id,requestedAt,articleId).run();
+      ).bind(editorFeedback||null,JSON.stringify(previousDefects),requestedAt,actor.id,requestedAt,requestedAt,articleId).run();
     } catch (workflowError) {
       console.error("Regenerate feedback workflow store failed",articleId,line(workflowError&&workflowError.message,200));
     }
     const model=line(env.GEMINI_MODEL,80)||"gemini-3.8-flash";
     const instructions=buildRegenerateInstructions(editorFeedback,previousDefects,previousVersion);
-    const task=completeShortAutoDrafts(env,model,{articleId,explicit:true,force:true,limit:1,editorialInstructions:instructions,editorFeedback,previousDefects,previousVersion})
-      .then(async(result)=>{
-        if(result.completed>0)await retryPendingVerifications(env,model,null,null,articleId).catch(error=>console.error("Regenerate verification failed",articleId,line(error&&error.message,200)));
-        return result;
-      })
-      .catch(error=>{console.error("Manual regenerate failed",articleId,line(error&&error.message,220));return {completed:0,error:line(error&&error.message,220)}});
+    const task=(async()=>{
+      await updateRegenerateState(env,articleId,'running','sources');
+      const result=await completeShortAutoDrafts(env,model,{articleId,explicit:true,force:true,limit:1,editorialInstructions:instructions,editorFeedback,previousDefects,previousVersion,onStage:(name)=>updateRegenerateState(env,articleId,'running',name)})
+        .catch(error=>{console.error("Manual regenerate failed",articleId,line(error&&error.message,220));return {completed:0,errors:[line(error&&error.message,220)]}});
+      if(result.completed>0){
+        await updateRegenerateState(env,articleId,'running','verification');
+        await retryPendingVerifications(env,model,null,null,articleId).catch(error=>console.error("Regenerate verification failed",articleId,line(error&&error.message,200)));
+        await updateRegenerateState(env,articleId,'done','ready');
+      } else {
+        await updateRegenerateState(env,articleId,'failed','failed',(result.errors||[])[0]||"تنظیم دوباره به نتیجه نرسید؛ متن قبلی دست‌نخورده ماند.");
+      }
+      return result;
+    })();
     const startedMessage=editorFeedback
       ? "ایراد شما ثبت شد و تنظیم دوباره مطلب از زاویه دیگری با همان دستور آغاز شد؛ متن قبلی تکرار نمی‌شود، عکس دستی حفظ می‌شود و تأییدهای قبلی باطل است."
       : "تنظیم دوباره مطلب از زاویه دیگری آغاز شد؛ متن قبلی تکرار نمی‌شود، عکس دستی حفظ می‌شود و تأییدهای قبلی باطل است.";

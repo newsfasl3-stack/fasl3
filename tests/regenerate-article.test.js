@@ -104,3 +104,24 @@ test("rent analysis naming law, right and path passes concrete-duty check", () =
   const result = assessLegalAnalysisRelevance(body);
   assert.equal(result.ok, true, result.issues.join(","));
 });
+
+test("regenerate shows live stage polling and next step on the card", () => {
+  assert.ok(panel.includes("تنظیم دوباره شروع شد؛ معمولاً ۱ تا ۳ دقیقه طول می‌کشد"));
+  assert.ok(panel.includes("همین کارت به‌روز می‌شود"));
+  assert.ok(panel.includes("منتظر تأیید انتشار"));
+  assert.ok(panel.includes('action:"regenerate_status",article_id:options.articleId'));
+  assert.ok(panel.includes("در حال جست‌وجوی منابع"));
+  assert.ok(panel.includes("در حال تدوین متن تازه"));
+  assert.ok(panel.includes("در حال کنترل عکس"));
+  assert.ok(!panel.includes("setTimeout(options.load,1500)"),"card must not rerender and lose status after 1.5s");
+});
+
+test("regenerate state persists, recovers from queue, and status endpoint exists", () => {
+  assert.ok(drafts.includes("'$.regenerate_status','queued'"));
+  assert.ok(drafts.includes("updateRegenerateState"));
+  assert.ok(drafts.includes("processQueuedRegenerates"));
+  assert.ok(drafts.includes("await processQueuedRegenerates(env, model)"));
+  assert.ok(drafts.includes('body.action==="regenerate_status"'));
+  assert.ok(drafts.includes("onStage"));
+  assert.ok(drafts.includes("errors.push(message)"));
+});
