@@ -42,8 +42,12 @@ function xmlLink(block) {
 
 export function parseNewsRss(xml) {
   const source = String(xml || "").trim();
-  if (!source || !/<(?:rss|feed|rdf:RDF)\b/i.test(source)) throw new Error("پاسخ XML ساختار RSS/Atom معتبر ندارد.");
-  const blocks = source.match(/<(?:item|entry)(?:\s[^>]*)?>[\s\S]*?<\/(?:item|entry)\s*>/gi) || [];
+  const rootMatch = source.match(/<(rss|feed|rdf:RDF)\\b/i);
+  if (!rootMatch) throw new Error("پاسخ XML ساختار RSS/Atom معتبر ندارد.");
+  const rootName = rootMatch[1];
+  if (!new RegExp("<\\\\/" + rootName + "\\\\s*>", "i").test(source)) throw new Error("ساختار XML ناقص است.");
+  if (/<(?:item|entry)\\b/i.test(source) && !/<\\/(?:item|entry)\\s*>/i.test(source)) throw new Error("ساختار خبر در XML ناقص است.");
+  const blocks = source.match(/<(?:item|entry)(?:\\s[^>]*)?>[\\s\\S]*?<\\/(?:item|entry)\\s*>/gi) || [];
   const items = blocks.slice(0, 40).map((block) => {
     const sourceMatch = block.match(/<source\b([^>]*)>([\s\S]*?)<\/source\s*>/i);
     const sourceUrlMatch = sourceMatch && sourceMatch[1].match(/\burl=["']([^"']+)["']/i);
