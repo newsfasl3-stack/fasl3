@@ -1807,6 +1807,7 @@ export async function draftsFetch(request, env, ctx) {
   if(body.action!=="attach_image"&&!manager&&!deptIds.length)return json({error:"اجازه تدوین خودکار ندارید."},403);
   let radarItemId = line(body.radar_item_id, 100) || null;
   const articleId = line(body.article_id,100) || null;
+  let targetStoryIdeaId = null;
   if(body.action==="attach_image"&&articleId){
     const article=await env.DB.prepare("SELECT id,title,slug,lead,body,status,image_url,image_alt,image_credit,image_license,image_source_url,desk_id,author_id FROM articles WHERE id=?").bind(articleId).first();
     if(!article)return json({error:"پرونده خبر پیدا نشد."},404);
@@ -1883,7 +1884,8 @@ export async function draftsFetch(request, env, ctx) {
     const ownArticle=deptIds.includes(article.desk_id)||article.author_id===actor.id;
     if(!manager&&!ownArticle)return json({error:"این پرونده خارج از دپارتمان یا دسترسی شماست."},403);
     if(String(article.body||"").trim()||["published","corrected","archived"].includes(article.status))return json({error:"این پرونده متن دارد یا نهایی شده است؛ تولید مجدد از این مسیر مجاز نیست."},409);
-    if(!article.story_idea_id)return json({error:"این پرونده به سوژه رادار متصل نیست؛ برای آن باید از مسیر تدوین دستی استفاده کنید."},409);
+    if(!article.story_idea_id)return json({error:"این پرونده به سوژه تحریریه متصل نیست؛ ابتدا آن را به یک سوژه پیوند دهید."},409);
+    targetStoryIdeaId=article.story_idea_id;
     let linked=await env.DB.prepare("SELECT id FROM radar_items WHERE story_idea_id=? AND status='promoted' ORDER BY discovered_at DESC LIMIT 1").bind(article.story_idea_id).first();
     if(!linked){
       let research;
@@ -1905,10 +1907,45 @@ export async function draftsFetch(request, env, ctx) {
     if (!item || item.status !== "promoted" || !item.story_idea_id || (!manager&&!own)) return json({ error: "سوژه تأییدشده برای تدوین پیدا نشد یا خارج از دپارتمان شماست." }, 404);
   }
   try {
-    const workflowId=line(body.workflow_id,100)||null;
+    let workflowId=line(body.workflow_id,100)||null;
+    if(articleId&&radarItemId&&targetStoryIdeaId&&!workflowId){
+      // سوژه دستی نیز باید گردش قابل مشاهده داشته باشد؛ گردش قدیمیِ دست‌نخورده
+      // را به رادار پژوهش متصل می‌کنیم و در غیر این صورت گردش تازه می‌سازیم.
+      const existingWorkflow=await env.DB.prepare(
+        "SELECT id,radar_item_id,status,progress,current_step FROM publication_workflows WHERE article_id=? AND mode='automatic' " +
+        "AND (radar_item_id=? OR (radar_item_id IS NULL AND COALESCE(progress,0)=0 AND current_step='انتخاب سوژه')) " +
+        "AND status NOT IN ('completed','cancelled') ORDER BY created_at DESC LIMIT 1"
+      ).bind(articleId,radarItemId).first();
+      if(existingWorkflow){
+        workflowId=existingWorkflow.id;
+        if(!existingWorkflow.radar_item_id){
+          await env.DB.prepare(
+            "UPDATE publication_workflows SET radar_item_id=?,story_idea_id=COALESCE(story_idea_id,?),article_id=COALESCE(article_id,?),status='selected'," +
+            "current_step='انتخاب سوژه',progress=25,steps_json=?,input_json=json_set(COALESCE(input_json,'{}'),'$.manual_subject_research',json('true'),'$.selection_status','selected','$.selection_stage',1),updated_at=? WHERE id=? AND radar_item_id IS NULL"
+          ).bind(radarItemId,targetStoryIdeaId,articleId,JSON.stringify(automaticWorkflowStepRows(0)),stamp(),workflowId).run();
+        }
+      }else{
+        workflowId=uid();
+        const selectedAt=stamp();
+        const workflowInput={
+          auto_publish:false,publication_mode:"after_verification",authorization_source:null,
+          manual_subject_research:true,selection_stage:1,selection_status:"selected",
+          selected_from:"panel",selected_at:selectedAt,selected_by:actor.id
+        };
+        await env.DB.prepare(
+          "INSERT INTO publication_workflows (id,mode,channel,status,current_step,progress,steps_json,actor_user_id,telegram_chat_id,radar_item_id,story_idea_id,article_id,input_json) " +
+          "VALUES (?,'automatic','site','selected','انتخاب سوژه',25,?,?,NULL,?,?,?,?)"
+        ).bind(workflowId,JSON.stringify(automaticWorkflowStepRows(0)),actor.id,radarItemId,targetStoryIdeaId,articleId,JSON.stringify(workflowInput)).run();
+      }
+    }
     if(workflowId){
       const w=await env.DB.prepare("SELECT id,actor_user_id,mode,status,radar_item_id,article_id,updated_at,json_extract(input_json,'$.stop_code') AS stop_code FROM publication_workflows WHERE id=?").bind(workflowId).first();
-      if(!w||w.mode!=="automatic"||!["selected","in_progress","failed","blocked","image_blocked"].includes(w.status)||w.radar_item_id!==radarItemId||(w.actor_user_id!==actor.id&&!manager))return json({error:"گردش انتخاب سوژه معتبر یا متعلق به شما نیست."},409);
+      if(!w||w.mode!=="automatic"||!["selected","in_progress","failed","blocked","image_blocked"].includes(w.status)||(w.radar_item_id&&w.radar_item_id!==radarItemId)||(w.actor_user_id!==actor.id&&!manager))return json({error:"گردش انتخاب سوژه معتبر یا متعلق به شما نیست."},409);
+      if(!w.radar_item_id){
+        await env.DB.prepare("UPDATE publication_workflows SET radar_item_id=?,story_idea_id=COALESCE(story_idea_id,?),article_id=COALESCE(article_id,?) WHERE id=? AND radar_item_id IS NULL")
+          .bind(radarItemId,targetStoryIdeaId,articleId,workflowId).run();
+        w.radar_item_id=radarItemId;
+      }
       if(w.status==="blocked"&&NON_RESUMABLE_STOP_CODES.includes(w.stop_code))return json({error:"این گردش به دلیل کنترل سیاستی یا مانع قطعی متوقف است و با ادامه پردازش باز نمی‌شود."},409);
       if(w.status==="image_blocked"&&w.article_id&&body.action==="resume_stalled"){
         // «ادامه پردازش» برای توقف تصویر، همان مرحله تصویر را همین حالا
