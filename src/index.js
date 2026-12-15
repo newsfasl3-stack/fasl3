@@ -1201,12 +1201,13 @@ async function api(req, env, ctx) {
     // عکس پیوست‌شده توسط دبیر، بازبینی انسانی شده و پذیرفته است؛ گیت
     // منشأ/مجوز فقط برای نامزدهای خودکار است و هرگز عکس دستی را مسدود
     // نمی‌کند. اعتبار عکس اختیاری است و پیش‌فرض آن نام بارگذارنده است.
-    await env.DB.prepare("UPDATE articles SET image_url=?,image_alt=?,image_credit=?,image_license=?,image_source_url=?,editor_id=?,updated_at=? WHERE id=?")
-      .bind(imageUrl,alt||article.title||null,credit||actor.display_name||"دبیر فصل سوم",license||"عکس پیوست‌شده توسط دبیر",/^https:\/\//i.test(sourceUrl)?sourceUrl:imageUrl,globalEditor||departmentEditor?actor.id:null,stamp(),articleId).run();
+    const manualLicense = license && !license.includes("عکس پیوست‌شده توسط دبیر") ? license + "؛ عکس پیوست‌شده توسط دبیر" : (license || "عکس پیوست‌شده توسط دبیر");
+    await env.DB.prepare("UPDATE articles SET image_url=?,image_alt=?,image_credit=?,image_license=?,image_source_url=?,image_manual=1,editor_id=?,updated_at=? WHERE id=?")
+      .bind(imageUrl,alt||article.title||null,credit||actor.display_name||"دبیر فصل سوم",manualLicense,/^https:\/\//i.test(sourceUrl)?sourceUrl:imageUrl,globalEditor||departmentEditor?actor.id:null,stamp(),articleId).run();
     const previousKey = mediaStorageKey(article.image_url);
     if (previousKey && previousKey !== key) await env.DB.prepare("DELETE FROM article_images WHERE storage_key=?").bind(previousKey).run();
     await audit(env.DB,actor,publishedImageEdit?"article_published_image_changed":"article_image_uploaded","article",articleId,{mime,size:file.size,manual:true,published:publishedImageEdit,previous_image_url:article.image_url||null,uploader:actor.display_name||actor.email||actor.id,origin:"عکس پیوست‌شده توسط دبیر"});
-    return json({ok:true,published:publishedImageEdit,message:publishedImageEdit?"عکس خبر منتشرشده تغییر کرد و روی سایت به‌روز شد.":undefined,image_url:imageUrl,image_alt:alt||article.title||null,image_credit:credit||actor.display_name||"دبیر فصل سوم",image_license:license||"عکس پیوست‌شده توسط دبیر",image_source_url:/^https:\/\//i.test(sourceUrl)?sourceUrl:imageUrl,manual:true});
+    return json({ok:true,published:publishedImageEdit,message:publishedImageEdit?"عکس خبر منتشرشده تغییر کرد و روی سایت به‌روز شد.":undefined,image_url:imageUrl,image_alt:alt||article.title||null,image_credit:credit||actor.display_name||"دبیر فصل سوم",image_license:manualLicense,image_source_url:/^https:\/\//i.test(sourceUrl)?sourceUrl:imageUrl,manual:true});
   }
   const qualityMatch = path.match(/^\/api\/articles\/([^/]+)\/quality$/);
   if (qualityMatch && method === "GET") {
@@ -1498,7 +1499,8 @@ async function api(req, env, ctx) {
     if (deskId && !(await env.DB.prepare("SELECT id FROM desks WHERE id=? AND is_active=1 AND code IN ('rights','society','education-public','economy','multimedia','world')").bind(deskId).first())) return json({error:"مطلب باید به یکی از شش دپارتمان خبری فصل سوم متصل باشد."},400);
     const publishedAt=publishedEdit?old.published_at:(status==="published"?(old.published_at || stamp()):old.published_at);
     await env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,?,?,?,?)").bind(uid(),id,Number((await env.DB.prepare("SELECT COALESCE(MAX(version_number),0)+1 n FROM article_versions WHERE article_id=?").bind(id).first()).n),JSON.stringify({title:old.title,slug:old.slug,lead:old.lead,body:old.body,status:old.status,seo_title:old.seo_title,meta_description:old.meta_description,image_url:old.image_url,image_alt:old.image_alt,image_credit:old.image_credit,image_license:old.image_license,image_source_url:old.image_source_url}),actor.id,text(b.change_note,300) || "ثبت نسخه پیش از ویرایش").run();
-    await env.DB.prepare("UPDATE articles SET title=?,slug=?,lead=?,body=?,desk_id=?,seo_title=?,meta_description=?,image_url=?,image_alt=?,image_credit=?,image_license=?,image_source_url=?,status=?,published_at=?,editor_id=?,updated_at=? WHERE id=?").bind(title,slug,lead || null,publicationBody,deskId,seoTitle || null,meta || null,imageUrl,imageAlt||null,imageCredit||null,imageLicense||null,imageSource,status,publishedAt,editor?actor.id:old.editor_id,stamp(),id).run();
+    const imageManual = !imageUrl ? 0 : (imageUrl !== old.image_url ? 1 : Number(old.image_manual || 0));
+    await env.DB.prepare("UPDATE articles SET title=?,slug=?,lead=?,body=?,desk_id=?,seo_title=?,meta_description=?,image_url=?,image_alt=?,image_credit=?,image_license=?,image_source_url=?,image_manual=?,status=?,published_at=?,editor_id=?,updated_at=? WHERE id=?").bind(title,slug,lead || null,publicationBody,deskId,seoTitle || null,meta || null,imageUrl,imageAlt||null,imageCredit||null,imageLicense||null,imageSource,imageManual,status,publishedAt,editor?actor.id:old.editor_id,stamp(),id).run();
     if(old.status==="archived"&&status==="editing"){
       // بازگرداندن از بایگانی میان‌بُر انتشار نیست: تأیید دوگانه و تأیید
       // دبیر قبلی باطل، ادعاها بازنشانی و گردش به مرحله ویرایش برمی‌گردد

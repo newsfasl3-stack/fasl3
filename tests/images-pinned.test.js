@@ -189,13 +189,13 @@ const baseArticle = {
   image_url: null, image_alt: null, image_credit: null, image_license: null, image_source_url: null,
 };
 
-test("attach: خبر بی‌عکس بدون DELETE ذخیره می‌شود", async () => {
+test("attach: خبر بی‌عکس فقط ردیف خودکار قدیمی را پاک می‌کند، نه دستی را", async () => {
   const db = fakeDb();
   const result = await attach({ DB: db }, { ...baseArticle }, candidate, file, "تصویر آرشیوی دادگاه");
   assert.match(result.imageUrl, /^https:\/\/faslesevom\.ir\/media\/articles\/rights-01\//);
   assert.equal(result.file, "File:Courthouse building.jpg");
   assert.equal(result.license, "CC BY 4.0");
-  assert.ok(!db.stmts.some((s) => s.sql.startsWith("DELETE")));
+  assert.ok(db.stmts.some((s) => s.sql === "DELETE FROM article_images WHERE article_id=? AND created_by IS NULL"));
   assert.ok(db.stmts.some((s) => s.sql.startsWith("INSERT INTO article_images")));
   const audit = db.stmts.find((s) => s.sql.includes("audit_logs"));
   assert.equal(JSON.parse(audit.args[2]).replaced, undefined);
@@ -206,7 +206,7 @@ test("attach: جایگزینی عکس، ردیف قدیمی را حذف می‌�
   const article = { ...baseArticle, image_url: "https://faslesevom.ir/media/articles/rights-01/old.jpg", image_source_url: "https://commons.wikimedia.org/wiki/File:Old.jpg" };
   const result = await attach({ DB: db }, article, candidate, file, "تصویر آرشیوی دادگاه");
   assert.match(result.imageUrl, /^https:\/\/faslesevom\.ir\/media\/articles\/rights-01\//);
-  assert.equal(db.stmts[0].sql, "DELETE FROM article_images WHERE article_id=?");
+  assert.equal(db.stmts[0].sql, "DELETE FROM article_images WHERE article_id=? AND created_by IS NULL");
   assert.deepEqual(db.stmts[0].args, ["rights-01"]);
   const audit = db.stmts.find((s) => s.sql.includes("audit_logs"));
   assert.equal(JSON.parse(audit.args[2]).replaced, true);
