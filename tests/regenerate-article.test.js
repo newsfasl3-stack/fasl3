@@ -3,8 +3,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   assessLegalAnalysisRelevance,
+  assessRegenerateSimilarity,
   buildRegenerateInstructions,
-  collectPreviousDraftDefects
+  collectPreviousDraftDefects,
+  previousVersionContext
 } from "../src/drafts.js";
 
 const panel = readFileSync(new URL("../src/panel.js", import.meta.url), "utf8");
@@ -19,6 +21,7 @@ test("awaiting and draft cards open an inline editor-feedback field before regen
   assert.ok(panel.includes('action:"regenerate_article",article_id:options.articleId,feedback:feedback'));
   assert.equal((panel.match(/regenerateFeedbackControl\(\{articleId:a\.id/g) || []).length, 2);
   assert.ok(panel.includes("اختیاری است، اما هرچه دقیق‌تر بنویسید"));
+  assert.ok(panel.includes("مطلب از زاویه دیگری تنظیم می‌شود و متن قبلی تکرار نمی‌شود"));
   assert.ok(panel.includes("عکس دستی حفظ و تأییدهای قبلی باطل می‌شود"));
   assert.ok(panel.includes(".regenerate-feedback-control{grid-column:1/-1"));
   assert.ok(panel.includes("@media(max-width:420px){.regenerate-feedback-actions"));
@@ -27,14 +30,41 @@ test("awaiting and draft cards open an inline editor-feedback field before regen
 test("regenerate feedback is an explicit prompt instruction with previous defects", () => {
   const instructions = buildRegenerateInstructions(
     "تحلیل کلی است و قانون حاکم را نام نبرده؛ تیتر هم روشن نیست.",
-    ["قانون یا مقرره حاکم با نام کامل نیامده است", "تیتر نارسا و ناشواست"]
+    ["قانون یا مقرره حاکم با نام کامل نیامده است", "تیتر نارسا و ناشواست"],
+    { title: "حکم تخلیه ملک با پایان قرارداد اجاره؛ مصوبه تمدید خودکار چه شد؟" }
   );
   assert.ok(instructions.includes("دستور صریح دبیر درباره ایراد متن فعلی"));
   assert.ok(instructions.includes("تحلیل کلی است و قانون حاکم را نام نبرده"));
   assert.ok(instructions.includes("این ایراد را در متن تازه تکرار نکن"));
   assert.ok(instructions.includes("نقص‌های شناخته‌شده متن قبلی که نباید تکرار شوند"));
   assert.ok(instructions.includes("قانون یا مقرره حاکم با نام کامل نیامده است"));
+  assert.ok(instructions.includes("از زاویه دیگری بنویس"));
+  assert.ok(instructions.includes("رویکرد تیتر، نقطه شروع لید، ترتیب بندها و کانون تحلیل باید آشکارا عوض شود"));
+  assert.ok(instructions.includes("تیتر قبلی که نباید تکرار یا فقط کمی جابه‌جا شود"));
+  assert.ok(instructions.includes("واقعیت‌ها، ارقام، انتساب‌ها و منابع همان قبلی بمانند"));
   assert.ok(instructions.includes("هیچ واقعیت یا استناد تازه‌ای نساز"));
+});
+
+
+test("near-duplicate regeneration is rejected while a different angle on same facts passes", () => {
+  const previous = {
+    title: "حکم تخلیه ملک با پایان قرارداد اجاره؛ مصوبه تمدید خودکار چه شد؟",
+    lead: "به گزارش فصل سوم، دادگاه صلح تهران در اختلاف موجر و مستأجر حکم تخلیه صادر کرد و مصوبه تمدید خودکار قراردادهای اجاره را مبنا قرار داد.",
+    body: "اختلاف موجر و مستأجر بر سر پایان قرارداد اجاره به دادگاه صلح تهران رسید. دادگاه با استناد به مصوبه تمدید خودکار قراردادهای اجاره حکم تخلیه صادر کرد. حق مالکیت موجر و حق سکونت مستأجر در قانون روابط موجر و مستأجر حمایت شده است. مستأجر می‌تواند در شورای حل اختلاف اعتراض کند و موجر نیز درخواست اجرای حکم را ثبت کند."
+  };
+  const nearDuplicate = {
+    title: "حکم تخلیه ملک با پایان قرارداد اجاره؛ مصوبه تمدید خودکار چه شد؟",
+    lead: previous.lead,
+    body: previous.body.replace("به دادگاه صلح تهران رسید", "به دادگاه صلح تهران کشیده شد")
+  };
+  const differentAngle = {
+    title: "مستأجر پس از حکم تخلیه چه راهی برای اعتراض دارد؟",
+    lead: "به گزارش فصل سوم، پرسش عملی مستأجران پس از رأی دادگاه صلح تهران این است که اعتراض به تخلیه را کجا و با چه سندی ثبت کنند.",
+    body: "برای خانواده‌ای که خانه را ترک می‌کند، مهلت و مرجع اعتراض از خود رأی مهم‌تر است. قانون روابط موجر و مستأجر حق سکونت مستأجر و حق مالکیت موجر را کنار هم می‌نشاند و مصوبه تمدید خودکار قراردادهای اجاره فقط در شرایط خودش اثر دارد. سند قرارداد، رسید پرداخت و ابلاغ رأی باید نگه داشته شود تا شورای حل اختلاف بتواند ادعای هر طرف را بسنجد. اجرای حکم نیز بدون طی مسیر قانونی اعتراض نباید شتاب‌زده شود."
+  };
+  assert.equal(assessRegenerateSimilarity(nearDuplicate, previous).nearDuplicate, true);
+  assert.equal(assessRegenerateSimilarity(differentAngle, previous).nearDuplicate, false);
+  assert.equal(previousVersionContext({ article_title: previous.title, lead: previous.lead, body: "<p>" + previous.body + "</p>" }).title, previous.title);
 });
 
 test("previous defects include checklist and review-queue analysis defects", () => {
@@ -55,7 +85,11 @@ test("regenerate action stores feedback in audit and workflow, forces rewrite, k
   assert.ok(drafts.includes("article_regenerate_requested"));
   assert.ok(drafts.includes("$.regenerate_feedback"));
   assert.ok(drafts.includes("$.regenerate_previous_defects"));
-  assert.ok(drafts.includes("editorFeedback,previousDefects"));
+  assert.ok(drafts.includes("editorFeedback,previousDefects,previousVersion"));
+  assert.ok(drafts.includes("do_not_repeat_previous_version"));
+  assert.ok(drafts.includes("near_duplicate_previous"));
+  assert.ok(drafts.includes("NEAR_DUPLICATE_REGENERATE"));
+  assert.ok(drafts.includes("assessRegenerateSimilarity(out, options.previousVersion)"));
   assert.ok(drafts.includes("force:true"));
   assert.ok(drafts.includes("options.force !== true && !needsProductionRegeneration(row)"));
   assert.ok(drafts.includes("dept_editor_approved_by=NULL"));
