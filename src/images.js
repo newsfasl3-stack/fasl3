@@ -988,17 +988,24 @@ export function isEditorManualCover(a) {
   );
 }
 
-const isGenericPlaceholderCover = (a) =>
-  a.image_url === GENERIC_BRANDED_IMAGE.imageUrl || a.image_source_url === GENERIC_BRANDED_IMAGE.sourceUrl;
+export const isGenericPlaceholderCover = (a) =>
+  Boolean(a) && (
+    a.image_url === GENERIC_BRANDED_IMAGE.imageUrl ||
+    a.image_source_url === GENERIC_BRANDED_IMAGE.sourceUrl ||
+    /(?:^|\/)og-image\.jpg(?:\?|$)/.test(String(a.image_url || "")) ||
+    /(?:^|\/)og-image\.jpg(?:\?|$)/.test(String(a.image_source_url || ""))
+  );
 
-// انتخاب خبرهای هدف هر اجرا: فقط خبر بی‌عکس، یا خبر دارای تصویر عمومی جای‌نگهدار
-// که برنامه برایش پین دارد. عکس واقعی موجود — دستی دبیر یا اصلاح‌شده با مهاجرت —
-// هرگز هدف چرخه تصویر و پین‌های قدیمی نمی‌شود؛ تغییر عکس دبیر (حتی پس از انتشار)
-// با اجرای بعدی چرخه برنمی‌گردد.
+// انتخاب خبرهای هدف هر اجرا: خبر بی‌عکس، و هر خبر — منتشرشده هم — که جلدش
+// تصویر عمومی/لوگوی سایت است، حتی بدون پین در برنامه. پیش‌تر خبر منتشرشده
+// با جلد لوگو و بی‌پین هرگز هدف نمی‌شد و لوگو برای همیشه جلد می‌ماند
+// (خبر بندر بیروت و کالابرگ، ۲۵ آذر ۱۴۰۵). عکس واقعی موجود — دستی دبیر یا
+// اصلاح‌شده با مهاجرت — هرگز هدف چرخه تصویر و پین‌های قدیمی نمی‌شود.
 export function selectImageTargets(rows, plan) {
   const hasImage = (a) => a.image_url && String(a.image_url).trim() !== "";
   return (rows || []).filter((a) => {
     if (hasImage(a) && !isGenericPlaceholderCover(a)) return false;
+    if (isGenericPlaceholderCover(a)) return true;
     if (a.image_blocked && !hasImage(a)) return true;
     if (!plan[a.id]) {
       // پیش‌نویس بی‌عکس و بی‌پین هم هدف است تا با جست‌وجوی جایگزین تصویر بگیرد؛
@@ -1041,7 +1048,7 @@ export async function runImagePlan(env, opts = {}) {
     "WHERE a.status IN ('published','corrected','approved') OR (a.status='draft' AND EXISTS (SELECT 1 FROM editorial_review_queue q2 WHERE q2.article_id=a.id AND q2.status='awaiting_fact_check')) OR EXISTS (SELECT 1 FROM publication_workflows w WHERE w.article_id=a.id AND w.status='image_blocked') ORDER BY image_blocked DESC,a.updated_at DESC LIMIT 100"
   ).all();
   let todo = selectImageTargets(rows.results || [], plan)
-    .sort((a, b) => Number(b.image_blocked || 0) - Number(a.image_blocked || 0) || String(b.updated_at || "").localeCompare(String(a.updated_at || "")));
+    .sort((a, b) => Number(b.image_blocked || 0) - Number(a.image_blocked || 0) || Number(isGenericPlaceholderCover(b)) - Number(isGenericPlaceholderCover(a)) || String(b.updated_at || "").localeCompare(String(a.updated_at || "")));
   if (opts.onlyBlocked) todo = todo.filter((article) => article.image_blocked);
   const used = new Set();
   const summary = { pending: todo.length, attached: 0, not_found: 0, errors: 0, exhausted: 0, rescued: 0, blocked: 0, backoff: 0, generic: 0, ai_generated: 0, items: [] };
@@ -1071,7 +1078,9 @@ export async function runImagePlan(env, opts = {}) {
     processed++;
     const entry = plan[article.id];
     const hasPin = Array.isArray(entry) && entry.some(isPinAttempt);
-    const needsRescueChain = Boolean(article.image_blocked) || ["draft", "approved"].includes(article.status);
+    // جلد لوگو/عمومی روی خبر منتشرشده هم زنجیره کامل نجات می‌خواهد
+    // (جست‌وجوی مرتبط، بررسی بصری، تولید هوش مصنوعی)، نه فقط برنامه آرشیو.
+    const needsRescueChain = Boolean(article.image_blocked) || ["draft", "approved"].includes(article.status) || isGenericPlaceholderCover(article);
     let done = null, failure = null;
 
     if (needsRescueChain && !hasPin) {
