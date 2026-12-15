@@ -45,3 +45,10 @@ test("panel approve button starts production in one click and shows feedback", (
   assert.ok(!panel.includes("پس از ارجاع سوژه یا دریافت دسترسی خبرنگار"));
   assert.ok(panel.includes("با تأیید سوژه، تولید خبر بلافاصله شروع می‌شود"));
 });
+
+test("manual idea form starts production immediately without radar bank", () => {
+  assert.ok(panel.includes('"ثبت سوژه و شروع تولید خبر"'));
+  assert.ok(panel.includes("سوژه دستی لازم نیست در بانک سوژه رادار باشد"));
+  assert.ok(panel.includes('api("/api/drafts/run","POST",{article_id:articleId})'));
+  assert.ok(panel.includes("برای شروع تولید، دپارتمان سوژه را انتخاب کنید."));
+});

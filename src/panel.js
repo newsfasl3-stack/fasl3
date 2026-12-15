@@ -553,12 +553,27 @@ function authView(){
 }
 
 function ideaForm(done){
- var t=inp("text","عنوان سوژه"),sm=h("textarea",{rows:"3",placeholder:"شرح کوتاه"}),dk=deskSel("بدون میز"),src=inp("text","پیوند منبع (اختیاری)");
+ var t=inp("text","عنوان سوژه"),sm=h("textarea",{rows:"3",placeholder:"شرح کوتاه"}),dk=deskSel("دپارتمان را انتخاب کنید"),src=inp("text","پیوند منبع (اختیاری)");
  var pr=h("select",{},[1,2,3,4,5].map(function(n){return h("option",{value:String(n)},[fa(n)])}));pr.value="3";
- var f=h("form",{class:"card"},[field("عنوان",t),field("شرح",sm),field("بخش",dk),field("اولویت (۱ تا ۵)",pr),field("منبع",src),
-  h("div",{class:"row"},[h("button",{class:"btn",type:"submit"},["ثبت سوژه"]),h("button",{class:"btn ghost",type:"button",onclick:function(){done(false)}},["انصراف"])])]);
+ var status=h("p",{class:"mut","aria-live":"polite"},["با ثبت سوژه، جست‌وجوی منابع و تولید خبر بلافاصله شروع می‌شود؛ سوژه دستی لازم نیست در بانک سوژه رادار باشد."]);
+ var submit=h("button",{class:"btn",type:"submit"},["ثبت سوژه و شروع تولید خبر"]);
+ var f=h("form",{class:"card"},[field("عنوان",t),field("شرح",sm),field("بخش",dk),field("اولویت (۱ تا ۵)",pr),field("منبع",src),status,
+  h("div",{class:"row"},[submit,h("button",{class:"btn ghost",type:"button",onclick:function(){done(false)}},["انصراف"])])]);
  f.addEventListener("submit",function(e){e.preventDefault();
-  api("/api/story-ideas","POST",{title:t.value,summary:sm.value,desk_id:dk.value,priority:Number(pr.value),source_url:src.value}).then(function(){toast("سوژه ثبت شد.");done(true)}).catch(fail)});
+  if(!t.value.trim()){status.textContent="عنوان سوژه را بنویسید.";return}
+  if(!dk.value){status.textContent="برای شروع تولید، دپارتمان سوژه را انتخاب کنید.";return}
+  submit.disabled=true;submit.textContent="در حال جست‌وجوی منابع و شروع تولید…";status.textContent="سوژه ثبت می‌شود و منابع مرتبط در اینترنت جست‌وجو می‌شوند…";
+  api("/api/story-ideas","POST",{title:t.value,summary:sm.value,desk_id:dk.value,priority:Number(pr.value),source_url:src.value})
+   .then(function(d){var id=d.story_idea&&d.story_idea.id;if(!id)throw new Error("سوژه ثبت شد اما شناسه آن دریافت نشد.");
+    return api("/api/story-ideas/"+encodeURIComponent(id),"PATCH",{status:"approved",priority:Number(pr.value),desk_id:dk.value}).then(function(p){return {id:id,production:p.production}})})
+   .then(function(r){
+    var articleId=r.production&&r.production.article_id;
+    if(!articleId){toast("تولید خبر شروع شد؛ پیش‌نویس در حال تدوین است.");done(true,r.id);return}
+    status.textContent="منابع در حال بررسی و خبر در حال تدوین است…";
+    return api("/api/drafts/run","POST",{article_id:articleId}).then(function(){toast("تولید خبر شروع شد؛ پیش‌نویس در حال تدوین است.");done(true,r.id,articleId)});
+   })
+   .catch(function(err){status.textContent="تولید خبر شروع نشد: "+(err&&err.message?err.message:err);fail(err)})
+   .finally(function(){submit.disabled=false;submit.textContent="ثبت سوژه و شروع تولید خبر"})});
  return f}
 
 function appendFullArticleDetails(container,a){
@@ -596,8 +611,8 @@ function ideasView(box){
  st.addEventListener("change",load);dk.addEventListener("change",load);box.appendChild(h("p",{class:"mut"},["این فهرست پرونده سوژه‌هاست: سوژه‌هایی که دستی ثبت یا از رادار تریاژ شده‌اند و پیش از تأیید تولید، منتظر تصمیم تحریریه‌اند. برای شروع تولید یک سوژه، «مشاهده سوژه و اقدامات» را باز کنید و «تأیید سوژه و شروع تولید خبر» را بزنید؛ ویرایش خبر و انتشار پس از آماده‌شدن پیش‌نویس انجام می‌شود."]));box.appendChild(h("div",{class:"bar subject-filter"},[add,field("وضعیت پرونده",st),field("دپارتمان",dk)]));box.appendChild(list);load();
 }
 function ideaCreateView(box){
- box.appendChild(h("p",{class:"mut"},["فرم ثبت سوژه در صفحه مستقل قرار دارد. پس از ثبت، به فهرست سوژه‌ها بازمی‌گردید."]));
- box.appendChild(ideaForm(function(ok){if(ok)openPage("ideas","list")}));
+ box.appendChild(h("p",{class:"mut"},["ایده را بنویسید و دپارتمان را انتخاب کنید؛ جست‌وجوی منابع و تولید خبر همان لحظه شروع می‌شود."]));
+ box.appendChild(ideaForm(function(ok,id,articleId){if(ok&&articleId)openPage("articles","detail",articleId);else if(ok&&id)openPage("ideas","detail",id);else if(ok)openPage("ideas","list")}));
  box.appendChild(h("button",{class:"btn ghost",type:"button",onclick:function(){openPage("ideas","list")}},["بازگشت به فهرست سوژه‌ها"]));
 }
 function productionStatusText(item){
@@ -678,8 +693,11 @@ function ideaDetailView(box,id){
    if(item.status==="new"||item.status==="reviewing"){
     var approveBtn=h("button",{class:"btn",type:"button",onclick:function(){
      approveBtn.disabled=true;approveBtn.textContent="در حال شروع تولید خبر…";
-     api(endpoint,"PATCH",{status:"approved"}).then(function(d){
-      if(d&&d.production&&d.production.started)toast(d.production.manual?"پرونده تدوین خبر ساخته شد؛ تولید خبر شروع شده است.":"تولید خبر شروع شد؛ پیش‌نویس در قالب فصل سوم در حال تدوین است.");
+     api(endpoint,"PATCH",{status:"approved",desk_id:desk.value}).then(function(d){
+      var articleId=d&&d.production&&d.production.article_id;
+      if(articleId){approveBtn.textContent="در حال جست‌وجوی منابع و تدوین خبر…";
+       return api("/api/drafts/run","POST",{article_id:articleId}).then(function(){toast("تولید خبر شروع شد؛ پیش‌نویس در حال تدوین است.");openPage("articles","detail",articleId)})}
+      if(d&&d.production&&d.production.started)toast("تولید خبر شروع شد؛ پیش‌نویس در قالب فصل سوم در حال تدوین است.");
       else toast("سوژه تأیید شد.");
       openPage("ideas","detail",item.id);
      }).catch(function(e){fail(e);approveBtn.disabled=false;approveBtn.textContent="تأیید سوژه و شروع تولید خبر"});
