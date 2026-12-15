@@ -370,7 +370,7 @@ export function assessLegalAnalysisRelevance(body) {
   if (!namedLaw) issues.push("missing_named_law");
   // «نهاد ناظر» مبهم به‌تنهایی تکلیف مشخص نیست؛ تکلیف باید به شخص یا
   // نهاد معین با فعل الزام یا مسیر اعتراض/جبران روشن گره بخورد.
-  if (!/(موظف|مکلف|حق دارد|حق دارند|می‌تواند اعتراض|می‌توانند اعتراض|مرجع رسیدگی|شکایت|جبران خسارت|دیوان عدالت اداری|ابطال آن تصمیم|استرداد)/.test(plain)) issues.push("missing_concrete_duty");
+  if (!/(موظف|مکلف|حق دارد|حق دارند|حق مالکیت|حق سکونت|حق تمدید|حق تخلیه|می‌تواند اعتراض|می‌توانند اعتراض|می‌تواند درخواست|دادخواست|مرجع رسیدگی|مرجع صالح|شورای حل اختلاف|دادگاه صلح|شکایت|جبران خسارت|دیوان عدالت اداری|ابطال آن تصمیم|استرداد)/.test(plain)) issues.push("missing_concrete_duty");
   if (FORBIDDEN_DRAFT_PATTERNS.some((re) => re.test(plain))) issues.push("forbidden_phrase");
   return { ok: issues.length === 0, issues };
 }
@@ -1229,9 +1229,9 @@ export function needsProductionRegeneration(row = {}) {
 export async function completeShortAutoDrafts(env, model, options = {}) {
   const limit = clamp(options.limit, 2, 1, 3);
   const rows = await env.DB.prepare(
-    "SELECT a.id AS article_id,a.slug,a.title AS article_title,a.lead,a.body,a.image_url,a.image_alt,a.image_source_url,a.image_credit,i.id AS item_id,i.title,i.summary,i.item_url,i.published_at,i.story_idea_id,i.ai_geography,i.ai_score,s.title AS source_title,s.id AS source_id,si.desk_id,d.title AS desk_title,q.classification AS review_classification " +
+    "SELECT a.id AS article_id,a.slug,a.title AS article_title,a.lead,a.body,a.image_url,a.image_alt,a.image_source_url,a.image_credit,a.image_manual,i.id AS item_id,i.title,i.summary,i.item_url,i.published_at,i.story_idea_id,i.ai_geography,i.ai_score,s.title AS source_title,s.id AS source_id,si.desk_id,d.title AS desk_title,q.classification AS review_classification " +
     "FROM articles a JOIN radar_items i ON i.story_idea_id=a.story_idea_id JOIN radar_sources s ON s.id=i.source_id JOIN story_ideas si ON si.id=i.story_idea_id LEFT JOIN desks d ON d.id=si.desk_id AND d.is_active=1 LEFT JOIN editorial_review_queue q ON q.radar_item_id=i.id " +
-    "WHERE a.status IN ('draft','editing') AND i.status='promoted' AND s.is_active=1 AND d.id IS NOT NULL AND COALESCE(TRIM(a.body),'')<>'' AND (? IS NULL OR a.id=?) " +
+    "WHERE a.status IN ('draft','editing','fact_check','approved','seo_review') AND i.status='promoted' AND s.is_active=1 AND d.id IS NOT NULL AND COALESCE(TRIM(a.body),'')<>'' AND (? IS NULL OR a.id=?) " +
     "AND (q.classification IS NULL OR q.classification<>'blocked') " +
     "AND EXISTS (SELECT 1 FROM audit_logs al WHERE al.action='ai_draft_created' AND al.entity_type='article' AND al.entity_id=a.id) " +
     "ORDER BY a.updated_at ASC LIMIT 50"
@@ -1239,7 +1239,7 @@ export async function completeShortAutoDrafts(env, model, options = {}) {
   let checked = 0, completed = 0, failed = 0, skipped = 0;
   for (const row of rows.results || []) {
     if (completed + failed >= limit) break;
-    if (!needsProductionRegeneration(row)) continue;
+    if (options.force !== true && !needsProductionRegeneration(row)) continue;
     checked++;
     const failRows = await env.DB.prepare("SELECT details_json,created_at FROM audit_logs WHERE action='ai_draft_failed' AND entity_id=? ORDER BY created_at DESC LIMIT 50").bind(row.story_idea_id).all();
     if (options.explicit !== true && (!shortDraftRetryDue(failRows.results || []) || countEffectiveDraftFailures(failRows.results || []) >= MAX_FAILURES)) { skipped++; continue; }
@@ -1254,7 +1254,7 @@ export async function completeShortAutoDrafts(env, model, options = {}) {
       try { corroboratingSources = await findCorroboratingSources(env, row, model); }
       catch (sourceError) { console.error("Short-draft completion corroborating sources failed", row.item_id, line(sourceError.message, 180)); }
       if (isVokalapressSource(row) && !corroboratingSources.some((src) => !isVokalapressSource(src))) { skipped++; continue; }
-      const draft = await generate(env, row, model, corroboratingSources);
+      const draft = await generate(env, row, model, corroboratingSources, options.editorialInstructions || "");
       const finalRisk = classifyEditorialRisk({ title: draft.title, lead: draft.lead, body: draft.body, deskTitle: row.desk_title, geography: row.ai_geography || null });
       if (finalRisk.classification === "blocked") {
         await markEditorialBlocked(env, { radarItemId: row.item_id, articleId: row.article_id, reason: finalRisk.reason, stage: 2 });
@@ -1264,16 +1264,18 @@ export async function completeShortAutoDrafts(env, model, options = {}) {
       const savedBody = BANNER + "\n\n" + draft.body;
       const versionNumber = Number((await env.DB.prepare("SELECT COALESCE(MAX(version_number),0)+1 n FROM article_versions WHERE article_id=?").bind(row.article_id).first())?.n || 1);
       const classification = finalRisk.classification === "manager_review" || row.review_classification === "manager_review" ? "manager_review" : "standard";
+      const regenDefects = (Array.isArray(draft.quality_issues) ? draft.quality_issues : []).filter((code) => ANALYSIS_ISSUE_LABELS_FA[code]);
+      const regenReason = (options.force === true ? "مطلب با درخواست دبیر دوباره تنظیم شد؛ تأییدهای متن قبلی باطل است و متن تازه باید بازبینی شود." : "پیش‌نویس کوتاه در خط تولید تکمیل شد؛ ادعاها باید راستی‌آزمایی شوند و تأییدهای متن قبلی باطل است.") + (regenDefects.length ? " نیازمند ویرایش تحلیل: " + regenDefects.map((code) => ANALYSIS_ISSUE_LABELS_FA[code]).join("؛ ") + "." : "");
       const queueStatus = classification === "manager_review" ? "manager_review" : "awaiting_fact_check";
       await env.DB.batch([
-        env.DB.prepare("UPDATE articles SET title=?,lead=?,body=?,status='draft',seo_title=?,meta_description=?,updated_at=? WHERE id=? AND status IN ('draft','editing')")
+        env.DB.prepare("UPDATE articles SET title=?,lead=?,body=?,status='draft',seo_title=?,meta_description=?,updated_at=? WHERE id=? AND status IN ('draft','editing','fact_check','approved','seo_review')")
           .bind(draft.title, draft.lead, savedBody, draft.seo_title, draft.meta_description, stamp(), row.article_id),
         env.DB.prepare("DELETE FROM article_claims WHERE article_id=?").bind(row.article_id),
         ...draft.claims.map((claim) => env.DB.prepare("INSERT INTO article_claims (id,article_id,claim_text,status,created_by) VALUES (?,?,?,'unverified',NULL)").bind(uid(), row.article_id, claim)),
         env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,?,?,NULL,?)")
           .bind(uid(), row.article_id, versionNumber, JSON.stringify({ title: draft.title, slug: row.slug, lead: draft.lead, body: savedBody, status: "draft", seo_title: draft.seo_title, meta_description: draft.meta_description }), NOTE_PREFIX + " تکمیل حجم پیش‌نویس کوتاه (مدل " + model + ")"),
         env.DB.prepare("INSERT INTO editorial_review_queue (id,radar_item_id,article_id,classification,status,reason) VALUES (?,?,?,?,?,?) ON CONFLICT(radar_item_id) DO UPDATE SET article_id=excluded.article_id,classification=excluded.classification,status=excluded.status,decision_by=NULL,decision_at=NULL,decision_note=NULL,chief_decision_by=NULL,chief_decision_at=NULL,site_manager_decision_by=NULL,site_manager_decision_at=NULL,dept_editor_approved_by=NULL,dept_editor_approved_at=NULL,dept_editor_approval_note=NULL,reason=excluded.reason,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')")
-          .bind(uid(), row.item_id, row.article_id, classification, queueStatus, "پیش‌نویس کوتاه در خط تولید تکمیل شد؛ ادعاها باید راستی‌آزمایی شوند و تأییدهای متن قبلی باطل است."),
+          .bind(uid(), row.item_id, row.article_id, classification, queueStatus, regenReason),
         env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,NULL,'ai_draft_created','article',?,?)")
           .bind(uid(), row.article_id, JSON.stringify({ trigger: "short_draft_completion", radar_item_id: row.item_id, story_idea_id: row.story_idea_id, model, claims: draft.claims.length, image_queries: draft.image_queries || [], image_alt: draft.image_alt || null }))
       ]);
@@ -1281,7 +1283,7 @@ export async function completeShortAutoDrafts(env, model, options = {}) {
       catch (attachError) { console.error("Short-draft completion evidence attach failed", row.article_id, line(attachError.message, 180)); }
       // کنترل تصویر مرحله بعدی ورک‌فلو است: تصویر معتبر موجود حفظ می‌شود؛
       // نبود تصویر، گردش را image_blocked می‌کند، نه آماده.
-      let imageOk = Boolean(row.image_url) && imageMetadataRelevant({ title: row.article_title, lead: row.lead, image_alt: row.image_alt, image_source_url: row.image_source_url, image_credit: row.image_credit });
+      let imageOk = Boolean(row.image_url) && (Number(row.image_manual || 0) === 1 || imageMetadataRelevant({ title: row.article_title, lead: row.lead, image_alt: row.image_alt, image_source_url: row.image_source_url, image_credit: row.image_credit }));
       if (!imageOk) {
         try {
           const article = await env.DB.prepare("SELECT id,title,slug,lead,body,status,seo_title,meta_description,image_url,image_alt,image_credit,image_license,image_source_url,image_manual FROM articles WHERE id=?").bind(row.article_id).first();
@@ -1866,6 +1868,24 @@ export async function draftsFetch(request, env, ctx) {
     if(ctx&&typeof ctx.waitUntil==="function"){ctx.waitUntil(task);return json({ok:true,queued:true,message:"تولید مجدد در گردش کار آغاز شد؛ خبر پس از تکمیل همه کنترل‌ها آماده انتشار می‌شود."},202)}
     const result=await task;
     return json({ok:result.completed>0,queued:false,result,message:result.completed>0?"تولید مجدد انجام شد؛ خبر در مرحله راستی‌آزمایی است.":"تولید مجدد به نتیجه نرسید؛ علت در وضعیت گردش ثبت شده است."});
+  }
+  if(body.action==="regenerate_article"&&articleId){
+    const article=await env.DB.prepare("SELECT id,desk_id,author_id,status,title,lead,body FROM articles WHERE id=?").bind(articleId).first();
+    if(!article)return json({error:"پرونده خبر پیدا نشد."},404);
+    const ownArticle=deptIds.includes(article.desk_id)||article.author_id===actor.id;
+    if(!manager&&!ownArticle)return json({error:"این پرونده خارج از دپارتمان یا دسترسی شماست."},403);
+    if(["published","corrected","archived"].includes(article.status))return json({error:"خبر منتشرشده یا بایگانی‌شده با این دکمه دوباره تنظیم نمی‌شود؛ از ویرایش خبر استفاده کنید."},409);
+    const model=line(env.GEMINI_MODEL,80)||"gemini-3.8-flash";
+    const instructions="دبیر خبر قبلی را نپسندیده و تنظیم دوباره مطلب را خواسته است: متن را از نو و بهتر بنویس، نه ویرایش جزئی. تحلیل باید حق مشخص اشخاص، قانون حاکم با نام کامل (برای اجاره: قانون روابط موجر و مستأجر و مصوبه تمدید خودکار قراردادهای اجاره، فقط اگر در ورودی آمده باشد)، تکلیف معین نهاد یا شخص نام‌برده و اقدام بعدی یا مسیر اعتراض را روشن کند؛ هیچ واقعیت یا استناد تازه‌ای نساز.";
+    const task=completeShortAutoDrafts(env,model,{articleId,explicit:true,force:true,limit:1,editorialInstructions:instructions})
+      .then(async(result)=>{
+        if(result.completed>0)await retryPendingVerifications(env,model,null,null,articleId).catch(error=>console.error("Regenerate verification failed",articleId,line(error&&error.message,200)));
+        return result;
+      })
+      .catch(error=>{console.error("Manual regenerate failed",articleId,line(error&&error.message,220));return {completed:0,error:line(error&&error.message,220)}});
+    if(ctx&&typeof ctx.waitUntil==="function"){ctx.waitUntil(task);return json({ok:true,queued:true,message:"تنظیم دوباره مطلب آغاز شد؛ متن تازه جای متن قبلی می‌نشیند، عکس دستی حفظ می‌شود و تأییدهای قبلی باطل است."},202)}
+    const result=await task;
+    return json({ok:result.completed>0,queued:false,result,message:result.completed>0?"مطلب دوباره تنظیم شد؛ متن تازه برای بازبینی در فهرست منتظر تأیید انتشار است.":"تنظیم دوباره به نتیجه نرسید؛ علت در وضعیت گردش ثبت شده است."});
   }
   if(body.action==="reverify_article"&&articleId){
     const article=await env.DB.prepare("SELECT a.id,a.desk_id,a.author_id,a.story_idea_id,a.status,a.title,a.lead,a.body,d.title AS desk_title,i.ai_geography FROM articles a LEFT JOIN desks d ON d.id=a.desk_id LEFT JOIN radar_items i ON i.story_idea_id=a.story_idea_id WHERE a.id=?").bind(articleId).first();
