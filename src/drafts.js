@@ -779,7 +779,7 @@ async function createManualResearchRadarItem(env, storyIdeaId, fallbackDeskId = 
     { temperature: 0.05, maxOutputTokens: 1400, model: line(env.GEMINI_MODEL, 80) || "gemini-3.8-flash" }
   );
 
-  const ranked = (Array.isArray(selection.out.matches) ? selection.out.matches : [])
+  const ranked = (Array.isArray(selection.out?.matches) ? selection.out.matches : [])
     .map((match) => ({
       index: Number(match.index),
       confidence: Number(match.confidence),
