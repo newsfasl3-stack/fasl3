@@ -76,6 +76,8 @@ test("تابع page همیشه og:image و og:site_name دارد", () => {
   assert.match(home, /og:image/);
   assert.match(home, /og:site_name/);
   assert.match(home, /twitter:image/);
+  assert.match(home, /<strong>Third Chapter News Agency<\/strong>/);
+  assert.doesNotMatch(home, /Chapter Three News Portal/);
 });
 
 test("تصویر پیش‌فرض og-image.jpg در public هست، JPEG است و زیر ۳۰۰ کیلوبایت است", () => {
