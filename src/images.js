@@ -121,8 +121,10 @@ export function storedImageToBytes(value) {
 export const IMAGE_CHUNK_BYTES = 512 * 1024;
 export function articleImageInsertStatements(db, { key, articleId, mime, bytes, createdAt, createdBy = null }) {
   const view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  const statements = [db.prepare("INSERT INTO article_images (storage_key,article_id,mime_type,image_data,byte_size,created_at,created_by) VALUES (?,?,?,?,?,?,?)")
-    .bind(key, articleId, mime, new ArrayBuffer(0), view.length, createdAt, createdBy)];
+  // CAST('' AS BLOB): ArrayBuffer خالی در برخی ران‌تایم‌ها NULL بسته می‌شود
+  // و NOT NULL را می‌شکند؛ داده واقعی در تکه‌هاست.
+  const statements = [db.prepare("INSERT INTO article_images (storage_key,article_id,mime_type,image_data,byte_size,created_at,created_by) VALUES (?,?,?,CAST('' AS BLOB),?,?,?)")
+    .bind(key, articleId, mime, view.length, createdAt, createdBy)];
   for (let offset = 0, index = 0; offset < view.length; offset += IMAGE_CHUNK_BYTES, index++) {
     statements.push(db.prepare("INSERT INTO article_image_chunks (storage_key,chunk_index,image_data) VALUES (?,?,?)")
       .bind(key, index, bytesToArrayBuffer(view.slice(offset, offset + IMAGE_CHUNK_BYTES))));
