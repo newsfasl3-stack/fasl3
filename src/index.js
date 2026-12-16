@@ -1112,7 +1112,7 @@ async function api(req, env, ctx) {
     const departmentDeskIds = actor.departmentDeskIds || [];
     // بازرس پنل را می‌بیند (مشاهده همه مطالب) اما ویرایش/حذف/تأیید ندارد.
     const canSeeAll = globalArticleEditor || hasRole(actor,["auditor"]);
-    let sql = "SELECT a.id,a.title,a.slug,a.lead,a.body,substr(COALESCE(a.lead,''),1,190) AS lead_excerpt,a.status,a.seo_title,a.meta_description,a.image_url,a.image_alt,a.image_credit,a.image_license,a.image_source_url,"+IMAGE_VISUAL_COLUMNS+",a.desk_id,a.author_id,a.editor_id,a.published_at,a.created_at,a.updated_at,d.title desk_title,COALESCE(NULLIF(a.author_name,''),u.display_name) author_name,a.author_title,q.status editorial_status,q.classification editorial_classification,q.reason editorial_reason,q.decision_note manager_decision_note,(SELECT COUNT(*) FROM editorial_review_comments ec WHERE ec.queue_id=q.id) editorial_comment_count,(SELECT COUNT(*) FROM article_telegram_deliveries td WHERE td.article_id=a.id AND td.status='sent' AND td.deleted_at IS NULL AND td.telegram_message_id IS NOT NULL) telegram_sent_count,(SELECT COUNT(*) FROM article_telegram_deliveries td WHERE td.article_id=a.id AND td.deleted_at IS NOT NULL) telegram_deleted_count FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 LEFT JOIN users u ON u.id=a.author_id LEFT JOIN editorial_review_queue q ON q.id=(SELECT q2.id FROM editorial_review_queue q2 WHERE q2.article_id=a.id ORDER BY q2.updated_at DESC LIMIT 1)";
+    let sql = "SELECT a.id,a.title,a.slug,a.lead,a.body,a.production_format,a.kicker,a.content_type,substr(COALESCE(a.lead,''),1,190) AS lead_excerpt,a.status,a.seo_title,a.meta_description,a.image_url,a.image_alt,a.image_credit,a.image_license,a.image_source_url,"+IMAGE_VISUAL_COLUMNS+",a.desk_id,a.author_id,a.editor_id,a.published_at,a.created_at,a.updated_at,d.title desk_title,COALESCE(NULLIF(a.author_name,''),u.display_name) author_name,a.author_title,q.status editorial_status,q.classification editorial_classification,q.reason editorial_reason,q.decision_note manager_decision_note,(SELECT COUNT(*) FROM editorial_review_comments ec WHERE ec.queue_id=q.id) editorial_comment_count,(SELECT COUNT(*) FROM article_telegram_deliveries td WHERE td.article_id=a.id AND td.status='sent' AND td.deleted_at IS NULL AND td.telegram_message_id IS NOT NULL) telegram_sent_count,(SELECT COUNT(*) FROM article_telegram_deliveries td WHERE td.article_id=a.id AND td.deleted_at IS NOT NULL) telegram_deleted_count FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 LEFT JOIN users u ON u.id=a.author_id LEFT JOIN editorial_review_queue q ON q.id=(SELECT q2.id FROM editorial_review_queue q2 WHERE q2.article_id=a.id ORDER BY q2.updated_at DESC LIMIT 1)";
     const where=[requestedDeskId==="__articles__" ? "a.content_type='article'" : "COALESCE(a.content_type,'news')='news'"], values=[];
     if (status === "workflow") { where.push("a.status NOT IN ('published','corrected','archived')"); }
     else if (status === "published_all") { where.push("a.status IN ('published','corrected')"); }
@@ -1394,11 +1394,16 @@ async function api(req, env, ctx) {
       "(SELECT COUNT(*) FROM article_telegram_deliveries WHERE status='failed') AS failed_deliveries," +
       "(SELECT COUNT(*) FROM articles a WHERE a.status='published' AND NOT EXISTS (SELECT 1 FROM desk_telegram_channels ch WHERE ch.desk_id=a.desk_id AND ch.is_active=1)) AS no_destination"
     ).first();
-    if (method === "GET") return json({ok:true,stats:await stats()});
-    // فقط خبرهای ارسال‌نشده فرستاده می‌شوند؛ سوابق ارسال هرگز بازنشانی
-    // نمی‌شود تا هیچ خبری دوبار به کانال نرود (تصمیم شهرام، ۲۲ آذر ۱۴۰۵).
-    const result=await sendPendingPublishedArticlesToTelegram(env,{limit:5});
-    return json({ok:true,processed:result.processed,sent:result.sent,errors:result.errors,stats:await stats()});
+    try{
+      if (method === "GET") return json({ok:true,stats:await stats()});
+      // فقط خبرهای ارسال‌نشده فرستاده می‌شوند؛ سوابق ارسال هرگز بازنشانی
+      // نمی‌شود تا هیچ خبری دوبار به کانال نرود (تصمیم شهرام، ۲۲ آذر ۱۴۰۵).
+      const result=await sendPendingPublishedArticlesToTelegram(env,{limit:5});
+      return json({ok:true,processed:result.processed,sent:result.sent,errors:result.errors,stats:await stats()});
+    }catch(e){
+      console.error("Telegram published backfill failed",String(e&&e.message||e).slice(0,220));
+      return json({error:"ارسال خبرهای ارسال‌نشده به تلگرام انجام نشد؛ اتصال ربات و مقصدهای فعال را بررسی و دوباره تلاش کنید."},502);
+    }
   }
 
   const readinessMatch = path.match(/^\/api\/articles\/([^/]+)\/readiness$/);

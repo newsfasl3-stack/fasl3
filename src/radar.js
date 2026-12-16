@@ -1084,10 +1084,15 @@ export async function radarFetch(request,env,ctx){
  if(path==="/api/radar/telegram-authorized-users"&&method==="POST"){
   if(!actor.roles.some(x=>["admin","chief_editor","media_manager"].includes(x)))return json({error:"فقط مدیر سایت یا سردبیر می‌تواند کاربر مجاز ربات ثبت کند."},403);
   let b={};try{b=await request.json()}catch{}
-  const telegramId=clean(String(b.telegram_user_id||""),30);
+  const telegramId=clean(String(b.telegram_user_id||""),30).replace(/[۰-۹]/g,d=>String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))).replace(/[٠-٩]/g,d=>String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).replace(/\s+/g,"");
   if(!/^\d+$/.test(telegramId))return json({error:"شناسه عددی تلگرام معتبر نیست؛ کاربر باید به ربات پیام بدهد تا شناسه‌اش اعلام شود."},400);
-  await env.DB.prepare("INSERT INTO telegram_authorized_users (telegram_user_id,telegram_username,display_name,is_active,created_by,updated_at) VALUES (?,?,?,?,1,?,?) ON CONFLICT(telegram_user_id) DO UPDATE SET telegram_username=excluded.telegram_username,display_name=excluded.display_name,is_active=1,updated_at=excluded.updated_at")
-   .bind(telegramId,clean(b.telegram_username,80).replace(/^@/,"")||null,clean(b.display_name,120)||null,actor.id,stamp()).run();
+  try{
+   await env.DB.prepare("INSERT INTO telegram_authorized_users (telegram_user_id,telegram_username,display_name,is_active,created_by,updated_at) VALUES (?,?,?,1,?,?) ON CONFLICT(telegram_user_id) DO UPDATE SET telegram_username=excluded.telegram_username,display_name=excluded.display_name,is_active=1,updated_at=excluded.updated_at")
+    .bind(telegramId,clean(b.telegram_username,80).replace(/^@/,"")||null,clean(b.display_name,120)||null,actor.id,stamp()).run();
+  }catch(e){
+   console.error("Telegram authorized user register failed",clean(e&&e.message,200));
+   return json({error:"ثبت کاربر مجاز ربات انجام نشد؛ دوباره تلاش کنید و اگر تکرار شد، شناسه را بررسی کنید."},502);
+  }
   return json({ok:true,telegram_user_id:telegramId});
  }
  const tgAuthUserMatch=path.match(/^\/api\/radar\/telegram-authorized-users\/([^/]+)$/);

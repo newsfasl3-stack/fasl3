@@ -138,3 +138,22 @@ test("editor page has visible back buttons returning to previous list", () => {
   assert.ok(panel.includes("window.history.back()"));
   assert.equal((panel.match(/box\.appendChild\(editorBackButton\(\)\)/g) || []).length, 2);
 });
+
+test("published cards, editor and article file show visible format-convert button", () => {
+  assert.ok(panel.includes('"تبدیل به گزارش تحلیلی"'));
+  assert.ok(panel.includes('"تبدیل به خبر"'));
+  assert.ok(panel.includes("convert-format-action"));
+  assert.ok(panel.includes('action:"regenerate_article",article_id:options.articleId,production_format:target,convert_format:true'));
+  assert.ok((panel.match(/convertFormatControl\(\{articleId:a\.id/g) || []).length >= 3, "list card, editor and detail");
+  assert.ok(panel.includes("به بخش «گزارش روز» رفت"));
+  assert.ok(panel.includes("متن منتشرشده قبلی دست‌نخورده ماند"));
+});
+
+test("published conversion reuses regenerate path, moves desk, keeps old text on failure", () => {
+  assert.ok(drafts.includes("allowPublishedConversion"));
+  assert.ok(drafts.includes("convertingFormat"));
+  assert.ok(drafts.includes("finalizeFormatConversion"));
+  assert.ok(drafts.includes("code='daily-report'"));
+  assert.ok(drafts.includes("convert_previous_desk_id"));
+  assert.ok(drafts.includes("wasPublished&&!convertingFormat"));
+});
