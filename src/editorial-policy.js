@@ -135,6 +135,25 @@ export function countPublicationWords(body = "") {
 }
 export const MINIMUM_PUBLICATION_WORDS = 250;
 
+// قالب تولید (شهرام، ۲۵ آذر ۱۴۰۵): پیش از تولید، کاربر «خبر» یا
+// «گزارش تحلیلی» را انتخاب می‌کند. خبر قالب جاری است؛ گزارش تحلیلی
+// قالب نمونه‌های پیوست اوست (روتیتر و تیتر مسئله‌محور، لید مسئله و
+// پرسش مرکزی، صحنه انسانی، میان‌تیترهای موضوعی، تحلیل مستند با مواد
+// دقیق، مثال فرضی، راه عملی شهروند و مهلت‌ها، پایان جمع‌بند) و حجمش
+// بلندتر است. پیش‌فرض همیشه خبر است و مقدار نامعتبر به خبر برمی‌گردد.
+export const PRODUCTION_FORMATS = Object.freeze({
+  news: Object.freeze({ code: "news", label: "خبر", minWords: 250, targetWords: 330, maxWords: 520 }),
+  analytical_report: Object.freeze({ code: "analytical_report", label: "گزارش تحلیلی", minWords: 800, targetWords: 1200, maxWords: 1800 })
+});
+export function normalizeProductionFormat(value) {
+  const raw = String(value || "").trim().toLowerCase();
+  if (["analytical_report", "analytical-report", "report", "گزارش تحلیلی", "گزارش"].includes(raw)) return "analytical_report";
+  return "news";
+}
+export function productionFormatSpec(value) {
+  return PRODUCTION_FORMATS[normalizeProductionFormat(value)];
+}
+
 export function validateEditorialLength(input = {}) {
   const type = normalize(input.contentType || input.articleType || input.kind || "");
   const isNews = ["news", "خبر", "خبر روز"].includes(type);

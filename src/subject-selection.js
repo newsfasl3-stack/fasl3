@@ -6,7 +6,7 @@
  * تولید متن، پیوست تصویر یا انتشار در این مرحله انجام نمی‌شود.
  */
 import { ARTICLE_WORKFLOW_STATUS, ARTICLE_WORKFLOW_STAGES } from "./workflow-core.js";
-import { classifyEditorialRisk } from "./editorial-policy.js";
+import { classifyEditorialRisk, normalizeProductionFormat } from "./editorial-policy.js";
 
 const uid = () => crypto.randomUUID();
 const stamp = () => new Date().toISOString();
@@ -96,6 +96,8 @@ export async function startRadarSubjectSelection(env, options = {}) {
   if (!desk) throw new Error("دپارتمان مقصد فعال برای این سوژه مشخص نیست.");
 
   const actor = options.actor || null;
+  const suppliedFormat = options.productionFormat || options.input?.production_format;
+  const productionFormat = normalizeProductionFormat(suppliedFormat);
   if (actor && !isManager(actor) &&
       !(actor.departmentDeskIds || []).includes(desk.id) &&
       !(actor.departmentDeskCodes || []).includes(desk.code)) {
@@ -136,6 +138,10 @@ export async function startRadarSubjectSelection(env, options = {}) {
       const suppliedExisting = options.input && typeof options.input === "object" && !Array.isArray(options.input) ? options.input : {};
       // فقط مجوز صریح تازه (auto_publish:true) گردش موجود را ارتقا می‌دهد؛
       // انتخاب ساده هرگز مجوز ثبت‌شده قبلی را پایین نمی‌آورد.
+      if (suppliedFormat) {
+        await env.DB.prepare("UPDATE story_ideas SET production_format=?,updated_at=? WHERE id=?").bind(productionFormat, selectionTime, item.story_idea_id).run();
+        await env.DB.prepare("UPDATE publication_workflows SET input_json=json_set(COALESCE(input_json,'{}'),'$.production_format',?) WHERE id=?").bind(productionFormat, existingWorkflow.id).run();
+      }
       if (suppliedExisting.auto_publish === true) {
         await env.DB.prepare(
           "UPDATE publication_workflows SET input_json=json_set(COALESCE(input_json,'{}'),'$.auto_publish',json('true'),'$.publication_mode','automatic','$.authorization_source',?) WHERE id=?"
@@ -164,7 +170,7 @@ export async function startRadarSubjectSelection(env, options = {}) {
         status: refreshed?.status || ARTICLE_WORKFLOW_STATUS.SELECTED,
         stage: Number(input.selection_stage || ARTICLE_WORKFLOW_STAGES.SELECT_SUBJECT),
         radarItemId, storyIdeaId: item.story_idea_id, workflowId: existingWorkflow.id,
-        deskId: desk.id, deskTitle: desk.title,
+        deskId: desk.id, deskTitle: desk.title, productionFormat: normalizeProductionFormat(input.production_format || suppliedFormat),
         selectedAt: input.selected_at || refreshed?.created_at || selectionTime
       };
     }
@@ -199,6 +205,7 @@ export async function startRadarSubjectSelection(env, options = {}) {
     auto_publish: autoPublish,
     publication_mode: suppliedInput.publication_mode || (autoPublish ? "automatic" : "after_verification"),
     authorization_source: autoPublish ? (selectedFrom === "telegram" ? "telegram_explicit_automatic_selection" : "panel_explicit_opt_in") : null,
+    production_format: productionFormat,
     selection_stage: ARTICLE_WORKFLOW_STAGES.SELECT_SUBJECT,
     selection_status: ARTICLE_WORKFLOW_STATUS.SELECTED,
     selected_at: selectedAt,
@@ -220,13 +227,13 @@ export async function startRadarSubjectSelection(env, options = {}) {
   try {
     results = await env.DB.batch([
       env.DB.prepare(
-        "INSERT INTO story_ideas (id,title,summary,desk_id,priority,source_url,created_by,status) " +
-        "SELECT ?,?,?,?,?,?,(SELECT id FROM users WHERE id=?),'reviewing' WHERE EXISTS " +
+        "INSERT INTO story_ideas (id,title,summary,desk_id,priority,source_url,created_by,status,production_format) " +
+        "SELECT ?,?,?,?,?,?,(SELECT id FROM users WHERE id=?),'reviewing',? WHERE EXISTS " +
         "(SELECT 1 FROM radar_items WHERE id=? AND status IN ('new','reviewing','promoted') " +
         "AND (story_idea_id IS NULL OR story_idea_id=?)) " +
         "AND NOT EXISTS (SELECT 1 FROM story_ideas WHERE id=?)"
       ).bind(storyIdeaId, item.title, item.summary || null, desk.id, 3, item.item_url || null,
-        actor?.id || null, radarItemId, storyIdeaId, storyIdeaId),
+        actor?.id || null, productionFormat, radarItemId, storyIdeaId, storyIdeaId),
       env.DB.prepare(
         "UPDATE radar_items SET status='promoted',story_idea_id=? WHERE id=? " +
         "AND status IN ('new','reviewing','promoted') " +
@@ -248,6 +255,9 @@ export async function startRadarSubjectSelection(env, options = {}) {
     throw new Error("ثبت انتخاب سوژه انجام نشد؛ سوژه حفظ شده است. فهرست را دوباره بارگذاری و دوباره تلاش کنید.");
   }
 
+  if (suppliedFormat && item.story_idea_id) {
+    await env.DB.prepare("UPDATE story_ideas SET production_format=?,updated_at=? WHERE id=?").bind(productionFormat, stamp(), item.story_idea_id).run();
+  }
   const storyCreated = Number(results?.[0]?.meta?.changes || 0) > 0;
   const workflowCreated = Number(results?.[2]?.meta?.changes || 0) > 0;
 
@@ -283,11 +293,12 @@ export async function startRadarSubjectSelection(env, options = {}) {
     "'$.selection_status',COALESCE(json_extract(input_json,'$.selection_status'),'selected'), " +
     "'$.selected_from',COALESCE(json_extract(input_json,'$.selected_from'),?), " +
     "'$.selected_at',COALESCE(json_extract(input_json,'$.selected_at'),?), " +
+    "'$.production_format',COALESCE(?,json_extract(input_json,'$.production_format'),'news')," +
     "'$.selected_by',COALESCE(json_extract(input_json,'$.selected_by'),?)) WHERE id=?"
   ).bind(
     current.story_idea_id, actor?.id || null,
     initialLegacyWorkflow ? 1 : 0, initialLegacyWorkflow ? 1 : 0, initialLegacyWorkflow ? 1 : 0,
-    JSON.stringify(stepsForSelection()), selectedFrom, selectedAt, actor?.id || null, workflow.id
+    JSON.stringify(stepsForSelection()), selectedFrom, selectedAt, suppliedFormat ? productionFormat : null, actor?.id || null, workflow.id
   ).run();
   const refreshedWorkflow = await env.DB.prepare(
     "SELECT id,status,current_step,progress,article_id,story_idea_id,input_json,created_at FROM publication_workflows WHERE id=?"
@@ -325,6 +336,7 @@ export async function startRadarSubjectSelection(env, options = {}) {
     workflowId: refreshedWorkflow.id,
     deskId: desk.id,
     deskTitle: desk.title,
+    productionFormat: normalizeProductionFormat(savedInput.production_format || suppliedFormat),
     selectedAt: savedInput.selected_at || selectedAt
   };
 }

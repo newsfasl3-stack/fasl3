@@ -473,6 +473,18 @@ function has(r){return !!S.user&&S.user.roles.some(function(x){return r.indexOf(
 function field(l,i){return h("label",{class:"f"},[h("span",{},[l]),i])}
 function inp(type,ph){return h("input",{type:type,placeholder:ph||""})}
 
+function productionFormatSelect(current){
+ var sel=h("select",{class:"production-format-select","aria-label":"قالب تولید"},[
+  h("option",{value:"news"},["خبر"]),
+  h("option",{value:"analytical_report"},["گزارش تحلیلی"])
+ ]);
+ sel.value=current==="analytical_report"?"analytical_report":"news";
+ return sel;
+}
+function productionFormatField(current){
+ var sel=productionFormatSelect(current);
+ return {node:field("قالب تولید",sel),select:sel,value:function(){return sel.value}};
+}
 function regenerateFeedbackControl(options){
  options=options||{};
  var submitting=false;
@@ -481,7 +493,9 @@ function regenerateFeedbackControl(options){
  var status=h("p",{class:"regenerate-feedback-status",role:"status","aria-live":"polite"},[]);
  var submit=h("button",{class:"btn ghost regenerate-article-action regenerate-feedback-submit",type:"submit"},["تولید مجدد خبر"]);
  var toggle=h("button",{class:"btn ghost regenerate-feedback-toggle",type:"button","aria-expanded":"false"},["ذکر ایرادات و تولید مجدد خبر"]);
+ var formatField=productionFormatField(options.productionFormat);
  var form=h("form",{class:"regenerate-feedback-form"},[
+  formatField.node,
   h("label",{for:inputId},["ایراد متن فعلی چیست؟",textarea]),
   h("p",{class:"regenerate-feedback-help"},["هرچه دقیق‌تر بنویسید، در تنظیم دوباره همان ایراد تکرار نمی‌شود. مطلب از زاویه دیگری تنظیم می‌شود و متن قبلی تکرار نمی‌شود؛ عکس دستی حفظ و تأییدهای قبلی باطل می‌شود."]),
   status,
@@ -524,7 +538,7 @@ function regenerateFeedbackControl(options){
     setTimeout(function(){poll(attempt+1)},5000);
    }).catch(function(){if(attempt>=72){finish(false,"وضعیت تنظیم دوباره خوانده نشد؛ چند دقیقه دیگر به «منتظر تأیید انتشار» سر بزنید.");return}setTimeout(function(){poll(attempt+1)},5000)});
   }
-  options.withTimeout(api("/api/drafts/run","POST",{action:"regenerate_article",article_id:options.articleId,feedback:feedback})).then(function(r){
+  options.withTimeout(api("/api/drafts/run","POST",{action:"regenerate_article",article_id:options.articleId,feedback:feedback,production_format:formatField.value()})).then(function(r){
    if(r&&r.queued===false&&r.ok){finish(true,(r&&r.message)||"مطلب دوباره تنظیم شد؛ متن تازه برای بازبینی آماده است.");return}
    if(r&&r.queued===false&&!r.ok){finish(false,(r&&r.message)||"تنظیم دوباره به نتیجه نرسید؛ دوباره بزنید.");return}
    poll(0);
@@ -656,17 +670,18 @@ function authView(){
 function ideaForm(done){
  var t=inp("text","عنوان سوژه"),sm=h("textarea",{rows:"3",placeholder:"شرح کوتاه"}),dk=deskSel("دپارتمان را انتخاب کنید",false,true),src=inp("text","پیوند منبع (اختیاری)");
  var pr=h("select",{},[1,2,3,4,5].map(function(n){return h("option",{value:String(n)},[fa(n)])}));pr.value="3";
+ var formatField=productionFormatField("news");
  var status=h("p",{class:"mut","aria-live":"polite"},["با ثبت سوژه، جست‌وجوی منابع و تولید خبر بلافاصله شروع می‌شود؛ سوژه دستی لازم نیست در بانک سوژه رادار باشد."]);
  var submit=h("button",{class:"btn",type:"submit"},["ثبت سوژه و شروع تولید خبر"]);
- var f=h("form",{class:"card"},[field("عنوان",t),field("شرح",sm),field("بخش",dk),field("اولویت (۱ تا ۵)",pr),field("منبع",src),status,
+ var f=h("form",{class:"card"},[field("عنوان",t),field("شرح",sm),field("بخش",dk),formatField.node,field("اولویت (۱ تا ۵)",pr),field("منبع",src),status,
   h("div",{class:"row"},[submit,h("button",{class:"btn ghost",type:"button",onclick:function(){done(false)}},["انصراف"])])]);
  f.addEventListener("submit",function(e){e.preventDefault();
   if(!t.value.trim()){status.textContent="عنوان سوژه را بنویسید.";return}
   if(!dk.value){status.textContent="برای شروع تولید، دپارتمان سوژه را انتخاب کنید.";return}
   submit.disabled=true;submit.textContent="در حال جست‌وجوی منابع و شروع تولید…";status.textContent="سوژه ثبت می‌شود و منابع مرتبط در اینترنت جست‌وجو می‌شوند…";
-  api("/api/story-ideas","POST",{title:t.value,summary:sm.value,desk_id:dk.value,priority:Number(pr.value),source_url:src.value})
+  api("/api/story-ideas","POST",{title:t.value,summary:sm.value,desk_id:dk.value,priority:Number(pr.value),source_url:src.value,production_format:formatField.value()})
    .then(function(d){var id=d.story_idea&&d.story_idea.id;if(!id)throw new Error("سوژه ثبت شد اما شناسه آن دریافت نشد.");
-    return api("/api/story-ideas/"+encodeURIComponent(id),"PATCH",{status:"approved",priority:Number(pr.value),desk_id:dk.value}).then(function(p){return {id:id,production:p.production}})})
+    return api("/api/story-ideas/"+encodeURIComponent(id),"PATCH",{status:"approved",priority:Number(pr.value),desk_id:dk.value,production_format:formatField.value()}).then(function(p){return {id:id,production:p.production}})})
    .then(function(r){
     var articleId=r.production&&r.production.article_id;
     if(!articleId){toast("تولید خبر شروع شد؛ پیش‌نویس در حال تدوین است.");done(true,r.id);return}
@@ -739,10 +754,11 @@ function ideaDetailView(box,id){
   var status=h("select",{},Object.keys(ST).map(function(k){return h("option",{value:k},[ST[k]])}));status.value=item.status;
   var priority=h("select",{},[1,2,3,4,5].map(function(n){return h("option",{value:String(n)},[fa(n)])}));priority.value=String(item.priority||3);
   var desk=deskSel("بدون دپارتمان",true,true);desk.value=item.target_type==="article"?"__articles__":(item.desk_id||"");
+  var formatField=productionFormatField(item.production_format);
   var canChange=has(["admin","media_manager","chief_editor","desk_editor"])||(S.user.departmentDeskIds||[]).includes(item.desk_id);
   var endpoint="/api/story-ideas/"+encodeURIComponent(item.id);
-  var save=h("button",{class:"btn",type:"button",disabled:!canChange,onclick:function(){save.disabled=true;api(endpoint,"PATCH",{status:status.value,priority:Number(priority.value),desk_id:desk.value}).then(function(d){toast(d&&d.production&&d.production.started?"تولید خبر شروع شد؛ پیش‌نویس در حال تدوین است.":"تغییرات پرونده سوژه ذخیره شد.");openPage("ideas","detail",item.id)}).catch(fail).finally(function(){save.disabled=false})}},["ذخیره تغییرات"]);
-  box.appendChild(h("div",{class:"card"},[h("strong",{},[item.title]),h("div",{class:"meta"},[item.desk_title||"بدون دپارتمان","ثبت: "+fdateTime(item.created_at)]),h("p",{style:"white-space:pre-wrap;line-height:2"},[item.summary||"شرحی برای این سوژه ثبت نشده است."]),item.source_url?h("a",{href:item.source_url,target:"_blank",rel:"noopener"},["مشاهده منبع اصلی"]):null,field("وضعیت سوژه",status),field("اولویت",priority),field("دپارتمان",desk),save]));
+  var save=h("button",{class:"btn",type:"button",disabled:!canChange,onclick:function(){save.disabled=true;api(endpoint,"PATCH",{status:status.value,priority:Number(priority.value),desk_id:desk.value,production_format:formatField.value()}).then(function(d){toast(d&&d.production&&d.production.started?"تولید خبر شروع شد؛ پیش‌نویس در حال تدوین است.":"تغییرات پرونده سوژه ذخیره شد.");openPage("ideas","detail",item.id)}).catch(fail).finally(function(){save.disabled=false})}},["ذخیره تغییرات"]);
+  box.appendChild(h("div",{class:"card"},[h("strong",{},[item.title]),h("div",{class:"meta"},[item.desk_title||"بدون دپارتمان","ثبت: "+fdateTime(item.created_at)]),h("p",{style:"white-space:pre-wrap;line-height:2"},[item.summary||"شرحی برای این سوژه ثبت نشده است."]),item.source_url?h("a",{href:item.source_url,target:"_blank",rel:"noopener"},["مشاهده منبع اصلی"]):null,field("وضعیت سوژه",status),field("اولویت",priority),field("دپارتمان",desk),formatField.node,save]));
   var workflow=h("section",{class:"card"});
   workflow.appendChild(h("strong",{},["مسیر سوژه تا انتشار"]));
   workflow.appendChild(unifiedEditorialProgress({id:item.article_id||null,article_id:item.article_id,status:item.article_status||"",idea_status:item.status,editorial_status:item.editorial_status},{status:item.editorial_status==="manager_review"?"waiting_manager":(item.workflow_status||""),stop_reason:item.workflow_stop_reason||""},"idea"));
@@ -794,7 +810,7 @@ function ideaDetailView(box,id){
    if(item.status==="new"||item.status==="reviewing"){
     var approveBtn=h("button",{class:"btn",type:"button",onclick:function(){
      approveBtn.disabled=true;approveBtn.textContent="در حال شروع تولید خبر…";
-     api(endpoint,"PATCH",{status:"approved",desk_id:desk.value}).then(function(d){
+     api(endpoint,"PATCH",{status:"approved",desk_id:desk.value,production_format:formatField.value()}).then(function(d){
       var articleId=d&&d.production&&d.production.article_id;
       if(articleId){approveBtn.textContent="در حال جست‌وجوی منابع و تدوین خبر…";
        return api("/api/drafts/run","POST",{article_id:articleId}).then(function(){toast("تولید خبر شروع شد؛ پیش‌نویس در حال تدوین است.");openPage("articles","detail",articleId)})}
@@ -1371,7 +1387,7 @@ function articlesView(box){
      actions.appendChild(regen);
     }
     if(canEdit&&!terminal&&!a.incomplete&&Number(a.word_count||0)>=250){
-     actions.appendChild(regenerateFeedbackControl({articleId:a.id,showFeedback:showFeedback,setNotice:setNotice,load:load,withTimeout:withTimeout,actionError:actionError,successMessage:"تنظیم دوباره مطلب آغاز شد."}));
+     actions.appendChild(regenerateFeedbackControl({articleId:a.id,productionFormat:a.production_format,showFeedback:showFeedback,setNotice:setNotice,load:load,withTimeout:withTimeout,actionError:actionError,successMessage:"تنظیم دوباره مطلب آغاز شد."}));
     }
     if(a.status==="archived"&&(has(["admin","media_manager","chief_editor","desk_editor"])||(S.user.departmentDeskIds||[]).includes(a.desk_id))){
      var restore=h("button",{class:"btn workflow-primary-action draft-restore-action",type:"button"},["بازگرداندن به گردش کار"]);
@@ -1868,7 +1884,7 @@ function finalApprovalView(box){
      }).catch(function(e){actionError(e,reject,"رد سوژه")});
     });
     if(canFinalApprove&&a.id&&!a.incomplete){
-     bar.appendChild(regenerateFeedbackControl({articleId:a.id,showFeedback:showFeedback,setNotice:setNotice,load:load,withTimeout:withTimeout,actionError:actionError,successMessage:"تنظیم دوباره مطلب آغاز شد؛ پس از تکمیل، متن تازه در همین فهرست برای بازبینی می‌آید."}));
+     bar.appendChild(regenerateFeedbackControl({articleId:a.id,productionFormat:a.production_format,showFeedback:showFeedback,setNotice:setNotice,load:load,withTimeout:withTimeout,actionError:actionError,successMessage:"تنظیم دوباره مطلب آغاز شد؛ پس از تکمیل، متن تازه در همین فهرست برای بازبینی می‌آید."}));
     }
     if(canFinalApprove)bar.appendChild(reject);
     if(a.id&&(canFinalApprove||a.author_id===S.user.id))bar.appendChild(h("button",{class:"btn ghost",type:"button",onclick:function(){openPage("articles","edit",a.id)}},["ویرایش خبر"]));
@@ -2063,10 +2079,11 @@ function radarView(box){
     detail.appendChild(h("p",{class:"mut"},["شناسه مطلب: "+item.article_id]));
     detail.appendChild(h("button",{class:"btn",type:"button",onclick:function(){openArticleFile(item.article_id,item.article_status)}},["ورود به پرونده خبر"]));
    }else if(item.status==="promoted"&&item.article_status!=="published"&&item.article_status!=="archived"&&item.editorial_status!=="manager_review"){
+    var resumeFormat=productionFormatField(item.production_format);detail.appendChild(resumeFormat.node);
     var resume=h("button",{class:"btn",type:"button"},["تأیید و شروع تدوین خبر"]);
     resume.addEventListener("click",function(){
      resume.disabled=true;resume.textContent="در حال بررسی گردش…";
-     selectSubject(item.id,draftOnlyPublicationInput()).then(function(out){
+     selectSubject(item.id,draftOnlyPublicationInput(resumeFormat.value())).then(function(out){
       if(!out.selection.shouldStartDraft){toast("این سوژه قبلاً انتخاب شده و گردش آن در وضعیت "+out.selection.status+" است.");load();return}
       toast("ادامه گردش درخواست شد.");load();
      }).catch(function(e){fail(e);resume.disabled=false;resume.textContent="تلاش دوباره برای تدوین خبر"});
@@ -2077,10 +2094,11 @@ function radarView(box){
    if(item.ai_desk_code==="other")detail.appendChild(h("p",{class:"mut"},["این سوژه خارج از حوزه شش دپارتمان فصل سوم است و برای تولید خبر پیشنهاد نمی‌شود."]));
    else if(item.ai_desk_code==="uncertain")detail.appendChild(h("p",{class:"mut"},["دپارتمان مناسب این سوژه هنوز با اطمینان تعیین نشده است؛ پیش از شروع تدوین باید دسته‌بندی آن بررسی شود."]));
    else{
+    var approveFormat=productionFormatField(item.production_format);detail.appendChild(approveFormat.node);
     var approve=h("button",{class:"btn",type:"button"},["تأیید سوژه و تدوین خبر در قالب فصل سوم"]);
     approve.addEventListener("click",function(){
      approve.disabled=true;approve.textContent="در حال ثبت انتخاب سوژه…";
-     selectSubject(item.id,draftOnlyPublicationInput()).then(function(out){
+     selectSubject(item.id,draftOnlyPublicationInput(approveFormat.value())).then(function(out){
       if(!out.selection.shouldStartDraft){toast("این سوژه قبلاً انتخاب شده است؛ گردش موجود حفظ شد و دوباره ساخته نشد.");load();return}
       var result=out.result;
       if(result&&(result.queued||Number(result.created||0)>0))toast("مرحله اول ثبت شد؛ پردازش تدوین طبق گردش موجود ادامه می‌یابد.");
@@ -2114,14 +2132,14 @@ function radarView(box){
    var draw=function(){tabs.textContent="";items.textContent="";
     sections.forEach(function(d){var n=Number(radarCounts[d.ai]||0);tabs.appendChild(h("button",{class:"btn radar-tab-box "+(activeDesk===d.id?"":"ghost"),type:"button","aria-pressed":activeDesk===d.id?"true":"false",onclick:function(){activeDesk=d.id;draw()}},[h("span",{class:"radar-tab-name"},[d.title]),h("span",{class:"radar-tab-count"},[fa(n)])]))});
     var dept=sections.find(function(d){return d.id===activeDesk})||sections[0],selected=recent.filter(function(x){return deskFor(x)===dept.id}),selectedTotal=Number(radarCounts[dept.ai]||0);
-    items.appendChild(h("div",{class:"row"},[h("strong",{},[dept.title]),h("span",{class:"tag"},[fa(selectedTotal)+" سوژه واجد شرایط؛ "+fa(selected.length)+" مورد بارگذاری‌شده"])]));var eligible=selected.filter(function(x){return (x.status==="new"||x.status==="promoted")&&x.editorial_classification!=="blocked"&&x.ai_desk_code!=="other"&&x.ai_desk_code!=="uncertain"&&Number(x.ai_score)>=75});var pickedCount=Object.keys(pickedRadar).filter(function(id){return !!pickedRadar[id]}).length;var batchButton=h("button",{class:"btn",type:"button"},["تدوین خبرهای انتخاب‌شده ("+fa(pickedCount)+") و مشاهده متن"]);batchButtonRef=batchButton;var selectVisible=h("button",{class:"btn ghost",type:"button"},["انتخاب همه سوژه‌های این دپارتمان"]);selectVisible.addEventListener("click",function(){var all=eligible.length&&eligible.every(function(x){return !!pickedRadar[x.id]});eligible.forEach(function(x){if(all)delete pickedRadar[x.id];else pickedRadar[x.id]=true});draw()});batchButton.disabled=!pickedCount;batchButton.addEventListener("click",async function(){
+    items.appendChild(h("div",{class:"row"},[h("strong",{},[dept.title]),h("span",{class:"tag"},[fa(selectedTotal)+" سوژه واجد شرایط؛ "+fa(selected.length)+" مورد بارگذاری‌شده"])]));var eligible=selected.filter(function(x){return (x.status==="new"||x.status==="promoted")&&x.editorial_classification!=="blocked"&&x.ai_desk_code!=="other"&&x.ai_desk_code!=="uncertain"&&Number(x.ai_score)>=75});var pickedCount=Object.keys(pickedRadar).filter(function(id){return !!pickedRadar[id]}).length;var batchButton=h("button",{class:"btn",type:"button"},["تدوین خبرهای انتخاب‌شده ("+fa(pickedCount)+") و مشاهده متن"]);batchButtonRef=batchButton;var batchFormat=productionFormatField("news");var selectVisible=h("button",{class:"btn ghost",type:"button"},["انتخاب همه سوژه‌های این دپارتمان"]);selectVisible.addEventListener("click",function(){var all=eligible.length&&eligible.every(function(x){return !!pickedRadar[x.id]});eligible.forEach(function(x){if(all)delete pickedRadar[x.id];else pickedRadar[x.id]=true});draw()});batchButton.disabled=!pickedCount;batchButton.addEventListener("click",async function(){
      var ids=Object.keys(pickedRadar).filter(function(id){return pickedRadar[id]});
      if(!ids.length)return;
      batchButton.disabled=true;selectVisible.disabled=true;
      var ok=0,existing=0,bad=[];
      for(var id of ids){
       try{
-       var out=await selectSubject(id,draftOnlyPublicationInput());
+       var out=await selectSubject(id,draftOnlyPublicationInput(batchFormat.value()));
        if(out.selection.shouldStartDraft){
         var result=out.result;
         if(result&&(result.queued||Number(result.created||0)>0))ok++;else throw new Error((result&&(result.message||result.error))||"تدوین شروع نشد");
@@ -2131,7 +2149,7 @@ function radarView(box){
      }
      toast("ثبت مرحله اول و درخواست تدوین: "+fa(ok)+"، از قبل انتخاب‌شده: "+fa(existing)+"، ناموفق: "+fa(bad.length),bad.length>0);
      S.articleWorkflowFocus=true;openPage("articles","list");
-    });items.appendChild(h("div",{class:"bar"},[selectVisible,batchButton]));
+    });items.appendChild(batchFormat.node);items.appendChild(h("div",{class:"bar"},[selectVisible,batchButton]));
     if(!selected.length)items.appendChild(h("p",{class:"mut"},["در حال حاضر سوژه فعالی برای این دپارتمان ثبت نشده است."]));
     selected.forEach(function(x,i){items.appendChild(headline(x,i))});
     var uncategorized=recent.filter(function(x){return !deskFor(x)});if(uncategorized.length){var pending=h("details",{class:"card"},[h("summary",{},["سوژه‌های نیازمند تعیین دپارتمان ("+fa(Number(radarCounts.uncertain||0))+"؛ بارگذاری‌شده: "+fa(uncategorized.length)+")"])]);uncategorized.forEach(function(x,i){pending.appendChild(headline(x,i))});items.appendChild(pending)}
@@ -2661,7 +2679,7 @@ function workflowRunCard(w){
  var action=nextAction();if(action)card.appendChild(action);
  return card;
 }
-function draftOnlyPublicationInput(){return {auto_publish:false,publication_mode:"after_verification",scheduled_publish_at:null}}
+function draftOnlyPublicationInput(format){return {auto_publish:false,publication_mode:"after_verification",scheduled_publish_at:null,production_format:format==="analytical_report"?"analytical_report":"news"}}
 function selectSubject(id,input){
  return api("/api/radar/items/"+encodeURIComponent(id)+"/select","POST",{channel:mem("workflowChannel")||"site",input:input||draftOnlyPublicationInput()})
   .then(function(selection){
@@ -2676,7 +2694,8 @@ function publicationAutomationControls(){
      scheduled=jalaliDateTimePicker({withTime:true,requireFuture:true,placeholder:"انتخاب تاریخ و ساعت شمسی انتشار"});
  scheduled.setDisabled(true);
  [draft,automatic,scheduledChoice].forEach(function(r){r.addEventListener("change",function(){scheduled.setDisabled(!scheduledChoice.checked)})});
- var node=h("div",{class:"card"},[h("strong",{},["انتخاب انتشار"]),h("div",{class:"pub-choices"},[
+ var formatField=productionFormatField("news");
+ var node=h("div",{class:"card"},[h("strong",{},["قالب تولید و انتخاب انتشار"]),formatField.node,h("p",{class:"mut"},["«خبر» قالب روزانه فصل سوم است؛ «گزارش تحلیلی» با روتیتر، میان‌تیترهای موضوعی و حجم بلندتر (۱۰۰۰ تا ۱۵۰۰ واژه) تولید می‌شود."]),h("div",{class:"pub-choices"},[
   h("label",{class:"pub-choice"},[draft,"فقط پیش‌نویس"]),
   h("label",{class:"pub-choice"},[automatic,"انتشار خودکار پس از کنترل‌ها — اجازه انتشار خودکار پس از عبور از کنترل نهایی"]),
   h("label",{class:"pub-choice"},[scheduledChoice,"انتشار در زمان مشخص"]),
@@ -2688,10 +2707,10 @@ function publicationAutomationControls(){
    var target=new Date(scheduled.valueIso());
    if(!Number.isFinite(target.getTime()))throw new Error("زمان هدف انتشار معتبر نیست.");
    if(target.getTime()<=Date.now())throw new Error("زمان انتشار باید در آینده باشد.");
-   return {auto_publish:true,publication_mode:"scheduled",scheduled_publish_at:target.toISOString()};
+   return {auto_publish:true,publication_mode:"scheduled",scheduled_publish_at:target.toISOString(),production_format:formatField.value()};
   }
-  if(automatic.checked)return {auto_publish:true,publication_mode:"automatic",scheduled_publish_at:null};
-  return draftOnlyPublicationInput();
+  if(automatic.checked)return {auto_publish:true,publication_mode:"automatic",scheduled_publish_at:null,production_format:formatField.value()};
+  return draftOnlyPublicationInput(formatField.value());
  }};
 }
 function workflowPublicationNote(workflow){

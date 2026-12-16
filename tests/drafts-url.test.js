@@ -50,9 +50,9 @@ test("draftBodyToHtml: خبر یکپارچه است و برچسب تحلیل ح�
   assert.equal(plain, "<p>پاراگراف اول خبر.</p>\n<p>پاراگراف تحلیل.</p>");
 });
 
-test("draftBodyToHtml: نشانه‌های تیتر مارک‌داون حذف و متن HTML گریز می‌شود", () => {
-  const html = draftBodyToHtml("## تیتر مصنوعی\n\nمتن با a < b و c & d.");
-  assert.equal(html, "<p>تیتر مصنوعی</p>\n<p>متن با a &lt; b و c &amp; d.</p>");
+test("draftBodyToHtml: میان‌تیتر گزارش تحلیلی h2 می‌شود و متن HTML گریز می‌شود", () => {
+  const html = draftBodyToHtml("## میان‌تیتر گزارش\n\nمتن با a < b و c & d.");
+  assert.equal(html, "<h2>میان‌تیتر گزارش</h2>\n<p>متن با a &lt; b و c &amp; d.</p>");
 });
 
 test("draftBodyToHtml: ورودی خالی رشته خالی می‌دهد", () => {

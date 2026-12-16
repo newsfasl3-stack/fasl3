@@ -30,10 +30,10 @@ test("label stripping cannot drop a draft below the minimum unnoticed", () => {
 });
 
 test("drafting completes length internally before any draft is saved ready", () => {
-  assert.match(drafts, /countPublicationWords\(draftBodyToHtml\(text\(out\.body, 6000\)\)\)/);
-  assert.match(drafts, /countPublicationWords\(draftBodyToHtml\(body\)\) < 250/);
+  assert.match(drafts, /countPublicationWords\(draftBodyToHtml\(text\(out\.body, bodyCap\)\)\)/);
+  assert.match(drafts, /countPublicationWords\(draftBodyToHtml\(body\)\) < formatSpec\.minWords/);
   // نگهبان ذخیره: هیچ فراخوانی persist پیش‌نویس کوتاه ذخیره نمی‌کند.
-  assert.match(drafts, /async function persist[\s\S]{0,300}countPublicationWords\(draft\.body\) < 250/);
+  assert.match(drafts, /async function persist[\s\S]{0,300}countPublicationWords\(draft\.body\) < persistSpec\.minWords/);
   assert.match(index, /countPublicationWords\(publicationBody\) < 250/);
   assert.match(smart, /countEditorialWords\(body\)<250/);
 });

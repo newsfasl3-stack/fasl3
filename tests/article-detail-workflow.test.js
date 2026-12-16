@@ -65,7 +65,7 @@ test("automatic publishing workspace exposes only subject selection, article edi
 
 test("radarView records selection through the shared starter and passes its workflow id to drafting",()=>{
  const legacy=panel.slice(panel.indexOf("function radarView(box)"),panel.indexOf("function telegramView(box)"));
- assert.ok(legacy.includes("selectSubject(item.id,draftOnlyPublicationInput())"));
+ assert.ok(legacy.includes("selectSubject(item.id,draftOnlyPublicationInput(approveFormat.value()))"));
  assert.ok(panel.includes("workflow_id:selection.workflowId"));
  assert.ok(!legacy.includes('"/api/publication-workflows","POST"'));
  assert.ok(!legacy.includes('"/promote"'));
