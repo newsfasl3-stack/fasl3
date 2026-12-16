@@ -84,7 +84,7 @@ test("manual essay: create, editorial publish, public pages, excluded from news"
 
     const home = await worker.fetch(new Request("https://faslesevom.ir/"), env, { waitUntil() {} });
     const homeHtml = await home.text();
-    assert.match(homeHtml, /<section class="section wrap home-articles" id="articles">/);
+    assert.match(homeHtml, /<details class="section wrap home-sec home-articles" id="articles" open>/);
     assert.match(homeHtml, /تازه‌ترین مقالات/);
     assert.match(homeHtml, /همه مقالات/);
     assert.match(homeHtml, /\/articles\/test-essay/);

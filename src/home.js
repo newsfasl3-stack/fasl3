@@ -247,7 +247,7 @@ body{padding-bottom:calc(64px + env(safe-area-inset-bottom,0px))!important}
 .bottom-nav-drop[open] .bottom-nav-panel{animation:navSheetIn .22s ease!important}
 @keyframes navSheetIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}
 @media(prefers-reduced-motion:reduce){.bottom-nav-drop[open] .bottom-nav-panel{animation:none!important}}
-.home-sec>summary{list-style:none!important;cursor:pointer!important}.home-articles{display:block!important;visibility:visible!important}.home-articles .news-grid{display:grid!important}
+.home-sec>summary{list-style:none!important;cursor:pointer!important}.home-articles[open] .news-grid{display:grid}
 .home-sec>summary::-webkit-details-marker{display:none!important}
 .home-sec .sec-chev{display:inline-grid!important;place-items:center!important;width:26px!important;height:26px!important;border:1px solid #d8d2c4!important;border-radius:50%!important;background:#fff!important;color:#22668d!important;font-size:15px!important;line-height:1!important;flex:0 0 auto!important;transition:transform .2s ease!important}
 .home-sec[open] .sec-chev{transform:rotate(180deg)!important}
@@ -346,7 +346,7 @@ export async function renderHome(request, env) {
 
   const body = `<main>
 <details class="section wrap home-sec" id="latest" open><summary class="section-title"><h2>${searchQuery ? "نتایج جست‌وجو" : "تازه‌ترین خبرها و گزارش‌ها"}</h2><span class="sec-chev" aria-hidden="true">⌄</span></summary>${rest.length ? `<div class="news-grid">${rest.map((a, i) => storyCard(a, i)).join("")}</div>` : `<div class="empty">${unavailable ? "در حال حاضر دریافت مطالب ممکن نیست. لطفاً کمی بعد دوباره مراجعه کنید." : articles.length ? "خبر تازه‌تری برای نمایش وجود ندارد." : "هنوز مطلبی برای انتشار ثبت نشده است. مطالب پس از تأیید تحریریه در این بخش نمایش داده می‌شوند."}</div>`}</details>
-<section class="section wrap home-articles" id="articles"><div class="section-title"><h2>تازه‌ترین مقالات</h2><a class="back" href="/articles">همه مقالات ←</a></div>${essays.length ? `<div class="news-grid">${essays.map((a) => essayCard(a)).join("")}</div>` : `<div class="empty">هنوز مقاله‌ای منتشر نشده است.</div>`}</section>
+<details class="section wrap home-sec home-articles" id="articles" open><summary class="section-title"><h2>تازه‌ترین مقالات</h2><a class="back" href="/articles">همه مقالات ←</a><span class="sec-chev" aria-hidden="true">⌄</span></summary>${essays.length ? `<div class="news-grid">${essays.map((a) => essayCard(a)).join("")}</div>` : `<div class="empty">هنوز مقاله‌ای منتشر نشده است.</div>`}</details>
 <details class="section wrap home-sec" id="popular" open><summary class="section-title"><h2>پربازدیدترین گزارش‌ها</h2><span class="sec-chev" aria-hidden="true">⌄</span></summary>${popular.length ? `<div class="popular-list">${popular.map((a,i)=>popularItem(a,i)).join("")}</div>` : `<div class="empty">با ثبت بازدید خبرها، این بخش فعال می‌شود.</div>`}</details>
  <details class="section wrap home-sec" id="desks" open><summary class="section-title"><h2>بخش‌های خبری فصل سوم</h2><span class="sec-chev" aria-hidden="true">⌄</span></summary>${deskCards ? `<div class="desks">${deskCards}</div>` : `<div class="empty">بخش‌های خبری در دسترس نیستند.</div>`}</details>
 <section class="wrap"><div class="mission"><div><strong>چرا فصل سوم؟</strong><p>تمرکز بر حقوق ملت و فصل سوم قانون اساسی؛ از خبر و گزارش تا تحلیل و راستی‌آزمایی.</p></div><span class="mission-mark">حقوق ملت</span></div></section></main>`;
