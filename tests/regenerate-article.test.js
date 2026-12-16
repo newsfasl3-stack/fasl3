@@ -104,7 +104,7 @@ test("regenerate action stores feedback in audit and workflow, forces rewrite, k
 });
 
 test("rent analysis naming law, right and path passes concrete-duty check", () => {
-  const body = "حق مالکیت موجر و حق سکونت مستأجر هر دو در قانون روابط موجر و مستأجر حمایت شده است و مصوبه تمدید خودکار قراردادهای اجاره شرایط را مشخص می‌کند. موجر می‌تواند درخواست صدور حکم تخلیه را در شورای حل اختلاف ثبت کند و مستأجر حق دارد اعتراض کند.";
+  const body = "حق مالکیت موجر و حق سکونت مستأجر هر دو در ماده ۱ قانون روابط موجر و مستأجر مصوب ۱۳۷۶ حمایت شده است و مصوبه تمدید خودکار قراردادهای اجاره شرایط را مشخص می‌کند. موجر می‌تواند درخواست صدور حکم تخلیه را در شورای حل اختلاف ثبت کند و مستأجر حق دارد اعتراض کند.";
   const result = assessLegalAnalysisRelevance(body);
   assert.equal(result.ok, true, result.issues.join(","));
 });

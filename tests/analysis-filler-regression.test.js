@@ -41,3 +41,12 @@ test("draft quality surfaces analysis defects for the editor", () => {
   assert.ok(quality.issues.includes("generic_filler"));
   assert.ok(quality.issues.includes("forbidden_phrase"));
 });
+
+test("vaccine analysis admitting no law is rejected on every missing element", () => {
+  const weak = "در غیاب مکانیسم‌های حمایتی مشخص از سوی سازمان‌های بیمه‌گر، شهروندان کل مبلغ را شخصاً بپردازند. در داده‌های موجود، نام قانون خاص یا ماده قانونی مشخصی برای الزام بیمه‌ها ذکر نشده و راهکار اداری یا قانونی دیگری نیامده است، که لزوم بازنگری نهادهای مسئول در سیاست‌های حمایتی را دوچندان می‌کند.";
+  const result = assessLegalAnalysisRelevance(weak);
+  assert.equal(result.ok, false);
+  for (const code of ["generic_filler","missing_exact_article","missing_specific_right","missing_responsible_authority","missing_citizen_route"]) assert.ok(result.issues.includes(code), code);
+  const good = "حق برخورداری از خدمات بهداشتی و درمانی در اصل ۲۹ قانون اساسی آمده است. ماده ۱۰ قانون بیمه همگانی خدمات درمانی کشور تعیین حداقل شمول خدمات پزشکی و دارو را به پیشنهاد وزارت بهداشت، درمان و آموزش پزشکی، تأیید شورای عالی بیمه سلامت کشور و تصویب هیئت وزیران سپرده و ماده ۱۱ همان قانون خدمات بهداشتی شبکه وزارت بهداشت را رایگان دانسته است. بیمه‌شده تأمین اجتماعی نیز بر پایه ماده ۵۴ قانون تأمین اجتماعی از خدمات پزشکی و تحویل داروهای لازم بهره‌مند است؛ پس شهروند برای پوشش واکسن گروه پرخطر باید درخواست کتبی خود را به سازمان بیمه‌گر ارائه کند و پاسخ منفی را از مسیر اعتراض اداری پیگیری کند.";
+  assert.deepEqual(assessLegalAnalysisRelevance(good), { ok: true, issues: [] });
+});
