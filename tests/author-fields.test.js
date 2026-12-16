@@ -52,3 +52,9 @@ test("manual news and essay store optional author and title; empty shows nothing
     assert.match(html,/نویسنده: مهدی امینی، وکیل دادگستری/);
   }finally{db.close()}
 });
+test("article body and lead are justified, headings right-aligned",()=>{
+  const home=readFileSync(new URL("../src/home.js",import.meta.url),"utf8");
+  assert.match(home,/\.articlebody\{[^}]*text-align:justify/);
+  assert.match(home,/\.article \.lead\{[^}]*text-align:justify/);
+  assert.match(home,/\.article h1\{[^}]*text-align:right/);
+});
