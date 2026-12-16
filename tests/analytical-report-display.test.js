@@ -54,11 +54,11 @@ test("مهاجرت ۰۱۲۱ پنج میان‌تیتر گزارش تورم را 
   assert.match(migration, /slug='inflation-rate-decline-living-costs'/);
 });
 
-test("گزارش تحلیلی انتساب فصل سوم را در روتیتر، زیر تیتر و پیش از منابع دارد", async () => {
+test("گزارش تحلیلی انتساب فصل سوم را در روتیتر و زیر تیتر دارد و جمله انتساب پایانی ندارد", async () => {
   const { renderArticle } = await import("../src/home.js");
   const article = {
     id: "report-1", desk_id: "daily-report", title: "کاهش نرخ تورم؛ چرا افت تورم به معنای ارزانی نیست؟",
-    slug: "inflation-rate-decline-living-costs", lead: "لید گزارش", body: "<p>متن گزارش</p>",
+    slug: "inflation-rate-decline-living-costs", lead: "لید گزارش", body: "<p>متن گزارش</p><p>این گزارش تحلیلی توسط تحریریه فصل سوم تهیه شده است.</p>",
     kicker: "معیشت و قدرت خرید خانوار", production_format: "analytical_report",
     published_at: "2026-12-16T20:00:00Z", desk_code: "daily-report", desk_title: "گزارش روز"
   };
@@ -70,14 +70,15 @@ test("گزارش تحلیلی انتساب فصل سوم را در روتیتر�
   const html = await (await renderArticle({ url: "https://faslesevom.ir/news/inflation-rate-decline-living-costs", method: "GET" }, env, article.slug)).text();
   assert.match(html, /گزارش تحلیلی فصل سوم \| معیشت و قدرت خرید خانوار/);
   assert.match(html, /<h1>[^<]+<\/h1><p class="byline report-byline">تحریریه فصل سوم<\/p>/);
-  assert.ok(html.indexOf("این گزارش تحلیلی توسط تحریریه فصل سوم تهیه شده است.") < html.indexOf("منابع:"));
+  assert.doesNotMatch(html, /این گزارش تحلیلی توسط تحریریه فصل سوم تهیه شده است/);
 });
 
-test("قالب تولید گزارش انتساب فصل سوم را الزام می‌کند", async () => {
+test("قالب تولید گزارش انتساب فصل سوم را در روتیتر و زیر تیتر می‌خواهد و جمله پایانی را ممنوع می‌کند", async () => {
   const { systemPromptForFormat } = await import("../src/drafts.js");
   const prompt = systemPromptForFormat("analytical_report");
   assert.match(prompt, /گزارش تحلیلی فصل سوم \|/);
-  assert.match(prompt, /این گزارش تحلیلی توسط تحریریه فصل سوم تهیه شده است/);
+  assert.doesNotMatch(prompt, /این گزارش تحلیلی توسط تحریریه فصل سوم تهیه شده است/);
+  assert.match(prompt, /جمله انتساب پایانی در بدنه نیاید/);
   assert.match(prompt, /انتساب تحریریه فصل سوم زیر تیتر/);
 });
 
