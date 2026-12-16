@@ -43,10 +43,16 @@ export function decodeProxyTarget(encoded) {
 export function proxiedImageUrl(value) {
   const raw = String(value || "").trim();
   if (!raw) return "";
+  // تصویر برنددار اشتراک (/share/<slug>.jpg) فقط og:image است و هرگز
+  // نباید جلد کارت، اسلایدر یا صفحه خبر شود؛ جلد نمایشی همیشه تمیز است.
+  if (raw.startsWith("/share/")) return FALLBACK_IMAGE_PATH;
   if (raw.startsWith("/") && !raw.startsWith("//")) return raw;
   let url;
   try { url = new URL(raw); } catch { return FALLBACK_IMAGE_PATH; }
-  if (OWN_HOSTS.has(url.hostname.toLowerCase())) return url.pathname + url.search;
+  if (OWN_HOSTS.has(url.hostname.toLowerCase())) {
+    if (url.pathname.startsWith("/share/")) return FALLBACK_IMAGE_PATH;
+    return url.pathname + url.search;
+  }
   if (url.protocol !== "https:" && url.protocol !== "http:") return FALLBACK_IMAGE_PATH;
   return "/img/" + encodeUrl(url.toString());
 }
