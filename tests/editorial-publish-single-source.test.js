@@ -102,3 +102,24 @@ test("every human publish path converges on explicit editorial publish; auto sta
   // editorialApproval می‌گذرد و گیت دو منبع را نگه می‌دارد
   assert.ok(index.includes("const readiness = await publicationReadiness(env.DB, articleId, article);"));
 });
+
+// اسکرین‌شات ۲۵ آذر: سوژه دستی «آزادی اراده قراردادهای وکالت» بدون منبع
+// خارجی، آماده انتشار با تأیید تحریریه بود ولی خطای دو منبع گرفت.
+test("manual subject with editor lead and zero sources publishes editorially only", async () => {
+  const db = { prepare(sql) { return { bind() { return this; },
+    async all() { return { results: [] }; }, async first() { return null; } }; } };
+  const article = { image_url: "https://faslesevom.ir/media/articles/a1/lawyer.jpg" };
+  assert.equal(editorialApprovalEligibility({
+    classification: "standard", status: "editing", sources: [], claims: [], manualSubjectLead: true
+  }).eligible, true);
+  assert.equal(editorialApprovalEligibility({
+    classification: "standard", status: "editing", sources: [], claims: []
+  }).eligible, false);
+  const editorial = await publicationReadiness(db, "a1", article, { editorialApproval: true, manualSubjectLead: true, live: false });
+  assert.equal(editorial.ok, true, editorial.reason);
+  const automatic = await publicationReadiness(db, "a1", article, { manualSubjectLead: true, live: false });
+  assert.equal(automatic.ok, false);
+  assert.match(automatic.reason, /دو منبع مستقل/);
+  assert.ok(index.includes("si.created_by IS NOT NULL"));
+  assert.ok(index.includes("manualSubjectLead:approvalContext.manualSubjectLead"));
+});
