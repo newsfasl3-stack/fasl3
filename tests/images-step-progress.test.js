@@ -27,7 +27,7 @@ function fakeDb({ notFoundCount, draftDetails }) {
     if (sql.includes("MAX(version_number)")) {
       return { first: async () => ({ n: 1 }) };
     }
-    if (sql.startsWith("INSERT INTO article_versions") || sql.startsWith("UPDATE articles SET image_url") || sql.startsWith("DELETE FROM article_images")) {
+    if (sql.startsWith("INSERT INTO article_versions") || sql.startsWith("UPDATE articles SET image_url") || sql.startsWith("DELETE FROM article_images") || sql.startsWith("DELETE FROM article_image_chunks") || sql.startsWith("INSERT INTO article_image_chunks") || sql.startsWith("INSERT INTO article_images")) {
       return { run: async () => ({}) };
     }
     if (sql.includes("action='ai_draft_created'")) {

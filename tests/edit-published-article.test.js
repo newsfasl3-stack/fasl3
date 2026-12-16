@@ -191,3 +191,54 @@ test("published edit with relative own cover saves and manual JPEG upload succee
     db.close();
   }
 });
+
+// رگرسیون اسکرین‌شات شهرام (۲۵ آذر ۱۴۰۵): سوژه دستی بدون منبع، عکس PNG
+// دستی بزرگ‌تر از ۱ مگابایت؛ ذخیره با «خطای داخلی سامانه» رد می‌شد چون
+// byte_size جدول عکس سقف ۱ مگابایت داشت ولی بارگذاری تا ۴ مگابایت مجاز بود.
+test("zero-source manual article saves and large manual PNG uploads chunked and serves intact", async () => {
+  const { db, env } = makeEnv();
+  try {
+    const now = "2026-12-16T11:00:00.000Z";
+    db.exec(`
+      INSERT INTO users (id,display_name,email,password_hash,status) VALUES
+        ('admin-1','مدیر سایت','admin@example.com','x','active');
+      INSERT INTO user_roles (user_id,role_id) VALUES ('admin-1','role-admin');
+      INSERT INTO story_ideas (id,title,summary,desk_id,status,created_by,created_at,updated_at)
+        VALUES ('idea-1','آزادی اراده در قراردادهای وکالت','لید دبیر درباره حدود آزادی اراده','desk-rights','approved','admin-1','${now}','${now}');
+    `);
+    db.prepare("INSERT INTO articles (id,desk_id,story_idea_id,title,slug,lead,body,status,created_at,updated_at) VALUES ('manual-1','desk-rights','idea-1','آزادی اراده در قراردادهای وکالت','manual-wakalat','لید خبر',?,'editing',?,?)").run(BODY, now, now);
+    const token = await tokenFor(env, "admin-1");
+    const save = await worker.fetch(new Request("https://faslesevom.ir/api/articles/manual-1", {
+      method: "PATCH",
+      headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+      body: JSON.stringify({ title: "آزادی اراده در قراردادهای وکالت", lead: "لید ویرایش‌شده", body: BODY, desk_id: "desk-rights" })
+    }), env, { waitUntil() {} });
+    assert.equal(save.status, 200, await save.clone().text());
+
+    const png = new Uint8Array(2_500_000);
+    png.set([0x89, 0x50, 0x4e, 0x47]);
+    for (let i = 4; i < png.length; i++) png[i] = i % 251;
+    const form = new FormData();
+    form.set("image", new File([png], "57B8E8A5-098-63BE5306.png", { type: "image/png" }));
+    const upload = await worker.fetch(new Request("https://faslesevom.ir/api/articles/manual-1/image", {
+      method: "POST", headers: { authorization: "Bearer " + token }, body: form
+    }), env, { waitUntil() {} });
+    assert.equal(upload.status, 200, await upload.clone().text());
+    const uploadBody = await upload.json();
+    assert.match(uploadBody.image_url, /\.png$/);
+    const row = db.prepare("SELECT image_url,image_manual FROM articles WHERE id='manual-1'").get();
+    assert.equal(row.image_url, uploadBody.image_url);
+    assert.equal(row.image_manual, 1);
+    const chunks = db.prepare("SELECT COUNT(*) n, MAX(LENGTH(image_data)) biggest FROM article_image_chunks").get();
+    assert.ok(chunks.n >= 5);
+    assert.ok(chunks.biggest <= 512 * 1024);
+    const media = await worker.fetch(new Request(uploadBody.image_url), env, { waitUntil() {} });
+    assert.equal(media.status, 200);
+    const served = new Uint8Array(await media.arrayBuffer());
+    assert.equal(served.length, png.length);
+    assert.deepEqual(served.slice(0, 8), png.slice(0, 8));
+    assert.deepEqual(served.slice(-8), png.slice(-8));
+  } finally {
+    db.close();
+  }
+});
