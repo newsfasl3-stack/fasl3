@@ -9,6 +9,7 @@ import { emailConfigured, inviteEmailSendingEnabled, sendInviteEmail } from "./e
 import { applyRoleView, requestedActiveRole, DEPT_ROLE_DESK } from "./role-view.js";
 import { syncSourceBank, sourceDomain, homepageUrl, sourceCategory, SOURCE_CATEGORIES, SOURCE_CATEGORY_KEYS } from "./source-bank.js";
 import { ensureMeaningfulSlug } from "./slug.js";
+import { normalizeBodyHtml } from "./paragraphs.js";
 const HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" };
 const json = (data, status = 200, extra = {}) => new Response(JSON.stringify(data), { status, headers: { ...HEADERS, ...extra } });
 const uid = () => crypto.randomUUID();
@@ -1148,7 +1149,8 @@ async function api(req, env, ctx) {
     const deptIds = actor.departmentDeskIds || [];
     if (!globalEditor && !deptIds.length && !hasRole(actor,["reporter","researcher","auditor"])) return json({error:"اجازه دسترسی به مقالات را ندارید."},403);
     const slugify = (v) => text(v,180).toLowerCase().replace(/[^a-z0-9-]/g,"-").replace(/-+/g,"-").replace(/^-|-$/g,"");
-    const insertEssay = async ({title,lead,body,deskId,authorName,authorTitle,referencesText,slug}) => {
+    const insertEssay = async ({title,lead,body:rawBody,deskId,authorName,authorTitle,referencesText,slug}) => {
+      const body = normalizeBodyHtml(rawBody);
       const id = uid();
       const finalSlug = slug || ("article-" + id.slice(0,8));
       await env.DB.prepare("INSERT INTO articles (id,desk_id,author_id,author_name,author_title,references_text,content_type,title,slug,lead,body,status) VALUES (?,?,?,?,?,?,'article',?,?,?,?,'editing')")
@@ -1232,7 +1234,7 @@ async function api(req, env, ctx) {
     const globalArticleEditor = hasRole(actor,["admin","media_manager","chief_editor","desk_editor"]);
     const departmentEditor = !globalArticleEditor && departmentDeskIds.length > 0;
     if (!globalArticleEditor && !departmentEditor && !hasRole(actor,["reporter","researcher","auditor"])) return json({error:"اجازه ایجاد مطلب ندارید."},403);
-    const b = await bodyOf(req), title=text(b.title,240), slug=text(b.slug,180).toLowerCase().replace(/[^a-z0-9-]/g,"-").replace(/-+/g,"-").replace(/^-|-$/g,""), lead=text(b.lead,1200), body=text(b.body,50000), rawDeskId=text(b.desk_id,80), contentType=rawDeskId==="__articles__"?"article":"news", deskId=contentType==="article"?"":rawDeskId, seoTitle=text(b.seo_title,240), metaDescription=text(b.meta_description,320), authorName=text(b.author_name,160), authorTitle=text(b.author_title,200), referencesText=text(b.references_text,20000);
+    const b = await bodyOf(req), title=text(b.title,240), slug=text(b.slug,180).toLowerCase().replace(/[^a-z0-9-]/g,"-").replace(/-+/g,"-").replace(/^-|-$/g,""), lead=text(b.lead,1200), body=normalizeBodyHtml(text(b.body,50000)), rawDeskId=text(b.desk_id,80), contentType=rawDeskId==="__articles__"?"article":"news", deskId=contentType==="article"?"":rawDeskId, seoTitle=text(b.seo_title,240), metaDescription=text(b.meta_description,320), authorName=text(b.author_name,160), authorTitle=text(b.author_title,200), referencesText=text(b.references_text,20000);
     if (!title || !slug) return json({error:"عنوان و نشانی یکتای مطلب الزامی است."},400);
     if (departmentEditor && (!deskId || !departmentDeskIds.includes(deskId))) return json({error:"هر دپارتمان فقط می‌تواند مطلب را در بخش خبری اختصاصی خود ثبت کند."},403);
     if (deskId && !(await env.DB.prepare("SELECT id FROM desks WHERE id=? AND is_active=1 AND code IN ('rights','society','education-public','economy','multimedia','world','daily-report')").bind(deskId).first())) return json({error:"فقط یکی از هفت دپارتمان خبری فصل سوم قابل انتخاب است."},400);
@@ -1511,7 +1513,7 @@ async function api(req, env, ctx) {
     const seo=hasRole(actor,["admin","media_manager","chief_editor","seo_editor"]);
     if (!editor && (old.author_id!==actor.id || ["published","corrected","archived"].includes(old.status))) return json({error:"اجازه ویرایش این مطلب را ندارید."},403);
     if (!globalEditor && departmentDeskIds.length && !departmentEditor) return json({error:"این مطلب به دپارتمان شما تعلق ندارد."},403);
-    const b=await bodyOf(req), title=b.title===undefined?old.title:text(b.title,240), lead=b.lead===undefined?old.lead:text(b.lead,1200), body=b.body===undefined?old.body:text(b.body,50000); let deskId=b.desk_id===undefined?old.desk_id:(text(b.desk_id,80)||null); const authorName=b.author_name===undefined?(old.author_name||null):(text(b.author_name,160)||null), authorTitle=b.author_title===undefined?(old.author_title||null):(text(b.author_title,200)||null), referencesText=b.references_text===undefined?(old.references_text||null):(text(b.references_text,20000)||null);
+    const b=await bodyOf(req), title=b.title===undefined?old.title:text(b.title,240), lead=b.lead===undefined?old.lead:text(b.lead,1200), body=b.body===undefined?old.body:normalizeBodyHtml(text(b.body,50000)); let deskId=b.desk_id===undefined?old.desk_id:(text(b.desk_id,80)||null); const authorName=b.author_name===undefined?(old.author_name||null):(text(b.author_name,160)||null), authorTitle=b.author_title===undefined?(old.author_title||null):(text(b.author_title,200)||null), referencesText=b.references_text===undefined?(old.references_text||null):(text(b.references_text,20000)||null);
     const moveToArticles=b.desk_id!==undefined&&text(b.desk_id,80)==='__articles__'; const contentType=moveToArticles?'article':(b.desk_id!==undefined&&deskId?'news':(old.content_type||'news')); if(moveToArticles)deskId=old.desk_id;
     // ویرایش پس از انتشار: خبر منتشرشده می‌ماند، نشانی و تاریخ انتشار
     // نخست ثابت است و ذخیره بدون صف تأیید دوباره روی سایت اعمال می‌شود.
