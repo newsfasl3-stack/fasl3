@@ -27,4 +27,9 @@ test("panel manages authorized bot users", () => {
   assert.match(radar, /\/api\/radar\/telegram-authorized-users/);
   assert.match(panel, /کاربران مجاز ربات/);
   assert.match(panel, /telegram-authorized-users/);
+  // کارت کاربران مجاز اولین کارت صفحه تلگرام است تا بدون اسکرول دیده شود
+  const view = panel.indexOf("function telegramView");
+  const auth = panel.indexOf("کاربران مجاز ربات", view);
+  const backfill = panel.indexOf("ارسال خبرهای منتشرشده ارسال‌نشده", view);
+  assert.ok(auth > view && auth < backfill, "authorized users card is first on telegram page");
 });
