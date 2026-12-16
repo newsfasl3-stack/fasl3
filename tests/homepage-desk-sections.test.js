@@ -27,7 +27,7 @@ test("latest section and slider stay publish-date ordered", () => {
   assert.match(home, /ORDER BY a\.published_at DESC,a\.id DESC LIMIT 12/);
   assert.match(home, /ROW_NUMBER\(\) OVER \(PARTITION BY a\.desk_id ORDER BY a\.published_at DESC,a\.id DESC\)/);
   assert.match(home, /desk_rank<=2 ORDER BY published_at DESC,id DESC/);
-  assert.ok(home.includes('const slides = items.slice(0, 14);'));
+  assert.ok(home.includes('const slides = items.slice(0, 20);'));
 });
 
 test("desktop homepage grids have complete rows without orphan boxes", () => {
@@ -41,4 +41,13 @@ test("desktop homepage grids have complete rows without orphan boxes", () => {
   assert.match(home, /@media\(max-width:600px\)[\s\S]*\.news-grid\{grid-template-columns:1fr\}/);
   assert.match(home, /\.popular-list\{grid-template-columns:1fr 1fr/);
   assert.match(home, /\.desks,\.desks:has\(>:nth-child\(7\)\),\.desks:has\(>:nth-child\(8\)\)\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\);gap:8px\}/);
+});
+
+test("slider holds two latest per section incl daily-report and articles, deduped newest first", () => {
+  assert.match(home, /desk_rank<=2/);
+  assert.match(home, /'daily-report','other'/);
+  assert.match(home, /essays\.slice\(0, 2\)/);
+  assert.match(home, /desk_title: "مقالات"/);
+  assert.match(home, /seenSlide/);
+  assert.match(home, /items\.slice\(0, 20\)/);
 });
