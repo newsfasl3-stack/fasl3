@@ -43,6 +43,8 @@ test("منوها و فوتر پیوندهایشان را دارند", () => {
   for (const href of ["/desk/rights", "/desk/society", "/desk/education-public", "/desk/economy", "/desk/multimedia", "/desk/world"]) {
     assert.ok(home.includes(`href="${href}"`), `پیوند ${href} باید در ناوبری پایین باشد`);
   }
+  assert.match(home, /bottom-nav-panel-title">رویدادها<\/p>.*<a href="\/articles">مقالات<\/a>/);
+  assert.doesNotMatch(home, /bottom-nav-panel-title">بیشتر<\/p><a href="\/articles">/);
   assert.ok(home.includes('href="https://t.me/fasle3"'));
   assert.ok(home.includes('href="/about"'));
   assert.ok(home.includes('href="/chapter-three"'));
