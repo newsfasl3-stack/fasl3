@@ -67,11 +67,14 @@ const xmlResponse = (body, type = "application/xml; charset=utf-8") => new Respo
 async function sitemap(env) {
   const [articles, desks] = await Promise.all([
     env.DB.prepare("SELECT slug,updated_at,published_at,content_type FROM articles WHERE status='published' ORDER BY published_at DESC LIMIT 5000").all(),
-    env.DB.prepare("SELECT code FROM desks WHERE is_active=1 ORDER BY title LIMIT 100").all()
+    env.DB.prepare("SELECT d.code FROM desks d WHERE d.is_active=1 AND EXISTS (SELECT 1 FROM articles a WHERE a.desk_id=d.id AND a.status='published') ORDER BY d.title LIMIT 100").all()
   ]);
   const urls = [
     `<url><loc>${SITE}/</loc></url>`,
     `<url><loc>${SITE}/articles</loc></url>`,
+    `<url><loc>${SITE}/about</loc></url>`,
+    `<url><loc>${SITE}/chapter-three</loc></url>`,
+    `<url><loc>${SITE}/popular</loc></url>`,
     ...(desks.results || []).map(d => `<url><loc>${SITE}/desk/${encodeURIComponent(d.code)}</loc></url>`),
     ...(articles.results || []).map(a => {
       const modified = a.updated_at || a.published_at;
@@ -182,6 +185,7 @@ export default {
       try { slug = decodeURIComponent(pathname.slice("/share/".length, -".jpg".length)); }
       catch { return new Response("نشانی معتبر نیست.", { status: 400 }); }
       if (!slug || slug.includes("/")) return new Response("تصویر اشتراک پیدا نشد.", { status: 404 });
+      try { const r = await env.DB.prepare("SELECT new_slug FROM slug_redirects WHERE old_slug=? LIMIT 1").bind(slug).first(); if (r) return Response.redirect(new URL("/share/" + encodeURIComponent(r.new_slug) + ".jpg", url).toString(), 301); } catch {}
       return handleShareImage(request, env, slug);
     }
     if (pathname.startsWith("/api/publication-workflows")) return publicationWorkflowFetch(request, env);
@@ -259,6 +263,7 @@ export default {
       let slug;
       try { slug = decodeURIComponent(pathname.slice("/articles/".length)); }
       catch { return new Response("نشانی معتبر نیست.", { status: 400 }); }
+      try { const r = await env.DB.prepare("SELECT new_slug,content_type FROM slug_redirects WHERE old_slug=? LIMIT 1").bind(slug).first(); if (r) return Response.redirect(new URL((r.content_type === "article" ? "/articles/" : "/news/") + encodeURIComponent(r.new_slug), url).toString(), 301); } catch {}
       const response = await renderArticle(request, env, slug, "article");
       if(request.method==="GET")ctx.waitUntil(recordPageView(request,env,pathname).catch(error=>console.error("Site analytics write failed",error)));
       return request.method === "HEAD" ? new Response(null, response) : response;
@@ -267,6 +272,7 @@ export default {
       let slug;
       try { slug = decodeURIComponent(pathname.slice("/news/".length)); }
       catch { return new Response("نشانی معتبر نیست.", { status: 400 }); }
+      try { const r = await env.DB.prepare("SELECT new_slug,content_type FROM slug_redirects WHERE old_slug=? LIMIT 1").bind(slug).first(); if (r) return Response.redirect(new URL((r.content_type === "article" ? "/articles/" : "/news/") + encodeURIComponent(r.new_slug), url).toString(), 301); } catch {}
       try { const moved = await env.DB.prepare("SELECT slug FROM articles WHERE slug=? AND status='published' AND content_type='article' LIMIT 1").bind(slug).first(); if (moved) return Response.redirect(new URL("/articles/" + encodeURIComponent(moved.slug), url).toString(), 301); } catch {}
       const response = await renderArticle(request, env, slug);
       if(request.method==="GET")ctx.waitUntil(recordPageView(request,env,pathname).catch(error=>console.error("Site analytics write failed",error)));

@@ -8,6 +8,7 @@ import { acceptInvitation, createInvitation, listInvitations, markInviteEmailRes
 import { emailConfigured, inviteEmailSendingEnabled, sendInviteEmail } from "./email.js";
 import { applyRoleView, requestedActiveRole, DEPT_ROLE_DESK } from "./role-view.js";
 import { syncSourceBank, sourceDomain, homepageUrl, sourceCategory, SOURCE_CATEGORIES, SOURCE_CATEGORY_KEYS } from "./source-bank.js";
+import { ensureMeaningfulSlug } from "./slug.js";
 const HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" };
 const json = (data, status = 200, extra = {}) => new Response(JSON.stringify(data), { status, headers: { ...HEADERS, ...extra } });
 const uid = () => crypto.randomUUID();
@@ -1170,6 +1171,7 @@ async function api(req, env, ctx) {
       if (risk.classification === "blocked") return json({error:risk.reason,classification:"blocked"},409);
       if (!String(essay.title || "").trim() || !String(essay.lead || "").trim() || countPublicationWords(essay.body || "") < 250)
         return json({error:"برای انتشار مقاله، تیتر، لید و متن دست‌کم ۲۵۰ واژه لازم است."},409);
+      await ensureMeaningfulSlug(env.DB, essay);
       const publishedAt = essay.published_at || stamp();
       await env.DB.prepare("UPDATE articles SET status='published',published_at=?,editor_id=?,updated_at=? WHERE id=?").bind(publishedAt,actor.id,stamp(),id).run();
       await env.DB.prepare("UPDATE editorial_review_queue SET dept_editor_approved_by=?,dept_editor_approved_at=?,dept_editor_approval_note=?,status='approved',updated_at=? WHERE article_id=?")
@@ -1832,6 +1834,7 @@ export async function publishAutomaticArticle(env, { articleId, workflowId = nul
     await env.DB.prepare("UPDATE publication_workflows SET status='ready_to_publish',current_step=?,progress=95,input_json=json_set(COALESCE(input_json,'{}'),'$.last_publish_error',?),updated_at=? WHERE id=?").bind(state.authorizationReason?.includes("زمان هدف") ? "آماده انتشار در زمان مقرر" : "آماده انتشار؛ مجوز خودکار ثبت نشده",reason,stamp(),workflow.id).run();
     return { published: false, status: "ready_to_publish", reason };
   }
+  await ensureMeaningfulSlug(env.DB, article);
   const publishedAt = stamp();
   const saved = await env.DB.prepare("UPDATE articles SET status='published',published_at=COALESCE(published_at,?),updated_at=? WHERE id=? AND status IN ('editing','approved')").bind(publishedAt,publishedAt,articleId).run();
   if (!Number(saved.meta?.changes || 0)) {
