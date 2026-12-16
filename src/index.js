@@ -935,12 +935,18 @@ async function api(req, env, ctx) {
     // سوژه ردشده مستقیم وارد تولید نمی‌شود؛ نخست باید به بررسی بازگردانده شود.
     if (old.status === "rejected" && status === "approved") return json({ error: "این سوژه رد شده است؛ برای تولید، نخست آن را به بررسی بازگردانید." }, 409);
     const productionFormat = normalizeProductionFormat(b.production_format || old.production_format);
-    await env.DB.prepare("UPDATE story_ideas SET status=?,priority=?,desk_id=?,target_type=?,production_format=?,updated_at=? WHERE id=?").bind(status, priority, deskId, targetType, productionFormat, stamp(), storyId).run();
+    // انتخاب قالب تولید در پرونده سوژه خودِ دستور تولید است: اگر دبیر قالب را
+    // عوض کند (مثلاً خبر به گزارش تحلیلی) تولید همان لحظه شروع می‌شود و
+    // منتظر تغییر جداگانه وضعیت به «تأییدشده» نمی‌ماند؛ وگرنه سوژه در
+    // «در حال بررسی» می‌ماند و هیچ گزارشی ساخته نمی‌شود.
+    const formatChanged = productionFormat !== normalizeProductionFormat(old.production_format);
+    const effectiveStatus = formatChanged && ["new","reviewing"].includes(status) ? "approved" : status;
+    await env.DB.prepare("UPDATE story_ideas SET status=?,priority=?,desk_id=?,target_type=?,production_format=?,updated_at=? WHERE id=?").bind(effectiveStatus, priority, deskId, targetType, productionFormat, stamp(), storyId).run();
     await audit(env.DB, actor, status === "rejected" && old.status !== "rejected" ? "story_idea_rejected" : "story_idea_updated", "story_idea", storyId, { status, previous_status: old.status, priority, desk_id: deskId, production_format: productionFormat });
     // تأیید سوژه در پرونده سوژه باید همان لحظه تولید خبر را شروع کند؛
     // پیش‌تر فقط وضعیت عوض می‌شد و هیچ تولیدی آغاز نمی‌شد و کاربر پیامی نمی‌دید.
     let production = null;
-    if (status === "approved") {
+    if (effectiveStatus === "approved") {
       const linked = await env.DB.prepare("SELECT id FROM radar_items WHERE story_idea_id=? ORDER BY discovered_at DESC LIMIT 1").bind(storyId).first();
       if (linked) {
         try {

@@ -10,7 +10,11 @@ test("approving a story idea immediately starts production instead of only chang
   // رادار وصل باشد: انتخاب، شروع تدوین در پس‌زمینه و پاسخ وضعیت تولید.
   assert.ok(index.includes('import { startRadarSubjectSelection, beginRadarSubjectDrafting } from "./subject-selection.js";'));
   const patch = index.slice(index.indexOf("تأیید سوژه در پرونده سوژه باید همان لحظه تولید خبر را شروع کند"));
-  assert.ok(patch.includes('if (status === "approved")'));
+  assert.ok(patch.includes('if (effectiveStatus === "approved")'));
+  // تغییر قالب تولید (خبر به گزارش تحلیلی) در پرونده سوژه خودش دستور تولید است؛
+  // سوژه نباید در «در حال بررسی» بماند و هیچ گزارشی ساخته نشود.
+  assert.ok(index.includes('const formatChanged = productionFormat !== normalizeProductionFormat(old.production_format);'));
+  assert.ok(index.includes('const effectiveStatus = formatChanged && ["new","reviewing"].includes(status) ? "approved" : status;'));
   assert.ok(patch.includes("startRadarSubjectSelection(env, {"));
   assert.ok(patch.includes("beginRadarSubjectDrafting(env, { workflowId: selection.workflowId, radarItemId: selection.radarItemId })"));
   assert.ok(patch.includes('await import("./drafts.js")'));
