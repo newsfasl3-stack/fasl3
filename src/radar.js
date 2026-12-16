@@ -524,6 +524,19 @@ async function tgCall(env,method,payload){
 async function tgSend(env,chatId,text,markup){
  return tgCall(env,"sendMessage",{chat_id:chatId,text,disable_web_page_preview:true,...(markup?{reply_markup:markup}:{})});
 }
+// ربات خصوصی است: هرکسی با نام کاربری می‌تواند پیام بدهد، اما فقط شناسه‌های
+// عددی ثبت‌شده در telegram_authorized_users (پنل ← تلگرام ← کاربران مجاز
+// ربات) یا TELEGRAM_ALLOWED_USER_IDS دستور می‌گیرند؛ بقیه پیش‌فرض ردند.
+export async function tgIsAuthorizedUser(env,telegramUserId){
+ const id=String(telegramUserId||"").trim();
+ if(!/^\d+$/.test(id))return false;
+ const envList=String(env.TELEGRAM_ALLOWED_USER_IDS||"").split(/[,\s]+/).map(x=>x.trim()).filter(Boolean);
+ if(envList.includes(id))return true;
+ try{
+  const row=await env.DB.prepare("SELECT telegram_user_id FROM telegram_authorized_users WHERE telegram_user_id=? AND is_active=1 LIMIT 1").bind(id).first();
+  return !!row;
+ }catch{return false}
+}
 async function tgMenu(env,chatId){
  const keyboard=[
   [{text:"🏠 منوی اصلی"},{text:"📰 تولید خبر"}],
@@ -681,6 +694,22 @@ export async function telegramWebhook(request,env,ctx){
  const eventId=uid(),eventType=Object.keys(u||{}).find(k=>["message","channel_post","callback_query","my_chat_member"].includes(k))||"unknown";
  try{await env.DB.prepare("INSERT INTO telegram_webhook_events(id,event_type,received_at,status) VALUES(?,?,?,?)").bind(eventId,eventType,stamp(),"received").run()}catch(e){console.error("Telegram event log insert failed",clean(e.message,220))}
  try{
+  // دروازه دسترسی: فرستنده هر رویداد باید در فهرست مجاز باشد.
+  const actorUser=u.message?.from||u.callback_query?.from||u.my_chat_member?.from||null;
+  const authorized=actorUser?await tgIsAuthorizedUser(env,actorUser.id):false;
+  if(!authorized){
+   if(u.my_chat_member&&["member","administrator"].includes(u.my_chat_member.new_chat_member?.status)){
+    // افزودن ربات به گروه/کانال توسط فرد ناشناس: ربات خودش خارج می‌شود.
+    try{await tgCall(env,"leaveChat",{chat_id:u.my_chat_member.chat.id})}catch{}
+   }else if(u.callback_query){
+    try{await tgCall(env,"answerCallbackQuery",{callback_query_id:u.callback_query.id,text:"اجازه دسترسی به ربات تحریریه را ندارید.",show_alert:true})}catch{}
+   }else if(u.message?.chat?.type==="private"&&actorUser){
+    // فقط شناسه خود کاربر اعلام می‌شود تا مدیر در پنل ثبتش کند؛ هیچ داده تحریریه‌ای داده نمی‌شود.
+    try{await tgSend(env,String(u.message.chat.id),"این ربات خصوصی تحریریه «فصل سوم» است و دسترسی شما ثبت نشده است.\nشناسه عددی تلگرام شما: "+actorUser.id+"\nمدیر سایت می‌تواند این شناسه را در پنل مدیریت، بخش تلگرام، «کاربران مجاز ربات» ثبت کند.")}catch{}
+   }
+   try{await env.DB.prepare("UPDATE telegram_webhook_events SET status=?,error=NULL WHERE id=?").bind("unauthorized_ignored",eventId).run()}catch{}
+   return json({ok:true});
+  }
   const memberUpdate=u.my_chat_member;
   const joined=memberUpdate&&memberUpdate.chat&&["member","administrator"].includes(memberUpdate.new_chat_member?.status);
   const m=u.message||u.channel_post||(u.callback_query?.message?.chat?{chat:u.callback_query.message.chat}:null)||(joined?{chat:memberUpdate.chat}:null);
@@ -1047,6 +1076,27 @@ export async function radarFetch(request,env,ctx){
   return json({ok:true});
  }
  if(path==="/api/radar/telegram/setup"&&method==="POST"){if(!canManage(actor))return json({error:"فقط مدیران تحریریه می‌توانند ربات را راه‌اندازی کنند."},403);try{return json(await setupTelegramBot(env))}catch(e){return json({error:"راه‌اندازی ربات ناموفق بود: "+clean(e.message,220)},502)}}
+ if(path==="/api/radar/telegram-authorized-users"&&method==="GET"){
+  if(!canManage(actor))return json({error:"فقط مدیران تحریریه به کاربران مجاز ربات دسترسی دارند."},403);
+  const r=await env.DB.prepare("SELECT telegram_user_id,telegram_username,display_name,is_active,created_at FROM telegram_authorized_users ORDER BY created_at ASC LIMIT 200").all();
+  return json({users:r.results||[]});
+ }
+ if(path==="/api/radar/telegram-authorized-users"&&method==="POST"){
+  if(!actor.roles.some(x=>["admin","chief_editor","media_manager"].includes(x)))return json({error:"فقط مدیر سایت یا سردبیر می‌تواند کاربر مجاز ربات ثبت کند."},403);
+  let b={};try{b=await request.json()}catch{}
+  const telegramId=clean(String(b.telegram_user_id||""),30);
+  if(!/^\d+$/.test(telegramId))return json({error:"شناسه عددی تلگرام معتبر نیست؛ کاربر باید به ربات پیام بدهد تا شناسه‌اش اعلام شود."},400);
+  await env.DB.prepare("INSERT INTO telegram_authorized_users (telegram_user_id,telegram_username,display_name,is_active,created_by,updated_at) VALUES (?,?,?,?,1,?,?) ON CONFLICT(telegram_user_id) DO UPDATE SET telegram_username=excluded.telegram_username,display_name=excluded.display_name,is_active=1,updated_at=excluded.updated_at")
+   .bind(telegramId,clean(b.telegram_username,80).replace(/^@/,"")||null,clean(b.display_name,120)||null,actor.id,stamp()).run();
+  return json({ok:true,telegram_user_id:telegramId});
+ }
+ const tgAuthUserMatch=path.match(/^\/api\/radar\/telegram-authorized-users\/([^/]+)$/);
+ if(tgAuthUserMatch&&method==="DELETE"){
+  if(!actor.roles.some(x=>["admin","chief_editor","media_manager"].includes(x)))return json({error:"فقط مدیر سایت یا سردبیر می‌تواند دسترسی ربات را لغو کند."},403);
+  const result=await env.DB.prepare("UPDATE telegram_authorized_users SET is_active=0,updated_at=? WHERE telegram_user_id=?").bind(stamp(),decodeURIComponent(tgAuthUserMatch[1])).run();
+  if(!result.meta?.changes)return json({error:"کاربر مجاز پیدا نشد."},404);
+  return json({ok:true});
+ }
  if(path==="/api/radar/telegram-channels"&&method==="GET"){
   if(!canManage(actor))return json({error:"فقط مدیران تحریریه به تنظیمات تلگرام دسترسی دارند."},403);
   const r=await env.DB.prepare("SELECT ch.id,ch.desk_id,ch.chat_id,ch.is_active,ch.created_at,ch.updated_at,d.title desk_title,d.code desk_code FROM desk_telegram_channels ch JOIN desks d ON d.id=ch.desk_id ORDER BY d.title LIMIT 100").all();

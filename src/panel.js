@@ -2289,6 +2289,22 @@ function telegramView(box){
  box.appendChild(h("div",{class:"card"},[h("strong",{},["راه‌اندازی ربات و منوی تلگرام"]),h("p",{class:"mut"},["ابتدا منوی فارسی و وب‌هوک امن ربات را فعال کنید. سپس در هر گروه خبری دستور /start را بفرستید تا گروه در فهرست شناسایی شود."]),setup]));
  box.appendChild(h("div",{class:"card"},[h("strong",{},["شناسایی خودکار گروه‌ها و کانال‌ها"]),h("p",{class:"mut"},["پس از راه‌اندازی ربات و فرستادن /start در گروه‌ها، گروه‌ها را شناسایی کنید؛ سپس بخش خبری را انتخاب و اتصال را ثبت کنید. هر بخش می‌تواند چند گروه داشته باشد."]),discover,field("گروه‌های شناسایی‌شده",found),h("div",{class:"row"},[desk,useFound])]));
  box.appendChild(form);box.appendChild(h("h2",{},["مقصدهای فعال تلگرام"]));box.appendChild(list);load();
+ var authId=inp("text","شناسه عددی تلگرام"),authName=inp("text","نام کاربر (اختیاری)"),authList=h("div",{});
+ function loadAuthUsers(){
+  authList.textContent="در حال دریافت کاربران مجاز…";
+  api("/api/radar/telegram-authorized-users").then(function(d){
+   authList.textContent="";
+   (d.users||[]).forEach(function(u){
+    var row=h("div",{class:"row"},[h("span",{},[(u.display_name||u.telegram_username||"کاربر تلگرام")+" — "+u.telegram_user_id+(u.is_active?"":" (لغوشده)")])]);
+    if(u.is_active)row.appendChild(h("button",{class:"btn danger",type:"button",onclick:function(){api("/api/radar/telegram-authorized-users/"+encodeURIComponent(u.telegram_user_id),"DELETE").then(function(){toast("دسترسی ربات لغو شد.");loadAuthUsers()}).catch(fail)}},["لغو دسترسی"]));
+    authList.appendChild(row);
+   });
+   if(!(d.users||[]).length)authList.appendChild(h("p",{class:"mut"},["هنوز کاربر مجازی ثبت نشده است."]));
+  }).catch(fail)
+ }
+ var authForm=h("form",{class:"card"},[h("strong",{},["کاربران مجاز ربات"]),h("p",{class:"mut"},["ربات خصوصی است؛ فقط شناسه‌های ثبت‌شده اینجا دستور می‌گیرند و بقیه نادیده گرفته می‌شوند. هر کاربر تازه اول به ربات پیام بدهد؛ ربات شناسه عددی خودش را اعلام می‌کند، همان را اینجا ثبت کنید."]),field("شناسه عددی تلگرام",authId),field("نام",authName),h("button",{class:"btn",type:"submit"},["ثبت کاربر مجاز"]),authList]);
+ authForm.addEventListener("submit",function(e){e.preventDefault();api("/api/radar/telegram-authorized-users","POST",{telegram_user_id:authId.value,display_name:authName.value}).then(function(){authId.value="";authName.value="";toast("کاربر مجاز ربات ثبت شد.");loadAuthUsers()}).catch(fail)});
+ box.appendChild(authForm);loadAuthUsers();
 }
 
 function instagramView(box){
