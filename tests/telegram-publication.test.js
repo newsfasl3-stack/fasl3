@@ -33,7 +33,7 @@ test("historical backfill remains manager-only and sends only unsent published a
  assert.ok(!index.includes("resetRequested"));
  assert.ok(!index.includes("reset=1"));
  assert.ok(delivery.includes("export async function sendPendingPublishedArticlesToTelegram"));
- assert.ok(delivery.includes("WHERE a.status='published' AND a.published_at IS NOT NULL"));
+ assert.ok(delivery.includes("WHERE a.status='published' AND COALESCE(a.content_type,'news')='news' AND a.published_at IS NOT NULL"));
  assert.ok(delivery.includes("x.status IN ('sent','failed','sending')"));
  assert.ok(delivery.includes("ORDER BY COALESCE(a.published_at,a.created_at) ASC LIMIT ?"));
 });

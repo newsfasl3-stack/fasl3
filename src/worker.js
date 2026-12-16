@@ -1,6 +1,6 @@
 import app from "./index.js";
 import { PANEL_HTML } from "./panel.js";
-import { renderHome, renderArticle, renderDesk, renderAbout, renderChapterThree, renderPopular } from "./home.js";
+import { renderHome, renderArticle, renderArticles, renderDesk, renderAbout, renderChapterThree, renderPopular } from "./home.js";
 import { radarFetch, runRadar, sendTelegramDigest, telegramWebhook } from "./radar.js";
 import { runDrafts, draftsFetch } from "./drafts.js";
 import { downloadImageFile, bytesToArrayBuffer, storedImageToBytes, commonsFileUrl, loadStoredImageBytes, articleImageInsertStatements, articleImageDeleteStatements } from "./images.js";
@@ -66,22 +66,23 @@ const xmlResponse = (body, type = "application/xml; charset=utf-8") => new Respo
 
 async function sitemap(env) {
   const [articles, desks] = await Promise.all([
-    env.DB.prepare("SELECT slug,updated_at,published_at FROM articles WHERE status='published' ORDER BY published_at DESC LIMIT 5000").all(),
+    env.DB.prepare("SELECT slug,updated_at,published_at,content_type FROM articles WHERE status='published' ORDER BY published_at DESC LIMIT 5000").all(),
     env.DB.prepare("SELECT code FROM desks WHERE is_active=1 ORDER BY title LIMIT 100").all()
   ]);
   const urls = [
     `<url><loc>${SITE}/</loc></url>`,
+    `<url><loc>${SITE}/articles</loc></url>`,
     ...(desks.results || []).map(d => `<url><loc>${SITE}/desk/${encodeURIComponent(d.code)}</loc></url>`),
     ...(articles.results || []).map(a => {
       const modified = a.updated_at || a.published_at;
-      return `<url><loc>${SITE}/news/${encodeURIComponent(a.slug)}</loc>${modified ? `<lastmod>${xml(new Date(modified).toISOString())}</lastmod>` : ""}</url>`;
+      return `<url><loc>${SITE}/${a.content_type === "article" ? "articles" : "news"}/${encodeURIComponent(a.slug)}</loc>${modified ? `<lastmod>${xml(new Date(modified).toISOString())}</lastmod>` : ""}</url>`;
     })
   ];
   return xmlResponse(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.join("")}</urlset>`);
 }
 
 async function feed(env) {
-  const rows = await env.DB.prepare("SELECT a.title,a.slug,a.lead,a.published_at,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id WHERE a.status='published' ORDER BY a.published_at DESC LIMIT 30").all();
+  const rows = await env.DB.prepare("SELECT a.title,a.slug,a.lead,a.published_at,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id WHERE a.status='published' AND COALESCE(a.content_type,'news')='news' ORDER BY a.published_at DESC LIMIT 30").all();
   const items = (rows.results || []).map(a => {
     const link = `${SITE}/news/${encodeURIComponent(a.slug)}`;
     const date = a.published_at ? new Date(a.published_at).toUTCString() : "";
@@ -248,6 +249,19 @@ export default {
       } catch {
         return new Response("پیوند معتبر نیست.", { status: 404 });
       }
+    }
+    if (pathname === "/articles" && (request.method === "GET" || request.method === "HEAD")) {
+      const response = await renderArticles(request, env);
+      if(request.method==="GET")ctx.waitUntil(recordPageView(request,env,pathname).catch(error=>console.error("Site analytics write failed",error)));
+      return request.method === "HEAD" ? new Response(null, response) : response;
+    }
+    if (pathname.startsWith("/articles/") && (request.method === "GET" || request.method === "HEAD")) {
+      let slug;
+      try { slug = decodeURIComponent(pathname.slice("/articles/".length)); }
+      catch { return new Response("نشانی معتبر نیست.", { status: 400 }); }
+      const response = await renderArticle(request, env, slug, "article");
+      if(request.method==="GET")ctx.waitUntil(recordPageView(request,env,pathname).catch(error=>console.error("Site analytics write failed",error)));
+      return request.method === "HEAD" ? new Response(null, response) : response;
     }
     if (pathname.startsWith("/news/") && (request.method === "GET" || request.method === "HEAD")) {
       let slug;

@@ -12,7 +12,7 @@ test("homepage desk section is called «بخش‌های خبری» not «میز�
 });
 
 test("desk cards show the published-article count, not the row number", () => {
-  assert.match(home, /\(SELECT COUNT\(\*\) FROM articles a WHERE a\.desk_id=d\.id AND a\.status='published'\) AS article_count/);
+  assert.match(home, /\(SELECT COUNT\(\*\) FROM articles a WHERE a\.desk_id=d\.id AND a\.status='published' AND COALESCE\(a\.content_type,'news'\)='news'\) AS article_count/);
   assert.match(home, /faNum\(d\.article_count\)/);
   assert.doesNotMatch(home, /desk-no[^<]*faNum\(String\(i \+ 1\)\.padStart/);
 });

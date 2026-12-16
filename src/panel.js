@@ -1059,6 +1059,57 @@ function workflowStopReason(w){
  var input={};try{input=JSON.parse(w.input_json||"{}")}catch{}
  return String(w.stop_reason||input.stop_reason||input.image_error||input.last_publish_error||w.error||(w.status==="waiting_manager"?"در انتظار تصمیم مدیر یا سردبیر":w.current_step)||"علت توقف در پرونده ثبت نشده است.");
 }
+
+function essaysView(box){
+ box.appendChild(h("p",{class:"mut"},["مقاله جدا از خبر روزانه است: در بخش «مقالات» سایت منتشر می‌شود و در فهرست خبرها، اسلایدر و پربازدیدهای خبری نمی‌آید. ساخت دستی یا خودکار از سوژه، سپس تأیید تحریریه و انتشار."]));
+ var list=h("div",{}),status=h("p",{class:"mut","aria-live":"polite"},[]);
+ function deskOptions(sel){S.desks.filter(function(d){return d.is_active}).forEach(function(d){sel.appendChild(h("option",{value:d.id},[d.title]))});return sel}
+ // ساخت دستی
+ var mTitle=inp("text","عنوان مقاله"),mLead=inp("text","لید مقاله"),mAuthor=inp("text","نام نویسنده"),mDesk=deskOptions(h("select",{"aria-label":"دپارتمان مقاله"}));
+ var mBody=h("textarea",{rows:"10",placeholder:"متن کامل مقاله؛ بندها با خط خالی جدا شوند"});
+ var mPhoto=inp("file");mPhoto.accept="image/*";
+ var mSave=h("button",{class:"btn",type:"button"},["ذخیره مقاله دستی"]);
+ mSave.addEventListener("click",function(){mSave.disabled=true;status.textContent="در حال ذخیره مقاله…";
+  api("/api/essays","POST",{title:mTitle.value,lead:mLead.value,body:mBody.value,author_name:mAuthor.value,desk_id:mDesk.value})
+  .then(function(d){var file=mPhoto.files&&mPhoto.files[0];return file?uploadImage("/api/articles/"+encodeURIComponent(d.essay.id)+"/image",file,{}).then(function(){return d}):d})
+  .then(function(d){status.textContent="مقاله ذخیره شد و در فهرست زیر منتظر تأیید تحریریه است.";toast("مقاله ذخیره شد.");load()})
+  .catch(function(e){status.textContent="ذخیره مقاله انجام نشد: "+(e&&e.message?e.message:e);fail(e)})
+  .finally(function(){mSave.disabled=false})});
+ box.appendChild(h("div",{class:"card"},[h("strong",{},["ساخت دستی مقاله"]),field("عنوان",mTitle),field("لید",mLead),field("نویسنده",mAuthor),field("دپارتمان",mDesk),field("متن مقاله",mBody),field("عکس مقاله",mPhoto),mSave]));
+ // ساخت خودکار
+ var aSubject=inp("text","موضوع مقاله"),aLead=inp("text","لید یا زاویه مقاله (اختیاری)"),aAuthor=inp("text","نام نویسنده"),aDesk=deskOptions(h("select",{"aria-label":"دپارتمان مقاله خودکار"}));
+ var aSave=h("button",{class:"btn",type:"button"},["ساخت خودکار مقاله از سوژه"]);
+ aSave.addEventListener("click",function(){aSave.disabled=true;status.textContent="تولید خودکار مقاله شروع شد؛ جست‌وجوی منابع و تدوین معمولاً ۱ تا ۳ دقیقه طول می‌کشد و پیش‌نویس در فهرست زیر می‌نشیند.";
+  api("/api/essays","POST",{mode:"auto",subject:aSubject.value,lead:aLead.value,author_name:aAuthor.value,desk_id:aDesk.value})
+  .then(function(d){status.textContent="پیش‌نویس مقاله ساخته شد و در فهرست زیر منتظر تأیید تحریریه است."+(d.needs_source?" منبع اینترنتی پیدا نشد و متن از لید شما ساخته شد؛ پیش از انتشار بررسی کنید.":"");toast("مقاله ساخته شد.");load()})
+  .catch(function(e){status.textContent="تولید خودکار مقاله انجام نشد: "+(e&&e.message?e.message:e);fail(e)})
+  .finally(function(){aSave.disabled=false})});
+ box.appendChild(h("div",{class:"card"},[h("strong",{},["ساخت خودکار مقاله"]),field("موضوع",aSubject),field("لید یا زاویه",aLead),field("نویسنده",aAuthor),field("دپارتمان",aDesk),aSave]));
+ box.appendChild(status);box.appendChild(list);
+ function load(){list.textContent="در حال بارگذاری مقالات…";api("/api/essays").then(function(d){
+  list.textContent="";
+  if(!(d.essays||[]).length){list.appendChild(h("div",{class:"card"},["هنوز مقاله‌ای ثبت نشده است."]));return}
+  d.essays.forEach(function(a){
+   var card=h("div",{class:"card"});
+   card.appendChild(h("div",{class:"row"},[h("strong",{},[a.title]),h("span",{class:"tag"},[a.status==="published"?"منتشرشده":"منتظر تأیید تحریریه"])]));
+   card.appendChild(h("p",{class:"mut"},[(a.author_name?a.author_name+" · ":"")+(a.desk_title||"")+" · ثبت: "+fdateTime(a.created_at)]));
+   if(a.lead)card.appendChild(h("p",{},[a.lead]));
+   var photo=inp("file");photo.accept="image/*";
+   var photoBtn=h("button",{class:"btn ghost",type:"button"},["ثبت عکس مقاله"]);
+   photoBtn.addEventListener("click",function(){var file=photo.files&&photo.files[0];if(!file){toast("نخست عکس را انتخاب کنید.",true);return}photoBtn.disabled=true;uploadImage("/api/articles/"+encodeURIComponent(a.id)+"/image",file,{}).then(function(){toast("عکس مقاله ثبت شد.");load()}).catch(fail).finally(function(){photoBtn.disabled=false})});
+   var bar=h("div",{class:"bar"});
+   bar.appendChild(h("button",{class:"btn ghost",type:"button",onclick:function(){openPage("articles","edit",a.id)}},["ویرایش مقاله"]));
+   if(a.status!=="published"){var pub=h("button",{class:"btn",type:"button"},["تأیید تحریریه و انتشار مقاله"]);
+    pub.addEventListener("click",function(){pub.disabled=true;pub.textContent="در حال انتشار…";api("/api/essays/"+encodeURIComponent(a.id)+"/publish","POST",{}).then(function(r){toast("مقاله منتشر شد.");status.textContent="مقاله منتشر شد: "+r.url;load()}).catch(function(e){status.textContent="انتشار مقاله انجام نشد: "+(e&&e.message?e.message:e);fail(e)}).finally(function(){pub.disabled=false;pub.textContent="تأیید تحریریه و انتشار مقاله"})});
+    bar.appendChild(pub)}
+   else bar.appendChild(h("a",{class:"btn ghost",href:"https://faslesevom.ir/articles/"+encodeURIComponent(a.slug),target:"_blank",rel:"noopener"},["مشاهده مقاله منتشرشده"]));
+   card.appendChild(bar);card.appendChild(field("عکس مقاله",photo));card.appendChild(photoBtn);
+   list.appendChild(card);
+  });
+ }).catch(function(e){list.textContent="";fail(e)})}
+ load();
+}
+
 function articlesView(box){
  var list=h("div",{}),selected=new Set();
  var notice=h("div",{class:"draft-publish-notice","aria-live":"polite"},[]);
@@ -2508,7 +2559,7 @@ function appView(){
  var page=S.page||pageFromPath();S.page=page;
  var deptUser=(S.user.departmentDeskIds||[]).length>0&&!has(["admin","media_manager","chief_editor","desk_editor"]);
  var managerQueueLabel="صف مدیر"+(S.managerReviewCount===null?"":" ("+fa(S.managerReviewCount)+")");var awaitingPublishLabel="منتظر تأیید انتشار"+(S.awaitingPublishCount===null?"":" ("+fa(S.awaitingPublishCount)+")");
- var queueTabs=[["articles","فهرست خبرها"],["ideas","سوژه‌ها"],["radar","رادار خبری"],["factcheck","راستی‌آزمایی"],["finalapproval",awaitingPublishLabel]];
+ var queueTabs=[["essays","مقالات"],["articles","فهرست خبرها"],["ideas","سوژه‌ها"],["radar","رادار خبری"],["factcheck","راستی‌آزمایی"],["finalapproval",awaitingPublishLabel]];
  if(has(["admin","media_manager","chief_editor"]))queueTabs.push(["editorialreview",managerQueueLabel]);
  var tabs=deptUser?[["dashboard","پیشخوان دپارتمان"],["publication","تولید خبر"]].concat(queueTabs,[["assignments","ارجاعات سردبیر"],["chat","گفت‌وگو"],["account","حساب کاربری"]]):[["dashboard","نمای کلی"],["publication","تولید خبر"]].concat(queueTabs,[["telegram","تلگرام"],["instagram","اینستاگرام"],["assignments","مأموریت‌ها"],["sources","منابع"],["desks","بخش‌های خبری"],["account","حساب کاربری"]]);
  if(has(["admin","media_manager","chief_editor"]))tabs.push(["smart","تنظیمات انتشار هوشمند"]);
@@ -2517,9 +2568,9 @@ function appView(){
  if(!deptUser&&has(["admin","media_manager","chief_editor","auditor"]))tabs.push(["organization","ساختار سازمانی"]);
  if((deptUser||has(["admin","media_manager","chief_editor"]))&&!tabs.some(function(t){return t[0]==="chat"}))tabs.push(["chat","گفت‌وگو"]);
  if(!page&&!tabs.some(function(t){return t[0]===S.tab}))S.tab="dashboard";if(!page&&window.location.pathname!=="/panel/"+S.tab)window.history.replaceState({panelTab:S.tab},"","/panel/"+S.tab);
- var main=h("main",{}),titleMap={publication:"تولید خبر",smart:"تنظیمات انتشار هوشمند",analytics:"مدیریت تحلیل سایت و اخبار",dashboard:deptUser?"پیشخوان دپارتمان":"نمای کلی تحریریه",ideas:"مدیریت سوژه‌ها",radar:"رادار خبری هوشمند",articles:deptUser?"اخبار دپارتمان":"مدیریت مطالب",factcheck:"راستی‌آزمایی",finalapproval:"منتظر تأیید انتشار",editorialreview:"صف مدیر",telegram:"اتصال تلگرام",instagram:"اینستاگرام",assignments:deptUser?"ارجاعات سردبیر":"مأموریت‌های تحریریه",sources:"بانک منابع",desks:"بخش‌های خبری",account:"حساب کاربری",users:"مدیریت کاربران",organization:"ساختار سازمانی",chat:"گفت‌وگوی داخلی"};
+ var main=h("main",{}),titleMap={essays:"مقالات",publication:"تولید خبر",smart:"تنظیمات انتشار هوشمند",analytics:"مدیریت تحلیل سایت و اخبار",dashboard:deptUser?"پیشخوان دپارتمان":"نمای کلی تحریریه",ideas:"مدیریت سوژه‌ها",radar:"رادار خبری هوشمند",articles:deptUser?"اخبار دپارتمان":"مدیریت مطالب",factcheck:"راستی‌آزمایی",finalapproval:"منتظر تأیید انتشار",editorialreview:"صف مدیر",telegram:"اتصال تلگرام",instagram:"اینستاگرام",assignments:deptUser?"ارجاعات سردبیر":"مأموریت‌های تحریریه",sources:"بانک منابع",desks:"بخش‌های خبری",account:"حساب کاربری",users:"مدیریت کاربران",organization:"ساختار سازمانی",chat:"گفت‌وگوی داخلی"};
  var navGroups=[
-  {id:"editorial",label:"تولید خبر",items:["publication","desks"]},
+  {id:"editorial",label:"تولید خبر",items:["publication","essays","desks"]},
   {id:"queues",label:"صف‌های تحریریه",items:["articles","ideas","radar","factcheck","finalapproval","editorialreview"]},
   {id:"monitoring",label:"منابع و پایش",items:["sources"]},
   {id:"communications",label:"ارتباطات و کانال‌ها",items:["telegram","instagram","assignments","chat"]},
@@ -2549,7 +2600,7 @@ function appView(){
  root.appendChild(h("div",{class:"workspace"},[sidebar,section]));
  applyTheme();
  if(S.awaitingPublishCount===null&&!S.managerCountLoading){S.managerCountLoading=true;api("/api/dashboard/summary").then(function(d){S.managerReviewCount=Number((d.summary||{}).manager_review||0);S.awaitingPublishCount=Number((d.summary||{}).awaiting_publish||0)}).catch(function(){S.managerReviewCount=0;S.awaitingPublishCount=0}).finally(function(){S.managerCountLoading=false;render()})}
- loadDesks().then(function(){var sub=root.querySelector("header .brand span");if(sub&&(S.user.departmentDeskIds||[]).length){var d=S.desks.find(function(x){return S.user.departmentDeskIds.includes(x.id)});sub.textContent=d?d.title:"فضای اختصاصی دپارتمان"}if(page){if(page.type==="workflow")workflowModeView(main,page.mode);else if(page.type==="articles"&&page.action==="list")articlesView(main);else if(page.type==="articles"&&page.action==="new")articleEditorView(main,null);else if(page.type==="articles"&&page.action==="edit")articleEditorView(main,page.id);else if(page.type==="articles"&&page.action==="detail")articleDetailView(main,page.id);else if(page.type==="ideas"&&page.action==="list")ideasView(main);else if(page.type==="ideas"&&page.action==="new")ideaCreateView(main);else if(page.type==="ideas"&&page.action==="detail")ideaDetailView(main,page.id);else if(page.type==="radar")radarView(main);else if(page.type==="factcheck")factCheckView(main);else if(page.type==="finalapproval")finalApprovalView(main);else if(page.type==="editorialreview")editorialReviewView(main);else publicationWorkspaceView(main)}else if(S.tab==="publication")publicationWorkspaceView(main);else if(S.tab==="analytics")analyticsView(main);else if(S.tab==="dashboard")dashboardView(main);else if(S.tab==="ideas")ideasView(main);else if(S.tab==="radar")radarView(main);else if(S.tab==="articles")articlesView(main);else if(S.tab==="factcheck")factCheckView(main);else if(S.tab==="finalapproval")finalApprovalView(main);else if(S.tab==="editorialreview")editorialReviewView(main);else if(S.tab==="telegram")telegramView(main);else if(S.tab==="instagram")instagramView(main);else if(S.tab==="assignments")assignmentsView(main,true);else if(S.tab==="sources")sourcesView(main);else if(S.tab==="desks")desksView(main);else if(S.tab==="account")accountView(main);else if(S.tab==="organization")organizationView(main);else if(S.tab==="chat")chatView(main);else usersView(main)}).catch(fail)
+ loadDesks().then(function(){var sub=root.querySelector("header .brand span");if(sub&&(S.user.departmentDeskIds||[]).length){var d=S.desks.find(function(x){return S.user.departmentDeskIds.includes(x.id)});sub.textContent=d?d.title:"فضای اختصاصی دپارتمان"}if(page){if(page.type==="workflow")workflowModeView(main,page.mode);else if(page.type==="articles"&&page.action==="list")articlesView(main);else if(page.type==="articles"&&page.action==="new")articleEditorView(main,null);else if(page.type==="articles"&&page.action==="edit")articleEditorView(main,page.id);else if(page.type==="articles"&&page.action==="detail")articleDetailView(main,page.id);else if(page.type==="ideas"&&page.action==="list")ideasView(main);else if(page.type==="ideas"&&page.action==="new")ideaCreateView(main);else if(page.type==="ideas"&&page.action==="detail")ideaDetailView(main,page.id);else if(page.type==="radar")radarView(main);else if(page.type==="factcheck")factCheckView(main);else if(page.type==="finalapproval")finalApprovalView(main);else if(page.type==="editorialreview")editorialReviewView(main);else publicationWorkspaceView(main)}else if(S.tab==="publication")publicationWorkspaceView(main);else if(S.tab==="analytics")analyticsView(main);else if(S.tab==="dashboard")dashboardView(main);else if(S.tab==="ideas")ideasView(main);else if(S.tab==="radar")radarView(main);else if(S.tab==="essays")essaysView(main);else if(S.tab==="articles")articlesView(main);else if(S.tab==="factcheck")factCheckView(main);else if(S.tab==="finalapproval")finalApprovalView(main);else if(S.tab==="editorialreview")editorialReviewView(main);else if(S.tab==="telegram")telegramView(main);else if(S.tab==="instagram")instagramView(main);else if(S.tab==="assignments")assignmentsView(main,true);else if(S.tab==="sources")sourcesView(main);else if(S.tab==="desks")desksView(main);else if(S.tab==="account")accountView(main);else if(S.tab==="organization")organizationView(main);else if(S.tab==="chat")chatView(main);else usersView(main)}).catch(fail)
 }
 
 function workflowRunCard(w){

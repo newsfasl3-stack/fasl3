@@ -66,7 +66,7 @@ export async function sendPendingPublishedArticlesToTelegram(env,options={}){
  const rows=await env.DB.prepare(
   "SELECT a.id,a.desk_id,a.title,a.slug,a.lead,a.image_url,d.title AS desk_title " +
   "FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 " +
-  "WHERE a.status='published' AND a.published_at IS NOT NULL " +
+  "WHERE a.status='published' AND COALESCE(a.content_type,'news')='news' AND a.published_at IS NOT NULL " +
   "AND EXISTS (SELECT 1 FROM desk_telegram_channels ch WHERE ch.desk_id=a.desk_id AND ch.is_active=1 " +
   "AND NOT EXISTS (SELECT 1 FROM article_telegram_deliveries x WHERE x.article_id=a.id AND x.channel_id=ch.id AND x.status IN ('sent','failed','sending'))) " +
   (cutoff?"AND COALESCE(a.published_at,a.created_at)>=? ":"") +
