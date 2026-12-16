@@ -123,3 +123,15 @@ test("manual subject with editor lead and zero sources publishes editorially onl
   assert.ok(index.includes("si.created_by IS NOT NULL"));
   assert.ok(index.includes("manualSubjectLead:approvalContext.manualSubjectLead"));
 });
+
+// اسکرین‌شات ۲۵ آذر: خبر دستی نوشته‌شده توسط دبیر (بدون سوژه و بدون
+// منبع) در ویرایشگر دکمه انتشارش غیرفعال بود؛ نویسنده انسانی نشانه
+// خبر دستی است و انتشار با تأیید تحریریه مستقیم انجام می‌شود.
+test("hand-written manual news is recognized in editor readiness", () => {
+  assert.ok(index.includes("a.author_id IS NOT NULL"));
+  assert.ok(index.includes("w.mode='manual'"));
+  assert.ok(index.includes('"manual_news_created"'));
+  const panel = readFileSync(new URL("../src/panel.js", import.meta.url), "utf8");
+  assert.ok(panel.includes("ثبت خبر دستی"));
+  assert.ok(panel.includes("منبع خارجی و صف تولید لازم نیست"));
+});

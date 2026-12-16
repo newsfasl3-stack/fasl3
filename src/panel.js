@@ -2505,7 +2505,7 @@ function publicationWorkspaceView(box){
  box.appendChild(automation.node);
  var startManual=h("button",{class:"btn",type:"button"},["ثبت خبر دستی"]);
  startManual.addEventListener("click",function(){var workflowInput;try{workflowInput=automation.payload()}catch(e){fail(e);return}startManual.disabled=true;api("/api/publication-workflows","POST",{mode:"manual",channel:mem("workflowChannel")||"site",input:workflowInput}).then(function(w){mem("manualWorkflowId",w.id);openPage("articles","new")}).catch(function(e){fail(e);startManual.disabled=false})});
- box.appendChild(h("div",{class:"card"},[h("strong",{},["خبر دستی"]),h("p",{class:"mut"},["خبر را خودتان بنویسید؛ انتخاب انتشار بالا روی همین گردش دستی ثبت می‌شود و پس از ثبت، فرم خبر باز می‌شود."]),startManual]));
+ box.appendChild(h("div",{class:"card"},[h("strong",{},["خبر دستی"]),h("p",{class:"mut"},["تیتر، لید، متن، دپارتمان و عکس را خودتان بنویسید و همان‌جا با تأیید تحریریه مستقیم منتشر کنید؛ منبع خارجی و صف تولید لازم نیست."]),startManual]));
  automaticWorkflowView(box,automation);
  if(has(["admin","chief_editor"])){
   box.appendChild(h("div",{class:"card"},[
