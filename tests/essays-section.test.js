@@ -85,7 +85,7 @@ test("manual essay: create, editorial publish, public pages, excluded from news"
     const home = await worker.fetch(new Request("https://faslesevom.ir/"), env, { waitUntil() {} });
     const homeHtml = await home.text();
     assert.match(homeHtml, /<section class="section wrap home-articles" id="articles">/);
-    assert.match(homeHtml, /تازه‌ترین مقالات/);
+    assert.doesNotMatch(homeHtml.slice(homeHtml.indexOf('id="articles"'), homeHtml.indexOf('id="latest"')), /تازه‌ترین مقالات|همه مقالات/);
     assert.match(homeHtml, /\/articles\/test-essay/);
     assert.match(homeHtml, /نویسنده نمونه/);
     const articlesSection = homeHtml.slice(homeHtml.indexOf('id="articles"'), homeHtml.indexOf('id="latest"'));
