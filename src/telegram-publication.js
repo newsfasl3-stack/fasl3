@@ -76,7 +76,7 @@ export async function sendPendingPublishedArticlesToTelegram(env,options={}){
  let processed=0,sent=0,errors=0;
  for(let i=0;i<articles.length;i++){
   if(i>0&&paceMs>0)await sleep(paceMs);
-  const result=await sendPublishedArticleToTelegram(env,articles[i]);
+  const result=await sendPublishedArticleToTelegram(env,articles[i]).catch(error=>{console.error("Telegram pending send failed",articles[i].id,clean(error?.message,200));return {sent:0,errors:1}});
   sent+=Number(result.sent||0);errors+=Number(result.errors||0);
   if(Number(result.sent||0)+Number(result.errors||0)>0)processed++;
  }

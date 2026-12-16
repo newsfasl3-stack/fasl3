@@ -33,3 +33,9 @@ test("panel manages authorized bot users", () => {
   const backfill = panel.indexOf("ارسال خبرهای منتشرشده ارسال‌نشده", view);
   assert.ok(auth > view && auth < backfill, "authorized users card is first on telegram page");
 });
+
+test("register authorized user insert has matching columns and values (500 regression)", () => {
+  assert.ok(radar.includes("VALUES (?,?,?,1,?,?)"), "6 columns, 6 values");
+  assert.ok(!radar.includes("VALUES (?,?,?,?,1,?,?)"), "old 7-values-for-6-columns bug gone");
+  assert.ok(radar.includes("ثبت کاربر مجاز ربات انجام نشد"), "friendly Persian error");
+});

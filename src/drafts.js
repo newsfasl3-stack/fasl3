@@ -1390,14 +1390,22 @@ export function needsProductionRegeneration(row = {}) {
 }
 export async function completeShortAutoDrafts(env, model, options = {}) {
   const limit = clamp(options.limit, 2, 1, 3);
+  // تبدیل قالب خبر منتشرشده (شهرام، ۲۶ آذر ۱۴۰۵): همان مسیر تولید مجدد،
+  // ولی خبر تا آماده‌شدن متن تازه منتشرشده می‌ماند و اگر تولید شکست خورد
+  // متن قبلی دست‌نخورده است. خبرهای بدون پیوند رادار (منتشرشده دستی یا
+  // با مهاجرت) هم از متن فعلی خودشان تبدیل می‌شوند.
+  const conversion = options.allowPublishedConversion === true;
+  const statusList = conversion
+    ? "'draft','editing','fact_check','approved','seo_review','published','corrected'"
+    : "'draft','editing','fact_check','approved','seo_review'";
   const rows = await env.DB.prepare(
-    "SELECT a.id AS article_id,a.slug,a.title AS article_title,a.lead,a.body,a.production_format AS article_production_format,a.kicker,a.image_url,a.image_alt,a.image_source_url,a.image_credit,a.image_manual,i.id AS item_id,i.title,i.summary,i.item_url,i.published_at,i.story_idea_id,i.ai_geography,i.ai_score,s.title AS source_title,s.id AS source_id,si.desk_id,si.production_format,d.title AS desk_title,q.classification AS review_classification " +
-    "FROM articles a JOIN radar_items i ON i.story_idea_id=a.story_idea_id JOIN radar_sources s ON s.id=i.source_id JOIN story_ideas si ON si.id=i.story_idea_id LEFT JOIN desks d ON d.id=si.desk_id AND d.is_active=1 LEFT JOIN editorial_review_queue q ON q.radar_item_id=i.id " +
-    "WHERE a.status IN ('draft','editing','fact_check','approved','seo_review') AND i.status='promoted' AND s.is_active=1 AND d.id IS NOT NULL AND COALESCE(TRIM(a.body),'')<>'' AND (? IS NULL OR a.id=?) " +
+    "SELECT a.id AS article_id,a.slug,a.title AS article_title,a.lead,a.body,a.production_format AS article_production_format,a.kicker,a.image_url,a.image_alt,a.image_source_url,a.image_credit,a.image_manual,i.id AS item_id,COALESCE(i.title,a.title) AS title,COALESCE(i.summary,a.lead) AS summary,i.item_url,COALESCE(i.published_at,a.published_at) AS published_at,COALESCE(i.story_idea_id,a.story_idea_id) AS story_idea_id,i.ai_geography,i.ai_score,s.title AS source_title,s.id AS source_id,COALESCE(si.desk_id,a.desk_id) AS desk_id,si.production_format,d.title AS desk_title,q.classification AS review_classification " +
+    "FROM articles a LEFT JOIN radar_items i ON i.story_idea_id=a.story_idea_id LEFT JOIN radar_sources s ON s.id=i.source_id LEFT JOIN story_ideas si ON si.id=i.story_idea_id LEFT JOIN desks d ON d.id=COALESCE(si.desk_id,a.desk_id) AND d.is_active=1 LEFT JOIN editorial_review_queue q ON q.radar_item_id=i.id " +
+    "WHERE a.status IN (" + statusList + ") AND (i.id IS NULL OR i.status='promoted') AND (s.id IS NULL OR s.is_active=1) AND d.id IS NOT NULL AND COALESCE(TRIM(a.body),'')<>'' AND (? IS NULL OR a.id=?) " +
     "AND (q.classification IS NULL OR q.classification<>'blocked') " +
-    "AND EXISTS (SELECT 1 FROM audit_logs al WHERE al.action='ai_draft_created' AND al.entity_type='article' AND al.entity_id=a.id) " +
+    "AND (?=1 OR EXISTS (SELECT 1 FROM audit_logs al WHERE al.action='ai_draft_created' AND al.entity_type='article' AND al.entity_id=a.id)) " +
     "ORDER BY a.updated_at ASC LIMIT 50"
-  ).bind(line(options.articleId, 100) || null, line(options.articleId, 100) || null).all();
+  ).bind(line(options.articleId, 100) || null, line(options.articleId, 100) || null, conversion ? 1 : 0).all();
   let checked = 0, completed = 0, failed = 0, skipped = 0;
   const errors = [];
   const stage = async (name) => { try { await options.onStage?.(name); } catch {} };
@@ -1437,15 +1445,22 @@ export async function completeShortAutoDrafts(env, model, options = {}) {
       const regenDefects = (Array.isArray(draft.quality_issues) ? draft.quality_issues : []).filter((code) => ANALYSIS_ISSUE_LABELS_FA[code]);
       const regenReason = (options.force === true ? "مطلب با درخواست دبیر دوباره تنظیم شد؛ تأییدهای متن قبلی باطل است و متن تازه باید بازبینی شود." + (text(options.editorFeedback, 2000) ? " ایراد اعلام‌شده دبیر در تنظیم دوباره لحاظ شد." : "") : "پیش‌نویس کوتاه در خط تولید تکمیل شد؛ ادعاها باید راستی‌آزمایی شوند و تأییدهای متن قبلی باطل است.") + (regenDefects.length ? " نیازمند ویرایش تحلیل: " + regenDefects.map((code) => ANALYSIS_ISSUE_LABELS_FA[code]).join("؛ ") + "." : "");
       const queueStatus = classification === "manager_review" ? "manager_review" : "awaiting_fact_check";
+      const queueStatements = row.item_id ? [
+        env.DB.prepare("INSERT INTO editorial_review_queue (id,radar_item_id,article_id,classification,status,reason) VALUES (?,?,?,?,?,?) ON CONFLICT(radar_item_id) DO UPDATE SET article_id=excluded.article_id,classification=excluded.classification,status=excluded.status,decision_by=NULL,decision_at=NULL,decision_note=NULL,chief_decision_by=NULL,chief_decision_at=NULL,site_manager_decision_by=NULL,site_manager_decision_at=NULL,dept_editor_approved_by=NULL,dept_editor_approved_at=NULL,dept_editor_approval_note=NULL,reason=excluded.reason,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')")
+          .bind(uid(), row.item_id, row.article_id, classification, queueStatus, regenReason)
+      ] : [
+        env.DB.prepare("DELETE FROM editorial_review_queue WHERE article_id=?").bind(row.article_id),
+        env.DB.prepare("INSERT INTO editorial_review_queue (id,radar_item_id,article_id,classification,status,reason) VALUES (?,NULL,?,?,?,?)")
+          .bind(uid(), row.article_id, classification, queueStatus, regenReason)
+      ];
       await env.DB.batch([
-        env.DB.prepare("UPDATE articles SET title=?,lead=?,body=?,status='draft',seo_title=?,meta_description=?,production_format=?,kicker=?,updated_at=? WHERE id=? AND status IN ('draft','editing','fact_check','approved','seo_review')")
+        env.DB.prepare("UPDATE articles SET title=?,lead=?,body=?,status='draft',seo_title=?,meta_description=?,production_format=?,kicker=?,updated_at=? WHERE id=? AND status IN (" + statusList + ")")
           .bind(draft.title, draft.lead, savedBody, draft.seo_title, draft.meta_description, draft.production_format, draft.kicker || null, stamp(), row.article_id),
         env.DB.prepare("DELETE FROM article_claims WHERE article_id=?").bind(row.article_id),
         ...draft.claims.map((claim) => env.DB.prepare("INSERT INTO article_claims (id,article_id,claim_text,status,created_by) VALUES (?,?,?,'unverified',NULL)").bind(uid(), row.article_id, claim)),
         env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,?,?,NULL,?)")
           .bind(uid(), row.article_id, versionNumber, JSON.stringify({ title: draft.title, slug: row.slug, lead: draft.lead, body: savedBody, status: "draft", seo_title: draft.seo_title, meta_description: draft.meta_description }), NOTE_PREFIX + (options.force === true ? " تنظیم دوباره مطلب با درخواست دبیر" : " تکمیل حجم پیش‌نویس کوتاه") + " (مدل " + model + ")"),
-        env.DB.prepare("INSERT INTO editorial_review_queue (id,radar_item_id,article_id,classification,status,reason) VALUES (?,?,?,?,?,?) ON CONFLICT(radar_item_id) DO UPDATE SET article_id=excluded.article_id,classification=excluded.classification,status=excluded.status,decision_by=NULL,decision_at=NULL,decision_note=NULL,chief_decision_by=NULL,chief_decision_at=NULL,site_manager_decision_by=NULL,site_manager_decision_at=NULL,dept_editor_approved_by=NULL,dept_editor_approved_at=NULL,dept_editor_approval_note=NULL,reason=excluded.reason,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')")
-          .bind(uid(), row.item_id, row.article_id, classification, queueStatus, regenReason),
+        ...queueStatements,
         env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,NULL,'ai_draft_created','article',?,?)")
           .bind(uid(), row.article_id, JSON.stringify({ trigger: options.force === true ? "manual_regenerate" : "short_draft_completion", radar_item_id: row.item_id, story_idea_id: row.story_idea_id, model, claims: draft.claims.length, image_queries: draft.image_queries || [], image_alt: draft.image_alt || null, editor_feedback: text(options.editorFeedback, 2000) || null, previous_defects: Array.isArray(options.previousDefects) ? options.previousDefects : [], regenerate_similarity: draft.regenerate_similarity || null }))
       ]);
@@ -1461,15 +1476,15 @@ export async function completeShortAutoDrafts(env, model, options = {}) {
           const imageResult = await attachRelevantImageWithResult(env, { ...article, geography: row.ai_geography || null, desk_title: row.desk_title || "" }, draft.image_queries, draft.image_alt);
           imageOk = Boolean(imageResult?.ok);
           if (!imageOk) {
-            await env.DB.prepare("UPDATE publication_workflows SET status='image_blocked',current_step='کنترل تصویر',progress=?,steps_json=?,article_id=?,input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason',?,'$.stop_code','IMAGE_NOT_VALID','$.image_status','blocked'),updated_at=? WHERE radar_item_id=? AND mode='automatic' AND status NOT IN ('completed','cancelled')")
-              .bind(automaticWorkflowProgress(3), JSON.stringify(automaticWorkflowStepRows(3, "blocked")), row.article_id, line(imageResult?.reason || "تصویر مرتبط و دارای مجوز معتبر پیدا یا ذخیره نشد؛ پرونده متوقف شد.", 500), stamp(), row.item_id).run();
+            await env.DB.prepare("UPDATE publication_workflows SET status='image_blocked',current_step='کنترل تصویر',progress=?,steps_json=?,article_id=?,input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason',?,'$.stop_code','IMAGE_NOT_VALID','$.image_status','blocked'),updated_at=? WHERE (radar_item_id=? OR article_id=?) AND mode='automatic' AND status NOT IN ('completed','cancelled')")
+              .bind(automaticWorkflowProgress(3), JSON.stringify(automaticWorkflowStepRows(3, "blocked")), row.article_id, line(imageResult?.reason || "تصویر مرتبط و دارای مجوز معتبر پیدا یا ذخیره نشد؛ پرونده متوقف شد.", 500), stamp(), row.item_id, row.article_id).run();
           }
         } catch (imageError) { console.error("Short-draft completion image failed", row.article_id, line(imageError.message, 180)); }
       }
       if (imageOk) {
         await env.DB.prepare("UPDATE articles SET status='editing',updated_at=? WHERE id=? AND status='draft'").bind(stamp(), row.article_id).run();
-        await env.DB.prepare("UPDATE publication_workflows SET status=?,current_step='راستی‌آزمایی ادعاها',progress=?,steps_json=?,article_id=?,input_json=json_remove(COALESCE(input_json,'{}'),'$.stop_reason','$.stop_code'),updated_at=? WHERE radar_item_id=? AND mode='automatic' AND status NOT IN ('completed','cancelled')")
-          .bind(classification === "manager_review" ? "waiting_manager" : "in_progress", automaticWorkflowProgress(4), JSON.stringify(automaticWorkflowStepRows(4)), row.article_id, stamp(), row.item_id).run();
+        await env.DB.prepare("UPDATE publication_workflows SET status=?,current_step='راستی‌آزمایی ادعاها',progress=?,steps_json=?,article_id=?,input_json=json_remove(COALESCE(input_json,'{}'),'$.stop_reason','$.stop_code'),updated_at=? WHERE (radar_item_id=? OR article_id=?) AND mode='automatic' AND status NOT IN ('completed','cancelled')")
+          .bind(classification === "manager_review" ? "waiting_manager" : "in_progress", automaticWorkflowProgress(4), JSON.stringify(automaticWorkflowStepRows(4)), row.article_id, stamp(), row.item_id, row.article_id).run();
       }
       completed++;
     } catch (error) {
@@ -1478,8 +1493,8 @@ export async function completeShortAutoDrafts(env, model, options = {}) {
       errors.push(message);
       console.error("Short-draft completion failed", row.story_idea_id, message);
       try {
-        await env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,NULL,'ai_draft_failed','story_idea',?,?)")
-          .bind(uid(), row.story_idea_id, JSON.stringify({ error: message, transient: isTransientDraftError(message), trigger: "short_draft_completion" })).run();
+        await env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,NULL,'ai_draft_failed',?,?,?)")
+          .bind(uid(), row.story_idea_id ? 'story_idea' : 'article', row.story_idea_id || row.article_id, JSON.stringify({ error: message, transient: isTransientDraftError(message), trigger: "short_draft_completion" })).run();
       } catch {}
     }
   }
@@ -1494,18 +1509,30 @@ export async function updateRegenerateState(env, articleId, state, stageName, er
       .bind(state, stageName, error ? line(error, 300) : null, stamp(), stamp(), articleId).run();
   } catch (e) { console.error('Regenerate state store failed', articleId, line(e && e.message, 200)); }
 }
+// پس از تبدیل موفق قالب: گزارش تحلیلی به بخش «گزارش روز» می‌رود و
+// برگشت به خبر، بخش قبلی ثبت‌شده را برمی‌گرداند (اگر ثبت شده باشد).
+export async function finalizeFormatConversion(env, articleId, format, previousDeskId = null) {
+  if (format === "analytical_report") {
+    const desk = await env.DB.prepare("SELECT id FROM desks WHERE code='daily-report' AND is_active=1 LIMIT 1").first().catch(() => null);
+    if (desk?.id) await env.DB.prepare("UPDATE articles SET desk_id=?,production_format='analytical_report',updated_at=? WHERE id=?").bind(desk.id, stamp(), articleId).run();
+  } else if (previousDeskId) {
+    const desk = await env.DB.prepare("SELECT id FROM desks WHERE id=? AND is_active=1 LIMIT 1").bind(previousDeskId).first().catch(() => null);
+    if (desk?.id) await env.DB.prepare("UPDATE articles SET desk_id=?,production_format='news',kicker=NULL,updated_at=? WHERE id=?").bind(desk.id, stamp(), articleId).run();
+  }
+}
 export async function processQueuedRegenerates(env, model) {
-  const rows = await env.DB.prepare("SELECT article_id,json_extract(input_json,'$.regenerate_feedback') AS feedback,json_extract(input_json,'$.regenerate_previous_defects') AS defects,json_extract(input_json,'$.production_format') AS production_format FROM publication_workflows WHERE article_id IS NOT NULL AND json_extract(input_json,'$.regenerate_status') IN ('queued','running') AND COALESCE(json_extract(input_json,'$.regenerate_updated_at'),json_extract(input_json,'$.regenerate_requested_at')) < datetime('now','-3 minutes') ORDER BY updated_at ASC LIMIT 2").all().catch(() => ({ results: [] }));
+  const rows = await env.DB.prepare("SELECT article_id,json_extract(input_json,'$.regenerate_feedback') AS feedback,json_extract(input_json,'$.regenerate_previous_defects') AS defects,json_extract(input_json,'$.production_format') AS production_format,json_extract(input_json,'$.convert_previous_desk_id') AS convert_previous_desk_id,json_extract(input_json,'$.convert_was_published') AS convert_was_published FROM publication_workflows WHERE article_id IS NOT NULL AND json_extract(input_json,'$.regenerate_status') IN ('queued','running') AND COALESCE(json_extract(input_json,'$.regenerate_updated_at'),json_extract(input_json,'$.regenerate_requested_at')) < datetime('now','-3 minutes') ORDER BY updated_at ASC LIMIT 2").all().catch(() => ({ results: [] }));
   let recovered = 0;
   for (const row of rows.results || []) {
-    const article = await env.DB.prepare('SELECT id,title,lead,body,production_format,kicker FROM articles WHERE id=?').bind(row.article_id).first().catch(() => null);
+    const article = await env.DB.prepare('SELECT id,title,lead,body,production_format,kicker,status,desk_id FROM articles WHERE id=?').bind(row.article_id).first().catch(() => null);
     if (!article) continue;
     let defects = []; try { defects = JSON.parse(row.defects || '[]'); } catch {}
     const previousVersion = previousVersionContext(article);
     const feedback = text(row.feedback, 2000);
     await updateRegenerateState(env, row.article_id, 'running', 'sources');
-    const result = await completeShortAutoDrafts(env, model, { articleId: row.article_id, explicit: true, force: true, limit: 1, productionFormat: normalizeProductionFormat(row.production_format || article.production_format), editorialInstructions: buildRegenerateInstructions(feedback, defects, previousVersion), editorFeedback: feedback, previousDefects: defects, previousVersion, onStage: (name) => updateRegenerateState(env, row.article_id, 'running', name) }).catch((e) => ({ completed: 0, errors: [line(e && e.message, 240)] }));
-    if (result.completed > 0) { await updateRegenerateState(env, row.article_id, 'done', 'ready'); recovered++; }
+    const targetFormat = normalizeProductionFormat(row.production_format || article.production_format);
+    const result = await completeShortAutoDrafts(env, model, { articleId: row.article_id, explicit: true, force: true, limit: 1, allowPublishedConversion: Number(row.convert_was_published || 0) === 1, productionFormat: targetFormat, editorialInstructions: buildRegenerateInstructions(feedback, defects, previousVersion), editorFeedback: feedback, previousDefects: defects, previousVersion, onStage: (name) => updateRegenerateState(env, row.article_id, 'running', name) }).catch((e) => ({ completed: 0, errors: [line(e && e.message, 240)] }));
+    if (result.completed > 0) { await finalizeFormatConversion(env, row.article_id, targetFormat, row.convert_previous_desk_id || null).catch(() => {}); await updateRegenerateState(env, row.article_id, 'done', 'ready'); recovered++; }
     else await updateRegenerateState(env, row.article_id, 'failed', 'failed', (result.errors || [])[0] || 'تنظیم دوباره به نتیجه نرسید.');
   }
   return { recovered };
@@ -2075,14 +2102,24 @@ export async function draftsFetch(request, env, ctx) {
     return json({ok:true,article:{id:article.id,title:article.title,lead:article.lead,status:article.status,updated_at:article.updated_at},regenerate:workflow||{regenerate_status:null,regenerate_stage:null,regenerate_error:null}});
   }
   if(body.action==="regenerate_article"&&articleId){
-    const article=await env.DB.prepare("SELECT id,story_idea_id,desk_id,author_id,status,title,lead,body,image_manual,production_format,kicker FROM articles WHERE id=?").bind(articleId).first();
+    const article=await env.DB.prepare("SELECT id,story_idea_id,desk_id,author_id,status,title,lead,body,image_manual,production_format,kicker,content_type FROM articles WHERE id=?").bind(articleId).first();
     if(!article)return json({error:"پرونده خبر پیدا نشد."},404);
     const ownArticle=deptIds.includes(article.desk_id)||article.author_id===actor.id;
     if(!manager&&!ownArticle)return json({error:"این پرونده خارج از دپارتمان یا دسترسی شماست."},403);
-    if(["published","corrected","archived"].includes(article.status))return json({error:"خبر منتشرشده یا بایگانی‌شده با این دکمه دوباره تنظیم نمی‌شود؛ از ویرایش خبر استفاده کنید."},409);
     const editorFeedback=text(body.feedback ?? body.editor_feedback,2000);
     const regenerateFormat=normalizeProductionFormat(body.production_format || article.production_format);
-    if(regenerateFormat!==normalizeProductionFormat(article.production_format)){
+    const wasPublished=["published","corrected"].includes(article.status);
+    const convertingFormat=regenerateFormat!==normalizeProductionFormat(article.production_format);
+    // خبر منتشرشده فقط برای تبدیل قالب (خبر↔گزارش تحلیلی) وارد تولید
+    // مجدد می‌شود؛ تنظیم دوباره هم‌قالب و بایگانی همچنان بسته است.
+    if(article.status==="archived"||(wasPublished&&!convertingFormat))return json({error:"خبر منتشرشده یا بایگانی‌شده با این دکمه دوباره تنظیم نمی‌شود؛ برای تبدیل قالب از دکمه «تبدیل به گزارش تحلیلی» یا «تبدیل به خبر» استفاده کنید."},409);
+    if(article.content_type==="article")return json({error:"مقاله با این دکمه تبدیل نمی‌شود."},409);
+    let previousDeskId=article.desk_id||null;
+    if(convertingFormat&&regenerateFormat==="news"){
+      const prior=await env.DB.prepare("SELECT json_extract(input_json,'$.convert_previous_desk_id') AS desk_id FROM publication_workflows WHERE article_id=? AND json_extract(input_json,'$.production_format')='analytical_report' AND json_extract(input_json,'$.convert_previous_desk_id') IS NOT NULL ORDER BY updated_at DESC LIMIT 1").bind(articleId).first().catch(()=>null);
+      if(prior?.desk_id&&prior.desk_id!==article.desk_id)previousDeskId=prior.desk_id;
+    }
+    if(convertingFormat&&!wasPublished){
       await env.DB.prepare("UPDATE articles SET production_format=?,updated_at=? WHERE id=?").bind(regenerateFormat,stamp(),articleId).run();
       if(article.story_idea_id)await env.DB.prepare("UPDATE story_ideas SET production_format=?,updated_at=? WHERE id=?").bind(regenerateFormat,stamp(),article.story_idea_id).run();
       article.production_format=regenerateFormat;
@@ -2092,22 +2129,28 @@ export async function draftsFetch(request, env, ctx) {
     const previousVersion=previousVersionContext(article);
     const requestedAt=stamp();
     await env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,?,'article_regenerate_requested','article',?,?)")
-      .bind(uid(),actor.id,articleId,JSON.stringify({feedback:editorFeedback||null,production_format:regenerateFormat,previous_defects:previousDefects,previous_title:previousVersion.title||null,previous_lead:previousVersion.lead||null,previous_body_excerpt:previousVersion.body.slice(0,1200)||null,story_idea_id:article.story_idea_id||null,requested_at:requestedAt})).run();
+      .bind(uid(),actor.id,articleId,JSON.stringify({feedback:editorFeedback||null,production_format:regenerateFormat,convert_format:convertingFormat,convert_was_published:wasPublished,convert_previous_desk_id:previousDeskId,previous_defects:previousDefects,previous_title:previousVersion.title||null,previous_lead:previousVersion.lead||null,previous_body_excerpt:previousVersion.body.slice(0,1200)||null,story_idea_id:article.story_idea_id||null,requested_at:requestedAt})).run();
     try {
       await env.DB.prepare(
-        "UPDATE publication_workflows SET input_json=json_set(COALESCE(input_json,'{}'),'$.production_format',?,'$.regenerate_feedback',?,'$.regenerate_previous_defects',json(?),'$.regenerate_requested_at',?,'$.regenerate_requested_by',?,'$.regenerate_status','queued','$.regenerate_stage','queued','$.regenerate_error',NULL,'$.regenerate_updated_at',?),updated_at=? " +
+        "UPDATE publication_workflows SET status='in_progress',input_json=json_set(COALESCE(input_json,'{}'),'$.production_format',?,'$.regenerate_feedback',?,'$.regenerate_previous_defects',json(?),'$.regenerate_requested_at',?,'$.regenerate_requested_by',?,'$.regenerate_status','queued','$.regenerate_stage','queued','$.regenerate_error',NULL,'$.regenerate_updated_at',?,'$.convert_previous_desk_id',?,'$.convert_was_published',?),updated_at=? " +
         "WHERE id=(SELECT id FROM publication_workflows WHERE article_id=? AND status NOT IN ('completed','cancelled') ORDER BY updated_at DESC LIMIT 1)"
-      ).bind(regenerateFormat,editorFeedback||null,JSON.stringify(previousDefects),requestedAt,actor.id,requestedAt,requestedAt,articleId).run();
+      ).bind(regenerateFormat,editorFeedback||null,JSON.stringify(previousDefects),requestedAt,actor.id,requestedAt,previousDeskId,wasPublished?1:0,requestedAt,articleId).run();
+      const activeWorkflow=await env.DB.prepare("SELECT id FROM publication_workflows WHERE article_id=? AND status NOT IN ('completed','cancelled') LIMIT 1").bind(articleId).first();
+      if(!activeWorkflow){
+        await env.DB.prepare("INSERT INTO publication_workflows (id,mode,channel,status,current_step,progress,steps_json,actor_user_id,story_idea_id,article_id,input_json) VALUES (?,'manual','site','in_progress','تدوین خبر',40,'[]',?,?,?,?,?)")
+          .bind(uid(),actor.id,article.story_idea_id||null,articleId,JSON.stringify({production_format:regenerateFormat,regenerate_feedback:editorFeedback||null,regenerate_previous_defects:previousDefects,regenerate_requested_at:requestedAt,regenerate_requested_by:actor.id,regenerate_status:'queued',regenerate_stage:'queued',regenerate_error:null,regenerate_updated_at:requestedAt,convert_previous_desk_id:previousDeskId,convert_was_published:wasPublished?1:0})).run();
+      }
     } catch (workflowError) {
       console.error("Regenerate feedback workflow store failed",articleId,line(workflowError&&workflowError.message,200));
     }
     const model=line(env.GEMINI_MODEL,80)||"gemini-3.8-flash";
-    const instructions=buildRegenerateInstructions(editorFeedback,previousDefects,previousVersion);
+    const instructions=buildRegenerateInstructions(editorFeedback,previousDefects,previousVersion)+(convertingFormat?"\nتبدیل قالب: متن قبلی مبنای واقعیت‌ها، ارقام و انتساب‌هاست؛ همان‌ها را در قالب تازه بیاور و واقعیت تازه‌ای نساز.":"");
     const task=(async()=>{
       await updateRegenerateState(env,articleId,'running','sources');
-      const result=await completeShortAutoDrafts(env,model,{articleId,explicit:true,force:true,limit:1,productionFormat:regenerateFormat,editorialInstructions:instructions,editorFeedback,previousDefects,previousVersion,onStage:(name)=>updateRegenerateState(env,articleId,'running',name)})
+      const result=await completeShortAutoDrafts(env,model,{articleId,explicit:true,force:true,limit:1,allowPublishedConversion:wasPublished&&convertingFormat,productionFormat:regenerateFormat,editorialInstructions:instructions,editorFeedback,previousDefects,previousVersion,onStage:(name)=>updateRegenerateState(env,articleId,'running',name)})
         .catch(error=>{console.error("Manual regenerate failed",articleId,line(error&&error.message,220));return {completed:0,errors:[line(error&&error.message,220)]}});
       if(result.completed>0){
+        if(convertingFormat)await finalizeFormatConversion(env,articleId,regenerateFormat,previousDeskId).catch(error=>console.error("Format conversion desk move failed",articleId,line(error&&error.message,200)));
         await updateRegenerateState(env,articleId,'running','verification');
         await retryPendingVerifications(env,model,null,null,articleId).catch(error=>console.error("Regenerate verification failed",articleId,line(error&&error.message,200)));
         await updateRegenerateState(env,articleId,'done','ready');
@@ -2116,7 +2159,9 @@ export async function draftsFetch(request, env, ctx) {
       }
       return result;
     })();
-    const startedMessage=editorFeedback
+    const startedMessage=convertingFormat
+      ? (regenerateFormat==="analytical_report"?"تبدیل به گزارش تحلیلی آغاز شد؛ متن تازه در بخش «گزارش روز» و «منتظر تأیید انتشار» می‌نشیند و تا آماده‌شدن، خبر فعلی روی سایت می‌ماند.":"تبدیل به خبر آغاز شد؛ متن تازه در «منتظر تأیید انتشار» می‌نشیند و تا آماده‌شدن، گزارش فعلی روی سایت می‌ماند.")
+      : editorFeedback
       ? "ایراد شما ثبت شد و تنظیم دوباره مطلب از زاویه دیگری با همان دستور آغاز شد؛ متن قبلی تکرار نمی‌شود، عکس دستی حفظ می‌شود و تأییدهای قبلی باطل است."
       : "تنظیم دوباره مطلب از زاویه دیگری آغاز شد؛ متن قبلی تکرار نمی‌شود، عکس دستی حفظ می‌شود و تأییدهای قبلی باطل است.";
     if(ctx&&typeof ctx.waitUntil==="function"){ctx.waitUntil(task);return json({ok:true,queued:true,feedback_recorded:Boolean(editorFeedback),previous_defects:previousDefects,message:startedMessage},202)}
