@@ -282,7 +282,7 @@ ${body}
 
 
 const renderFeaturedSlider = (items = [], label = "خبرهای تازه") => {
-  const slides = items.slice(0, 14);
+  const slides = items.slice(0, 20);
   const content = slides.length ? slides.map((a,i)=>`<article class="featured-slide${i===0?" active":""}" data-featured-slide aria-hidden="${i===0?"false":"true"}">${a.image_url ? `<img src="${escUrl(proxiedImageUrl(a.image_url))}" alt="${esc(a.image_alt || a.title)}" ${i===0?'fetchpriority="high"':'loading="lazy"'}>` : ""}<div class="featured-copy"><span class="kicker">${esc(a.content_type==="article" ? "مقالات" : (a.desk_title || label))}</span><h2><a href="${a.content_type==="article"?"/articles/":"/news/"}${encodeURIComponent(a.slug)}">${esc(a.title)}</a></h2>${a.lead?`<p>${esc(clip(a.lead,230))}</p>`:""}</div></article>`).join("") : `<div class="featured-slide active" data-featured-slide aria-hidden="false"><div class="featured-copy"><span class="kicker">${esc(label)}</span><h2>هنوز خبری برای نمایش در این بخش منتشر نشده است.</h2></div></div>`;
   return `<section class="featured-slider wrap" aria-label="${esc(label)}"><div class="featured-shell" data-featured-slider>${content}<div class="featured-controls"><button type="button" data-featured-prev aria-label="خبر قبلی">‹</button><button type="button" data-featured-next aria-label="خبر بعدی">›</button><span class="featured-count">${esc(label)}</span><div class="featured-dots">${slides.map((a,i)=>`<button type="button" data-featured-dot="${i}" aria-label="نمایش خبر ${faNum(i+1)}" aria-current="${i===0?"true":"false"}"></button>`).join("")}</div></div></div></section><script>(function(){var root=document.querySelector("[data-featured-slider]");if(!root)return;var slides=[].slice.call(root.querySelectorAll("[data-featured-slide]")),dots=[].slice.call(root.querySelectorAll("[data-featured-dot]")),index=0,timer=null,delay=6000;if(slides.length<2){var p=root.querySelector("[data-featured-prev]"),n=root.querySelector("[data-featured-next]");if(p)p.hidden=true;if(n)n.hidden=true;return}function show(n){index=(n+slides.length)%slides.length;slides.forEach(function(s,i){s.classList.toggle("active",i===index);s.setAttribute("aria-hidden",i===index?"false":"true")});dots.forEach(function(d,i){d.setAttribute("aria-current",i===index?"true":"false")})}function stop(){if(timer){clearInterval(timer);timer=null}}function start(){stop();if(!document.hidden)timer=setInterval(function(){show(index+1)},delay)}root.querySelector("[data-featured-prev]").addEventListener("click",function(){show(index-1);start()});root.querySelector("[data-featured-next]").addEventListener("click",function(){show(index+1);start()});dots.forEach(function(d){d.addEventListener("click",function(){show(Number(d.getAttribute("data-featured-dot")));start()})});document.addEventListener("visibilitychange",function(){document.hidden?stop():start()});start()})();</script>`;
 };
@@ -296,7 +296,7 @@ export async function renderArticles(request, env) {
   const url = new URL(request.url);
   let essays = [];
   try {
-    const rows = await env.DB.prepare("SELECT a.title,a.slug,a.lead,a.body,a.image_url,a.image_alt,a.published_at,a.author_name,a.author_title,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 WHERE a.status='published' AND a.content_type='article' ORDER BY a.published_at DESC,a.id DESC LIMIT 48").all();
+    const rows = await env.DB.prepare("SELECT a.id,a.title,a.slug,a.lead,a.body,a.image_url,a.image_alt,a.published_at,a.author_name,a.author_title,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 WHERE a.status='published' AND a.content_type='article' ORDER BY a.published_at DESC,a.id DESC LIMIT 48").all();
     essays = rows.results || [];
   } catch (e) { console.error("Articles page D1 read failed", e); }
   const canonical = url.origin + "/articles";
@@ -330,11 +330,11 @@ export async function renderHome(request, env) {
     featured = f.results || [];
   } catch (e) { console.error("Latest slider news read failed", e); }
   try {
-    const er = await env.DB.prepare("SELECT a.title,a.slug,a.lead,a.body,a.image_url,a.image_alt,a.published_at,a.author_name,a.author_title,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 WHERE a.status='published' AND a.content_type='article' ORDER BY a.published_at DESC,a.id DESC LIMIT 4").all();
+    const er = await env.DB.prepare("SELECT a.id,a.title,a.slug,a.lead,a.body,a.image_url,a.image_alt,a.published_at,a.author_name,a.author_title,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 WHERE a.status='published' AND a.content_type='article' ORDER BY a.published_at DESC,a.id DESC LIMIT 4").all();
     essays = er.results || [];
   } catch (e) { console.error("Homepage articles read failed", e); }
   const essaySlides = essays.slice(0, 2).map((a) => ({ ...a, content_type: "article", desk_title: "مقالات" }));
-  const featuredAll = [...featured, ...essaySlides].sort((x, y) => String(y.published_at || "").localeCompare(String(x.published_at || "")));
+  const seenSlide = new Set(); const featuredAll = [...featured, ...essaySlides].filter((a) => { const k = a.id || a.slug; if (seenSlide.has(k)) return false; seenSlide.add(k); return true; }).sort((x, y) => String(y.published_at || "").localeCompare(String(x.published_at || "")) || Number(y.id || 0) - Number(x.id || 0));
   const featuredSlides = renderFeaturedSlider(featuredAll, "تازه‌ترین خبرهای فصل سوم");
   const lead = articles[0];
   const side = articles.slice(1, 5);
