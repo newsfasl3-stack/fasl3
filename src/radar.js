@@ -1,5 +1,5 @@
 // International radar translation deployment trigger.
-import { classifyEditorialRisk, evaluateDualApproval, DUAL_APPROVAL_SLOTS } from "./editorial-policy.js";
+import { classifyEditorialRisk, evaluateDualApproval, DUAL_APPROVAL_SLOTS, normalizeProductionFormat } from "./editorial-policy.js";
 import { startRadarSubjectSelection, beginRadarSubjectDrafting } from "./subject-selection.js";
 import { resolveFinalUrl, runDrafts } from "./drafts.js";
 import { publishAutomaticArticle } from "./index.js";
@@ -1256,12 +1256,14 @@ export async function radarFetch(request,env,ctx){
  if(promote&&method==="POST"){
   let body={};try{body=await request.json()}catch{}
   try{
+   const productionFormat=normalizeProductionFormat(body.production_format||body.input?.production_format);
    const selection=await startRadarSubjectSelection(env,{
     radarItemId:decodeURIComponent(promote[1]),
     selectedFrom:"panel",
     channel:body.channel==="telegram"?"telegram":"site",
     actor,
-    input:body.input
+    productionFormat,
+    input:{...(body.input||{}),production_format:productionFormat}
    });
    if(selection.shouldStartDraft){
     // انتخاب سوژه و شروع تدوین یک عملیات است؛ تدوین در پس‌زمینه آغاز می‌شود

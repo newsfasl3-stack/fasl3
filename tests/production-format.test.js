@@ -1,0 +1,127 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import { normalizeProductionFormat, productionFormatSpec } from "../src/editorial-policy.js";
+import { assessDraftQuality, draftBodyToHtml, systemPromptForFormat, ANALYTICAL_REPORT_PROMPT, countReportSubheadings } from "../src/drafts.js";
+import { startRadarSubjectSelection } from "../src/subject-selection.js";
+
+// شهرام، ۲۵ آذر ۱۴۰۵: پیش از تولید، گزینه کشویی «خبر» یا «گزارش تحلیلی»
+// باشد و قالب گزارش مانند فایل‌های پیوست او (کالابرگ و گذرنامه زنان) شود.
+
+test("production format defaults to news and only accepts the report value", () => {
+  assert.equal(normalizeProductionFormat(undefined), "news");
+  assert.equal(normalizeProductionFormat(""), "news");
+  assert.equal(normalizeProductionFormat("whatever"), "news");
+  assert.equal(normalizeProductionFormat("analytical_report"), "analytical_report");
+  assert.equal(normalizeProductionFormat("گزارش تحلیلی"), "analytical_report");
+  assert.equal(productionFormatSpec("news").minWords, 250);
+  assert.equal(productionFormatSpec("analytical_report").minWords, 800);
+});
+
+test("report prompt carries the attached-sample template, news prompt does not", () => {
+  const report = systemPromptForFormat("analytical_report");
+  assert.equal(report, ANALYTICAL_REPORT_PROMPT);
+  for (const marker of ["روتیتر", "پرسش مرکزی", "صحنه", "میان‌تیتر", "مثال فرضی", "راه عملی شهروند", "۱۰۰۰ تا ۱۵۰۰ واژه", "نام منبع"]) {
+    assert.ok(report.includes(marker), marker);
+  }
+  const news = systemPromptForFormat("news");
+  assert.ok(news.includes("به گزارش فصل سوم"));
+  assert.ok(!news.includes("روتیتر"));
+});
+
+const sentence = "شهروند برای پیگیری حق خود باید مهلت قانونی و مرجع صالح را بشناسد و رسید درخواست را نگه دارد. ";
+function reportBody(words) {
+  const perSentence = sentence.trim().split(/\s+/).length;
+  const repeats = Math.ceil(words / perSentence / 3);
+  return ["## مسئله از کجا آغاز شد؟", "## قانون چه می‌گوید؟", "## شهروند چه راهی دارد؟"]
+    .map((heading) => heading + "\n\n" + sentence.repeat(repeats)).join("\n\n");
+}
+
+test("report quality requires kicker, subheadings and the higher word floor", () => {
+  const item = { title: "کالابرگ و مهلت اعتراض", production_format: "analytical_report" };
+  const good = {
+    kicker: "زمینه‌ها و پیامدهای مهلت اعتراض",
+    title: "شش روز برای اعتراض به حذف کالابرگ؛ حقوق جاماندگان چه می‌شود؟",
+    lead: "جاماندگان کالابرگ تنها شش روز فرصت اعتراض دارند؛ این ناهماهنگی چه پیامدی برای حقوق خانواده‌های حذف‌شده دارد؟",
+    body: reportBody(900) + "\n\nاصل ۲۹ قانون اساسی برخورداری از تأمین اجتماعی را حق همگانی شناخته و وزارت رفاه مکلف است پاسخ اعتراض را اعلام کند تا شهروند بتواند شکایت خود را در دیوان عدالت اداری پیگیری کند."
+  };
+  const quality = assessDraftQuality(good, item);
+  assert.ok(!quality.issues.includes("report_too_short"), quality.issues.join(","));
+  assert.ok(!quality.issues.includes("report_missing_subheadings"));
+  assert.ok(!quality.issues.includes("report_missing_kicker"));
+  assert.ok(!quality.issues.includes("lead_missing_lead_in"), "report lead needs no news lead-in");
+
+  const short = assessDraftQuality({ ...good, kicker: "", body: "متن کوتاه گزارش بدون میان‌تیتر است." }, item);
+  assert.ok(short.issues.includes("report_too_short"));
+  assert.ok(short.issues.includes("report_missing_subheadings"));
+  assert.ok(short.issues.includes("report_missing_kicker"));
+});
+
+test("news quality is unchanged by the format selector", () => {
+  const quality = assessDraftQuality(
+    { title: "تیتر خبری مشخص و روان برای آزمون قالب تولید", lead: "متن لید بدون آغاز خبری و بدون گوینده است.", body: "بدنه کوتاه است." },
+    { title: "تیتر خبری", production_format: "news" }
+  );
+  assert.ok(quality.issues.includes("too_short"));
+  assert.ok(quality.issues.includes("lead_missing_lead_in"));
+  assert.ok(!quality.issues.includes("report_too_short"));
+});
+
+test("report subheadings render as h2 and are counted", () => {
+  const html = draftBodyToHtml("بند نخست گزارش است.\n\n## قانون چه می‌گوید؟\n\nبند دوم گزارش است.");
+  assert.ok(html.includes("<h2>قانون چه می‌گوید؟</h2>"));
+  assert.equal(countReportSubheadings("## یک\n\nمتن\n\n## دو"), 2);
+  assert.equal(countReportSubheadings(html), 1);
+});
+
+function makeEnv() {
+  const db = new DatabaseSync(":memory:");
+  db.exec("PRAGMA foreign_keys=OFF");
+  const dir = new URL("../migrations/", import.meta.url);
+  for (const file of readdirSync(dir).sort()) {
+    try { db.exec(readFileSync(new URL(file, dir), "utf8")); } catch { /* داده‌ای */ }
+  }
+  db.exec("PRAGMA foreign_keys=ON");
+  const DB = {
+    prepare(sql) {
+      return {
+        _v: [],
+        bind(...v) { this._v = v; return this; },
+        async all() { return { results: db.prepare(sql).all(...this._v) }; },
+        async first() { return db.prepare(sql).get(...this._v) || null; },
+        async run() { const i = db.prepare(sql).run(...this._v); return { meta: { changes: Number(i.changes) } }; }
+      };
+    },
+    async batch(stmts) { const out = []; for (const s of stmts) out.push(await s.run()); return out; }
+  };
+  return { db, env: { DB } };
+}
+
+test("selecting a radar subject as analytical report persists format on idea and workflow", async () => {
+  const { db, env } = makeEnv();
+  db.exec("INSERT INTO users (id,display_name,email,password_hash,status) VALUES ('admin-1','مدیر','a@example.com','x','active')");
+  const now = new Date().toISOString();
+  db.prepare(
+    "INSERT INTO radar_items (id,source_id,title,summary,item_url,published_at,discovered_at,status,ai_score,ai_desk_code,ai_geography,translated_at) VALUES ('r-report','radar-mehr','سوژه گزارش','شرح','https://www.mehrnews.com/news/r-report',?,?, 'new',90,'citizenship','domestic',?)"
+  ).run(now, now, now);
+  const actor = { id: "admin-1", roles: ["admin"], departmentDeskIds: [], departmentDeskCodes: [] };
+  const sel = await startRadarSubjectSelection(env, {
+    radarItemId: "r-report", selectedFrom: "panel", channel: "site", actor,
+    productionFormat: "analytical_report",
+    input: { auto_publish: false, production_format: "analytical_report" }
+  });
+  assert.equal(sel.productionFormat, "analytical_report");
+  assert.equal(db.prepare("SELECT production_format FROM story_ideas WHERE id=?").get(sel.storyIdeaId).production_format, "analytical_report");
+  const workflow = db.prepare("SELECT input_json FROM publication_workflows WHERE id=?").get(sel.workflowId);
+  assert.equal(JSON.parse(workflow.input_json).production_format, "analytical_report");
+});
+
+test("panel exposes the format dropdown before production everywhere it starts", () => {
+  const panel = readFileSync(new URL("../src/panel.js", import.meta.url), "utf8");
+  assert.ok(panel.includes('productionFormatField("news")'), "manual subject / production page default");
+  assert.ok(panel.includes("گزارش تحلیلی"));
+  assert.ok(panel.includes("production_format:formatField.value()"), "manual subject + regenerate send the choice");
+  assert.ok(panel.includes("draftOnlyPublicationInput(approveFormat.value())"), "radar card sends the choice");
+  assert.ok(panel.includes("draftOnlyPublicationInput(batchFormat.value())"), "radar batch sends the choice");
+});

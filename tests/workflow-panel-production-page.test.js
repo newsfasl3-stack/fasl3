@@ -27,9 +27,9 @@ test("three publish choices with required future schedule and preserved permissi
  assert.ok(controls.includes('type:"radio"'));
  assert.ok(controls.includes("زمان انتشار الزامی است"));
  assert.ok(controls.includes("زمان انتشار باید در آینده باشد"));
- assert.ok(controls.includes('return {auto_publish:true,publication_mode:"scheduled",scheduled_publish_at:target.toISOString()}'));
- assert.ok(controls.includes('return {auto_publish:true,publication_mode:"automatic",scheduled_publish_at:null}'));
- assert.ok(panel.includes('return {auto_publish:false,publication_mode:"after_verification",scheduled_publish_at:null}'));
+ assert.ok(controls.includes('return {auto_publish:true,publication_mode:"scheduled",scheduled_publish_at:target.toISOString(),production_format:formatField.value()}'));
+ assert.ok(controls.includes('return {auto_publish:true,publication_mode:"automatic",scheduled_publish_at:null,production_format:formatField.value()}'));
+ assert.ok(panel.includes('return {auto_publish:false,publication_mode:"after_verification",scheduled_publish_at:null,production_format:format==="analytical_report"?"analytical_report":"news"}'));
 });
 
 test("queue nav group, no tab collapse, gated manager queue and smart settings",()=>{
@@ -52,8 +52,8 @@ test("manager counter in dashboard summary both branches, badge cache and metric
 test("unified selectSubject, explicit draft-only default, no selection confirms",()=>{
  assert.equal((panel.match(/function selectSubject\(id,input\)/g)||[]).length,1);
  assert.ok(panel.includes("selectSubject(item.id,workflowInput)"));
- assert.equal((panel.match(/selectSubject\(item\.id,draftOnlyPublicationInput\(\)\)/g)||[]).length,2);
- assert.ok(panel.includes("await selectSubject(id,draftOnlyPublicationInput())"));
+ assert.equal((panel.match(/selectSubject\(item\.id,draftOnlyPublicationInput\((?:approveFormat|resumeFormat)\.value\(\)\)\)/g)||[]).length,2);
+ assert.ok(panel.includes("await selectSubject(id,draftOnlyPublicationInput(batchFormat.value()))"));
  for(const gone of ["این سوژه انتخاب شود؟","گردش ثبت‌شده این سوژه ادامه یابد؟","این سوژه برای ورود به گردش خبر فصل سوم انتخاب شود؟","مرحله اول برای ","این مورد رد و از مسیر تولید مطلب خارج شود؟","این سوژه رد شود؟"])assert.ok(!panel.includes(gone),gone);
  // publish/archive/delete/backfill confirms remain; reject is instant, no confirm
  for(const kept of ["خبر پس از عبور از همه کنترل‌های انتشار منتشر شود؟","این خبر از انتشار خارج و به بایگانی منتقل شود؟","حذف دائمی این خبر انجام شود؟","فقط خبرهای منتشرشده‌ای که هنوز به تلگرام فرستاده نشده‌اند"])assert.ok(panel.includes(kept),kept);
