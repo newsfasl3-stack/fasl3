@@ -23,7 +23,7 @@ test("برگه‌های رویدادها و بیشتر عنوان دارند و 
   assert.match(home, /<a href="\/desk\/daily-report" aria-label="گزارش روز">/);
   assert.match(home, /<small>گزارش روز<\/small>/);
   assert.doesNotMatch(home, /<small>شبکه‌های اجتماعی<\/small>/);
-  assert.match(home, /<p class="bottom-nav-panel-title">شبکه‌های اجتماعی<\/p><a href="https:\/\/t\.me\/fasle3"/);
+  assert.match(home, /<p class="bottom-nav-panel-title">شبکه‌های اجتماعی<\/p><a href="https:\/\/t\.me\/\+d8bjXpM3ams1YTFk"/);
   assert.match(home, /<p class="bottom-nav-panel-title">بیشتر<\/p>/);
 });
 
@@ -46,7 +46,7 @@ test("منوها و فوتر پیوندهایشان را دارند", () => {
   assert.match(home, /bottom-nav-panel-title">رویدادها<\/p>.*<a href="\/articles">مقالات<\/a>/);
   assert.doesNotMatch(home, /bottom-nav-panel-title">رویدادها<\/p>(?:(?!<\/div>).)*href="\/desk\/daily-report"/);
   assert.doesNotMatch(home, /bottom-nav-panel-title">بیشتر<\/p><a href="\/articles">/);
-  assert.ok(home.includes('href="https://t.me/fasle3"'));
+  assert.ok(home.includes('href="https://t.me/+d8bjXpM3ams1YTFk"'));
   assert.ok(home.includes('href="/about"'));
   assert.ok(home.includes('href="/chapter-three"'));
 });
