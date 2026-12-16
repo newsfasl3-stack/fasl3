@@ -222,8 +222,11 @@ async function editorialApprovalContext(db, articleId) {
     if (!byClaim.has(item.claim_id)) byClaim.set(item.claim_id, []);
     byClaim.get(item.claim_id).push(item);
   }
+  // خبر دستی: نویسنده انسانی دارد (تولید خودکار author_id ندارد)، یا به
+  // سوژه دستی/گردش دستی پیوند است. چنین خبری با لید و متن دبیر و تأیید
+  // تحریریه مستقیم منتشر می‌شود و منبع خارجی نمی‌خواهد.
   const manual = await db.prepare(
-    "SELECT a.id FROM articles a LEFT JOIN story_ideas si ON si.id=a.story_idea_id WHERE a.id=? AND ((si.created_by IS NOT NULL AND (TRIM(COALESCE(si.summary,''))<>'' OR TRIM(COALESCE(si.title,''))<>'')) OR EXISTS (SELECT 1 FROM audit_logs al WHERE al.action='manual_subject_needs_source_draft' AND al.entity_id=a.id)) LIMIT 1"
+    "SELECT a.id FROM articles a LEFT JOIN story_ideas si ON si.id=a.story_idea_id WHERE a.id=? AND ((a.author_id IS NOT NULL AND TRIM(COALESCE(a.lead,''))<>'' AND TRIM(COALESCE(a.body,''))<>'') OR (si.created_by IS NOT NULL AND (TRIM(COALESCE(si.summary,''))<>'' OR TRIM(COALESCE(si.title,''))<>'')) OR EXISTS (SELECT 1 FROM publication_workflows w WHERE w.article_id=a.id AND w.mode='manual') OR EXISTS (SELECT 1 FROM publication_workflows w JOIN story_ideas wsi ON wsi.id=w.story_idea_id WHERE w.article_id=a.id AND wsi.created_by IS NOT NULL) OR EXISTS (SELECT 1 FROM audit_logs al WHERE al.action IN ('manual_subject_needs_source_draft','manual_news_created') AND al.entity_id=a.id)) LIMIT 1"
   ).bind(articleId).first().catch(() => null);
   return { sources, manualSubjectLead: Boolean(manual), claims: claims.map((claim) => ({ ...claim, evidence: byClaim.get(claim.id) || [] })) };
 }
@@ -1234,7 +1237,7 @@ async function api(req, env, ctx) {
     const id=uid();
     await env.DB.prepare("INSERT INTO articles (id,desk_id,story_idea_id,author_id,title,slug,lead,body,seo_title,meta_description,status) VALUES (?,?,?,?,?,?,?,?,?,?,'fact_check')").bind(id,deskId || null,storyIdeaId || null,actor.id,title,slug,lead || null,body,seoTitle || null,metaDescription || null).run();
     await env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,1,?,?,?)").bind(uid(),id,JSON.stringify({title,slug,lead,body,seo_title:seoTitle || null,meta_description:metaDescription || null,status:"fact_check"}),actor.id,"نسخه نخست").run();
-    await audit(env.DB,actor,"article_created","article",id,{slug});
+    await audit(env.DB,actor,"manual_news_created","article",id,{slug,manual:true});
     const riskDesk=deskId?await env.DB.prepare("SELECT title,code FROM desks WHERE id=?").bind(deskId).first():null;
     const risk=classifyEditorialRisk({title,lead,body,deskTitle:riskDesk?.title||"",deskCode:riskDesk?.code||""});
     const queueStatus=risk.classification==="blocked"?"blocked":risk.classification==="manager_review"?"manager_review":"awaiting_fact_check";
