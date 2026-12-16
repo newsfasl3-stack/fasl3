@@ -125,3 +125,17 @@ test("panel exposes the format dropdown before production everywhere it starts",
   assert.ok(panel.includes("draftOnlyPublicationInput(approveFormat.value())"), "radar card sends the choice");
   assert.ok(panel.includes("draftOnlyPublicationInput(batchFormat.value())"), "radar batch sends the choice");
 });
+
+test("subject file save enables on any select change, including production format", () => {
+  const panel = readFileSync(new URL("../src/panel.js", import.meta.url), "utf8");
+  // علت اسکرین‌شات شهرام: h() مقدار disabled=false را به‌صورت ویژگی
+  // disabled="false" می‌نوشت و مرورگر دکمه را همچنان غیرفعال می‌خواند.
+  assert.ok(panel.includes("a[n]===false||a[n]===null||a[n]===undefined)continue"), "false boolean attributes are omitted");
+  assert.ok(panel.includes("formatField.value()!==initialIdea.production_format"), "format is part of dirty detection");
+  assert.ok(panel.includes("status.value!==initialIdea.status"), "status is part of dirty detection");
+  assert.ok(panel.includes("priority.value!==initialIdea.priority"), "priority is part of dirty detection");
+  assert.ok(panel.includes("desk.value!==initialIdea.desk_id"), "desk is part of dirty detection");
+  assert.ok(panel.includes("[status,priority,desk,formatField.select]"), "all selects refresh the save button");
+  assert.ok(panel.includes('el.addEventListener("change",refreshIdeaSave)'));
+  assert.ok(panel.includes('save.textContent=!canChange?"اجازه ویرایش این پرونده را ندارید":(dirty?"ذخیره تغییرات"'), "enabled state is visible in the label");
+});
