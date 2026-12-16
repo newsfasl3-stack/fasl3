@@ -19,6 +19,8 @@ test("homepage desk sections follow the automatic-publication structure", () => 
   // بخش‌های خبری پیش‌فرض بازند تا خبر تازه هر بخش در نگاه نخست دیده شود.
   assert.ok(home.includes('<details class="section wrap home-sec" id="desks" open>'));
   assert.ok(home.includes('<details class="section wrap home-sec" id="latest" open>'));
+  // پربازدیدترین گزارش‌ها هم پیش‌فرض باز است؛ کاربر می‌تواند دستی ببندد.
+  assert.ok(home.includes('<details class="section wrap home-sec" id="popular" open>'));
 });
 
 test("latest section and slider stay publish-date ordered", () => {
