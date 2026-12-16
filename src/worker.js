@@ -267,6 +267,7 @@ export default {
       let slug;
       try { slug = decodeURIComponent(pathname.slice("/news/".length)); }
       catch { return new Response("نشانی معتبر نیست.", { status: 400 }); }
+      try { const moved = await env.DB.prepare("SELECT slug FROM articles WHERE slug=? AND status='published' AND content_type='article' LIMIT 1").bind(slug).first(); if (moved) return Response.redirect(new URL("/articles/" + encodeURIComponent(moved.slug), url).toString(), 301); } catch {}
       const response = await renderArticle(request, env, slug);
       if(request.method==="GET")ctx.waitUntil(recordPageView(request,env,pathname).catch(error=>console.error("Site analytics write failed",error)));
       return request.method === "HEAD" ? new Response(null, response) : response;

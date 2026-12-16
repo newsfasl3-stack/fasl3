@@ -121,3 +121,15 @@ test("automatic essay generation from subject creates draft awaiting approval", 
     assert.equal(db.prepare("SELECT content_type FROM articles WHERE id=?").get(data.essay.id).content_type, "article");
   } finally { db.close(); }
 });
+
+test("references field and move-to-articles wiring", async () => {
+  const fs = await import("node:fs");
+  const panel = fs.readFileSync(new URL("../src/panel.js", import.meta.url), "utf8");
+  const home = fs.readFileSync(new URL("../src/home.js", import.meta.url), "utf8");
+  const index = fs.readFileSync(new URL("../src/index.js", import.meta.url), "utf8");
+  assert.match(panel, /منابع و مستندات \(اختیاری\)/);
+  assert.match(panel, /__articles__/);
+  assert.match(home, /article-references/);
+  assert.match(index, /references_text/);
+  assert.match(index, /moveToArticles/);
+});
