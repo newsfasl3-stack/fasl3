@@ -18,9 +18,12 @@ test("نگهدارنده منو static است تا برگه نسبت به ناو
   assert.match(home, /\.bottom-nav-drop\{position:static/);
 });
 
-test("هر سه برگه عنوان دارند", () => {
+test("برگه‌های رویدادها و بیشتر عنوان دارند و گزارش روز پیوند مستقیم است", () => {
   assert.match(home, /<p class="bottom-nav-panel-title">رویدادها<\/p>/);
-  assert.match(home, /<p class="bottom-nav-panel-title">شبکه‌های اجتماعی<\/p>/);
+  assert.match(home, /<a href="\/desk\/daily-report" aria-label="گزارش روز">/);
+  assert.match(home, /<small>گزارش روز<\/small>/);
+  assert.doesNotMatch(home, /<small>شبکه‌های اجتماعی<\/small>/);
+  assert.match(home, /<p class="bottom-nav-panel-title">شبکه‌های اجتماعی<\/p><a href="https:\/\/t\.me\/fasle3"/);
   assert.match(home, /<p class="bottom-nav-panel-title">بیشتر<\/p>/);
 });
 
@@ -36,7 +39,7 @@ test("باز شدن یک منو، منوهای دیگر را می‌بندد", (
   assert.match(home, /o\.open=false/);
 });
 
-test("هر سه منو هنوز همه پیوندهایشان را دارند", () => {
+test("منوها و فوتر پیوندهایشان را دارند", () => {
   for (const href of ["/desk/rights", "/desk/society", "/desk/education-public", "/desk/economy", "/desk/multimedia", "/desk/world"]) {
     assert.ok(home.includes(`href="${href}"`), `پیوند ${href} باید در ناوبری پایین باشد`);
   }
