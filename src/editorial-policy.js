@@ -124,13 +124,21 @@ export function countEditorialWords(value = "") {
 }
 
 export const AUTO_DRAFT_BANNER = "[پیش‌نویس تولیدشده خودکار؛ تا تکمیل راستی‌آزمایی و کنترل‌های انتشار عمومی نیست.]";
+// یادداشت داخلی پیش‌نویس هرگز جزو متن مطلب نیست؛ شکل‌های ذخیره‌شده آن
+// (خام، داخل پاراگراف، با فاصله/نیم‌فاصله متفاوت) در تولید، انتشار و نمایش حذف می‌شود.
+export function stripInternalDraftNotice(value = "") {
+  let text = String(value || "");
+  text = text.replace(/<p\b[^>]*>\s*(?:<[^>]+>\s*)*\[?\s*پیش[‌\s-]*نویس\s+تولیدشده\s+خودکار[\s\S]*?انتشار\s+عمومی\s+نیست\.?\s*\]?\s*(?:<\/[^>]+>\s*)*<\/p>/gi, "");
+  text = text.replace(/\[?\s*پیش[‌\s-]*نویس\s+تولیدشده\s+خودکار\s*[؛;:]?\s*تا\s+تکمیل\s+راستی[‌\s-]*آزمایی\s+و\s+کنترل[‌\s-]*های\s+انتشار\s+عمومی\s+نیست\.?\s*\]?/gi, "");
+  return text.replace(/^\s+/, "").replace(/<p>\s*<\/p>/gi, "");
+}
 // شمارش واحد حجم انتشار در همه مسیرها: فقط بدنه، بدون بنر پیش‌نویس
 // خودکار و بدون تیتر/لید. دروازه انتشار، تدوین و تکمیل پیش‌نویس کوتاه
 // دقیقاً همین شمارش را به کار می‌برند تا هیچ مسیری با شمارش متفاوت
 // پیش‌نویس زیر ۲۵۰ واژه را آماده نشان ندهد.
 export function countPublicationWords(body = "") {
   const text = String(body || "");
-  const clean = text.startsWith(AUTO_DRAFT_BANNER) ? text.slice(AUTO_DRAFT_BANNER.length).replace(/^\s+/, "") : text;
+  const clean = stripInternalDraftNotice(text);
   return countEditorialWords(clean);
 }
 export const MINIMUM_PUBLICATION_WORDS = 250;

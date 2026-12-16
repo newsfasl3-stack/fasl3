@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { countPublicationWords, validateEditorialLength, AUTO_DRAFT_BANNER } from "../src/editorial-policy.js";
+import { countPublicationWords, validateEditorialLength, AUTO_DRAFT_BANNER, stripInternalDraftNotice } from "../src/editorial-policy.js";
 import { isShortAutoDraftBody, draftBodyToHtml } from "../src/drafts.js";
 
 const drafts = readFileSync(new URL("../src/drafts.js", import.meta.url), "utf8");
@@ -57,4 +57,11 @@ test("incomplete items show true workflow state with regeneration, never publish
   assert.match(drafts, /body\.action==="complete_short_draft"/);
   assert.match(index, /incomplete:Boolean\(String\(row\.body/);
   assert.match(index, /article\.incomplete=/);
+});
+
+test("internal draft notice is stripped in paragraph form and share actions follow body", () => {
+  assert.equal(stripInternalDraftNotice("<p>" + AUTO_DRAFT_BANNER + "</p><p>متن</p>"), "<p>متن</p>");
+  const home = readFileSync(new URL("../src/home.js", import.meta.url), "utf8");
+  assert.ok(home.indexOf('class="articlebody"') < home.indexOf('class="article-actions"'));
+  assert.doesNotMatch(drafts, /BANNER \+ "\\n\\n" \+ draft\.body/);
 });

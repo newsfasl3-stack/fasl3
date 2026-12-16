@@ -79,8 +79,8 @@ test("sensitive news requires manager approval and immediate publication still p
   assert.match(drafts, /publishAutomaticArticle\(env, \{ articleId: row\.id, workflowId: workflow\.id \}\)/);
   assert.match(drafts, /preferredRadarItemId/);
   assert.match(drafts, /CASE WHEN i\.id=\? THEN 0 ELSE 1 END/);
-  assert.match(drafts, /cleanBody = row\.body\.startsWith\(BANNER\)/);
-  assert.match(index, /autoDraftBanner/);
+  assert.match(drafts, /cleanBody = stripInternalDraftNotice\(row\.body\)/);
+  assert.match(index, /stripInternalDraftNotice\(body\)/);
   assert.match(index, /publicationBody/);
   assert.match(index, /!hasRole\(actor,\["admin","chief_editor"\]\) && !departmentEditor/);
   assert.match(index, /status==="approved" && departmentEditor && currentRisk\.classification === "manager_review" && !editorialQueue\?\.decision_by/);
