@@ -1,4 +1,4 @@
-import { classifyEditorialRisk, countEditorialWords, countPublicationWords, AUTO_DRAFT_BANNER, trustedSourceAssessment, editorialApprovalEligibility, normalizeProductionFormat, productionFormatSpec } from "./editorial-policy.js";
+import { classifyEditorialRisk, countEditorialWords, countPublicationWords, AUTO_DRAFT_BANNER, stripInternalDraftNotice, trustedSourceAssessment, editorialApprovalEligibility, normalizeProductionFormat, productionFormatSpec } from "./editorial-policy.js";
 import { applyRoleView, requestedActiveRole } from "./role-view.js";
 import { attachRelevantImageWithResult, draftImageQuerySteps, imageMetadataRelevant } from "./images.js";
 import { beginRadarSubjectDrafting } from "./subject-selection.js";
@@ -362,7 +362,7 @@ export const DRAFT_QUALITY_ISSUE_LABELS_FA = {
 // بازخورد تازه دبیر تکیه نکند و نقص‌های شناخته‌شده چک‌لیست و صف
 // بازبینی را هم تکرار نکند.
 export function collectPreviousDraftDefects(article = {}, queueReason = "") {
-  const body = String(article.body || "").replace(BANNER, "").trim();
+  const body = stripInternalDraftNotice(article.body).trim();
   const quality = assessDraftQuality(
     { title: article.title, lead: article.lead, body, kicker: article.kicker },
     { title: article.title, desk_id: article.desk_id, production_format: article.production_format }
@@ -512,7 +512,7 @@ const normalizeFa = (value) => String(value || "").replace(/[يى]/g, "ی").repl
 
 const REGENERATE_STOP_WORDS = new Set(["از","به","در","و","که","را","با","برای","این","آن","است","شد","می‌شود","می شود","بر","تا","نیز","هم","یا","اگر","اما","پس","پیش","روی","زیر","بین","بدون","درباره","گزارش","فصل","سوم"]);
 function regenerateTokens(value) {
-  return normalizeFa(String(value || "").replace(BANNER, "").replace(/<[^>]*>/g, " "))
+  return normalizeFa(stripInternalDraftNotice(value).replace(/<[^>]*>/g, " "))
     .split(" ").filter((word) => word.length > 1 && !REGENERATE_STOP_WORDS.has(word));
 }
 function regenerateShingles(value, size = 3) {
@@ -553,7 +553,7 @@ export function previousVersionContext(article = {}) {
   return {
     title: line(article.title || article.article_title, 200),
     lead: line(article.lead, 600),
-    body: text(String(article.body || "").replace(BANNER, ""), 4500)
+    body: text(stripInternalDraftNotice(article.body), 4500)
   };
 }
 
@@ -724,9 +724,9 @@ async function persist(env, item, draft, model, trigger = "scheduled") {
   const importanceScore = Number.isFinite(Number(item.ai_score)) ? Math.max(0, Math.min(100, Math.round(Number(item.ai_score)))) : null;
   const articleWrite = item.target_article_id
     ? env.DB.prepare("UPDATE articles SET title=?,slug=?,lead=?,body=?,status='draft',seo_title=?,meta_description=?,importance_score=?,production_format=?,kicker=?,updated_at=? WHERE id=? AND story_idea_id=? AND COALESCE(TRIM(body),'')='' AND status NOT IN ('published','corrected','archived')")
-        .bind(draft.title,slug,draft.lead,BANNER + "\n\n" + draft.body,draft.seo_title,draft.meta_description,importanceScore,persistSpec.code,draft.kicker || null,stamp(),articleId,item.story_idea_id)
+        .bind(draft.title,slug,draft.lead,stripInternalDraftNotice(draft.body),draft.seo_title,draft.meta_description,importanceScore,persistSpec.code,draft.kicker || null,stamp(),articleId,item.story_idea_id)
     : env.DB.prepare("INSERT INTO articles (id,desk_id,story_idea_id,author_id,editor_id,title,slug,lead,body,status,seo_title,meta_description,importance_score,production_format,kicker) VALUES (?,?,?,NULL,NULL,?,?,?,?,'draft',?,?,?,?,?)")
-        .bind(articleId, item.desk_id || null, item.story_idea_id, draft.title, slug, draft.lead, BANNER + "\n\n" + draft.body, draft.seo_title, draft.meta_description, importanceScore, persistSpec.code, draft.kicker || null);
+        .bind(articleId, item.desk_id || null, item.story_idea_id, draft.title, slug, draft.lead, stripInternalDraftNotice(draft.body), draft.seo_title, draft.meta_description, importanceScore, persistSpec.code, draft.kicker || null);
   const statements = [articleWrite];
   if (!existing) {
     statements.push(
@@ -740,7 +740,7 @@ async function persist(env, item, draft, model, trigger = "scheduled") {
   for (const claim of draft.claims) {
     statements.push(env.DB.prepare("INSERT INTO article_claims (id,article_id,claim_text,status,created_by) SELECT ?,?,?, 'unverified',NULL WHERE NOT EXISTS (SELECT 1 FROM article_claims WHERE article_id=? AND claim_text=?)").bind(uid(), articleId, claim, articleId, claim));
   }
-  const snapshot = JSON.stringify({ title: draft.title, slug, lead: draft.lead, body: BANNER + "\n\n" + draft.body, status: "draft", seo_title: draft.seo_title, meta_description: draft.meta_description });
+  const snapshot = JSON.stringify({ title: draft.title, slug, lead: draft.lead, body: stripInternalDraftNotice(draft.body), status: "draft", seo_title: draft.seo_title, meta_description: draft.meta_description });
   const versionNumber = Number((await env.DB.prepare("SELECT COALESCE(MAX(version_number),0)+1 n FROM article_versions WHERE article_id=?").bind(articleId).first())?.n || 1);
   statements.push(env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,?,?,NULL,?)").bind(uid(), articleId, versionNumber, snapshot, NOTE_PREFIX + (item.target_article_id ? " تکمیل پرونده خالی (مدل " : " (مدل ") + model + ")"));
   statements.push(
@@ -1244,8 +1244,7 @@ async function parkForFinalApproval(env, row, reason, sources, claims) {
   const article = await env.DB.prepare("SELECT body,image_url,image_source_url,image_license FROM articles WHERE id=?").bind(row.id).first();
   if (!article?.image_url) return false;
   if (countPublicationWords(article.body || "") < 250) return false;
-  const cleanBody = String(article.body || "").startsWith(BANNER)
-    ? String(article.body).slice(BANNER.length).replace(/^\s+/, "") : article.body;
+  const cleanBody = stripInternalDraftNotice(article.body);
   await env.DB.prepare("UPDATE articles SET body=?,status='editing',updated_at=? WHERE id=? AND status IN ('draft','editing')")
     .bind(cleanBody, stamp(), row.id).run();
   const steps = automaticWorkflowStepRows(5).map((step, index) => ({ ...step, status: index < 5 ? "completed" : index === 5 ? "waiting_user" : "pending" }));
@@ -1322,7 +1321,7 @@ async function retryPendingVerifications(env, model, preferredRadarItemId = null
         .bind(result.reason, stamp(), row.queue_id).run();
       if (result.verified) {
         // پس از تکمیل راستی‌آزمایی، خبر برای بازبینی و تأیید نهایی دبیر آماده است.
-        const cleanBody = row.body.startsWith(BANNER) ? row.body.slice(BANNER.length).replace(/^\s+/, "") : row.body;
+        const cleanBody = stripInternalDraftNotice(row.body);
         await env.DB.prepare("UPDATE articles SET body=?,status='editing',updated_at=? WHERE id=? AND status IN ('draft','editing')")
           .bind(cleanBody, stamp(), row.id).run();
         const managerApprovalRequired = row.review_status === "manager_review";
@@ -1439,7 +1438,7 @@ export async function completeShortAutoDrafts(env, model, options = {}) {
         skipped++;
         continue;
       }
-      const savedBody = BANNER + "\n\n" + draft.body;
+      const savedBody = stripInternalDraftNotice(draft.body);
       const versionNumber = Number((await env.DB.prepare("SELECT COALESCE(MAX(version_number),0)+1 n FROM article_versions WHERE article_id=?").bind(row.article_id).first())?.n || 1);
       const classification = finalRisk.classification === "manager_review" || row.review_classification === "manager_review" ? "manager_review" : "standard";
       const regenDefects = (Array.isArray(draft.quality_issues) ? draft.quality_issues : []).filter((code) => ANALYSIS_ISSUE_LABELS_FA[code]);
@@ -1966,9 +1965,7 @@ export async function recoverStaleAutomaticWorkflows(env, options = {}) {
             ).bind(row.article_id).first();
             const managerApprovalRequired = queue?.status === "manager_review" ||
               (queue?.classification === "manager_review" && !queue?.decision_by && !(queue?.chief_decision_by && queue?.site_manager_decision_by));
-            const cleanBody = String(row.article_body || "").startsWith(BANNER)
-              ? String(row.article_body).slice(BANNER.length).replace(/^\s+/, "")
-              : row.article_body;
+            const cleanBody = stripInternalDraftNotice(row.article_body);
             await env.DB.prepare("UPDATE articles SET body=?,status='editing',updated_at=? WHERE id=? AND status IN ('draft','editing')")
               .bind(cleanBody, stamp(), row.article_id).run();
             const finalSteps = automaticWorkflowStepRows(5).map((step, index) => ({
