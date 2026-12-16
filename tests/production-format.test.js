@@ -139,3 +139,27 @@ test("subject file save enables on any select change, including production forma
   assert.ok(panel.includes('el.addEventListener("change",refreshIdeaSave)'));
   assert.ok(panel.includes('save.textContent=!canChange?"اجازه ویرایش این پرونده را ندارید":(dirty?"ذخیره تغییرات"'), "enabled state is visible in the label");
 });
+
+test("format selector with save-to-convert is on every internal page", () => {
+  const panel = readFileSync(new URL("../src/panel.js", import.meta.url), "utf8");
+  const index = readFileSync(new URL("../src/index.js", import.meta.url), "utf8");
+  // مؤلفه یکسان: کشویی با مقدار فعلی، ذخیره فقط پس از تغییر فعال و
+  // ذخیره همان تبدیل قالب و تولید متن تازه است.
+  assert.ok(panel.includes('var formatField=productionFormatField(current)'), "selector shows current format");
+  assert.ok(panel.includes('"ذخیره قالب و "+targetLabel()'), "save button enables on change");
+  assert.ok(panel.includes('btn.disabled=submitting||!dirty'), "save disabled until changed");
+  assert.ok(panel.includes('production_format:target,convert_format:true'), "save triggers conversion production");
+  // صفحات: تولید خبر و سوژه دستی و پرونده سوژه از پیش؛ فهرست سوژه‌ها،
+  // کارت‌های فهرست خبرها (نه فقط منتشرشده)، ویرایش خبر، پرونده خبر،
+  // منتظر تأیید و مقالات تازه افزوده شدند.
+  assert.ok((panel.match(/convertFormatControl\(\{/g) || []).length >= 5, "list/editor/detail/awaiting cards");
+  assert.ok(panel.includes('a.content_type!=="article"&&a.status!=="archived")actions.appendChild(convertFormatControl'), "unpublished list cards too");
+  assert.ok(panel.includes('if(mayEdit&&a.content_type!=="article"'), "article file");
+  assert.ok(panel.includes('canFinalApprove&&a.id&&a.content_type!=="article")bar.appendChild(convertFormatControl'), "awaiting approval");
+  assert.ok(panel.includes('id?null:formatField.node'), "new manual news editor");
+  assert.ok(panel.includes('production_format:formatField.value()}))'), "manual news stores format");
+  assert.ok(panel.includes('mFormat.node') && panel.includes('aFormat.node'), "essay manual+auto forms");
+  assert.ok(panel.includes('production_format:mFormat.value()') && panel.includes('production_format:aFormat.value()'), "essay payloads");
+  assert.ok(panel.includes('ideaFormat.node'), "ideas list cards");
+  assert.ok(index.includes("production_format,productionFormat") || index.includes("content_type,production_format"), "server stores format");
+});

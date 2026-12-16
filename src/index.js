@@ -1153,12 +1153,13 @@ async function api(req, env, ctx) {
     const deptIds = actor.departmentDeskIds || [];
     if (!globalEditor && !deptIds.length && !hasRole(actor,["reporter","researcher","auditor"])) return json({error:"اجازه دسترسی به مقالات را ندارید."},403);
     const slugify = (v) => text(v,180).toLowerCase().replace(/[^a-z0-9-]/g,"-").replace(/-+/g,"-").replace(/^-|-$/g,"");
-    const insertEssay = async ({title,lead,body:rawBody,deskId,authorName,authorTitle,referencesText,slug}) => {
+    const insertEssay = async ({title,lead,body:rawBody,deskId,authorName,authorTitle,referencesText,slug,productionFormat}) => {
+      const format = normalizeProductionFormat(productionFormat);
       const body = normalizeBodyHtml(rawBody);
       const id = uid();
       const finalSlug = slug || ("article-" + id.slice(0,8));
-      await env.DB.prepare("INSERT INTO articles (id,desk_id,author_id,author_name,author_title,references_text,content_type,title,slug,lead,body,status) VALUES (?,?,?,?,?,?,'article',?,?,?,?,'editing')")
-        .bind(id,deskId || null,actor.id,authorName || null,authorTitle || null,referencesText || null,title,finalSlug,lead || null,body).run();
+      await env.DB.prepare("INSERT INTO articles (id,desk_id,author_id,author_name,author_title,references_text,content_type,production_format,title,slug,lead,body,status) VALUES (?,?,?,?,?,?,'article',?,?,?,?,?,'editing')")
+        .bind(id,deskId || null,actor.id,authorName || null,authorTitle || null,referencesText || null,format,title,finalSlug,lead || null,body).run();
       await env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,1,?,?,?)")
         .bind(uid(),id,JSON.stringify({title,slug:finalSlug,lead,body,status:"editing",content_type:"article"}),actor.id,"نسخه نخست مقاله").run();
       const riskDesk = deskId ? await env.DB.prepare("SELECT title,code FROM desks WHERE id=?").bind(deskId).first() : null;
@@ -1166,10 +1167,10 @@ async function api(req, env, ctx) {
       await env.DB.prepare("INSERT INTO editorial_review_queue (id,article_id,classification,status,reason) VALUES (?,?,?,?,?)")
         .bind(uid(),id,risk.classification,risk.classification==="blocked"?"blocked":risk.classification==="manager_review"?"manager_review":"awaiting_fact_check",risk.reason || "مقاله در انتظار تأیید تحریریه است.").run();
       await audit(env.DB,actor,"essay_created","article",id,{slug:finalSlug});
-      return {id,title,slug:finalSlug,lead,body,desk_id:deskId,author_name:authorName || null,author_title:authorTitle || null,references_text:referencesText || null,status:"editing",content_type:"article"};
+      return {id,title,slug:finalSlug,lead,body,desk_id:deskId,author_name:authorName || null,author_title:authorTitle || null,references_text:referencesText || null,status:"editing",content_type:"article",production_format:format};
     };
     if (method === "GET" && !essayMatch[1]) {
-      const rows = await env.DB.prepare("SELECT a.id,a.title,a.slug,a.lead,a.status,a.desk_id,a.author_name,a.author_title,a.references_text,a.image_url,a.published_at,a.created_at,a.updated_at,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id WHERE a.content_type='article' ORDER BY a.updated_at DESC LIMIT 100").all();
+      const rows = await env.DB.prepare("SELECT a.id,a.title,a.slug,a.lead,a.status,a.desk_id,a.author_name,a.author_title,a.references_text,a.image_url,a.published_at,a.created_at,a.updated_at,a.production_format,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id WHERE a.content_type='article' ORDER BY a.updated_at DESC LIMIT 100").all();
       return json({essays:(rows.results || []).filter((r) => globalEditor || deptIds.includes(r.desk_id))});
     }
     if (method === "POST" && essayMatch[2] === "publish") {
@@ -1210,10 +1211,10 @@ async function api(req, env, ctx) {
           const draft = await generate(env, {
             title: subject, summary: leadHint || (top ? top.summary || top.title : subject),
             item_url: top ? top.url : "", source_title: top ? (top.source_title || "") : "",
-            published_at: top ? top.published_at : null, desk_id: deskId, desk_title: desk?.title || null
+            published_at: top ? top.published_at : null, desk_id: deskId, desk_title: desk?.title || null, production_format: normalizeProductionFormat(b.production_format)
           }, null, candidates.slice(1,4).map((c) => ({item_url:c.url,source_title:c.source_title || "",published_at:c.published_at,title:c.title,summary:c.summary || ""})),
-          "این خروجی مقاله تحلیلی بخش مقالات است، نه خبر روزانه: تیتر مقاله‌ای روان، لید بدون «به گزارش فصل سوم»، متن تحلیلی دست‌کم ۴۰۰ واژه با ساختار مقاله، استناد دقیق به قانون با نام کامل و نتیجه‌گیری؛ واقعیت یا استناد تازه نساز.");
-          const essay = await insertEssay({referencesText,title:draft.title,lead:String(draft.lead || "").replace(/^به گزارش فصل سوم،\s*/,""),body:draft.body,deskId,authorName,authorTitle});
+          "این خروجی مقاله تحلیلی بخش مقالات است، نه خبر روزانه: تیتر مقاله‌ای روان، لید بدون «به گزارش فصل سوم»، متن تحلیلی دست‌کم ۴۰۰ واژه با ساختار مقاله، استناد دقیق به قانون با نام کامل و نتیجه‌گیری؛ واقعیت یا استناد تازه نساز.", { productionFormat: normalizeProductionFormat(b.production_format) });
+          const essay = await insertEssay({referencesText,title:draft.title,lead:String(draft.lead || "").replace(/^به گزارش فصل سوم،\s*/,""),body:draft.body,deskId,authorName,authorTitle,productionFormat:b.production_format});
           if (top && /^https:\/\//i.test(top.url)) {
             const sourceId = uid();
             await env.DB.prepare("INSERT OR IGNORE INTO sources (id,title,url,source_type) VALUES (?,?,?,'media')").bind(sourceId,text(top.source_title || top.title,200),top.url).run();
@@ -1228,7 +1229,7 @@ async function api(req, env, ctx) {
       }
       const title = text(b.title,240), lead = text(b.lead,1200), body = text(b.body,50000);
       if (!title || !body) return json({error:"عنوان و متن مقاله الزامی است."},400);
-      const essay = await insertEssay({title,lead,body,deskId,authorName,authorTitle,referencesText,slug:slugify(b.slug)});
+      const essay = await insertEssay({title,lead,body,deskId,authorName,authorTitle,referencesText,slug:slugify(b.slug),productionFormat:b.production_format});
       return json({ok:true,essay},201);
     }
     return json({error:"روش نامعتبر است."},405);
@@ -1238,7 +1239,7 @@ async function api(req, env, ctx) {
     const globalArticleEditor = hasRole(actor,["admin","media_manager","chief_editor","desk_editor"]);
     const departmentEditor = !globalArticleEditor && departmentDeskIds.length > 0;
     if (!globalArticleEditor && !departmentEditor && !hasRole(actor,["reporter","researcher","auditor"])) return json({error:"اجازه ایجاد مطلب ندارید."},403);
-    const b = await bodyOf(req), title=text(b.title,240), slug=text(b.slug,180).toLowerCase().replace(/[^a-z0-9-]/g,"-").replace(/-+/g,"-").replace(/^-|-$/g,""), lead=text(b.lead,1200), body=normalizeBodyHtml(text(b.body,50000)), rawDeskId=text(b.desk_id,80), contentType=rawDeskId==="__articles__"?"article":"news", deskId=contentType==="article"?"":rawDeskId, seoTitle=text(b.seo_title,240), metaDescription=text(b.meta_description,320), authorName=text(b.author_name,160), authorTitle=text(b.author_title,200), referencesText=text(b.references_text,20000);
+    const b = await bodyOf(req), title=text(b.title,240), slug=text(b.slug,180).toLowerCase().replace(/[^a-z0-9-]/g,"-").replace(/-+/g,"-").replace(/^-|-$/g,""), lead=text(b.lead,1200), body=normalizeBodyHtml(text(b.body,50000)), rawDeskId=text(b.desk_id,80), contentType=rawDeskId==="__articles__"?"article":"news", deskId=contentType==="article"?"":rawDeskId, seoTitle=text(b.seo_title,240), metaDescription=text(b.meta_description,320), authorName=text(b.author_name,160), authorTitle=text(b.author_title,200), referencesText=text(b.references_text,20000), productionFormat=normalizeProductionFormat(b.production_format);
     if (!title || !slug) return json({error:"عنوان و نشانی یکتای مطلب الزامی است."},400);
     if (departmentEditor && (!deskId || !departmentDeskIds.includes(deskId))) return json({error:"هر دپارتمان فقط می‌تواند مطلب را در بخش خبری اختصاصی خود ثبت کند."},403);
     if (deskId && !(await env.DB.prepare("SELECT id FROM desks WHERE id=? AND is_active=1 AND code IN ('rights','society','education-public','economy','multimedia','world','daily-report')").bind(deskId).first())) return json({error:"فقط یکی از هفت دپارتمان خبری فصل سوم قابل انتخاب است."},400);
@@ -1252,7 +1253,7 @@ async function api(req, env, ctx) {
       if(!globalArticleEditor&&departmentEditor&&!(departmentDeskIds||[]).includes(story.desk_id))return json({error:"سوژه خارج از دپارتمان منصوب‌شده شماست."},403);
     }
     const id=uid();
-    await env.DB.prepare("INSERT INTO articles (id,desk_id,story_idea_id,author_id,author_name,author_title,references_text,title,slug,lead,body,seo_title,meta_description,content_type,status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,'fact_check')").bind(id,deskId || null,storyIdeaId || null,actor.id,authorName || null,authorTitle || null,referencesText || null,title,slug,lead || null,body,seoTitle || null,metaDescription || null,contentType).run();
+    await env.DB.prepare("INSERT INTO articles (id,desk_id,story_idea_id,author_id,author_name,author_title,references_text,title,slug,lead,body,seo_title,meta_description,content_type,production_format,status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'fact_check')").bind(id,deskId || null,storyIdeaId || null,actor.id,authorName || null,authorTitle || null,referencesText || null,title,slug,lead || null,body,seoTitle || null,metaDescription || null,contentType,productionFormat).run();
     await env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,1,?,?,?)").bind(uid(),id,JSON.stringify({title,slug,lead,body,seo_title:seoTitle || null,meta_description:metaDescription || null,status:"fact_check"}),actor.id,"نسخه نخست").run();
     await audit(env.DB,actor,"manual_news_created","article",id,{slug,manual:true});
     const riskDesk=deskId?await env.DB.prepare("SELECT title,code FROM desks WHERE id=?").bind(deskId).first():null;
@@ -1260,7 +1261,7 @@ async function api(req, env, ctx) {
     const queueStatus=risk.classification==="blocked"?"blocked":risk.classification==="manager_review"?"manager_review":"awaiting_fact_check";
     await env.DB.prepare("INSERT INTO editorial_review_queue (id,article_id,classification,status,reason) VALUES (?,?,?,?,?)")
       .bind(uid(),id,risk.classification,queueStatus,risk.reason||"خبر دستی ثبت شد و در انتظار راستی‌آزمایی است.").run();
-    return json({ok:true,article:{id,title,slug,lead,body,author_name:authorName || null,author_title:authorTitle || null,seo_title:seoTitle || null,meta_description:metaDescription || null,status:"fact_check",editorial_status:queueStatus}},201);
+    return json({ok:true,article:{id,title,slug,lead,body,author_name:authorName || null,author_title:authorTitle || null,seo_title:seoTitle || null,meta_description:metaDescription || null,status:"fact_check",production_format:productionFormat,editorial_status:queueStatus}},201);
   }
   const imageUploadMatch = path.match(/^\/api\/articles\/([^/]+)\/image$/);
   if (imageUploadMatch && method === "POST") {
@@ -1518,6 +1519,7 @@ async function api(req, env, ctx) {
     if (!editor && (old.author_id!==actor.id || ["published","corrected","archived"].includes(old.status))) return json({error:"اجازه ویرایش این مطلب را ندارید."},403);
     if (!globalEditor && departmentDeskIds.length && !departmentEditor) return json({error:"این مطلب به دپارتمان شما تعلق ندارد."},403);
     const b=await bodyOf(req), title=b.title===undefined?old.title:text(b.title,240), lead=b.lead===undefined?old.lead:text(b.lead,1200), body=b.body===undefined?old.body:normalizeBodyHtml(text(b.body,50000)); let deskId=b.desk_id===undefined?old.desk_id:(text(b.desk_id,80)||null); const authorName=b.author_name===undefined?(old.author_name||null):(text(b.author_name,160)||null), authorTitle=b.author_title===undefined?(old.author_title||null):(text(b.author_title,200)||null), referencesText=b.references_text===undefined?(old.references_text||null):(text(b.references_text,20000)||null);
+    const productionFormat=b.production_format===undefined?normalizeProductionFormat(old.production_format):normalizeProductionFormat(b.production_format); if(b.production_format!==undefined&&productionFormat!==normalizeProductionFormat(old.production_format)&&old.content_type!=='article')return json({error:"تغییر قالب خبر با ذخیره ساده انجام نمی‌شود؛ از کشویی «قالب تولید» و دکمه «ذخیره قالب و تبدیل» استفاده کنید تا متن تازه تولید شود."},409);
     const moveToArticles=b.desk_id!==undefined&&text(b.desk_id,80)==='__articles__'; const contentType=moveToArticles?'article':(b.desk_id!==undefined&&deskId?'news':(old.content_type||'news')); if(moveToArticles)deskId=old.desk_id;
     // ویرایش پس از انتشار: خبر منتشرشده می‌ماند، نشانی و تاریخ انتشار
     // نخست ثابت است و ذخیره بدون صف تأیید دوباره روی سایت اعمال می‌شود.
@@ -1619,7 +1621,7 @@ async function api(req, env, ctx) {
     const publishedAt=publishedEdit?old.published_at:(status==="published"?(old.published_at || stamp()):old.published_at);
     await env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,?,?,?,?)").bind(uid(),id,Number((await env.DB.prepare("SELECT COALESCE(MAX(version_number),0)+1 n FROM article_versions WHERE article_id=?").bind(id).first()).n),JSON.stringify({title:old.title,slug:old.slug,lead:old.lead,body:old.body,status:old.status,seo_title:old.seo_title,meta_description:old.meta_description,image_url:old.image_url,image_alt:old.image_alt,image_credit:old.image_credit,image_license:old.image_license,image_source_url:old.image_source_url}),actor.id,text(b.change_note,300) || "ثبت نسخه پیش از ویرایش").run();
     const imageManual = !imageUrl ? 0 : (imageUrl !== old.image_url ? 1 : Number(old.image_manual || 0));
-    await env.DB.prepare("UPDATE articles SET title=?,slug=?,lead=?,body=?,desk_id=?,author_name=?,author_title=?,references_text=?,content_type=?,seo_title=?,meta_description=?,image_url=?,image_alt=?,image_credit=?,image_license=?,image_source_url=?,image_manual=?,status=?,published_at=?,editor_id=?,updated_at=? WHERE id=?").bind(title,slug,lead || null,publicationBody,deskId,authorName,authorTitle,referencesText,contentType,seoTitle || null,meta || null,imageUrl,imageAlt||null,imageCredit||null,imageLicense||null,imageSource,imageManual,status,publishedAt,editor?actor.id:old.editor_id,stamp(),id).run();
+    await env.DB.prepare("UPDATE articles SET title=?,slug=?,lead=?,body=?,desk_id=?,author_name=?,author_title=?,references_text=?,content_type=?,production_format=?,seo_title=?,meta_description=?,image_url=?,image_alt=?,image_credit=?,image_license=?,image_source_url=?,image_manual=?,status=?,published_at=?,editor_id=?,updated_at=? WHERE id=?").bind(title,slug,lead || null,publicationBody,deskId,authorName,authorTitle,referencesText,contentType,productionFormat,seoTitle || null,meta || null,imageUrl,imageAlt||null,imageCredit||null,imageLicense||null,imageSource,imageManual,status,publishedAt,editor?actor.id:old.editor_id,stamp(),id).run();
     if(old.status==="archived"&&status==="editing"){
       // بازگرداندن از بایگانی میان‌بُر انتشار نیست: تأیید دوگانه و تأیید
       // دبیر قبلی باطل، ادعاها بازنشانی و گردش به مرحله ویرایش برمی‌گردد
