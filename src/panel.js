@@ -2283,13 +2283,7 @@ function telegramView(box){
   }catch(e){fail(e);loadBackfill()}
   finally{backfillBtn.disabled=false;loadBackfill()}
  });
- box.appendChild(h("div",{class:"card"},[h("strong",{},["ارسال خبرهای منتشرشده ارسال‌نشده به تلگرام"]),h("p",{class:"mut"},["فقط خبرهای منتشرشده‌ای که هنوز به تلگرام فرستاده نشده‌اند با نشانی faslesevom.ir به‌ترتیب از قدیمی به جدید ارسال می‌شوند؛ سوابق ارسال بازنشانی نمی‌شود و هیچ خبری دوبار به کانال نمی‌رود. خبرهای تازه منتشرشده نیز خودکار و زمان‌بندی‌شده به تلگرام می‌روند. خبرهای دارای تصویر همراه تصویر و پیوند سایت فرستاده می‌شوند. وضعیت انتشار سایت تغییر نمی‌کند."]),backfillStats,backfillBtn]));
- loadBackfill();
- box.appendChild(h("div",{class:"card"},[h("strong",{},["عیب‌یابی اتصال ربات"]),h("p",{class:"mut"},["این گزارش نشان می‌دهد تلگرام پیام‌ها را به وب‌هوک تحویل می‌دهد یا خیر؛ بدون نمایش توکن محرمانه."]),diagBtn,diagnostics]));
- box.appendChild(h("div",{class:"card"},[h("strong",{},["راه‌اندازی ربات و منوی تلگرام"]),h("p",{class:"mut"},["ابتدا منوی فارسی و وب‌هوک امن ربات را فعال کنید. سپس در هر گروه خبری دستور /start را بفرستید تا گروه در فهرست شناسایی شود."]),setup]));
- box.appendChild(h("div",{class:"card"},[h("strong",{},["شناسایی خودکار گروه‌ها و کانال‌ها"]),h("p",{class:"mut"},["پس از راه‌اندازی ربات و فرستادن /start در گروه‌ها، گروه‌ها را شناسایی کنید؛ سپس بخش خبری را انتخاب و اتصال را ثبت کنید. هر بخش می‌تواند چند گروه داشته باشد."]),discover,field("گروه‌های شناسایی‌شده",found),h("div",{class:"row"},[desk,useFound])]));
- box.appendChild(form);box.appendChild(h("h2",{},["مقصدهای فعال تلگرام"]));box.appendChild(list);load();
- var authId=inp("text","شناسه عددی تلگرام"),authName=inp("text","نام کاربر (اختیاری)"),authList=h("div",{});
+ var authId=inp("text","مثلاً 123456789"),authName=inp("text","نام کاربر (اختیاری)"),authList=h("div",{});
  function loadAuthUsers(){
   authList.textContent="در حال دریافت کاربران مجاز…";
   api("/api/radar/telegram-authorized-users").then(function(d){
@@ -2305,6 +2299,13 @@ function telegramView(box){
  var authForm=h("form",{class:"card"},[h("strong",{},["کاربران مجاز ربات"]),h("p",{class:"mut"},["ربات خصوصی است؛ فقط شناسه‌های ثبت‌شده اینجا دستور می‌گیرند و بقیه نادیده گرفته می‌شوند. هر کاربر تازه اول به ربات پیام بدهد؛ ربات شناسه عددی خودش را اعلام می‌کند، همان را اینجا ثبت کنید."]),field("شناسه عددی تلگرام",authId),field("نام",authName),h("button",{class:"btn",type:"submit"},["ثبت کاربر مجاز"]),authList]);
  authForm.addEventListener("submit",function(e){e.preventDefault();api("/api/radar/telegram-authorized-users","POST",{telegram_user_id:authId.value,display_name:authName.value}).then(function(){authId.value="";authName.value="";toast("کاربر مجاز ربات ثبت شد.");loadAuthUsers()}).catch(fail)});
  box.appendChild(authForm);loadAuthUsers();
+ box.appendChild(h("div",{class:"card"},[h("strong",{},["ارسال خبرهای منتشرشده ارسال‌نشده به تلگرام"]),h("p",{class:"mut"},["فقط خبرهای منتشرشده‌ای که هنوز به تلگرام فرستاده نشده‌اند با نشانی faslesevom.ir به‌ترتیب از قدیمی به جدید ارسال می‌شوند؛ سوابق ارسال بازنشانی نمی‌شود و هیچ خبری دوبار به کانال نمی‌رود. خبرهای تازه منتشرشده نیز خودکار و زمان‌بندی‌شده به تلگرام می‌روند. خبرهای دارای تصویر همراه تصویر و پیوند سایت فرستاده می‌شوند. وضعیت انتشار سایت تغییر نمی‌کند."]),backfillStats,backfillBtn]));
+ loadBackfill();
+ box.appendChild(h("div",{class:"card"},[h("strong",{},["عیب‌یابی اتصال ربات"]),h("p",{class:"mut"},["این گزارش نشان می‌دهد تلگرام پیام‌ها را به وب‌هوک تحویل می‌دهد یا خیر؛ بدون نمایش توکن محرمانه."]),diagBtn,diagnostics]));
+ box.appendChild(h("div",{class:"card"},[h("strong",{},["راه‌اندازی ربات و منوی تلگرام"]),h("p",{class:"mut"},["ابتدا منوی فارسی و وب‌هوک امن ربات را فعال کنید. سپس در هر گروه خبری دستور /start را بفرستید تا گروه در فهرست شناسایی شود."]),setup]));
+ box.appendChild(h("div",{class:"card"},[h("strong",{},["شناسایی خودکار گروه‌ها و کانال‌ها"]),h("p",{class:"mut"},["پس از راه‌اندازی ربات و فرستادن /start در گروه‌ها، گروه‌ها را شناسایی کنید؛ سپس بخش خبری را انتخاب و اتصال را ثبت کنید. هر بخش می‌تواند چند گروه داشته باشد."]),discover,field("گروه‌های شناسایی‌شده",found),h("div",{class:"row"},[desk,useFound])]));
+ box.appendChild(form);box.appendChild(h("h2",{},["مقصدهای فعال تلگرام"]));box.appendChild(list);load();
+
 }
 
 function instagramView(box){
