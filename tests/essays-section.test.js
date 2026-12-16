@@ -81,13 +81,12 @@ test("manual essay: create, editorial publish, public pages, excluded from news"
 
     const home = await worker.fetch(new Request("https://faslesevom.ir/"), env, { waitUntil() {} });
     const homeHtml = await home.text();
-    assert.match(homeHtml, /id="articles" open/);
+    assert.match(homeHtml, /<section class="section wrap home-articles" id="articles">/);
     assert.match(homeHtml, /تازه‌ترین مقالات/);
     assert.match(homeHtml, /\/articles\/test-essay/);
     assert.match(homeHtml, /نویسنده نمونه/);
-    // بخش مقالات بلافاصله پس از تازه‌ترین خبرها و پیش از پربازدیدهاست تا دیده شود
-    assert.ok(homeHtml.indexOf('id="articles"') > homeHtml.indexOf('id="latest"'));
-    assert.ok(homeHtml.indexOf('id="articles"') < homeHtml.indexOf('id="popular"'));
+    // بخش مقالات بلافاصله پس از اسلایدر و پیش از تازه‌ترین خبرهاست تا در موبایل دیده شود
+    assert.ok(homeHtml.indexOf('id="articles"') < homeHtml.indexOf('id="latest"'));
     assert.ok(!homeHtml.includes('href="/news/test-essay"'));
     // دو مقاله آخر مثل بخش‌های دیگر در اسلایدر صفحه اصلی با برچسب مقالات‌اند
     const slider = homeHtml.slice(homeHtml.indexOf("featured-slider"), homeHtml.indexOf('id="latest"'));
