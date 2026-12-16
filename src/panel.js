@@ -853,7 +853,7 @@ function desksView(box){
   });
  }
  api("/api/dashboard/summary").then(function(d){counts=(d.summary||{}).by_desk||[];draw()}).catch(fail);
- box.appendChild(h("p",{class:"mut"},["ساختار تحریریه فصل سوم ثابت است و فقط شش دپارتمان مصوب در سامانه فعال‌اند."]));
+ box.appendChild(h("p",{class:"mut"},["ساختار تحریریه فصل سوم ثابت است و فقط هفت دپارتمان مصوب در سامانه فعال‌اند."]));
  box.appendChild(list);
 }
 
@@ -1013,7 +1013,7 @@ function organizationView(box){
  box.appendChild(h("div",{class:"card"},[h("strong",{},["انتصاب سازمانی"]),field("واحد",unit),field("همکار",user),field("سمت",role),field("توضیح",note),assign]));
  var refresh=h("button",{class:"btn ghost",type:"button",onclick:function(){api("/api/radar/telegram-discover").then(load).catch(fail)}},["شناسایی دوباره گروه‌ها"]);
  var connect=h("button",{class:"btn",type:"button",onclick:function(){if(!unitGroup.value||!chat.value){toast("واحد و گروه را انتخاب کنید.",true);return}api("/api/radar/organization-telegram-groups","POST",{org_unit_id:unitGroup.value,chat_id:chat.value,group_purpose:purpose.value}).then(function(){toast("گروه متصل شد.");load()}).catch(fail)}},["اتصال گروه"]);
- box.appendChild(h("div",{class:"card"},[h("strong",{},["اتصال کانال رسمی تلگرام"]),h("p",{class:"mut"},["فقط یک کانال رسمی برای انتشار اخبار کافی است. یک‌بار کانال را شناسایی و با کاربری «کانال رسمی انتشار اخبار همه دپارتمان‌ها» متصل کنید؛ از آن پس خبرهای هر شش دپارتمان در همین کانال منتشر می‌شود. برای این اتصال، واحد «اتاق خبر آنلاین» را انتخاب کنید. ربات برای دریافت سوژه‌ها و امور تحریریه نیز فعال می‌ماند."]),field("واحد مرجع",unitGroup),field("کانال شناسایی‌شده",chat),field("کاربری",purpose),h("div",{class:"row"},[refresh,connect])]))}
+ box.appendChild(h("div",{class:"card"},[h("strong",{},["اتصال کانال رسمی تلگرام"]),h("p",{class:"mut"},["فقط یک کانال رسمی برای انتشار اخبار کافی است. یک‌بار کانال را شناسایی و با کاربری «کانال رسمی انتشار اخبار همه دپارتمان‌ها» متصل کنید؛ از آن پس خبرهای هر هفت دپارتمان در همین کانال منتشر می‌شود. برای این اتصال، واحد «اتاق خبر آنلاین» را انتخاب کنید. ربات برای دریافت سوژه‌ها و امور تحریریه نیز فعال می‌ماند."]),field("واحد مرجع",unitGroup),field("کانال شناسایی‌شده",chat),field("کاربری",purpose),h("div",{class:"row"},[refresh,connect])]))}
  box.appendChild(h("h2",{},["چارت سازمانی"]));box.appendChild(units);box.appendChild(h("h2",{},["اعضای منصوب‌شده"]));box.appendChild(members);box.appendChild(h("h2",{},["گروه‌های تلگرامی"]));box.appendChild(groups);load()
 }
 
@@ -1314,8 +1314,8 @@ function articlesView(box){
     card.appendChild(articleThreeStageProgressView(a,w));
     var deskSelect=null;
     if(awaiting&&!a.desk_id){
-     deskSelect=h("select",{class:"draft-department-select","aria-label":"انتخاب بخش خبری"},[h("option",{value:""},["انتخاب بخش خبری"])].concat((S.desks||[]).filter(function(d){return d.is_active&&["rights","society","education-public","economy","multimedia","world"].includes(d.code)}).map(function(d){return h("option",{value:d.id},[d.title])})).concat([h("option",{value:"__articles__"},["مقالات"])]));
-     card.appendChild(h("div",{class:"card"},[h("strong",{},["بخش خبری مشخص نیست"]),h("p",{class:"mut"},["برای انتشار، یکی از شش بخش خبری را انتخاب کنید؛ دپارتمان به‌صورت حدسی تعیین نمی‌شود."]),deskSelect]));
+     deskSelect=h("select",{class:"draft-department-select","aria-label":"انتخاب بخش خبری"},[h("option",{value:""},["انتخاب بخش خبری"])].concat((S.desks||[]).filter(function(d){return d.is_active&&["rights","society","education-public","economy","multimedia","world","daily-report"].includes(d.code)}).map(function(d){return h("option",{value:d.id},[d.title])})).concat([h("option",{value:"__articles__"},["مقالات"])]));
+     card.appendChild(h("div",{class:"card"},[h("strong",{},["بخش خبری مشخص نیست"]),h("p",{class:"mut"},["برای انتشار، یکی از هفت بخش خبری را انتخاب کنید؛ دپارتمان به‌صورت حدسی تعیین نمی‌شود."]),deskSelect]));
     }
     var actions=h("div",{class:"draft-card-actions"});
     if(awaiting){
@@ -1323,7 +1323,7 @@ function articlesView(box){
      publish.addEventListener("click",function(){
       if(publish.disabled){showFeedback("تأیید و انتشار در حال انجام است؛ چند لحظه صبر کنید.");return}
       if(!a.desk_id&&!(deskSelect&&deskSelect.value)){
-       showFeedback("بخش خبری مشخص نیست؛ ابتدا یکی از شش بخش خبری را روی همین کارت انتخاب کنید، سپس دوباره «تأیید نهایی و انتشار» را بزنید.",true);
+       showFeedback("بخش خبری مشخص نیست؛ ابتدا یکی از هفت بخش خبری را روی همین کارت انتخاب کنید، سپس دوباره «تأیید نهایی و انتشار» را بزنید.",true);
        if(deskSelect)deskSelect.focus();
        return;
       }
@@ -1795,8 +1795,8 @@ function finalApprovalView(box){
     }
     var deskSelect=null;
     if(a.id&&!a.desk_id){
-     deskSelect=h("select",{class:"awaiting-department-select","aria-label":"انتخاب بخش خبری"},[h("option",{value:""},["انتخاب بخش خبری"])].concat((S.desks||[]).filter(function(d){return d.is_active&&["rights","society","education-public","economy","multimedia","world"].includes(d.code)}).map(function(d){return h("option",{value:d.id},[d.title])})).concat([h("option",{value:"__articles__"},["مقالات"])]));
-     card.appendChild(h("div",{class:"card"},[h("strong",{},["بخش خبری مشخص نیست"]),h("p",{class:"mut"},["برای انتشار، یکی از شش بخش خبری را انتخاب کنید؛ دپارتمان به‌صورت حدسی تعیین نمی‌شود تا خبر در بخش اشتباه منتشر نشود."]),deskSelect]));
+     deskSelect=h("select",{class:"awaiting-department-select","aria-label":"انتخاب بخش خبری"},[h("option",{value:""},["انتخاب بخش خبری"])].concat((S.desks||[]).filter(function(d){return d.is_active&&["rights","society","education-public","economy","multimedia","world","daily-report"].includes(d.code)}).map(function(d){return h("option",{value:d.id},[d.title])})).concat([h("option",{value:"__articles__"},["مقالات"])]));
+     card.appendChild(h("div",{class:"card"},[h("strong",{},["بخش خبری مشخص نیست"]),h("p",{class:"mut"},["برای انتشار، یکی از هفت بخش خبری را انتخاب کنید؛ دپارتمان به‌صورت حدسی تعیین نمی‌شود تا خبر در بخش اشتباه منتشر نشود."]),deskSelect]));
     }
     var bar=h("div",{class:"bar"});
     var canFinalApprove=has(["admin","media_manager","chief_editor","desk_editor"])||(S.user.departmentDeskIds||[]).length>0;
@@ -1814,7 +1814,7 @@ function finalApprovalView(box){
      publish.addEventListener("click",function(){
       if(publish.disabled){showFeedback("تأیید و انتشار در حال انجام است؛ چند لحظه صبر کنید.");return}
       if(a.id&&!a.desk_id&&!(deskSelect&&deskSelect.value)){
-       showFeedback("بخش خبری مشخص نیست؛ ابتدا یکی از شش بخش خبری را روی همین کارت انتخاب کنید، سپس دوباره «تأیید نهایی و انتشار» را بزنید.",true);
+       showFeedback("بخش خبری مشخص نیست؛ ابتدا یکی از هفت بخش خبری را روی همین کارت انتخاب کنید، سپس دوباره «تأیید نهایی و انتشار» را بزنید.",true);
        if(deskSelect)deskSelect.focus();
        return;
       }
@@ -2045,7 +2045,7 @@ function analyticsView(box){
 
 function radarView(box){
  var wrap=h("div",{}),tabs=h("div",{class:"radar-tabs"}),activeDesk="rights",pickedRadar={},batchButtonRef=null,diag=h("button",{class:"btn ghost",type:"button"},["گزارش فنی رادار"]),aiTest=h("button",{class:"btn ghost",type:"button"},["آزمایش اتصال هوش مصنوعی"]),diagBox=h("div",{}),sources=h("details",{class:"card"},[h("summary",{},["مدیریت منابع رصد خبری"]),h("p",{class:"mut"},["منابع خوراک خبری در این بخش مدیریت می‌شوند؛ نمای اصلی سوژه‌های تازه و در حال پیگیری را نشان می‌دهد."])]),sourceList=h("div",{}),items=h("div",{});
- var departments=[{id:"rights",ai:"citizenship",title:"حقوق شهروندی"},{id:"society",ai:"society",title:"حقوق و جامعه"},{id:"education-public",ai:"education",title:"آموزش حقوقی"},{id:"economy",ai:"business",title:"حقوق کسب‌وکار و اقتصاد"},{id:"multimedia",ai:"multimedia",title:"چندرسانه‌ای"},{id:"world",ai:"international",title:"بین‌الملل"}];var assignedIds=S.user.departmentDeskIds||[];if(assignedIds.length&&!has(["admin","media_manager","chief_editor","desk_editor"]))departments=departments.filter(function(d){return S.desks.some(function(x){return x.code===d.id&&assignedIds.includes(x.id)})});if(!departments.length)departments=[{id:"rights",ai:"citizenship",title:"دپارتمان تخصیص‌یافته"}];var sections=departments.concat([{id:"other",ai:"other",title:"سایر سوژه‌ها"}]);if(assignedIds.length&&!has(["admin","media_manager","chief_editor","desk_editor"]))sources.hidden=true;
+ var departments=[{id:"rights",ai:"citizenship",title:"حقوق شهروندی"},{id:"society",ai:"society",title:"حقوق و جامعه"},{id:"education-public",ai:"education",title:"آموزش حقوقی"},{id:"economy",ai:"business",title:"حقوق کسب‌وکار و اقتصاد"},{id:"multimedia",ai:"multimedia",title:"چندرسانه‌ای"},{id:"world",ai:"international",title:"بین‌الملل"},{id:"daily-report",ai:"daily-report",title:"گزارش روز"}];var assignedIds=S.user.departmentDeskIds||[];if(assignedIds.length&&!has(["admin","media_manager","chief_editor","desk_editor"]))departments=departments.filter(function(d){return S.desks.some(function(x){return x.code===d.id&&assignedIds.includes(x.id)})});if(!departments.length)departments=[{id:"rights",ai:"citizenship",title:"دپارتمان تخصیص‌یافته"}];var sections=departments.concat([{id:"other",ai:"other",title:"سایر سوژه‌ها"}]);if(assignedIds.length&&!has(["admin","media_manager","chief_editor","desk_editor"]))sources.hidden=true;
  var sourceTitle=inp("text","نام منبع خبری"),sourceUrl=inp("url","نشانی مستقیم خوراک RSS یا Atom با HTTPS"),sourceDesk=deskSel("بدون دپارتمان مشخص");
  var addSource=h("form",{class:"card"},[h("strong",{},["افزودن منبع خبری"]),field("نام منبع",sourceTitle),field("نشانی خوراک",sourceUrl),field("دپارتمان مقصد",sourceDesk),h("button",{class:"btn",type:"submit"},["ثبت منبع"])]);
  addSource.addEventListener("submit",function(e){e.preventDefault();api("/api/radar/sources","POST",{title:sourceTitle.value,feed_url:sourceUrl.value,desk_id:sourceDesk.value}).then(function(){sourceTitle.value="";sourceUrl.value="";toast("منبع خبری ثبت شد.");load()}).catch(fail)});
@@ -2091,7 +2091,7 @@ function radarView(box){
     detail.appendChild(resume);
    }
   }else{
-   if(item.ai_desk_code==="other")detail.appendChild(h("p",{class:"mut"},["این سوژه خارج از حوزه شش دپارتمان فصل سوم است و برای تولید خبر پیشنهاد نمی‌شود."]));
+   if(item.ai_desk_code==="other")detail.appendChild(h("p",{class:"mut"},["این سوژه خارج از حوزه هفت دپارتمان فصل سوم است و برای تولید خبر پیشنهاد نمی‌شود."]));
    else if(item.ai_desk_code==="uncertain")detail.appendChild(h("p",{class:"mut"},["دپارتمان مناسب این سوژه هنوز با اطمینان تعیین نشده است؛ پیش از شروع تدوین باید دسته‌بندی آن بررسی شود."]));
    else{
     var approveFormat=productionFormatField(item.production_format);detail.appendChild(approveFormat.node);
@@ -2204,7 +2204,7 @@ function radarView(box){
   }).catch(function(e){diagBox.textContent="تهیه گزارش ناموفق بود: "+(e.message||"خطای نامشخص");fail(e)}).finally(function(){diag.disabled=false;diag.textContent="گزارش فنی رادار"});
  });
  box.appendChild(h("h2",{},["رادار سوژه‌ها بر اساس دپارتمان‌های فصل سوم"]));
- box.appendChild(h("p",{class:"mut"},["فقط سوژه‌های مهم با اثر روشن بر حقوق مردم در شش دپارتمان نمایش داده می‌شوند؛ خبرهای عادی و کم‌اهمیت وارد رادار فعال نمی‌شوند. حداقل امتیاز اهمیت ۶۵ از ۱۰۰ است."]));
+ box.appendChild(h("p",{class:"mut"},["فقط سوژه‌های مهم با اثر روشن بر حقوق مردم در هفت دپارتمان نمایش داده می‌شوند؛ خبرهای عادی و کم‌اهمیت وارد رادار فعال نمی‌شوند. حداقل امتیاز اهمیت ۶۵ از ۱۰۰ است."]));
  box.appendChild(h("p",{class:"mut"},["رادار به‌صورت خودکار و طبق زمان‌بندی سامانه اجرا می‌شود؛ اجرای دستی و دسته‌بندی دستی برای کاربران غیرفعال است."]));box.appendChild(h("div",{class:"bar"},[diag,aiTest]));box.appendChild(diagBox);box.appendChild(wrap);box.appendChild(tabs);box.appendChild(items);box.appendChild(sources);load();
 }
 function telegramView(box){
@@ -2292,7 +2292,7 @@ function telegramView(box){
 }
 
 function instagramView(box){
- var deskLabels={economy:"حقوق کسب‌وکار و اقتصاد","education-public":"آموزش حقوقی",society:"حقوق و جامعه",world:"بین‌الملل",rights:"حقوق شهروندی",multimedia:"چندرسانه‌ای"};
+ var deskLabels={economy:"حقوق کسب‌وکار و اقتصاد","education-public":"آموزش حقوقی",society:"حقوق و جامعه",world:"بین‌الملل","daily-report":"گزارش روز",rights:"حقوق شهروندی",multimedia:"چندرسانه‌ای"};
  var statusLabels={published:"منتشرشده",pending:"در صف انتشار",failed:"ناموفق"};
  var wrap=h("div",{});
  box.appendChild(wrap);
@@ -2728,7 +2728,7 @@ function automaticWorkflowView(box,sharedControls){
  var allItems=[],offset=0,total=0,loading=false,departmentDiagnostics=null,automation=sharedControls||publicationAutomationControls(),pollDelay=7000;
  // گزینه‌های دپارتمان ثابت و با کد دسته‌بندی سرورند، نه ساخته‌شده از
  // سوژه‌های بارگذاری‌شده؛ دپارتمان خالی هم قابل انتخاب و جست‌وجوست.
- var bankDepartments=[{value:"citizenship",code:"rights",title:"حقوق شهروندی"},{value:"society",code:"society",title:"حقوق و جامعه"},{value:"education",code:"education-public",title:"آموزش حقوقی"},{value:"business",code:"economy",title:"حقوق کسب‌وکار و اقتصاد"},{value:"multimedia",code:"multimedia",title:"چندرسانه‌ای"},{value:"international",code:"world",title:"بین‌الملل"},{value:"other",code:"other",title:"سایر سوژه‌ها"}];
+ var bankDepartments=[{value:"citizenship",code:"rights",title:"حقوق شهروندی"},{value:"society",code:"society",title:"حقوق و جامعه"},{value:"education",code:"education-public",title:"آموزش حقوقی"},{value:"business",code:"economy",title:"حقوق کسب‌وکار و اقتصاد"},{value:"multimedia",code:"multimedia",title:"چندرسانه‌ای"},{value:"international",code:"world",title:"بین‌الملل"},{value:"daily-report",code:"daily-report",title:"گزارش روز"},{value:"other",code:"other",title:"سایر سوژه‌ها"}];
  var assignedDeskIds=S.user.departmentDeskIds||[],globalBankView=has(["admin","media_manager","chief_editor","desk_editor"]);
  if(assignedDeskIds.length&&!globalBankView)bankDepartments=bankDepartments.filter(function(d){return S.desks.some(function(x){return x.code===d.code&&assignedDeskIds.includes(x.id)})});
  desk.appendChild(h("option",{value:""},["همه دپارتمان‌ها"]));

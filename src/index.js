@@ -672,7 +672,7 @@ async function api(req, env, ctx) {
       env.DB.prepare("SELECT COUNT(*) count FROM story_ideas WHERE status IN ('new','reviewing')").first(),
       env.DB.prepare("SELECT COUNT(*) count FROM radar_items i JOIN radar_sources s ON s.id=i.source_id WHERE "+radarActiveWhere).first(),
       env.DB.prepare("SELECT COUNT(*) count FROM assignments WHERE assigned_to=? AND status IN ('assigned','accepted','in_progress','submitted','revision_requested')").bind(actor.id).first(),
-      env.DB.prepare("SELECT d.id,d.title,COUNT(a.id) article_count FROM desks d LEFT JOIN articles a ON a.desk_id=d.id WHERE d.is_active=1 AND d.code IN ('rights','society','education-public','economy','multimedia','world','other') GROUP BY d.id,d.title ORDER BY CASE d.code WHEN 'rights' THEN 1 WHEN 'society' THEN 2 WHEN 'education-public' THEN 3 WHEN 'economy' THEN 4 WHEN 'multimedia' THEN 5 WHEN 'world' THEN 6 END").all(),
+      env.DB.prepare("SELECT d.id,d.title,COUNT(a.id) article_count FROM desks d LEFT JOIN articles a ON a.desk_id=d.id WHERE d.is_active=1 AND d.code IN ('rights','society','education-public','economy','multimedia','world','daily-report','daily-report','other') GROUP BY d.id,d.title ORDER BY CASE d.code WHEN 'rights' THEN 1 WHEN 'society' THEN 2 WHEN 'education-public' THEN 3 WHEN 'economy' THEN 4 WHEN 'multimedia' THEN 5 WHEN 'world' THEN 6 WHEN 'daily-report' THEN 7 WHEN 'daily-report' THEN 7 END").all(),
       env.DB.prepare("SELECT COUNT(*) count FROM editorial_review_queue WHERE status='manager_review'").first(),
       env.DB.prepare("SELECT COUNT(*) count FROM articles a WHERE a.status NOT IN ('published','corrected','archived') AND (a.status='approved' OR EXISTS (SELECT 1 FROM publication_workflows w WHERE w.article_id=a.id AND w.status IN ('waiting_user','waiting_manager','ready_to_publish')) OR EXISTS (SELECT 1 FROM editorial_review_queue qq WHERE qq.article_id=a.id AND (qq.status='manager_review' OR (qq.status='awaiting_fact_check' AND qq.classification='standard'))))").first()
     ]);
@@ -857,12 +857,12 @@ async function api(req, env, ctx) {
   }
 
   if (path === "/api/desks" && method === "GET") {
-    const rows = await env.DB.prepare("SELECT id,code,title,description,is_active,created_at FROM desks WHERE is_active=1 AND code IN ('rights','society','education-public','economy','multimedia','world') ORDER BY CASE code WHEN 'rights' THEN 1 WHEN 'society' THEN 2 WHEN 'education-public' THEN 3 WHEN 'economy' THEN 4 WHEN 'multimedia' THEN 5 WHEN 'world' THEN 6 END").all();
+    const rows = await env.DB.prepare("SELECT id,code,title,description,is_active,created_at FROM desks WHERE is_active=1 AND code IN ('rights','society','education-public','economy','multimedia','world','daily-report') ORDER BY CASE code WHEN 'rights' THEN 1 WHEN 'society' THEN 2 WHEN 'education-public' THEN 3 WHEN 'economy' THEN 4 WHEN 'multimedia' THEN 5 WHEN 'world' THEN 6 WHEN 'daily-report' THEN 7 WHEN 'daily-report' THEN 7 END").all();
     return json({ desks: rows.results || [] });
   }
   if (path === "/api/desks" && method === "POST") {
     if (!hasRole(actor, ["admin","media_manager","chief_editor"])) return json({ error: "اجازه ایجاد دپارتمان خبری ندارید." }, 403);
-    return json({ error: "ساختار خبری فصل سوم فقط شامل شش دپارتمان مصوب است و افزودن دپارتمان جدید مجاز نیست." }, 409);
+    return json({ error: "ساختار خبری فصل سوم فقط شامل هفت دپارتمان مصوب است و افزودن دپارتمان جدید مجاز نیست." }, 409);
     const b = await bodyOf(req), code = text(b.code, 40).toLowerCase().replace(/[^a-z0-9_-]/g, ""), title = text(b.title, 120), desc = text(b.description, 500);
     if (!code || !title) return json({ error: "کد و عنوان بخش خبری الزامی است." }, 400);
     const deskId = uid();
@@ -876,12 +876,12 @@ async function api(req, env, ctx) {
     const deskId = decodeURIComponent(dm[1]);
     const old = await env.DB.prepare("SELECT id,code,title,description,is_active FROM desks WHERE id=?").bind(deskId).first();
     if (!old) return json({ error: "دپارتمان خبری پیدا نشد." }, 404);
-    if (!["rights","society","education-public","economy","multimedia","world"].includes(old.code)) return json({ error: "این دپارتمان خارج از ساختار شش‌گانه فصل سوم است." }, 409);
+    if (!["rights","society","education-public","economy","multimedia","world","daily-report"].includes(old.code)) return json({ error: "این دپارتمان خارج از ساختار هفت‌گانه فصل سوم است." }, 409);
     const b = await bodyOf(req), title = b.title === undefined ? old.title : text(b.title, 120);
     const desc = b.description === undefined ? old.description : text(b.description, 500);
     const active = b.is_active === undefined ? old.is_active : ([true,1].includes(b.is_active) ? 1 : ([false,0].includes(b.is_active) ? 0 : -1));
     if (!title || active < 0) return json({ error: "عنوان یا وضعیت دپارتمان معتبر نیست." }, 400);
-    if (active !== 1 || title !== old.title) return json({ error: "نام و وضعیت شش دپارتمان مصوب ثابت است." }, 409);
+    if (active !== 1 || title !== old.title) return json({ error: "نام و وضعیت هفت دپارتمان مصوب ثابت است." }, 409);
     await env.DB.prepare("UPDATE desks SET title=?,description=?,is_active=? WHERE id=?").bind(title, desc || null, active, deskId).run();
     await audit(env.DB, actor, "desk_updated", "desk", deskId, { title, is_active: active });
     return json({ ok: true });
@@ -902,7 +902,7 @@ async function api(req, env, ctx) {
     const b = await bodyOf(req), title = text(b.title, 240), summary = text(b.summary, 3000), rawDeskId = text(b.desk_id, 80), targetType = rawDeskId==="__articles__" ? "article" : "news", deskId = targetType==="article" ? "" : rawDeskId;
     const priority = Number(b.priority ?? 3), sourceUrl = text(b.source_url, 1000);
     if (!title || !Number.isInteger(priority) || priority < 1 || priority > 5) return json({ error: "عنوان و اولویت معتبر الزامی است." }, 400);
-    if (deskId && !(await env.DB.prepare("SELECT id FROM desks WHERE id=? AND is_active=1 AND code IN ('rights','society','education-public','economy','multimedia','world')").bind(deskId).first())) return json({ error: "فقط یکی از شش دپارتمان خبری فصل سوم قابل انتخاب است." }, 400);
+    if (deskId && !(await env.DB.prepare("SELECT id FROM desks WHERE id=? AND is_active=1 AND code IN ('rights','society','education-public','economy','multimedia','world','daily-report')").bind(deskId).first())) return json({ error: "فقط یکی از هفت دپارتمان خبری فصل سوم قابل انتخاب است." }, 400);
     const deptIds=actor.departmentDeskIds||[];
     if(deptIds.length&&!hasRole(actor,["admin","media_manager","chief_editor","desk_editor"])&&(!deskId||!deptIds.includes(deskId)))return json({error:"دبیر فقط می‌تواند سوژه را به دپارتمان منصوب‌شده خود متصل کند."},403);
     const storyId = uid();
@@ -930,7 +930,7 @@ async function api(req, env, ctx) {
     const status = b.status === undefined ? old.status : b.status, priority = b.priority === undefined ? old.priority : Number(b.priority);
     const rawDeskId = b.desk_id === undefined ? (old.target_type==="article" ? "__articles__" : old.desk_id) : text(b.desk_id, 80); const targetType = rawDeskId==="__articles__" ? "article" : "news"; const deskId = targetType==="article" ? (old.desk_id || null) : (rawDeskId || null);
     if (!allowed.includes(status) || !Number.isInteger(priority) || priority < 1 || priority > 5) return json({ error: "وضعیت یا اولویت معتبر نیست." }, 400);
-    if (deskId && !(await env.DB.prepare("SELECT id FROM desks WHERE id=? AND is_active=1 AND code IN ('rights','society','education-public','economy','multimedia','world')").bind(deskId).first())) return json({ error: "فقط یکی از شش دپارتمان خبری فصل سوم قابل انتخاب است." }, 400);
+    if (deskId && !(await env.DB.prepare("SELECT id FROM desks WHERE id=? AND is_active=1 AND code IN ('rights','society','education-public','economy','multimedia','world','daily-report')").bind(deskId).first())) return json({ error: "فقط یکی از هفت دپارتمان خبری فصل سوم قابل انتخاب است." }, 400);
     // سوژه ردشده مستقیم وارد تولید نمی‌شود؛ نخست باید به بررسی بازگردانده شود.
     if (old.status === "rejected" && status === "approved") return json({ error: "این سوژه رد شده است؛ برای تولید، نخست آن را به بررسی بازگردانید." }, 409);
     const productionFormat = normalizeProductionFormat(b.production_format || old.production_format);
@@ -1059,7 +1059,7 @@ async function api(req, env, ctx) {
     const story = storyId ? await env.DB.prepare("SELECT id,desk_id FROM story_ideas WHERE id=?").bind(storyId).first() : null;
     if (storyId && !story) return json({ error: "سوژه پیدا نشد." }, 400);
     if (!globalAssigner && story && story.desk_id !== deskId) return json({ error: "سوژه خارج از دپارتمان منصوب‌شده شماست." }, 403);
-    if (deskId && !(await env.DB.prepare("SELECT id FROM desks WHERE id=? AND is_active=1 AND code IN ('rights','society','education-public','economy','multimedia','world')").bind(deskId).first())) return json({ error: "فقط یکی از شش دپارتمان خبری فصل سوم قابل انتخاب است." }, 400);
+    if (deskId && !(await env.DB.prepare("SELECT id FROM desks WHERE id=? AND is_active=1 AND code IN ('rights','society','education-public','economy','multimedia','world','daily-report')").bind(deskId).first())) return json({ error: "فقط یکی از هفت دپارتمان خبری فصل سوم قابل انتخاب است." }, 400);
     const id = uid();
     await env.DB.prepare("INSERT INTO assignments (id,story_idea_id,desk_id,assigned_to,assigned_by,title,assignee_type,assignee_name,province,priority,brief,due_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)").bind(id,storyId || null,deskId || null,assignedTo || null,actor.id,title || null,assigneeType,assigneeName || null,province || null,priority,brief,dueAt || null).run();
     if (storyId) await env.DB.prepare("UPDATE story_ideas SET status='assigned',assigned_editor_id=?,updated_at=? WHERE id=?").bind(actor.id,stamp(),storyId).run();
@@ -1227,7 +1227,7 @@ async function api(req, env, ctx) {
     const b = await bodyOf(req), title=text(b.title,240), slug=text(b.slug,180).toLowerCase().replace(/[^a-z0-9-]/g,"-").replace(/-+/g,"-").replace(/^-|-$/g,""), lead=text(b.lead,1200), body=text(b.body,50000), rawDeskId=text(b.desk_id,80), contentType=rawDeskId==="__articles__"?"article":"news", deskId=contentType==="article"?"":rawDeskId, seoTitle=text(b.seo_title,240), metaDescription=text(b.meta_description,320), authorName=text(b.author_name,160), authorTitle=text(b.author_title,200), referencesText=text(b.references_text,20000);
     if (!title || !slug) return json({error:"عنوان و نشانی یکتای مطلب الزامی است."},400);
     if (departmentEditor && (!deskId || !departmentDeskIds.includes(deskId))) return json({error:"هر دپارتمان فقط می‌تواند مطلب را در بخش خبری اختصاصی خود ثبت کند."},403);
-    if (deskId && !(await env.DB.prepare("SELECT id FROM desks WHERE id=? AND is_active=1 AND code IN ('rights','society','education-public','economy','multimedia','world')").bind(deskId).first())) return json({error:"فقط یکی از شش دپارتمان خبری فصل سوم قابل انتخاب است."},400);
+    if (deskId && !(await env.DB.prepare("SELECT id FROM desks WHERE id=? AND is_active=1 AND code IN ('rights','society','education-public','economy','multimedia','world','daily-report')").bind(deskId).first())) return json({error:"فقط یکی از هفت دپارتمان خبری فصل سوم قابل انتخاب است."},400);
     const storyIdeaId=text(b.story_idea_id,80);
     if(storyIdeaId){
       const story=await env.DB.prepare("SELECT id,desk_id FROM story_ideas WHERE id=?").bind(storyIdeaId).first();
@@ -1512,7 +1512,7 @@ async function api(req, env, ctx) {
     const contentChanged=title!==old.title||lead!==old.lead||body!==old.body;
     if(b.status===undefined&&contentChanged&& !["published","corrected","archived"].includes(old.status))status="editing";
     if(status==="published"&&old.status!=="published"&&b.explicit_publish!==true)return json({error:"انتشار فقط از مسیر نهایی صفحه ویرایش و با تأیید صریح کاربر مجاز است."},403);
-    if(status==="published"&&!deskId)return json({error:"دپارتمان خبر مشخص نیست؛ ابتدا یکی از شش دپارتمان خبری را انتخاب کنید، سپس دوباره «تأیید نهایی و انتشار» را بزنید.",code:"DEPARTMENT_REQUIRED",next_action:"انتخاب دپارتمان خبر روی همان کارت منتظر تأیید انتشار"},409);
+    if(status==="published"&&!deskId)return json({error:"دپارتمان خبر مشخص نیست؛ ابتدا یکی از هفت دپارتمان خبری را انتخاب کنید، سپس دوباره «تأیید نهایی و انتشار» را بزنید.",code:"DEPARTMENT_REQUIRED",next_action:"انتخاب دپارتمان خبر روی همان کارت منتظر تأیید انتشار"},409);
     const statuses=["draft","fact_check","editing","seo_review","approved","published","corrected","archived"];
     if (!title || !slug || !statuses.includes(status)) return json({error:"عنوان، نشانی یا وضعیت مطلب معتبر نیست."},400);
     if (departmentEditor && (!deskId || !departmentDeskIds.includes(deskId))) return json({error:"مطلب باید در بخش اختصاصی دپارتمان باقی بماند."},403);
@@ -1596,7 +1596,7 @@ async function api(req, env, ctx) {
         return json({error:reason,code:workflowState.status==="image_blocked"?"IMAGE_BLOCKED":"PUBLICATION_BLOCKED",workflow_status:workflowState.status,blockers:workflowState.blockers},409);
       }
     }
-    if (contentType!=='article' && deskId && !(await env.DB.prepare("SELECT id FROM desks WHERE id=? AND is_active=1 AND code IN ('rights','society','education-public','economy','multimedia','world')").bind(deskId).first())) return json({error:"مطلب باید به یکی از شش دپارتمان خبری فصل سوم متصل باشد."},400);
+    if (contentType!=='article' && deskId && !(await env.DB.prepare("SELECT id FROM desks WHERE id=? AND is_active=1 AND code IN ('rights','society','education-public','economy','multimedia','world','daily-report')").bind(deskId).first())) return json({error:"مطلب باید به یکی از هفت دپارتمان خبری فصل سوم متصل باشد."},400);
     const publishedAt=publishedEdit?old.published_at:(status==="published"?(old.published_at || stamp()):old.published_at);
     await env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,?,?,?,?)").bind(uid(),id,Number((await env.DB.prepare("SELECT COALESCE(MAX(version_number),0)+1 n FROM article_versions WHERE article_id=?").bind(id).first()).n),JSON.stringify({title:old.title,slug:old.slug,lead:old.lead,body:old.body,status:old.status,seo_title:old.seo_title,meta_description:old.meta_description,image_url:old.image_url,image_alt:old.image_alt,image_credit:old.image_credit,image_license:old.image_license,image_source_url:old.image_source_url}),actor.id,text(b.change_note,300) || "ثبت نسخه پیش از ویرایش").run();
     const imageManual = !imageUrl ? 0 : (imageUrl !== old.image_url ? 1 : Number(old.image_manual || 0));
@@ -1795,7 +1795,7 @@ export async function publishAutomaticArticle(env, { articleId, workflowId = nul
   const imagePresent = Boolean(article.image_url && (/\/media\//.test(article.image_url) || (article.image_source_url && article.image_license)));
   const hardBlockers = imagePresent ? [
     ...(countPublicationWords(article.body) < 250 ? [{code:"MINIMUM_WORD_COUNT",message:"متن خبر برای انتشار باید دست‌کم ۲۵۰ واژه داشته باشد."}] : []),
-    ...(!article.desk_id || article.desk_active !== 1 || !["rights","society","education-public","economy","multimedia","world"].includes(article.desk_code) ? [{code:"INVALID_NEWS_DEPARTMENT",message:"دپارتمان خبر فعال یا مجاز نیست."}] : [])
+    ...(!article.desk_id || article.desk_active !== 1 || !["rights","society","education-public","economy","multimedia","world","daily-report"].includes(article.desk_code) ? [{code:"INVALID_NEWS_DEPARTMENT",message:"دپارتمان خبر فعال یا مجاز نیست."}] : [])
   ] : [];
   const readiness = await publicationReadiness(env.DB, articleId, article);
   const mode = workflow.mode === "smart" ? "smart" : input.publication_mode === "scheduled" ? "scheduled" : workflow.channel === "telegram" ? "telegram" : "automatic";
