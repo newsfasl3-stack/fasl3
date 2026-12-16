@@ -58,7 +58,7 @@ test("پربازدیدترین‌ها باکس با تیتر و عکس کوچک 
   assert.match(home, /\.popular-thumb\{[^}]*object-fit:cover/);
   assert.doesNotMatch(html, /class="story-image"/);
   // پرس‌وجوی پربازدید صفحه اصلی عکس را هم می‌خواند
-  assert.match(home, /SELECT a\.title,a\.slug,a\.image_url,a\.image_alt,a\.published_at,d\.title AS desk_title,v\.view_count FROM article_views/);
+  assert.match(home, /SELECT a\.title,a\.slug,a\.image_url,a\.image_alt,a\.published_at,a\.production_format,d\.title AS desk_title,v\.view_count FROM article_views/);
 });
 
 test("بخش پربازدیدترین صفحه اصلی ۱۶ خبر می‌آورد", () => {

@@ -80,3 +80,25 @@ test("قالب تولید گزارش انتساب فصل سوم را الزام 
   assert.match(prompt, /این گزارش تحلیلی توسط تحریریه فصل سوم تهیه شده است/);
   assert.match(prompt, /انتساب تحریریه فصل سوم زیر تیتر/);
 });
+
+test("برچسب گزارش تحلیلی روی کارت و اسلایدر صفحه اصلی است و نام بخش گزارش روز می‌ماند", async () => {
+  const { renderHome } = await import("../src/home.js");
+  const report = {
+    id: "report-2", title: "واکسن آنفلوآنزا کمبود نداشت، گران شد", slug: "vaccine-report",
+    lead: "لید گزارش", image_url: "", image_alt: "", published_at: "2026-12-16T21:00:00Z",
+    importance_score: 70, production_format: "analytical_report", desk_title: "گزارش روز", view_count: 5
+  };
+  const desk = { code: "daily-report", title: "گزارش روز", description: "", article_count: 1, latest_title: report.title, latest_slug: report.slug, latest_published_at: report.published_at };
+  const env = { DB: { prepare: (sql) => {
+    const stmt = { all: async () => ({ results: sql.includes("FROM desks d WHERE") ? [desk] : sql.includes("content_type='article'") ? [] : [report] }), first: async () => null, run: async () => ({}) };
+    return { bind: () => stmt, ...stmt };
+  } } };
+  const html = await (await renderHome({ url: "https://faslesevom.ir/", method: "GET" }, env)).text();
+  assert.match(html, /<span class="kicker">گزارش تحلیلی فصل سوم<\/span>/);
+  assert.match(html, /<span class="tag">گزارش تحلیلی فصل سوم<\/span>/);
+  assert.match(html, /popular-meta">۱ · گزارش تحلیلی فصل سوم ·/);
+  assert.doesNotMatch(html, /<span class="(?:kicker|tag)">گزارش روز<\/span>/);
+  assert.match(html, /href="\/desk\/daily-report" aria-label="گزارش روز">/);
+  assert.match(html, /<small>گزارش روز<\/small>/);
+  assert.match(html, /desk-card-title" href="\/desk\/daily-report"><strong>گزارش روز<\/strong>/);
+});
