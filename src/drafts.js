@@ -5,6 +5,7 @@ import { beginRadarSubjectDrafting } from "./subject-selection.js";
 import { publishAutomaticArticle } from "./index.js";
 import { paragraphizeText } from "./paragraphs.js";
 import { searchManualSubject, describeSearchFailure } from "./news-search.js";
+import { isDraftSlug, meaningfulSlug } from "./slug.js";
 // چرخه خودکار: کشف منبع مکمل، تطبیق ادعا با متن کامل و ثبت شواهد؛ انتشار نهایی فقط با دستور انسانی.
 // موتور پیش‌نویس هوشمند فصل سوم
 // فقط برای سوژه‌هایی اجرا می‌شود که دبیر آن‌ها را به سوژه تحریریه تبدیل کرده است (radar_items.status = 'promoted').
@@ -707,7 +708,7 @@ async function persist(env, item, draft, model, trigger = "scheduled") {
     throw error;
   }
   const articleId = item.target_article_id || uid();
-  const slug = item.target_slug || ("draft-" + item.story_idea_id); // پرونده خالی موجود حفظ می‌شود.
+  const slug = item.target_slug && !isDraftSlug(item.target_slug) ? item.target_slug : meaningfulSlug(draft.title); // اسلاگ معنادار از تیتر؛ پیش‌نویس‌مانند ساخته نمی‌شود.
   // نشانی منبع را یک بار دنبال می‌کنیم تا نشانی نهایی ناشر ثبت شود (پیوند
   // گوگل‌نیوز به‌تنهایی منبع قابل استناد نیست) و سپس به HTTPS یکسان‌سازی می‌شود؛
   // انتشار (دستی و خودکار) نشانی امن می‌خواهد و منبع با نشانی http در بررسی
