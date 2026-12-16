@@ -71,6 +71,7 @@ const page = (title, description, body, canonical, jsonLd = null, breaking = {},
     if (!u) return "";
     // جلد بیرونی (هات‌لینک Wikimedia) برای خزنده پیش‌نمایش هم از پروکسی
     // هم‌دامنه می‌گذرد تا og:image نشانی مطلق faslesevom.ir باشد.
+    if (String(u).startsWith("/share/")) return origin + u;
     const proxied = proxiedImageUrl(u);
     if (proxied.startsWith("/")) return origin + proxied;
     return proxied;
