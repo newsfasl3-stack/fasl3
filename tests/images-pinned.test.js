@@ -206,8 +206,9 @@ test("attach: جایگزینی عکس، ردیف قدیمی را حذف می‌�
   const article = { ...baseArticle, image_url: "https://faslesevom.ir/media/articles/rights-01/old.jpg", image_source_url: "https://commons.wikimedia.org/wiki/File:Old.jpg" };
   const result = await attach({ DB: db }, article, candidate, file, "تصویر آرشیوی دادگاه");
   assert.match(result.imageUrl, /^https:\/\/faslesevom\.ir\/media\/articles\/rights-01\//);
-  assert.equal(db.stmts[0].sql, "DELETE FROM article_images WHERE article_id=? AND created_by IS NULL");
-  assert.deepEqual(db.stmts[0].args, ["rights-01"]);
+  assert.ok(db.stmts[0].sql.startsWith("DELETE FROM article_image_chunks"));
+  assert.equal(db.stmts[1].sql, "DELETE FROM article_images WHERE article_id=? AND created_by IS NULL");
+  assert.deepEqual(db.stmts[1].args, ["rights-01"]);
   const audit = db.stmts.find((s) => s.sql.includes("audit_logs"));
   assert.equal(JSON.parse(audit.args[2]).replaced, true);
 });

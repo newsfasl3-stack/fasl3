@@ -1,5 +1,5 @@
 import { classifyEditorialRisk, countEditorialWords, countPublicationWords, trustedSourceAssessment, editorialApprovalEligibility, hasContradictedClaim } from "./editorial-policy.js";
-import { bytesToArrayBuffer, mediaStorageKey } from "./images.js";
+import { bytesToArrayBuffer, mediaStorageKey, articleImageInsertStatements, articleImageDeleteStatements } from "./images.js";
 import { sendPublishedArticleToTelegram, sendPendingPublishedArticlesToTelegram, deleteArticleFromTelegram } from "./telegram-publication.js";
 import { evaluateArticleWorkflowState, evaluateAutomaticPublication } from "./workflow-core.js";
 import { startRadarSubjectSelection, beginRadarSubjectDrafting } from "./subject-selection.js";
@@ -1195,10 +1195,13 @@ async function api(req, env, ctx) {
       (mime==="image/avif" && String.fromCharCode(...bytes.slice(4,12)).includes("ftypavif"));
     if (!signatureOK) return json({error:"محتوای فایل با قالب تصویر اعلام‌شده مطابقت ندارد."},415);
     const key = "articles/"+articleId+"/"+uid()+"."+extensions[mime];
-    const data = bytesToArrayBuffer(bytes);
-    if (!data) return json({error:"داده تصویر خالی است."},400);
-    await env.DB.prepare("INSERT INTO article_images (storage_key,article_id,mime_type,image_data,byte_size,created_at,created_by) VALUES (?,?,?,?,?,?,?)")
-      .bind(key,articleId,mime,data,file.size,stamp(),actor.id).run();
+    if (!bytes.length) return json({error:"داده تصویر خالی است."},400);
+    try {
+      await env.DB.batch(articleImageInsertStatements(env.DB,{key,articleId,mime,bytes,createdAt:stamp(),createdBy:actor.id}));
+    } catch (error) {
+      console.error("Manual image store failed", articleId, file.size, String(error && error.message || error).slice(0,220));
+      return json({error:"ذخیره عکس انجام نشد؛ حجم عکس "+Math.round(file.size/1024)+" کیلوبایت است. دوباره تلاش کنید و اگر باز هم نشد، نسخه کوچک‌تری از عکس انتخاب کنید."},503);
+    }
     const imageUrl = "https://faslesevom.ir/media/"+key;
     await env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,?,?,?,?)")
       .bind(uid(),articleId,Number((await env.DB.prepare("SELECT COALESCE(MAX(version_number),0)+1 n FROM article_versions WHERE article_id=?").bind(articleId).first()).n),JSON.stringify({title:article.title,slug:article.slug,lead:article.lead,body:article.body,status:article.status,seo_title:article.seo_title,meta_description:article.meta_description,image_url:article.image_url,image_alt:article.image_alt,image_credit:article.image_credit,image_license:article.image_license,image_source_url:article.image_source_url}),actor.id,"ثبت نسخه پیش از بارگذاری تصویر").run();
@@ -1209,7 +1212,7 @@ async function api(req, env, ctx) {
     await env.DB.prepare("UPDATE articles SET image_url=?,image_alt=?,image_credit=?,image_license=?,image_source_url=?,image_manual=1,editor_id=?,updated_at=? WHERE id=?")
       .bind(imageUrl,alt||article.title||null,credit||actor.display_name||"دبیر فصل سوم",manualLicense,/^https:\/\//i.test(sourceUrl)?sourceUrl:imageUrl,globalEditor||departmentEditor?actor.id:null,stamp(),articleId).run();
     const previousKey = mediaStorageKey(article.image_url);
-    if (previousKey && previousKey !== key) await env.DB.prepare("DELETE FROM article_images WHERE storage_key=?").bind(previousKey).run();
+    if (previousKey && previousKey !== key) await env.DB.batch(articleImageDeleteStatements(env.DB,"storage_key=?",previousKey));
     await audit(env.DB,actor,publishedImageEdit?"article_published_image_changed":"article_image_uploaded","article",articleId,{mime,size:file.size,manual:true,published:publishedImageEdit,previous_image_url:article.image_url||null,uploader:actor.display_name||actor.email||actor.id,origin:"عکس پیوست‌شده توسط دبیر"});
     return json({ok:true,published:publishedImageEdit,message:publishedImageEdit?"عکس خبر منتشرشده تغییر کرد و روی سایت به‌روز شد.":undefined,image_url:imageUrl,image_alt:alt||article.title||null,image_credit:credit||actor.display_name||"دبیر فصل سوم",image_license:manualLicense,image_source_url:/^https:\/\//i.test(sourceUrl)?sourceUrl:imageUrl,manual:true});
   }
@@ -1791,7 +1794,8 @@ export default {
       console.error("API error", e);
       const msg = String(e && e.message || "");
       const error = msg.includes("UNIQUE constraint failed") ? "این ایمیل یا کد قبلاً ثبت شده است." :
-        msg.includes("FOREIGN KEY constraint failed") ? "ارتباط داده‌های ارسالی معتبر نیست." : "خطای داخلی سامانه.";
+        msg.includes("FOREIGN KEY constraint failed") ? "ارتباط داده‌های ارسالی معتبر نیست." :
+        /CHECK constraint failed|too big|too large|SQLITE_TOOBIG/i.test(msg) ? "حجم داده ارسالی بیش از سقف ذخیره‌سازی است؛ نسخه کوچک‌تری انتخاب کنید." : "خطای داخلی سامانه.";
       return json({ error }, 500, ch);
     }
   }

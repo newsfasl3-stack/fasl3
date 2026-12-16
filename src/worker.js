@@ -3,7 +3,7 @@ import { PANEL_HTML } from "./panel.js";
 import { renderHome, renderArticle, renderDesk, renderAbout, renderChapterThree, renderPopular } from "./home.js";
 import { radarFetch, runRadar, sendTelegramDigest, telegramWebhook } from "./radar.js";
 import { runDrafts, draftsFetch } from "./drafts.js";
-import { downloadImageFile, bytesToArrayBuffer, storedImageToBytes, commonsFileUrl } from "./images.js";
+import { downloadImageFile, bytesToArrayBuffer, storedImageToBytes, commonsFileUrl, loadStoredImageBytes, articleImageInsertStatements, articleImageDeleteStatements } from "./images.js";
 import { publicationWorkflowFetch } from "./publication-workflows.js";
 import { handleImageProxy } from "./image-proxy.js";
 import { handleShareImage } from "./share-image.js";
@@ -98,9 +98,13 @@ async function healImageFromSource(env, key, stored) {
   if (!fileUrl) return null;
   try {
     const file = await downloadImageFile(fileUrl);
-    const data = bytesToArrayBuffer(file.bytes);
-    if (!data) return null;
-    await env.DB.prepare("UPDATE article_images SET mime_type=?, image_data=?, byte_size=? WHERE storage_key=?").bind(file.mime, data, file.bytes.length, key).run();
+    if (!file.bytes.length) return null;
+    const owner = await env.DB.prepare("SELECT article_id,created_by FROM article_images WHERE storage_key=?").bind(key).first();
+    if (!owner) return null;
+    await env.DB.batch([
+      ...articleImageDeleteStatements(env.DB,"storage_key=?",key),
+      ...articleImageInsertStatements(env.DB,{key,articleId:owner.article_id,mime:file.mime,bytes:file.bytes,createdAt:new Date().toISOString(),createdBy:owner.created_by})
+    ]);
     return { bytes: file.bytes, mime: file.mime };
   } catch (error) {
     console.error("بازیابی تصویر از منبع ناموفق:", key, String(error && error.message).slice(0, 160));
@@ -138,7 +142,7 @@ export default {
         return new Response("فضای تصویر موقتاً در دسترس نیست.", {status:503});
       }
       if (!stored) return new Response("تصویر پیدا نشد.", {status:404});
-      let bytes = storedImageToBytes(stored.image_data);
+      let bytes = await loadStoredImageBytes(env.DB, key, stored);
       let mime = stored.mime_type;
       if (!bytes) {
         const healed = await healImageFromSource(env, key, stored);

@@ -112,6 +112,45 @@ export function storedImageToBytes(value) {
 // کلید ذخیره‌سازی تصویر را از نشانی /media/ استخراج می‌کند؛ هم دامنه تازه
 // (faslesevom.ir) و هم دامنه پیشین (dlf.ir) پذیرفته می‌شوند تا تصویرهای
 // ذخیره‌شده با نشانی قدیمی هنگام جایگزینی عکس، درست پاک شوند.
+
+// D1 هر ردیف را حداکثر حدود ۱ مگابایت می‌پذیرد و جدول article_images هم
+// byte_size را به ۱ مگابایت محدود کرده بود، درحالی‌که بارگذاری دستی تا
+// ۴ مگابایت اجازه داشت؛ عکس PNG بزرگ با CHECK constraint و پیام کلی
+// «خطای داخلی سامانه» رد می‌شد. تصویر بزرگ تکه‌تکه (۵۱۲ کیلوبایت) ذخیره
+// و هنگام سرو دوباره یکپارچه می‌شود.
+export const IMAGE_CHUNK_BYTES = 512 * 1024;
+export function articleImageInsertStatements(db, { key, articleId, mime, bytes, createdAt, createdBy = null }) {
+  const view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  const statements = [db.prepare("INSERT INTO article_images (storage_key,article_id,mime_type,image_data,byte_size,created_at,created_by) VALUES (?,?,?,?,?,?,?)")
+    .bind(key, articleId, mime, new ArrayBuffer(0), view.length, createdAt, createdBy)];
+  for (let offset = 0, index = 0; offset < view.length; offset += IMAGE_CHUNK_BYTES, index++) {
+    statements.push(db.prepare("INSERT INTO article_image_chunks (storage_key,chunk_index,image_data) VALUES (?,?,?)")
+      .bind(key, index, bytesToArrayBuffer(view.slice(offset, offset + IMAGE_CHUNK_BYTES))));
+  }
+  return statements;
+}
+export function articleImageDeleteStatements(db, where, value) {
+  // where فقط از دو شکل ثابت داخلی می‌آید، نه ورودی کاربر.
+  const chunkWhere = where === "storage_key=?"
+    ? "storage_key=?"
+    : "storage_key IN (SELECT storage_key FROM article_images WHERE article_id=? AND created_by IS NULL)";
+  return [
+    db.prepare("DELETE FROM article_image_chunks WHERE " + chunkWhere).bind(value),
+    db.prepare("DELETE FROM article_images WHERE " + where).bind(value)
+  ];
+}
+export async function loadStoredImageBytes(db, key, stored) {
+  const direct = storedImageToBytes(stored && stored.image_data);
+  if (direct) return direct;
+  const rows = await db.prepare("SELECT image_data FROM article_image_chunks WHERE storage_key=? ORDER BY chunk_index").bind(key).all().catch(() => null);
+  const parts = (rows && rows.results || []).map((row) => storedImageToBytes(row.image_data)).filter(Boolean);
+  if (!parts.length) return null;
+  const out = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
+  let offset = 0;
+  for (const part of parts) { out.set(part, offset); offset += part.length; }
+  return out.length ? out : null;
+}
+
 export function mediaStorageKey(imageUrl) {
   const value = String(imageUrl || "").trim();
   for (const prefix of ["https://faslesevom.ir/media/", "https://dlf.ir/media/"]) {
@@ -578,7 +617,7 @@ export async function attachGenericBrandedImage(env, article) {
     .bind(GENERIC_BRANDED_IMAGE.imageUrl, GENERIC_BRANDED_IMAGE.alt, GENERIC_BRANDED_IMAGE.credit, GENERIC_BRANDED_IMAGE.license, GENERIC_BRANDED_IMAGE.sourceUrl, stamp(), article.id).run();
   assertAutomaticUpdateApplied(updated);
   await env.DB.batch([
-    env.DB.prepare("DELETE FROM article_images WHERE article_id=? AND created_by IS NULL").bind(article.id),
+    ...articleImageDeleteStatements(env.DB, "article_id=? AND created_by IS NULL", article.id),
     env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,?,?,NULL,?)")
       .bind(uid(), article.id, Number(next.n), snapshot, "ثبت نسخه پیش از پیوست تصویر عمومی اختصاصی فصل سوم"),
     env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,NULL,'article_image_generic_attached','article',?,?)")
@@ -672,8 +711,8 @@ export async function attachGeneratedImage(env, article, file, prompt) {
     .bind(imageUrl, alt, "فصل سوم", "تصویر تولیدشده با هوش مصنوعی (Cloudflare Workers AI)", "workers-ai://" + file.model, stamp(), article.id).run();
   assertAutomaticUpdateApplied(updated);
   await env.DB.batch([
-    env.DB.prepare("DELETE FROM article_images WHERE article_id=? AND created_by IS NULL").bind(article.id),
-    env.DB.prepare("INSERT INTO article_images (storage_key,article_id,mime_type,image_data,byte_size,created_at,created_by) VALUES (?,?,?,?,?,?,NULL)").bind(key, article.id, file.mime, data, file.bytes.length, stamp()),
+    ...articleImageDeleteStatements(env.DB, "article_id=? AND created_by IS NULL", article.id),
+    ...articleImageInsertStatements(env.DB, { key, articleId: article.id, mime: file.mime, bytes: file.bytes, createdAt: stamp() }),
     env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,?,?,NULL,?)").bind(uid(), article.id, Number(next.n), snapshot, "ثبت نسخه پیش از پیوست تصویر تولیدشده مرتبط"),
     env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,NULL,'article_image_ai_generated','article',?,?)")
       .bind(uid(), article.id, JSON.stringify({ fallback_kind: "ai_generated", model: file.model, prompt, event_photo: false }))
@@ -943,8 +982,8 @@ export async function attach(env, article, candidate, file, alt, visual = null) 
     .bind(imageUrl, alt, credit, license, info.descriptionurl, stamp(), article.id).run();
   assertAutomaticUpdateApplied(updated);
   await env.DB.batch([
-    env.DB.prepare("DELETE FROM article_images WHERE article_id=? AND created_by IS NULL").bind(article.id),
-    env.DB.prepare("INSERT INTO article_images (storage_key,article_id,mime_type,image_data,byte_size,created_at,created_by) VALUES (?,?,?,?,?,?,NULL)").bind(key, article.id, file.mime, data, file.bytes.length, stamp()),
+    ...articleImageDeleteStatements(env.DB, "article_id=? AND created_by IS NULL", article.id),
+    ...articleImageInsertStatements(env.DB, { key, articleId: article.id, mime: file.mime, bytes: file.bytes, createdAt: stamp() }),
     env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,?,?,NULL,?)").bind(uid(), article.id, Number(next.n), snapshot, "ثبت نسخه پیش از افزودن خودکار تصویر آرشیوی با مجوز آزاد"),
     env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,NULL,'article_image_auto_attached','article',?,?)").bind(uid(), article.id, JSON.stringify({
       file: candidate.title,
