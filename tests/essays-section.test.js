@@ -133,3 +133,12 @@ test("references field and move-to-articles wiring", async () => {
   assert.match(index, /references_text/);
   assert.match(index, /moveToArticles/);
 });
+
+test("مقالات option in all department selects and بخش خبری label", async () => {
+  const fs = await import("node:fs");
+  const panel = fs.readFileSync(new URL("../src/panel.js", import.meta.url), "utf8");
+  assert.ok((panel.match(/__articles__/g) || []).length >= 7);
+  assert.match(panel, /field\("بخش خبری",desk\)/);
+  assert.match(panel, /انتخاب بخش خبری/);
+  assert.doesNotMatch(panel, /دپارتمان خبری/);
+});
