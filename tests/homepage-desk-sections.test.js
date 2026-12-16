@@ -40,7 +40,7 @@ test("desktop homepage grids have complete rows without orphan boxes", () => {
   // موبایل بدون تغییر: خبرها تک‌ستونه، پربازدیدها و بخش‌ها دو ستونه.
   assert.match(home, /@media\(max-width:600px\)[\s\S]*\.news-grid\{grid-template-columns:1fr\}/);
   assert.match(home, /\.popular-list\{grid-template-columns:1fr 1fr/);
-  assert.match(home, /\.desks,\.desks:has\(>:nth-child\(7\)\),\.desks:has\(>:nth-child\(8\)\)\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\);gap:8px\}/);
+  assert.match(home, /\.desks,\.desks:has\(>:nth-child\(7\)\),\.desks:has\(>:nth-child\(8\)\),\.desks:has\(>:nth-child\(9\)\)\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\);gap:8px\}/);
 });
 
 test("slider holds two latest per section incl daily-report and articles, deduped newest first", () => {
@@ -50,4 +50,13 @@ test("slider holds two latest per section incl daily-report and articles, dedupe
   assert.match(home, /desk_title: "مقالات"/);
   assert.match(home, /seenSlide/);
   assert.match(home, /items\.slice\(0, 20\)/);
+});
+
+test("articles box sits in desk grid with count, latest essay and /articles link", () => {
+  assert.ok(home.includes('class="desk-card-title" href="/articles"><strong>مقالات</strong>'));
+  assert.match(home, /AS total_count/);
+  assert.ok(home.includes('href="/articles/${encodeURIComponent(latestEssay.slug)}"'));
+  assert.ok(home.includes("deskCardList.splice(otherIdx, 0, articlesDeskCard)"));
+  // هشت باکس در یک ردیف دسکتاپ و چهار ردیف دوتایی موبایل؛ نه باکس هم ردیف کامل.
+  assert.match(home, /\.desks:has\(>:nth-child\(9\)\)\{grid-template-columns:repeat\(9,minmax\(0,1fr\)\)\}/);
 });
