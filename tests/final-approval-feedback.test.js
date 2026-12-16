@@ -37,7 +37,7 @@ test("queue items without an article do not pose as publishable in the list", ()
 
 test("department-less card offers department choice with a clear prompt", () => {
   assert.ok(finalApproval.includes("awaiting-department-select"));
-  assert.ok(finalApproval.includes("بخش خبری مشخص نیست؛ ابتدا یکی از شش بخش خبری را روی همین کارت انتخاب کنید"));
+  assert.ok(finalApproval.includes("بخش خبری مشخص نیست؛ ابتدا یکی از هفت بخش خبری را روی همین کارت انتخاب کنید"));
   assert.ok(finalApproval.includes('api("/api/articles/"+encodeURIComponent(a.id),"PATCH",{desk_id:deskSelect.value})'));
 });
 

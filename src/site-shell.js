@@ -96,11 +96,11 @@ async function latestByDepartment(env) {
         ROW_NUMBER() OVER (PARTITION BY d.code ORDER BY a.published_at DESC,a.id DESC) AS position
       FROM desks d
       LEFT JOIN articles a ON a.desk_id=d.id AND a.status='published'
-      WHERE d.is_active=1 AND d.code IN ('rights','society','education-public','economy','multimedia','world')
+      WHERE d.is_active=1 AND d.code IN ('rights','society','education-public','economy','multimedia','world','daily-report')
     )
     SELECT code,desk_title,title,slug,image_url,image_alt,published_at
     FROM ranked WHERE position=1
-    ORDER BY CASE code WHEN 'rights' THEN 1 WHEN 'society' THEN 2 WHEN 'education-public' THEN 3 WHEN 'economy' THEN 4 WHEN 'multimedia' THEN 5 WHEN 'world' THEN 6 ELSE 7 END
+    ORDER BY CASE code WHEN 'rights' THEN 1 WHEN 'society' THEN 2 WHEN 'education-public' THEN 3 WHEN 'economy' THEN 4 WHEN 'multimedia' THEN 5 WHEN 'world' THEN 6 WHEN 'daily-report' THEN 7 ELSE 8 END
   `).all();
   return result.results || [];
 }
@@ -111,7 +111,7 @@ function departmentSection(rows) {
     const story = row.slug ? `<a class="department-panel-body" href="/news/${encodeURIComponent(row.slug)}">${row.image_url ? `<img class="department-panel-image" src="${esc(proxiedImageUrl(row.image_url))}" alt="${esc(row.image_alt || row.title)}" loading="lazy">` : '<span class="department-panel-image"></span>'}<span><h3>${esc(row.title)}</h3><time>${esc(fa(row.published_at ? new Intl.DateTimeFormat("fa-IR-u-ca-persian", {dateStyle:"medium",timeZone:"Asia/Tehran"}).format(new Date(row.published_at)) : ""))}</time></span></a>` : '<div class="department-empty">هنوز خبری در این دپارتمان منتشر نشده است.</div>';
     return `<article class="department-panel"><div class="department-panel-head"><strong>${esc(row.desk_title)}</strong><a href="${link}">همه خبرها ←</a></div>${story}</article>`;
   }).join("");
-  return `<section class="section wrap department-latest" id="department-latest"><div class="section-title"><h2>آخرین اخبار دپارتمان‌ها</h2><span>شش حوزه تخصصی فصل سوم</span></div><div class="department-grid">${panels}</div></section>`;
+  return `<section class="section wrap department-latest" id="department-latest"><div class="section-title"><h2>آخرین اخبار دپارتمان‌ها</h2><span>هفت حوزه تخصصی فصل سوم</span></div><div class="department-grid">${panels}</div></section>`;
 }
 
 export async function refreshPublicSite(response, request, env) {

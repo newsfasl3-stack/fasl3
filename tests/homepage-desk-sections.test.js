@@ -15,7 +15,7 @@ test("homepage desk sections follow the automatic-publication structure", () => 
   assert.ok(home.includes('desks.filter((d) => Number(d.article_count) > 0 || d.code === "other")'));
   assert.ok(home.includes('"سایر اخبار"'));
   assert.ok(home.includes("هنوز خبری در این بخش منتشر نشده است."));
-  assert.match(home, /'multimedia','world','other'/);
+  assert.match(home, /'multimedia','world','daily-report','other'/);
   // بخش‌های خبری پیش‌فرض بازند تا خبر تازه هر بخش در نگاه نخست دیده شود.
   assert.ok(home.includes('<details class="section wrap home-sec" id="desks" open>'));
   assert.ok(home.includes('<details class="section wrap home-sec" id="latest" open>'));
@@ -40,5 +40,5 @@ test("desktop homepage grids have complete rows without orphan boxes", () => {
   // موبایل بدون تغییر: خبرها تک‌ستونه، پربازدیدها و بخش‌ها دو ستونه.
   assert.match(home, /@media\(max-width:600px\)[\s\S]*\.news-grid\{grid-template-columns:1fr\}/);
   assert.match(home, /\.popular-list\{grid-template-columns:1fr 1fr/);
-  assert.match(home, /\.desks,\.desks:has\(>:nth-child\(7\)\)\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\);gap:8px\}/);
+  assert.match(home, /\.desks,\.desks:has\(>:nth-child\(7\)\),\.desks:has\(>:nth-child\(8\)\)\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\);gap:8px\}/);
 });
