@@ -1,6 +1,6 @@
 import base, { runScheduledEditorialCycle } from "./worker.js";
 import { runScheduledArticlePublication } from "./index.js";
-import { draftsFetch, recoverStaleAutomaticWorkflows, resumeImageBlockedArticle, resumeStoppedAutomaticWorkflows } from "./drafts.js";
+import { draftsFetch, processQueuedRegenerates, recoverStaleAutomaticWorkflows, resumeImageBlockedArticle, resumeStoppedAutomaticWorkflows } from "./drafts.js";
 import { runImagePlan, imagesFetch } from "./images.js";
 import { runSmartPublicationMonitor } from "./publication-workflows.js";
 import { sendPendingPublishedArticlesToTelegram, processTelegramDeletionRequests } from "./telegram-publication.js";
@@ -28,6 +28,15 @@ export default {
     return base.fetch(request, env, ctx);
   },
   async scheduled(controller, env, ctx) {
+    // نگهبان دقیقه‌ای تولید: اجرای پس‌زمینه پنل (waitUntil) ممکن است پیش از
+    // پایان تدوین قطع شود؛ گردش قطع‌شده حداکثر ظرف حدود سه دقیقه یا کامل
+    // می‌شود یا با علت روشن روی کارت می‌نشیند، نه اینکه «در حال ساخت» بماند.
+    if (controller.cron === "* * * * *") {
+      try { await recoverStaleAutomaticWorkflows(env, { limit: 2 }); } catch (e) { console.error("Minute stale recovery failed", e); }
+      try { await resumeStoppedAutomaticWorkflows(env, { limit: 1 }); } catch (e) { console.error("Minute stopped resume failed", e); }
+      try { await processQueuedRegenerates(env, env.GEMINI_MODEL || "gemini-3.5-flash-lite"); } catch (e) { console.error("Minute regenerate recovery failed", e); }
+      return;
+    }
     // ارسال تلگرام اول اجرا می‌شود: سریع و مستقل است و نباید پشت
     // مرحله‌های سنگین هوش مصنوعی بماند یا با پایان مهلت اجرا از دست برود.
     try {

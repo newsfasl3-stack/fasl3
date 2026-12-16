@@ -130,7 +130,7 @@ export async function startRadarSubjectSelection(env, options = {}) {
   // انتخاب قبلی را بازمی‌گردانیم؛ وضعیت گردش فعال را هرگز به selected برنمی‌گردانیم.
   if (item.story_idea_id) {
     const existingWorkflow = await env.DB.prepare(
-      "SELECT id,mode,channel,status,current_step,progress,article_id,story_idea_id,input_json,created_at FROM publication_workflows " +
+      "SELECT id,mode,channel,status,current_step,progress,article_id,story_idea_id,input_json,created_at,updated_at FROM publication_workflows " +
       "WHERE radar_item_id=? AND mode='automatic' ORDER BY created_at DESC LIMIT 1"
     ).bind(radarItemId).first();
     if (existingWorkflow) {
@@ -161,12 +161,15 @@ export async function startRadarSubjectSelection(env, options = {}) {
         "'$.selected_by',COALESCE(json_extract(input_json,'$.selected_by'),?)) WHERE id=?"
       ).bind(item.story_idea_id, actor?.id || null, JSON.stringify(stepsForSelection()), selectedFrom, selectionTime, actor?.id || null, existingWorkflow.id).run();
       const refreshed = await env.DB.prepare(
-        "SELECT id,status,input_json,created_at FROM publication_workflows WHERE id=?"
+        "SELECT id,status,input_json,created_at,updated_at FROM publication_workflows WHERE id=?"
       ).bind(existingWorkflow.id).first();
       const input = (() => { try { return JSON.parse(refreshed?.input_json || "{}"); } catch { return {}; } })();
+      const restartable = refreshed?.status === ARTICLE_WORKFLOW_STATUS.SELECTED ||
+        (["blocked","failed","image_blocked"].includes(refreshed?.status) && !["EDITORIAL_POLICY_BLOCKED","FACT_CHECK_CONTRADICTED","FACT_CHECK_NO_CLAIMS"].includes(input.stop_code)) ||
+        (refreshed?.status === "in_progress" && Date.now() - Date.parse(refreshed.updated_at || "") >= 2 * 60 * 1000);
       return {
         ok: true, created: false, alreadySelected: true,
-        shouldStartDraft: refreshed?.status === ARTICLE_WORKFLOW_STATUS.SELECTED && existingWorkflow.channel === channel,
+        shouldStartDraft: restartable,
         status: refreshed?.status || ARTICLE_WORKFLOW_STATUS.SELECTED,
         stage: Number(input.selection_stage || ARTICLE_WORKFLOW_STAGES.SELECT_SUBJECT),
         radarItemId, storyIdeaId: item.story_idea_id, workflowId: existingWorkflow.id,
@@ -355,10 +358,14 @@ export async function beginRadarSubjectDrafting(env, options = {}) {
   }
 
   const workflow = await env.DB.prepare(
-    "SELECT id,status,steps_json FROM publication_workflows WHERE id=? AND radar_item_id=? AND mode='automatic'"
+    "SELECT id,status,steps_json,input_json,updated_at FROM publication_workflows WHERE id=? AND radar_item_id=? AND mode='automatic'"
   ).bind(workflowId, radarItemId).first();
   if (!workflow) return { started: false, status: "missing", reason: "گردش انتخاب سوژه پیدا نشد." };
-  if (workflow.status !== ARTICLE_WORKFLOW_STATUS.SELECTED) {
+  let wfInput = {}; try { wfInput = JSON.parse(workflow.input_json || "{}"); } catch {}
+  const restartable = workflow.status === ARTICLE_WORKFLOW_STATUS.SELECTED ||
+    (["blocked","failed","image_blocked"].includes(workflow.status) && !["EDITORIAL_POLICY_BLOCKED","FACT_CHECK_CONTRADICTED","FACT_CHECK_NO_CLAIMS"].includes(wfInput.stop_code)) ||
+    (workflow.status === "in_progress" && Date.now() - Date.parse(workflow.updated_at || "") >= 2 * 60 * 1000);
+  if (!restartable) {
     return { started: false, status: workflow.status, reason: "این گردش قبلاً از مرحله انتخاب عبور کرده یا متوقف شده است." };
   }
 
@@ -372,9 +379,9 @@ export async function beginRadarSubjectDrafting(env, options = {}) {
 
   const result = await env.DB.prepare(
     "UPDATE publication_workflows SET status='in_progress',current_step='تولید متن و پیوست تصویر',progress=50,steps_json=?, " +
-    "input_json=json_set(COALESCE(input_json,'{}'),'$.selection_status','drafting','$.selection_stage',2,'$.drafting_started_at',?),updated_at=? " +
-    "WHERE id=? AND radar_item_id=? AND mode='automatic' AND status='selected'"
-  ).bind(JSON.stringify(steps), stamp(), stamp(), workflowId, radarItemId).run();
+    "input_json=json_set(json_remove(COALESCE(input_json,'{}'),'$.stop_reason','$.stop_code'),'$.selection_status','drafting','$.selection_stage',2,'$.drafting_started_at',?),updated_at=? " +
+    "WHERE id=? AND radar_item_id=? AND mode='automatic' AND status=? AND updated_at=?"
+  ).bind(JSON.stringify(steps), stamp(), stamp(), workflowId, radarItemId, workflow.status, workflow.updated_at).run();
 
   const started = Number(result?.meta?.changes || 0) === 1;
   return {

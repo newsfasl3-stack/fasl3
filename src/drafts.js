@@ -37,9 +37,9 @@ const MAX_REVERIFY_ATTEMPTS_24H = 3;
 // پنل همان پردازش سالم را «متوقف» نشان می‌داد و اگر پردازش پس‌زمینه
 // واقعاً قطع می‌شد، قفل ۱۵ دقیقه‌ای و نبود بازیابی تا چرخه ساعتی،
 // گردش را در وضعیت فعالِ دروغین نگه می‌داشت.
-export const STALE_WORKFLOW_MS = 5 * 60 * 1000;
-const WORKFLOW_HEARTBEAT_MS = 45 * 1000;
-const DRAFT_LOCK_LEASE_MS = 3 * 60 * 1000;
+export const STALE_WORKFLOW_MS = 2 * 60 * 1000;
+const WORKFLOW_HEARTBEAT_MS = 20 * 1000;
+const DRAFT_LOCK_LEASE_MS = 90 * 1000;
 const MAX_STALE_RECOVERY_ATTEMPTS = 3;
 
 export function isStaleWorkflow(updatedAt, now = Date.now()) {
@@ -1521,7 +1521,7 @@ export async function finalizeFormatConversion(env, articleId, format, previousD
   }
 }
 export async function processQueuedRegenerates(env, model) {
-  const rows = await env.DB.prepare("SELECT article_id,json_extract(input_json,'$.regenerate_feedback') AS feedback,json_extract(input_json,'$.regenerate_previous_defects') AS defects,json_extract(input_json,'$.production_format') AS production_format,json_extract(input_json,'$.convert_previous_desk_id') AS convert_previous_desk_id,json_extract(input_json,'$.convert_was_published') AS convert_was_published FROM publication_workflows WHERE article_id IS NOT NULL AND json_extract(input_json,'$.regenerate_status') IN ('queued','running') AND COALESCE(json_extract(input_json,'$.regenerate_updated_at'),json_extract(input_json,'$.regenerate_requested_at')) < datetime('now','-3 minutes') ORDER BY updated_at ASC LIMIT 2").all().catch(() => ({ results: [] }));
+  const rows = await env.DB.prepare("SELECT article_id,json_extract(input_json,'$.regenerate_feedback') AS feedback,json_extract(input_json,'$.regenerate_previous_defects') AS defects,json_extract(input_json,'$.production_format') AS production_format,json_extract(input_json,'$.convert_previous_desk_id') AS convert_previous_desk_id,json_extract(input_json,'$.convert_was_published') AS convert_was_published FROM publication_workflows WHERE article_id IS NOT NULL AND json_extract(input_json,'$.regenerate_status') IN ('queued','running') AND COALESCE(json_extract(input_json,'$.regenerate_updated_at'),json_extract(input_json,'$.regenerate_requested_at')) < datetime('now','-90 seconds') ORDER BY updated_at ASC LIMIT 2").all().catch(() => ({ results: [] }));
   let recovered = 0;
   for (const row of rows.results || []) {
     const article = await env.DB.prepare('SELECT id,title,lead,body,production_format,kicker,status,desk_id FROM articles WHERE id=?').bind(row.article_id).first().catch(() => null);
@@ -1881,7 +1881,7 @@ export async function recoverStaleAutomaticWorkflows(env, options = {}) {
     "SELECT w.id,w.radar_item_id,w.article_id,w.current_step,w.progress,w.steps_json,w.input_json,w.updated_at," +
     "a.status AS article_status,a.body AS article_body,a.image_url AS article_image_url " +
     "FROM publication_workflows w LEFT JOIN articles a ON a.id=w.article_id " +
-    "WHERE w.mode='automatic' AND w.status='in_progress' AND w.updated_at<=? AND (? IS NULL OR w.id=?) " +
+    "WHERE w.mode='automatic' AND w.status IN ('in_progress','selected') AND w.updated_at<=? AND (? IS NULL OR w.id=?) " +
     "ORDER BY w.updated_at ASC LIMIT ?"
   ).bind(cutoff, workflowId, workflowId, limit).all();
   let recovered = 0, skipped = 0, failed = 0, errors = 0;
@@ -1914,7 +1914,7 @@ export async function recoverStaleAutomaticWorkflows(env, options = {}) {
     }
     const claimedAt = stamp();
     const claim = await env.DB.prepare(
-      "UPDATE publication_workflows SET updated_at=?,input_json=json_set(COALESCE(input_json,'{}'),'$.stall_recovery_attempts',?,'$.stall_recovery_last_at',?) WHERE id=? AND status='in_progress' AND updated_at=?"
+      "UPDATE publication_workflows SET updated_at=?,input_json=json_set(COALESCE(input_json,'{}'),'$.stall_recovery_attempts',?,'$.stall_recovery_last_at',?) WHERE id=? AND status IN ('in_progress','selected') AND updated_at=?"
     ).bind(claimedAt, input.stop_code === "FACT_CHECK_PENDING" ? attempts : options.manual === true ? 1 : attempts + 1, claimedAt, row.id, row.updated_at).run();
     if (Number(claim.meta?.changes || 0) === 0) { skipped++; continue; }
     try {

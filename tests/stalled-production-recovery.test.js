@@ -67,10 +67,10 @@ function makeDb() {
 const minutesAgo = (m) => new Date(Date.now() - m * 60 * 1000).toISOString();
 const hoursAgo = (h) => new Date(Date.now() - h * 3600 * 1000).toISOString();
 
-test("stale threshold matches the panel warning at five minutes", () => {
+test("stale threshold matches the panel warning at two minutes", () => {
   const now = Date.parse("2026-12-13T19:54:00.000Z");
-  assert.equal(isStaleWorkflow("2026-12-13T19:50:00.000Z", now), false);
-  assert.equal(isStaleWorkflow("2026-12-13T19:49:00.000Z", now), true);
+  assert.equal(isStaleWorkflow("2026-12-13T19:53:00.000Z", now), false);
+  assert.equal(isStaleWorkflow("2026-12-13T19:52:00.000Z", now), true);
   assert.equal(isStaleWorkflow("", now), false);
 });
 
@@ -229,10 +229,10 @@ test("waiting for evidence is not exhausted as a stalled process", async () => {
   db.close();
 });
 
-test("heartbeat, 15-minute recovery and panel continue action are wired", () => {
+test("heartbeat, minute recovery and panel continue action are wired", () => {
   assert.ok(drafts.includes("startWorkflowHeartbeat"));
-  assert.ok(drafts.includes("WORKFLOW_HEARTBEAT_MS = 45 * 1000"));
-  assert.ok(drafts.includes("DRAFT_LOCK_LEASE_MS = 3 * 60 * 1000"));
+  assert.ok(drafts.includes("WORKFLOW_HEARTBEAT_MS = 20 * 1000"));
+  assert.ok(drafts.includes("DRAFT_LOCK_LEASE_MS = 90 * 1000"));
   assert.ok(drafts.includes("recoverStaleAutomaticWorkflows"));
   assert.ok(drafts.includes('body.action==="resume_stalled"'));
   assert.ok(main.includes("recoverStaleAutomaticWorkflows(env, { limit: 4 })"));
