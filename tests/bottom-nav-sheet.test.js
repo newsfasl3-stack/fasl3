@@ -19,7 +19,7 @@ test("نگهدارنده منو static است تا برگه نسبت به ناو
 });
 
 test("هر سه برگه عنوان دارند", () => {
-  assert.match(home, /<p class="bottom-nav-panel-title">دپارتمان‌ها<\/p>/);
+  assert.match(home, /<p class="bottom-nav-panel-title">رویدادها<\/p>/);
   assert.match(home, /<p class="bottom-nav-panel-title">شبکه‌های اجتماعی<\/p>/);
   assert.match(home, /<p class="bottom-nav-panel-title">بیشتر<\/p>/);
 });
