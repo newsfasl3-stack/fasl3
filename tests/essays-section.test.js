@@ -85,14 +85,17 @@ test("manual essay: create, editorial publish, public pages, excluded from news"
     const home = await worker.fetch(new Request("https://faslesevom.ir/"), env, { waitUntil() {} });
     const homeHtml = await home.text();
     assert.match(homeHtml, /<section class="section wrap home-articles" id="articles">/);
-    assert.doesNotMatch(homeHtml.slice(homeHtml.indexOf('id="articles"'), homeHtml.indexOf('id="latest"')), /تازه‌ترین مقالات|همه مقالات/);
+    assert.match(homeHtml, /تازه‌ترین مقالات/);
+    assert.match(homeHtml, /همه مقالات/);
     assert.match(homeHtml, /\/articles\/test-essay/);
     assert.match(homeHtml, /نویسنده نمونه/);
-    const articlesSection = homeHtml.slice(homeHtml.indexOf('id="articles"'), homeHtml.indexOf('id="latest"'));
+    const articlesSection = homeHtml.slice(homeHtml.indexOf('id="articles"'), homeHtml.indexOf('id="popular"'));
     assert.match(articlesSection, /<span class="tag">مقالات<\/span>/);
     assert.doesNotMatch(articlesSection, /<span class="tag">حقوق شهروندی<\/span>/);
-    // بخش مقالات بلافاصله پس از اسلایدر و پیش از تازه‌ترین خبرهاست تا در موبایل دیده شود
-    assert.ok(homeHtml.indexOf('id="articles"') < homeHtml.indexOf('id="latest"'));
+    // ترتیب صفحه اول: اسلایدر، تازه‌ترین خبرها، مقالات، پربازدیدها
+    assert.ok(homeHtml.indexOf('featured-slider') < homeHtml.indexOf('id="latest"'));
+    assert.ok(homeHtml.indexOf('id="latest"') < homeHtml.indexOf('id="articles"'));
+    assert.ok(homeHtml.indexOf('id="articles"') < homeHtml.indexOf('id="popular"'));
     assert.ok(!homeHtml.includes('href="/news/test-essay"'));
     // دو مقاله آخر مثل بخش‌های دیگر در اسلایدر صفحه اصلی با برچسب مقالات‌اند
     const slider = homeHtml.slice(homeHtml.indexOf("featured-slider"), homeHtml.indexOf('id="latest"'));
