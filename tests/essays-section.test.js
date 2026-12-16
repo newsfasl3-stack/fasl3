@@ -74,10 +74,13 @@ test("manual essay: create, editorial publish, public pages, excluded from news"
     assert.match(pageHtml, /مقاله آزمایشی درباره حق دادخواهی/);
     assert.match(pageHtml, /نویسنده: نویسنده نمونه/);
     assert.match(pageHtml, /بازگشت به مقالات/);
+    assert.match(pageHtml, /<span class="kicker">مقالات<\/span>/);
 
     const list = await worker.fetch(new Request("https://faslesevom.ir/articles"), env, { waitUntil() {} });
     assert.equal(list.status, 200);
-    assert.match(await list.text(), /test-essay/);
+    const listHtml = await list.text();
+    assert.match(listHtml, /test-essay/);
+    assert.match(listHtml, /<span class="tag">مقالات<\/span>/);
 
     const home = await worker.fetch(new Request("https://faslesevom.ir/"), env, { waitUntil() {} });
     const homeHtml = await home.text();
@@ -85,6 +88,9 @@ test("manual essay: create, editorial publish, public pages, excluded from news"
     assert.match(homeHtml, /تازه‌ترین مقالات/);
     assert.match(homeHtml, /\/articles\/test-essay/);
     assert.match(homeHtml, /نویسنده نمونه/);
+    const articlesSection = homeHtml.slice(homeHtml.indexOf('id="articles"'), homeHtml.indexOf('id="latest"'));
+    assert.match(articlesSection, /<span class="tag">مقالات<\/span>/);
+    assert.doesNotMatch(articlesSection, /<span class="tag">حقوق شهروندی<\/span>/);
     // بخش مقالات بلافاصله پس از اسلایدر و پیش از تازه‌ترین خبرهاست تا در موبایل دیده شود
     assert.ok(homeHtml.indexOf('id="articles"') < homeHtml.indexOf('id="latest"'));
     assert.ok(!homeHtml.includes('href="/news/test-essay"'));
