@@ -40,20 +40,57 @@ export function paragraphizeText(text = "", { minWords = 38, maxWords = 68 } = {
   return paragraphs;
 }
 
+const escapeHtml = (s) => String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+// متن ساده ویرایشگر پنل (میان‌تیتر گزارش با «## ») به HTML ذخیره‌شونده
+// تبدیل می‌شود تا ویرایش و ذخیره دوباره، میان‌تیترها را به بند عادی
+// تبدیل نکند. بدنه‌ای که از پیش HTML است دست‌نخورده می‌ماند، مگر
+// میان‌تیتری که به‌صورت <p>## …</p> ذخیره شده باشد.
+export function normalizeBodyHtml(value = "") {
+  const source = String(value || "").trim();
+  if (!source) return source;
+  if (/<(?:p|h2|h3|ul|ol|blockquote)\b/i.test(source)) {
+    return source.replace(/<p\b[^>]*>\s*##\s+([^<]+?)\s*<\/p>/gi, (whole, heading) => `<h2>${heading.trim()}</h2>`);
+  }
+  const html = [];
+  for (const block of source.split(/\n+/).map((b) => b.trim()).filter(Boolean)) {
+    const heading = block.match(/^##\s+(.+)$/);
+    if (heading) { html.push(`<h2>${escapeHtml(heading[1].replace(/\*\*/g, "").trim())}</h2>`); continue; }
+    for (const p of paragraphizeText(block)) {
+      const clean = p.replace(/^\s*#+\s*/, "").trim();
+      if (clean) html.push(`<p>${escapeHtml(clean).replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")}</p>`);
+    }
+  }
+  return html.join("\n");
+}
+
 // بدنه HTML ذخیره‌شده: هر <p> بلند در مرز جمله‌ها به چند <p> شکسته می‌شود
 // و متن بدون <p> هم بندبندی می‌شود. واژه‌ها دست نمی‌خورند؛ فقط برچسب بند
 // افزوده می‌شود. بند دارای پیوند شکسته نمی‌شود تا ساختار پیوند سالم بماند.
+// میان‌تیترهای <h2>/<h3> و خط‌های «## » گزارش تحلیلی در هر دو حالت حفظ
+// می‌شوند و هرگز به بند عادی تبدیل نمی‌شوند.
 export function paragraphizeHtml(html = "") {
   const source = String(html || "").trim();
   if (!source) return source;
   if (!/<p\b/i.test(source)) {
-    const plain = source.replace(/<[^>]*>/g, " ");
-    return paragraphizeText(plain).map((p) => `<p>${p}</p>`).join("\n");
+    const blocks = source
+      .replace(/<h([23])\b[^>]*>([\s\S]*?)<\/h\1>/gi, (whole, level, inner) => `\n## ${inner.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim()}\n`)
+      .split(/\n+/).map((b) => b.trim()).filter(Boolean);
+    const out = [];
+    for (const block of blocks) {
+      const heading = block.match(/^##\s+(.+)$/);
+      if (heading) { out.push(`<h2>${escapeHtml(heading[1].trim())}</h2>`); continue; }
+      const plain = block.replace(/<[^>]*>/g, " ");
+      for (const p of paragraphizeText(plain)) out.push(`<p>${escapeHtml(p)}</p>`);
+    }
+    return out.join("\n");
   }
-  return source.replace(/<p\b[^>]*>([\s\S]*?)<\/p>/gi, (whole, inner) => {
-    if (/<a\b/i.test(inner) || wordCount(inner) <= 68) return whole;
-    const chunks = paragraphizeText(inner);
-    if (chunks.length < 2) return whole;
-    return chunks.map((c) => `<p>${c.trim()}</p>`).join("\n");
-  });
+  return source
+    .replace(/<p\b[^>]*>\s*##\s+([^<]+?)\s*<\/p>/gi, (whole, heading) => `<h2>${heading.trim()}</h2>`)
+    .replace(/<p\b[^>]*>([\s\S]*?)<\/p>/gi, (whole, inner) => {
+      if (/<a\b/i.test(inner) || wordCount(inner) <= 68) return whole;
+      const chunks = paragraphizeText(inner);
+      if (chunks.length < 2) return whole;
+      return chunks.map((c) => `<p>${c.trim()}</p>`).join("\n");
+    });
 }

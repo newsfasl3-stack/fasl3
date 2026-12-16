@@ -1657,7 +1657,7 @@ function articleEditorView(box,id){
  box.appendChild(editorBackButton());box.appendChild(form);box.appendChild(editorBackButton());
 }
 function articleBodyPlainText(value){
- var raw=String(value||"").replace(/<\s*br\s*\/?\s*>/gi,"\n").replace(/<\s*\/p\s*>/gi,"\n\n").replace(/<\s*\/div\s*>/gi,"\n");
+ var raw=String(value||"").replace(/<\s*h[23]\b[^>]*>/gi,"\n\n## ").replace(/<\s*\/h[23]\s*>/gi,"\n\n").replace(/<\s*br\s*\/?\s*>/gi,"\n").replace(/<\s*\/p\s*>/gi,"\n\n").replace(/<\s*\/div\s*>/gi,"\n");
  var decoder=document.createElement("textarea");decoder.innerHTML=raw;
  return String(decoder.value||decoder.textContent||"").replace(/<[^>]*>/g,"").replace(/&nbsp;/gi," ").replace(/[ \t]+\n/g,"\n").replace(/\n{3,}/g,"\n\n").trim();
 }

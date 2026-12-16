@@ -1,0 +1,55 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { normalizeBodyHtml, paragraphizeHtml } from "../src/paragraphs.js";
+
+const home = readFileSync(new URL("../src/home.js", import.meta.url), "utf8");
+const panel = readFileSync(new URL("../src/panel.js", import.meta.url), "utf8");
+const index = readFileSync(new URL("../src/index.js", import.meta.url), "utf8");
+const migration = readFileSync(new URL("../migrations/0121_restore_inflation_report_headings.sql", import.meta.url), "utf8");
+
+test("میان‌تیتر گزارش در رندر بدنه h2 می‌ماند، نه بند عادی", () => {
+  const html = paragraphizeHtml("<p>بند نخست گزارش است.</p>\n<h2>تورم ماهانه چه تفاوتی دارد؟</h2>\n<p>بند دوم گزارش است.</p>");
+  assert.match(html, /<h2>تورم ماهانه چه تفاوتی دارد؟<\/h2>/);
+  assert.doesNotMatch(html, /<p>تورم ماهانه/);
+});
+
+test("بدنه متن ساده با خط ## هم میان‌تیتر h2 می‌سازد", () => {
+  const html = paragraphizeHtml("بند نخست گزارش است.\n\n## قانون چه می‌گوید؟\n\nبند دوم گزارش است.");
+  assert.match(html, /<h2>قانون چه می‌گوید؟<\/h2>/);
+  const stored = normalizeBodyHtml("بند نخست گزارش است.\n\n## قانون چه می‌گوید؟\n\nبند دوم گزارش است.");
+  assert.match(stored, /<h2>قانون چه می‌گوید؟<\/h2>/);
+  assert.match(stored, /<p>بند نخست گزارش است\.<\/p>/);
+});
+
+test("میان‌تیتر ذخیره‌شده به‌صورت بند ## هنگام نمایش و ذخیره اصلاح می‌شود", () => {
+  assert.match(paragraphizeHtml("<p>بند.</p><p>## میان‌تیتر</p><p>بند دوم.</p>"), /<h2>میان‌تیتر<\/h2>/);
+  assert.match(normalizeBodyHtml("<p>بند.</p><p>## میان‌تیتر</p>"), /<h2>میان‌تیتر<\/h2>/);
+});
+
+test("ویرایشگر پنل میان‌تیتر را با ## نگه می‌دارد و سرور هنگام ذخیره h2 می‌سازد", () => {
+  assert.match(panel, /<\\s\*h\[23\]\\b\[\^>\]\*>\/gi,"\\n\\n## "/);
+  assert.match(index, /normalizeBodyHtml\(text\(b\.body,50000\)\)/);
+});
+
+test("روتیتر، لید و میان‌تیتر گزارش سبک متمایز سرمه‌ای و طلایی دارند", () => {
+  assert.match(home, /\.article\.analytical-report>\.kicker\{color:#8a6508\}/);
+  assert.match(home, /\.article>\.kicker\{color:#013765/);
+  assert.match(home, /\.article\.analytical-report \.lead\{font-size:19px;font-weight:650/);
+  assert.match(home, /\.articlebody h2\{font-size:21px;font-weight:900;line-height:1\.9;color:#013765/);
+  assert.match(home, /border-right:4px solid var\(--gold\)/);
+  assert.match(home, /analytical-report/);
+  assert.match(home, /report-kicker/);
+  assert.match(home, /report-lead/);
+});
+
+test("مهاجرت ۰۱۲۱ پنج میان‌تیتر گزارش تورم را برمی‌گرداند", () => {
+  for (const heading of [
+    "تورم ماهانه، نقطه‌به‌نقطه و سالانه چه تفاوتی دارند؟",
+    "چرا افت نرخ تورم، سفره را ارزان نمی‌کند؟",
+    "حقوق ملت در برابر آمار؛ شفافیت، تکلیف دولت است",
+    "شهروند در برابر گرانی چه راه عملی دارد؟",
+    "معیار داوری وعده کاهش تورم چیست؟"
+  ]) assert.ok(migration.includes(`<h2>${heading}</h2>`), heading);
+  assert.match(migration, /slug='inflation-rate-decline-living-costs'/);
+});
