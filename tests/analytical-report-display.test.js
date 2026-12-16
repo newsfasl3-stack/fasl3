@@ -36,7 +36,7 @@ test("روتیتر، لید و میان‌تیتر گزارش سبک متمای�
   assert.match(home, /\.article\.analytical-report>\.kicker\{color:#8a6508\}/);
   assert.match(home, /\.article>\.kicker\{color:#013765/);
   assert.match(home, /\.article\.analytical-report \.lead\{font-size:19px;font-weight:650/);
-  assert.match(home, /\.articlebody h2\{font-size:21px;font-weight:900;line-height:1\.9;color:#013765/);
+  assert.match(home, /\.articlebody h2\{font-size:17px;font-weight:900;line-height:1\.9;color:#013765/);
   assert.match(home, /border-right:4px solid var\(--gold\)/);
   assert.match(home, /analytical-report/);
   assert.match(home, /report-kicker/);
