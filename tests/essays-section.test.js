@@ -86,7 +86,7 @@ test("manual essay: create, editorial publish, public pages, excluded from news"
     const homeHtml = await home.text();
     assert.match(homeHtml, /<details class="section wrap home-sec home-articles" id="articles" open>/);
     assert.match(homeHtml, /تازه‌ترین مقالات/);
-    assert.match(homeHtml, /همه مقالات/);
+    assert.doesNotMatch(homeHtml, /همه مقالات/);
     assert.match(homeHtml, /\/articles\/test-essay/);
     assert.match(homeHtml, /نویسنده نمونه/);
     const articlesSection = homeHtml.slice(homeHtml.indexOf('id="articles"'), homeHtml.indexOf('id="popular"'));
