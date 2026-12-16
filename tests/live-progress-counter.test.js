@@ -60,9 +60,9 @@ test("an active run shows elapsed time and last update age without a warning", (
   assert.ok(painted.text.textContent.includes("آخرین به‌روزرسانی ۱۲ ثانیه پیش"));
 });
 
-test("a run without any update for 5 minutes is flagged as possibly stopped", () => {
+test("a run without any update for 2 minutes is flagged as possibly stopped", () => {
   const { livePaint, STALE } = loadLive();
-  assert.equal(STALE, 5 * 60 * 1000);
+  assert.equal(STALE, 2 * 60 * 1000);
   const node = makeNode("div", { class: "live-activity" }, []);
   const text = makeNode("span", {}, []);
   const b = { node, text, started: NOW - 20 * 60 * 1000, updated: NOW - 6 * 60 * 1000 };
@@ -70,7 +70,7 @@ test("a run without any update for 5 minutes is flagged as possibly stopped", ()
   assert.equal(node.className, "live-activity stale");
   assert.ok(text.textContent.includes("بیش از ۶ دقیقه است به‌روزرسانی نشده"));
   assert.ok(text.textContent.includes("پردازش متوقف شده و بازیابی خودکار"));
-  b.updated = NOW - 4 * 60 * 1000;
+  b.updated = NOW - 1 * 60 * 1000;
   livePaint(b, NOW);
   assert.equal(node.className, "live-activity");
 });

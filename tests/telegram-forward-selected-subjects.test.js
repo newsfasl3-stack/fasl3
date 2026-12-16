@@ -44,9 +44,9 @@ test("selection and stage handoff are idempotent under repeated callbacks", () =
   assert.match(selection, /AND NOT EXISTS \(SELECT 1 FROM story_ideas WHERE id=\?\)/);
   assert.match(selection, /AND NOT EXISTS \(SELECT 1 FROM publication_workflows WHERE radar_item_id=\? AND mode='automatic'\)/);
   assert.match(selection, /export async function beginRadarSubjectDrafting/);
-  assert.match(selection, /AND status='selected'/);
+  assert.match(selection, /AND status=\? AND updated_at=\?/);
   assert.match(selection, /selection_status','drafting'/);
-  assert.match(selection, /existingWorkflow\.channel === channel/);
+  assert.match(selection, /restartable/);
   assert.match(selection, /refreshedWorkflow\.channel === channel/);
   assert.match(radar, /beginRadarSubjectDrafting\(env,\{workflowId:workflow\.id,radarItemId:itemId\}\)/);
   assert.match(radar, /runDrafts\(env,\{radarItemId:itemId,workflowId:workflow\.id,suppressTelegramNotificationForRadarItemId:itemId\}\)/);
@@ -83,6 +83,6 @@ test("the shared starter uses the four editorial stages and advances only once t
   assert.match(selection, /const INITIAL_STEPS = Object\.freeze\(\[\s*"انتخاب سوژه",\s*"تولید متن و پیوست تصویر",\s*"ویرایش خبر",\s*"انتشار"/);
   assert.match(selection, /'selected','انتخاب سوژه',25/);
   assert.match(selection, /current_step='تولید متن و پیوست تصویر',progress=50/);
-  assert.match(selection, /WHERE id=\? AND radar_item_id=\? AND mode='automatic' AND status='selected'/);
+  assert.match(selection, /WHERE id=\? AND radar_item_id=\? AND mode='automatic' AND status=\? AND updated_at=\?/);
   assert.doesNotMatch(selection, /"desk_editor"/);
 });

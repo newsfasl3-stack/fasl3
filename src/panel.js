@@ -368,7 +368,7 @@ function faText(v){return String(v==null?"":v).split(/(https?:\/\/[^\s]+)/g).map
   return card;
  }
  /* شمارنده زنده فعالیت */
- var LIVE_STALE_MS=5*60*1000,liveBadges=[],liveTimer=null;
+ var LIVE_STALE_MS=2*60*1000,liveBadges=[],liveTimer=null;
  function serverTimeMs(value){var t=String(value||"").trim();if(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/.test(t))t=t.replace(" ","T")+"Z";var ms=Date.parse(t);return isFinite(ms)?ms:NaN}
  function liveClock(ms){var s=Math.max(0,Math.floor(ms/1000)),hh=Math.floor(s/3600),mm=Math.floor(s%3600/60),ss=s%60,p=function(n){return n<10?"0"+n:String(n)};return faText((hh?hh+":":"")+p(mm)+":"+p(ss))}
  function liveAgo(ms){var s=Math.max(0,Math.floor(ms/1000));if(s<60)return fa(s)+" ثانیه";var m=Math.floor(s/60);if(m<60)return fa(m)+" دقیقه";return fa(Math.floor(m/60))+" ساعت"}
@@ -779,11 +779,12 @@ function productionStatusText(item){
  // وضعیت یگانه و راستین تولید: هرگز هم‌زمان «متوقف» و «در حال تولید»
  // نشان داده نمی‌شود؛ مبنا فقط وضعیت واقعی گردش است.
  var st=item.workflow_status||"",step=item.workflow_step||"",since=item.workflow_updated_at?fdateTime(item.workflow_updated_at):"";
- if(st==="in_progress")return "تولید خبر در حال انجام است"+(step?"؛ مرحله کنونی: "+step:"")+(since?"؛ آخرین به‌روزرسانی: "+since:"")+"؛ پیش‌نویس پس از آماده‌شدن در همین پرونده دیده می‌شود.";
+ if(st==="in_progress"&&item.workflow_updated_at&&Date.now()-Date.parse(item.workflow_updated_at)>=120000)return "پردازش قبلی قطع شده است؛ بازیابی خودکار دقیقه‌ای آن را از سر می‌گیرد و اگر به نتیجه نرسد علت دقیق همین‌جا ثبت می‌شود.";
+ if(st==="in_progress"||st==="selected")return "تولید خبر در حال انجام است"+(step?"؛ مرحله کنونی: "+step:"")+(since?"؛ آخرین به‌روزرسانی: "+since:"")+"؛ پیش‌نویس پس از آماده‌شدن در همین پرونده دیده می‌شود.";
  if(st==="blocked"||st==="failed"||st==="image_blocked"){
   var reason=item.workflow_stop_reason||"علت توقف در پرونده ثبت نشده است.";
   var policy=item.workflow_stop_code==="EDITORIAL_POLICY_BLOCKED";
-  return "تولید خبر متوقف است؛ علت: "+reason+(since?" از "+since:"")+(policy?"؛ این توقف سیاستی است و خودکار از سر گرفته نمی‌شود.":"؛ در چرخه بعدی (حداکثر ۱۵ دقیقه) خودکار از سر گرفته می‌شود و با دکمه زیر همین حالا هم ادامه می‌یابد.");
+  return "تولید خبر متوقف است؛ علت: "+reason+(since?" از "+since:"")+(policy?"؛ این توقف سیاستی است و خودکار از سر گرفته نمی‌شود.":"؛ در چرخه دقیقه‌ای بازیابی خودکار از سر گرفته می‌شود و با دکمه زیر همین حالا هم ادامه می‌یابد.");
  }
  if(st==="waiting_user")return "تولید خبر کامل شده و برای تأیید نهایی آماده است.";
  if(st==="waiting_manager")return "تولید خبر کامل شده و منتظر تصمیم مدیر یا سردبیر است.";

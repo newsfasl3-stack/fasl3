@@ -963,10 +963,14 @@ async function api(req, env, ctx) {
                 const { runDrafts } = await import("./drafts.js");
                 await runDrafts(env, { radarItemId: selection.radarItemId, workflowId: selection.workflowId });
               }
-            })().catch(error => console.error("Story-idea approval drafting failed", selection.radarItemId, String(error?.message || error).slice(0, 220)));
+            })().catch(async error => {
+              console.error("Story-idea approval drafting failed", selection.radarItemId, String(error?.message || error).slice(0, 220));
+              await env.DB.prepare("UPDATE publication_workflows SET status='failed',current_step='تدوین خبر',input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason',?,'$.stop_code','AI_DRAFT_FAILED'),updated_at=? WHERE id=? AND status='in_progress'")
+                .bind("تولید خبر با خطا متوقف شد: " + String(error?.message || error).slice(0, 220) + "؛ بازیابی خودکار دقیقه‌ای دوباره تلاش می‌کند.", stamp(), selection.workflowId).run().catch(() => {});
+            });
             if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(task);
           }
-          production = { started: true, status: selection.status, workflow_id: selection.workflowId, radar_item_id: selection.radarItemId, production_format: productionFormat, already_selected: !selection.shouldStartDraft };
+          production = { started: selection.shouldStartDraft || ["in_progress","waiting_user","waiting_manager","completed"].includes(selection.status), status: selection.status, workflow_id: selection.workflowId, radar_item_id: selection.radarItemId, production_format: productionFormat, already_selected: !selection.shouldStartDraft };
         } catch (error) {
           // دسته ممنوعه یا خطای انتخاب: سوژه تأییدشده نمی‌ماند و علت به کاربر می‌رسد.
           await env.DB.prepare("UPDATE story_ideas SET status=?,updated_at=? WHERE id=?").bind(old.status, stamp(), storyId).run();

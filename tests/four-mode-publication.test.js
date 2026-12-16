@@ -38,7 +38,7 @@ test("automatic and manual workflows persist actual step progress",()=>{
  assert.ok(smart.includes("mode,channel,status,current_step,progress,steps_json"));
  assert.ok(panel.includes("workflowRunCard(w)"));
  assert.ok(panel.includes('"/select","POST"'));
- assert.ok(selection.includes("status='selected'"));
+ assert.ok(selection.includes("status=?"));
  assert.ok(panel.includes('mode:"manual",channel:mem("workflowChannel")||"site"'));
  assert.ok(drafts.includes('managerApprovalRequired?"waiting_manager":"waiting_user"'));
 });
@@ -84,7 +84,7 @@ test("automatic draft workflow records real stages and never leaves empty runs a
 });
 
 test("smart monitoring has its own schedule and does not replace the radar schedule",()=>{
- assert.ok(wrangler.includes('crons = ["0 * * * *", "0 5 * * *", "*/15 * * * *"]'));
+ assert.ok(wrangler.includes('crons = ["0 * * * *", "0 5 * * *", "*/15 * * * *", "* * * * *"]'));
  assert.ok(main.includes('controller.cron === "*/15 * * * *"'));
  assert.ok(main.includes("runSmartPublicationMonitor(env)"));
 });
