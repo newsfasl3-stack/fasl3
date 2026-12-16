@@ -1,0 +1,3 @@
+-- Migration 0115: fluent, meaningful headline for res judicata article (Shahram: previous headline unclear). Slug unchanged; seo_title mirrors new headline so share title matches.
+UPDATE articles SET title = 'اعتبار امر مختومه در داوری بین‌المللی؛ قواعد واحد کانون وکلای بین‌المللی در راه است', seo_title = 'اعتبار امر مختومه در داوری بین‌المللی؛ قواعد واحد کانون وکلای بین‌المللی در راه است', updated_at = '2026-12-16T19:30:00Z' WHERE slug = 'iba-res-judicata-rules-uncitral-vienna';
+INSERT OR IGNORE INTO audit_logs (id, actor_user_id, action, entity_type, entity_id, details_json) VALUES ('headline-fix-0115-res-judicata', NULL, 'article_headline_rewritten', 'article', 'world-20261216-res-judicata', '{"migration": "0115", "reason": "headline fluency"}');
