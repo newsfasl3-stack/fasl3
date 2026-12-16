@@ -11,3 +11,10 @@ test("every dashboard stat card has an icon", () => {
     assert.ok(panel.includes(`"${label}":`), label);
   assert.ok(panel.includes('ico.classList.add("dashboard-metric-icon")'));
 });
+test("dashboard icons are inline SVG in the corner box, no blank glyph pseudo-elements", () => {
+  assert.ok(!panel.includes(".dashboard-metric:before"));
+  assert.ok(panel.includes(".dashboard-metric:nth-child(7) .dashboard-metric-icon"));
+  assert.ok(panel.includes(".dashboard-metric:nth-child(8) .dashboard-metric-icon"));
+  assert.ok(panel.includes("finalapproval:'<circle"));
+  assert.ok(panel.includes("editorialreview:'<path"));
+});
