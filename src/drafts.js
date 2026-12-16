@@ -2228,6 +2228,7 @@ export async function draftsFetch(request, env, ctx) {
     return json({ ok: true, ...(await runDrafts(env, options)) });
   } catch (e) {
     console.error("تدوین دستی پیش‌نویس ناموفق:", radarItemId, line(e && e.message, 240));
-    return json({ error: "تدوین خودکار انجام نشد: " + line(e && e.message, 240) }, 500);
+    const rawError = line(e && e.message, 240);
+    return json({ error: /D1_|SQLITE|FOREIGN KEY|constraint/i.test(rawError) ? "تدوین خودکار انجام نشد؛ سوژه حفظ شده و در صف باقی است. دوباره تلاش کنید." : "تدوین خودکار انجام نشد: " + rawError }, 500);
   }
 }

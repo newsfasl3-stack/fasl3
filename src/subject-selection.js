@@ -209,32 +209,46 @@ export async function startRadarSubjectSelection(env, options = {}) {
   };
   const steps = JSON.stringify(stepsForSelection());
 
-  // UPDATE شرطی، مالکیت انتخاب را در برابر کلیک هم‌زمان مشخص می‌کند.
-  // هر INSERT فقط وقتی اجرا می‌شود که همان شناسه سوژه به ایده متصل شده باشد.
-  const results = await env.DB.batch([
-    env.DB.prepare(
-      "UPDATE radar_items SET status='promoted',story_idea_id=? WHERE id=? " +
-      "AND story_idea_id IS NULL AND status IN ('new','reviewing')"
-    ).bind(storyIdeaId, radarItemId),
-    env.DB.prepare(
-      "INSERT INTO story_ideas (id,title,summary,desk_id,priority,source_url,created_by,status) " +
-      "SELECT ?,?,?,?,?,?,?, 'reviewing' WHERE EXISTS " +
-      "(SELECT 1 FROM radar_items WHERE id=? AND story_idea_id=?) " +
-      "AND NOT EXISTS (SELECT 1 FROM story_ideas WHERE id=?)"
-    ).bind(storyIdeaId, item.title, item.summary || null, desk.id, 3, item.item_url || null,
-      actor?.id || null, radarItemId, storyIdeaId, storyIdeaId),
-    env.DB.prepare(
-      "INSERT INTO publication_workflows " +
-      "(id,mode,channel,status,current_step,progress,steps_json,actor_user_id,telegram_chat_id,radar_item_id,story_idea_id,input_json) " +
-      "SELECT ?,'automatic',?,'selected','انتخاب سوژه',25,?,?,?,?,?,? " +
-      "WHERE EXISTS (SELECT 1 FROM story_ideas WHERE id=?) " +
-      "AND NOT EXISTS (SELECT 1 FROM publication_workflows WHERE radar_item_id=? AND mode='automatic')"
-    ).bind(workflowId, channel, steps, actor?.id || null,
-      selectedFrom === "telegram" ? String(options.telegramChatId || "") : null,
-      radarItemId, storyIdeaId, JSON.stringify(input), storyIdeaId, radarItemId)
-  ]);
+  // ترتیب batch حیاتی است: radar_items.story_idea_id کلید خارجی به
+  // story_ideas دارد و D1 آن را همان لحظه بررسی می‌کند؛ پس نخست پرونده
+  // ایده ساخته می‌شود، بعد سوژه به آن وصل و گردش ساخته می‌شود. (ترتیب
+  // قبلی — وصل‌کردن سوژه به ایده‌ای که هنوز ساخته نشده بود — در D1 با
+  // FOREIGN KEY constraint failed رد می‌شد؛ تست‌های محلی با
+  // foreign_keys=OFF آن را نمی‌دیدند.)
+  // created_by هم فقط وقتی ثبت می‌شود که کاربر واقعاً در users باشد.
+  let results;
+  try {
+    results = await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO story_ideas (id,title,summary,desk_id,priority,source_url,created_by,status) " +
+        "SELECT ?,?,?,?,?,?,(SELECT id FROM users WHERE id=?),'reviewing' WHERE EXISTS " +
+        "(SELECT 1 FROM radar_items WHERE id=? AND status IN ('new','reviewing','promoted') " +
+        "AND (story_idea_id IS NULL OR story_idea_id=?)) " +
+        "AND NOT EXISTS (SELECT 1 FROM story_ideas WHERE id=?)"
+      ).bind(storyIdeaId, item.title, item.summary || null, desk.id, 3, item.item_url || null,
+        actor?.id || null, radarItemId, storyIdeaId, storyIdeaId),
+      env.DB.prepare(
+        "UPDATE radar_items SET status='promoted',story_idea_id=? WHERE id=? " +
+        "AND status IN ('new','reviewing','promoted') " +
+        "AND (story_idea_id IS NULL OR story_idea_id=?) " +
+        "AND EXISTS (SELECT 1 FROM story_ideas WHERE id=?)"
+      ).bind(storyIdeaId, radarItemId, storyIdeaId, storyIdeaId),
+      env.DB.prepare(
+        "INSERT INTO publication_workflows " +
+        "(id,mode,channel,status,current_step,progress,steps_json,actor_user_id,telegram_chat_id,radar_item_id,story_idea_id,input_json) " +
+        "SELECT ?,'automatic',?,'selected','انتخاب سوژه',25,?,?,?,?,?,? " +
+        "WHERE EXISTS (SELECT 1 FROM radar_items WHERE id=? AND story_idea_id=?) " +
+        "AND NOT EXISTS (SELECT 1 FROM publication_workflows WHERE radar_item_id=? AND mode='automatic')"
+      ).bind(workflowId, channel, steps, actor?.id || null,
+        selectedFrom === "telegram" ? String(options.telegramChatId || "") : null,
+        radarItemId, storyIdeaId, JSON.stringify(input), radarItemId, storyIdeaId, radarItemId)
+    ]);
+  } catch (error) {
+    console.error("Subject selection failed", radarItemId, String(error?.message || error).slice(0, 220));
+    throw new Error("ثبت انتخاب سوژه انجام نشد؛ سوژه حفظ شده است. فهرست را دوباره بارگذاری و دوباره تلاش کنید.");
+  }
 
-  const storyCreated = Number(results?.[1]?.meta?.changes || 0) > 0;
+  const storyCreated = Number(results?.[0]?.meta?.changes || 0) > 0;
   const workflowCreated = Number(results?.[2]?.meta?.changes || 0) > 0;
 
   const current = await env.DB.prepare(
@@ -282,7 +296,7 @@ export async function startRadarSubjectSelection(env, options = {}) {
   if (storyCreated || workflowCreated) {
     await env.DB.prepare(
       "INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) " +
-      "VALUES (?,?, 'workflow_subject_selected','radar_item',?,?)"
+      "VALUES (?,(SELECT id FROM users WHERE id=?), 'workflow_subject_selected','radar_item',?,?)"
     ).bind(
       uid(), actor?.id || null, radarItemId,
       JSON.stringify({

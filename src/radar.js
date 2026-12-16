@@ -1274,7 +1274,8 @@ export async function radarFetch(request,env,ctx){
    }
    return json(selection,selection.created?201:200);
   }catch(error){
-   const message=clean(error?.message||"ثبت انتخاب سوژه انجام نشد.",300);
+   const rawMessage=clean(error?.message||"ثبت انتخاب سوژه انجام نشد.",300);
+   const message=/D1_|SQLITE|FOREIGN KEY|constraint/i.test(rawMessage)?"ثبت انتخاب سوژه انجام نشد؛ سوژه حفظ شده است. فهرست را دوباره بارگذاری و دوباره تلاش کنید.":rawMessage;
    const status=/پیدا نشد/.test(message)?404:/خارج از دپارتمان/.test(message)?403:409;
    return json({error:message},status);
   }
