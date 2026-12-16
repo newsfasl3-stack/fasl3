@@ -39,6 +39,6 @@ test("publication readiness uses parallel cached reachable checks for sources an
   assert.match(index, /Promise\.all\(sourceChecks\.map/);
   assert.match(index, /result\.reachable \? 5 \* 60 \* 1000 : 60 \* 1000/);
   assert.match(index, /opts\.live !== false/);
-  assert.match(index, /\{live:false,editorialApproval:saveEditorialPath\}/);
+  assert.match(index, /\{live:false,editorialApproval:saveEditorialPath,manualSubjectLead:saveApprovalContext\.manualSubjectLead\}/);
   assert.match(index, /user-agent.*Mozilla\/5\.0/);
 });

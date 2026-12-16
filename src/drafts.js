@@ -956,8 +956,8 @@ async function createManualResearchRadarItem(env, storyIdeaId, fallbackDeskId = 
 
 
 // پیش‌نویس سوژه دستی بدون منبع پیدا‌شده: از ایده و لید دبیر نوشته می‌شود،
-// ادعاها بررسی‌نشده و پرونده «نیازمند منبع» است؛ انتشار انسانی با افزودن
-// یک منبع معتبر ممکن می‌شود و تصویر از زنجیره معمول (با جایگزین تولیدی) می‌آید.
+// ادعاها بررسی‌نشده و پرونده «نیازمند منبع» است؛ انتشار انسانی با تأیید
+// تحریریه بر مبنای لید دبیر ممکن می‌شود و تصویر از زنجیره معمول (با جایگزین تولیدی) می‌آید.
 async function draftManualIdeaWithoutSource(env, articleId, research) {
   const article = await env.DB.prepare(
     "SELECT a.id,a.title,a.lead,a.desk_id,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id WHERE a.id=?"
@@ -972,7 +972,7 @@ async function draftManualIdeaWithoutSource(env, articleId, research) {
   if (countPublicationWords(body) < 250) return { ok: false, error: "پیش‌نویس سوژه دستی کامل نشد؛ متن را دستی تکمیل کنید یا دوباره تلاش کنید." };
   await env.DB.prepare("UPDATE articles SET title=?,lead=?,body=?,status='editing',updated_at=? WHERE id=?")
     .bind(line(drafted.out?.title, 300) || article.title, line(drafted.out?.lead, 600) || article.lead, body, stamp(), articleId).run();
-  const queueReason = "نیازمند منبع: جست‌وجوی اینترنتی منبع مرتبطی نیافت؛ پیش‌نویس از ایده دبیر ساخته شد و پیش از انتشار دست‌کم یک منبع معتبر باید افزوده شود.";
+  const queueReason = "نیازمند منبع: جست‌وجوی اینترنتی منبع مرتبطی نیافت؛ پیش‌نویس از ایده دبیر ساخته شد و با تأیید تحریریه دبیر/سردبیر/مدیر قابل انتشار است؛ شرط دو منبع فقط انتشار خودکار است.";
   const existingQueue = await env.DB.prepare("SELECT id FROM editorial_review_queue WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(articleId).first();
   if (existingQueue) {
     await env.DB.prepare("UPDATE editorial_review_queue SET classification='standard',status='awaiting_fact_check',reason=?,updated_at=? WHERE id=?")

@@ -278,14 +278,16 @@ export function hasContradictedClaim(claims = []) {
 // فهرست دامنه‌های شناخته‌شده نباید خبر تک‌منبعِ رادار را در مسیر انسانی
 // به بن‌بست «دو منبع» بیندازد. این تأیید فقط جایگزین راستی‌آزمایی
 // ماشینی ناتمام در مسیر انتشار دستی است؛ انتشار خودکار دست‌نخورده است.
-export function editorialApprovalEligibility({ classification = "", status = "", sources = [], claims = [] } = {}) {
+export function editorialApprovalEligibility({ classification = "", status = "", sources = [], claims = [], manualSubjectLead = false } = {}) {
   if (classification === "blocked") return { eligible: false, reason: "این موضوع در دسته ممنوعه قرار دارد و تأیید تحریریه برای آن ممکن نیست." };
   if (classification !== "standard") return { eligible: false, reason: "تأیید دبیر دپارتمان فقط برای خبر عادی است؛ خبر حساس به تأیید دوگانه سردبیر و مدیر سایت نیاز دارد." };
   if (!["draft", "fact_check", "editing", "seo_review", "approved"].includes(status)) return { eligible: false, reason: "تأیید تحریریه فقط برای خبر منتشرنشده ممکن است." };
   const hasHttpsSource = (Array.isArray(sources) ? sources : []).some((source) => {
     try { return new URL(String(source?.url || source || "")).protocol === "https:"; } catch { return false; }
   });
-  if (!hasHttpsSource) return { eligible: false, reason: "برای تأیید تحریریه دست‌کم یک منبع با نشانی HTTPS لازم است." };
+  // سوژه دستی دبیر با ایده/لید ثبت‌شده، مبنای تحریریه انسانی است؛ نبود
+  // منبع خارجی آن را به گیت دو منبعِ انتشار خودکار نمی‌اندازد.
+  if (!hasHttpsSource && manualSubjectLead !== true) return { eligible: false, reason: "برای تأیید تحریریه دست‌کم یک منبع با نشانی HTTPS یا سوژه دستی با لید دبیر لازم است." };
   if (hasContradictedClaim(claims)) return { eligible: false, reason: "ادعای ردشده یا گمراه‌کننده یا مستند ناقض وجود دارد؛ انتشار تا رفع آن ممکن نیست." };
   return { eligible: true, reason: "خبر عادی با یک منبع دسترس‌پذیر و بدون ادعای ناقض، با مسئولیت تأییدکننده انسانی واجد شرایط تأیید تحریریه است؛ شرط دو منبع فقط انتشار خودکار است." };
 }

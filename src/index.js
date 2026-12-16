@@ -222,7 +222,10 @@ async function editorialApprovalContext(db, articleId) {
     if (!byClaim.has(item.claim_id)) byClaim.set(item.claim_id, []);
     byClaim.get(item.claim_id).push(item);
   }
-  return { sources, claims: claims.map((claim) => ({ ...claim, evidence: byClaim.get(claim.id) || [] })) };
+  const manual = await db.prepare(
+    "SELECT a.id FROM articles a LEFT JOIN story_ideas si ON si.id=a.story_idea_id WHERE a.id=? AND ((si.created_by IS NOT NULL AND (TRIM(COALESCE(si.summary,''))<>'' OR TRIM(COALESCE(si.title,''))<>'')) OR EXISTS (SELECT 1 FROM audit_logs al WHERE al.action='manual_subject_needs_source_draft' AND al.entity_id=a.id)) LIMIT 1"
+  ).bind(articleId).first().catch(() => null);
+  return { sources, manualSubjectLead: Boolean(manual), claims: claims.map((claim) => ({ ...claim, evidence: byClaim.get(claim.id) || [] })) };
 }
 
 // بررسی دسترس‌پذیری پیوند: پاسخ سرور کافی است. ۴۰۳/۴۰۱ یعنی سایت دسترسی
@@ -267,13 +270,14 @@ export async function publicationReadiness(db, articleId, article, opts = {}) {
   // عادی اعمال می‌شود؛ انتشار خودکار/هوشمند این گزینه را هرگز نمی‌گیرد و
   // گیت دو منبع و همه ادعاهای verified برای آن دست‌نخورده می‌ماند.
   const editorialApproval = opts.editorialApproval === true;
+  const manualSubjectLead = editorialApproval && opts.manualSubjectLead === true;
   const sourcesResult = await db.prepare(
     "SELECT s.id,s.title,s.url,s.reliability_note FROM article_sources x JOIN sources s ON s.id=x.source_id WHERE x.article_id=?"
   ).bind(articleId).all();
   const sources = sourcesResult.results || [];
-  if (sources.length < (editorialApproval ? 1 : 2)) {
+  if (sources.length < (editorialApproval ? (manualSubjectLead ? 0 : 1) : 2)) {
     return { ok:false, reason: editorialApproval
-      ? "برای انتشار با تأیید تحریریه، دست‌کم یک منبع معتبر لازم است."
+      ? "برای انتشار با تأیید تحریریه، دست‌کم یک منبع معتبر یا سوژه دستی با لید دبیر لازم است."
       : "برای انتشار، دست‌کم دو منبع مستقل لازم است." };
   }
   // مسیر انسانی: یک منبع HTTPS دسترس‌پذیر کافی است و اعتبار آن را
@@ -311,7 +315,7 @@ export async function publicationReadiness(db, articleId, article, opts = {}) {
         : "پیوند منبع «"+check.sourceName+"» در دسترس نیست یا به نشانی امن هدایت نمی‌شود." };
     }
   }
-  if (domains.size < (editorialApproval ? 1 : 2)) return { ok:false, reason:"دو منبع از یک دامنه، دو منبع مستقل محسوب نمی‌شوند." };
+  if (domains.size < (editorialApproval ? (manualSubjectLead ? 0 : 1) : 2)) return { ok:false, reason:"دو منبع از یک دامنه، دو منبع مستقل محسوب نمی‌شوند." };
   const claimsResult = await db.prepare(
     "SELECT id,claim_text,status,assessment,checked_by,checked_at FROM article_claims WHERE article_id=?"
   ).bind(articleId).all();
@@ -382,7 +386,7 @@ export async function publicationReadiness(db, articleId, article, opts = {}) {
   if (!String(normalizeImageUrl(article.image_url)||"").startsWith("https://")) {
     return { ok:false, reason:"نشانی تصویر باید امن و معتبر باشد." };
   }
-  return { ok:true, sources:sources.length, independent_domains:domains.size, claims:claims.length, editorial_approval:editorialApproval };
+  return { ok:true, sources:sources.length, independent_domains:domains.size, claims:claims.length, editorial_approval:editorialApproval, manual_subject_lead:manualSubjectLead };
 }
 
 async function issue(a, env) {
@@ -1309,14 +1313,14 @@ async function api(req, env, ctx) {
     if(!globalReader&&!(actor.departmentDeskIds||[]).includes(article.desk_id)&&article.author_id!==actor.id)return json({error:"اجازه بررسی این مطلب را ندارید."},403);
     const risk=classifyEditorialRisk({title:article.title,lead:article.lead,body:article.body,deskTitle:article.desk_title||"",deskCode:article.desk_code||""});
     const approvalContext=await editorialApprovalContext(env.DB,id);
-    const approvalEligibility=editorialApprovalEligibility({classification:risk.classification,status:article.status,sources:approvalContext.sources,claims:approvalContext.claims});
+    const approvalEligibility=editorialApprovalEligibility({classification:risk.classification,status:article.status,sources:approvalContext.sources,claims:approvalContext.claims,manualSubjectLead:approvalContext.manualSubjectLead});
     const storedEditorialApproval=Boolean(article.dept_editor_approved_by)&&risk.classification==="standard";
     // کلیک انتشار دبیر دپارتمان/سردبیر/مدیر خودش تأیید تحریریه است؛
     // آماده‌بودن برای همین کاربر با مسیر تحریریه سنجیده می‌شود تا خبر
     // تک‌منبع معتبر بن‌بست «دو منبع» نگیرد (دو منبع فقط انتشار خودکار).
     const actorCanApprove=(actor.departmentDeskIds||[]).includes(article.desk_id)||hasRole(actor,["chief_editor","admin"]);
     const editorialPath=storedEditorialApproval||(actorCanApprove&&risk.classification==="standard");
-    const readiness=await publicationReadiness(env.DB,id,article,{editorialApproval:editorialPath});
+    const readiness=await publicationReadiness(env.DB,id,article,{editorialApproval:editorialPath,manualSubjectLead:approvalContext.manualSubjectLead});
     const workflow=await env.DB.prepare("SELECT status,COALESCE(json_extract(input_json,'$.stop_reason'),json_extract(input_json,'$.last_publish_error')) AS stop_reason,json_extract(input_json,'$.image_error') AS image_error,radar_item_id,story_idea_id,article_id,input_json FROM publication_workflows WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(id).first()||{};
     const state=evaluateArticleWorkflowState({
       article,
@@ -1346,7 +1350,7 @@ async function api(req, env, ctx) {
     const queue=await env.DB.prepare("SELECT id,classification,status FROM editorial_review_queue WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(id).first();
     if(queue&&["rejected","blocked"].includes(queue.status))return json({error:"این پرونده رد یا مسدود شده است و تأیید تحریریه برای آن ممکن نیست."},409);
     const context=await editorialApprovalContext(env.DB,id);
-    const eligibility=editorialApprovalEligibility({classification:risk.classification,status:article.status,sources:context.sources,claims:context.claims});
+    const eligibility=editorialApprovalEligibility({classification:risk.classification,status:article.status,sources:context.sources,claims:context.claims,manualSubjectLead:context.manualSubjectLead});
     if(!eligibility.eligible)return json({error:eligibility.reason,classification:risk.classification},409);
     const approvedAt=stamp();
     if(queue){
@@ -1470,11 +1474,11 @@ async function api(req, env, ctx) {
       // تأیید تحریریه است و ثبت می‌شود؛ گیت دو منبع فقط انتشار خودکار/
       // هوشمند را می‌بندد. ادعای ناقض و دسته ممنوعه همچنان مانع مطلق‌اند.
       const actorCanApprove=(actor.departmentDeskIds||[]).includes(deskId)||hasRole(actor,["chief_editor","admin"]);
+      const approvalContext=await editorialApprovalContext(env.DB,id);
       if(!storedEditorialApproval&&actorCanApprove&&currentRisk.classification==="standard"){
-        const approvalContext=await editorialApprovalContext(env.DB,id);
-        implicitEditorialApproval=editorialApprovalEligibility({classification:currentRisk.classification,status:old.status,sources:approvalContext.sources,claims:approvalContext.claims}).eligible;
+        implicitEditorialApproval=editorialApprovalEligibility({classification:currentRisk.classification,status:old.status,sources:approvalContext.sources,claims:approvalContext.claims,manualSubjectLead:approvalContext.manualSubjectLead}).eligible;
       }
-      const readiness = await publicationReadiness(env.DB,id,{...old,title,lead,body:publicationBody,image_url:imageUrl,image_source_url:imageSource,image_license:imageLicense},{editorialApproval:storedEditorialApproval||implicitEditorialApproval});
+      const readiness = await publicationReadiness(env.DB,id,{...old,title,lead,body:publicationBody,image_url:imageUrl,image_source_url:imageSource,image_license:imageLicense},{editorialApproval:storedEditorialApproval||implicitEditorialApproval,manualSubjectLead:approvalContext.manualSubjectLead});
       const workflow = await env.DB.prepare("SELECT status,COALESCE(json_extract(input_json,'$.stop_reason'),json_extract(input_json,'$.last_publish_error')) AS stop_reason,json_extract(input_json,'$.image_error') AS image_error,radar_item_id,story_idea_id,article_id,input_json FROM publication_workflows WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(id).first() || {};
       const review = await env.DB.prepare("SELECT id,classification,status,decision_by,reason FROM editorial_review_queue WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(id).first() || {};
       const workflowState = evaluateArticleWorkflowState({
@@ -1549,8 +1553,8 @@ async function api(req, env, ctx) {
       // آماده‌بودن با مسیر تحریریه سنجیده می‌شود تا علت توقف ذخیره‌شده
       // «دو منبع» نباشد؛ آن شرط فقط انتشار خودکار/هوشمند است.
       const saveApprovalContext=await editorialApprovalContext(env.DB,id);
-      const saveEditorialPath=currentRisk.classification==="standard"&&((actor.departmentDeskIds||[]).includes(deskId)||hasRole(actor,["chief_editor","admin"]))&&editorialApprovalEligibility({classification:currentRisk.classification,status:status,sources:saveApprovalContext.sources,claims:saveApprovalContext.claims}).eligible;
-      const readiness=await publicationReadiness(env.DB,id,{...old,title,lead,body:publicationBody,image_url:imageUrl,image_source_url:imageSource,image_license:imageLicense},{live:false,editorialApproval:saveEditorialPath});
+      const saveEditorialPath=currentRisk.classification==="standard"&&((actor.departmentDeskIds||[]).includes(deskId)||hasRole(actor,["chief_editor","admin"]))&&editorialApprovalEligibility({classification:currentRisk.classification,status:status,sources:saveApprovalContext.sources,claims:saveApprovalContext.claims,manualSubjectLead:saveApprovalContext.manualSubjectLead}).eligible;
+      const readiness=await publicationReadiness(env.DB,id,{...old,title,lead,body:publicationBody,image_url:imageUrl,image_source_url:imageSource,image_license:imageLicense},{live:false,editorialApproval:saveEditorialPath,manualSubjectLead:saveApprovalContext.manualSubjectLead});
       const workflow=await env.DB.prepare("SELECT status,COALESCE(json_extract(input_json,'$.stop_reason'),json_extract(input_json,'$.last_publish_error')) AS stop_reason,json_extract(input_json,'$.image_error') AS image_error,radar_item_id,story_idea_id,article_id,input_json FROM publication_workflows WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(id).first()||{};
       const review=await env.DB.prepare("SELECT id,classification,status,decision_by,reason FROM editorial_review_queue WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(id).first()||{};
       savedWorkflowState=evaluateArticleWorkflowState({
