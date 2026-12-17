@@ -10,6 +10,6 @@ INSERT OR IGNORE INTO articles (id,desk_id,title,slug,lead,body,status,seo_title
 'افزایش ۵۰۰ هزار تومانی اعتبار کالابرگ برای گروه تازه‌ای از مشمولان شارژ شد؛ مبلغ خانوارها و مسیر اعتراض جاماندگان را بخوانید.',
 75,'https://faslesevom.ir/cover-kalabarg-market.jpg','غرفه مواد غذایی بازار تهران با دستگاه کارت‌خوان و خریداران؛ تصویر مفهومی کالابرگ الکترونیکی','عکس بازار تهران','تصویر موجود سایت',
 '2026-12-17T10:28:00Z','2026-12-17T10:28:00Z','2026-12-17T10:28:00Z');
-INSERT OR IGNORE INTO sources (id,title,source_type,url,reliability_note) VALUES ('src-kalabarg-increase-20261217','افزایش اعتبار کالابرگ مشمولان','news','https://www.iranjib.ir/shownews/151101/مبلغ-کالابرگ-از-امروز-26-آذرماه-1405-افزایش-یافت/','خبر ۲۶ آذر ۱۴۰۵، بررسی‌شده برای انتشار فصل سوم.');
+INSERT OR IGNORE INTO sources (id,title,source_type,url,reliability_note) VALUES ('src-kalabarg-increase-20261217','افزایش اعتبار کالابرگ مشمولان','media','https://www.iranjib.ir/shownews/151101/مبلغ-کالابرگ-از-امروز-26-آذرماه-1405-افزایش-یافت/','خبر ۲۶ آذر ۱۴۰۵، بررسی‌شده برای انتشار فصل سوم.');
 INSERT OR IGNORE INTO article_sources (article_id,source_id,note) VALUES ('radar-20261217-kalabarg','src-kalabarg-increase-20261217',NULL);
 INSERT OR IGNORE INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES ('radar-0132-1',NULL,'news_published','article','radar-20261217-kalabarg','{"migration":"0132","selected_by":"Shahram","radar_item":2}');
