@@ -102,7 +102,7 @@ test("server search: normalization, fields, status/desk filters, total, scope", 
     r = await call("admin-1", "/api/articles?q=housing-market");
     assert.deepEqual(r.body.articles.map((a) => a.id), ["a2"]);
     // پالایه منتشرشده، اصلاح‌شده را هم شامل می‌شود؛ پیش‌نویس جدا است.
-    r = await call("admin-1", "/api/articles?status=published_all");
+    r = await call("admin-1", "/api/articles?status=published_all&limit=200");
     assert.ok(r.body.articles.some((a) => a.id === "a1") && r.body.articles.some((a) => a.id === "a3"));
     assert.ok(!r.body.articles.some((a) => a.id === "a2"));
     assert.ok(r.body.total >= 2);
