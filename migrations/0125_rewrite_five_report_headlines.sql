@@ -1,0 +1,11 @@
+-- Migration 0125: fluent, eloquent, SEO headlines for the five analytical reports
+-- (Shahram, 2026-12-17: headlines must be fluent and SEO-suitable, especially the
+-- free-lawyer report). Keyword first, ~53-59 chars. Slugs unchanged; seo_title
+-- mirrors the new headline so page title and share (og) title match.
+UPDATE articles SET title = 'چک صیادی ثبت‌نشده اجراییه ندارد؛ پیش از تحویل کالا چه کنیم؟', seo_title = 'چک صیادی ثبت‌نشده اجراییه ندارد؛ پیش از تحویل کالا چه کنیم؟', updated_at = '2026-12-17T09:55:00Z' WHERE slug = 'sayad-cheque-registration-rights';
+UPDATE articles SET title = 'وام ودیعه مسکن؛ مستأجر با رهن بالاتر از سقف وام چه کند؟', seo_title = 'وام ودیعه مسکن؛ مستأجر با رهن بالاتر از سقف وام چه کند؟', updated_at = '2026-12-17T09:55:00Z' WHERE slug = 'rent-deposit-loan-tenant-rights';
+UPDATE articles SET title = 'مرخصی زایمان ۹ ماهه؛ حق بازگشت مادر شاغل به کار چیست؟', seo_title = 'مرخصی زایمان ۹ ماهه؛ حق بازگشت مادر شاغل به کار چیست؟', updated_at = '2026-12-17T09:55:00Z' WHERE slug = 'maternity-leave-return-to-work-rights';
+UPDATE articles SET title = 'کارگر روزمزد بدون قرارداد کتبی؛ حق بیمه و ایمنی او با کیست؟', seo_title = 'کارگر روزمزد بدون قرارداد کتبی؛ حق بیمه و ایمنی او با کیست؟', updated_at = '2026-12-17T09:55:00Z' WHERE slug = 'day-worker-contract-insurance-rights';
+UPDATE articles SET title = 'وکیل رایگان در دادگاه؛ شرایط گرفتن وکیل معاضدتی و تسخیری', seo_title = 'وکیل رایگان در دادگاه؛ شرایط گرفتن وکیل معاضدتی و تسخیری', updated_at = '2026-12-17T09:55:00Z' WHERE slug = 'legal-aid-free-lawyer-rights';
+INSERT OR IGNORE INTO audit_logs (id, actor_user_id, action, entity_type, entity_id, details_json) VALUES ('headline-rewrite-0125-five-reports', NULL, 'article_headline_rewritten', 'article', 'report-20261217-legal-aid', '{"migration": "0125", "reason": "headline fluency and SEO, five analytical reports"}');
+UPDATE articles SET image_url = 'https://faslesevom.ir/cover-legal-aid-lawyer-v2.jpg', image_alt = 'زن شهروند ایرانی در حال مشاوره با وکیل زن در دفتر معاضدت حقوقی', image_credit = 'دبیر فصل سوم', image_license = 'تصویر تولیدشده مرتبط؛ عکس پیوست‌شده توسط دبیر', image_source_url = 'https://faslesevom.ir/cover-legal-aid-lawyer-v2.jpg', image_manual = 1, updated_at = '2026-12-17T09:55:00Z' WHERE slug = 'legal-aid-free-lawyer-rights';
