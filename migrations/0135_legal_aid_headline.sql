@@ -1,0 +1,1 @@
+UPDATE articles SET title='وقتی توان پرداخت حق‌الوکاله نداریم چگونه در دادگاه بی‌وکیل نمانیم؟', seo_title='وقتی توان پرداخت حق‌الوکاله نداریم چگونه در دادگاه بی‌وکیل نمانیم؟', updated_at=datetime('now') WHERE slug='legal-aid-free-lawyer-rights';
