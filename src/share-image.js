@@ -10,7 +10,7 @@
 
 export const SHARE_WIDTH = 1080;
 export const SHARE_HEIGHT = 1350;
-export const SHARE_CARD_VERSION = "card2";
+export const SHARE_CARD_VERSION = "card3";
 const SITE = "https://faslesevom.ir";
 const GENERIC_IMAGE = SITE + "/og-image.jpg";
 
@@ -124,7 +124,7 @@ export function shareSummaryPoints(article) {
   if (!points.length) points=["شرح کامل خبر و تحلیل حقوقی آن را در فصل سوم بخوانید"];
   return points.slice(0,3).map(x=>x.length>62?x.slice(0,61).replace(/\s+\S*$/,"")+"…":x);
 }
-export function shareCardTextSvg(article) {
+export function shareCardTextSvg(article, assets = {}) {
   const isReport=article?.production_format==="analytical_report";
   const label=article?.content_type==="article"?"مقالات":isReport?"تحلیل روز":plainText(article?.desk_title||"خبر روز");
   const title=plainText(article?.title||"فصل سوم");
@@ -134,7 +134,20 @@ export function shareCardTextSvg(article) {
   const points=shareSummaryPoints(article);
   const faDigits=["۱","۲","۳"];
   return `<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1350" viewBox="0 0 1080 1350">
-<style>@font-face{font-family:Vazirmatn;src:url(https://faslesevom.ir/fonts/Vazirmatn.ttf) format('truetype');font-weight:100 900}text{font-family:Vazirmatn,Tahoma,sans-serif;direction:rtl}</style>
+<style>@font-face{font-family:Vazirmatn;src:url(${assets.font || "https://faslesevom.ir/fonts/Vazirmatn.ttf"}) format('truetype');font-weight:100 900}text{font-family:Vazirmatn,Tahoma,sans-serif;direction:rtl}</style>
+<rect width="1080" height="1350" fill="#f7f3ea"/>
+<polygon points="0,430 300,430 120,720 0,720" fill="#daa521"/>
+<polygon points="1080,300 1080,650 820,650 980,430" fill="#daa521"/>
+<polygon points="0,720 250,650 1080,650 1080,1350 0,1350" fill="#01203e"/>
+<polygon points="0,720 250,650 330,650 90,760 0,790" fill="#f0be37"/>
+<rect x="65" y="1060" width="950" height="195" fill="#f7f3ea"/>
+<rect x="65" y="1060" width="950" height="52" fill="#daa521"/>
+<polygon points="65,1255 145,1255 65,1175" fill="#daa521"/>
+<line x1="65" y1="1290" x2="1015" y2="1290" stroke="#daa521" stroke-width="3"/>
+<rect x="45" y="55" width="240" height="70" fill="#013765"/>
+<rect x="285" y="55" width="60" height="70" fill="#daa521"/>
+<line x1="345" y1="90" x2="610" y2="90" stroke="#daa521" stroke-width="4"/>
+<image href="${assets.logo || "https://faslesevom.ir/share-logo.jpg"}" x="605" y="8" width="430" height="164"/>
 <text x="165" y="103" text-anchor="middle" font-size="34" font-weight="800" fill="#ffffff">${escXml(label)}</text>
 <rect x="300" y="72" width="28" height="34" fill="none" stroke="#ffffff" stroke-width="3"/><path d="M306 84h16M306 94h16" stroke="#ffffff" stroke-width="3"/>
 ${lines.map((l,i)=>`<text x="1015" y="${startY+i*lineH}" text-anchor="end" font-size="${font}" font-weight="900" fill="${i===0?"#f0be37":"#ffffff"}">${escXml(l)}</text>`).join("\n")}
@@ -144,11 +157,30 @@ ${points.map((pt,i)=>`<text x="985" y="${1158+i*38}" text-anchor="end" font-size
 <text x="65" y="1332" text-anchor="start" font-size="27" font-weight="800" fill="#ffffff">@faslesevom</text>
 </svg>`;
 }
+
+let cardAssetsCache = null;
+async function shareCardAssets(fetchImpl = fetch) {
+  if (cardAssetsCache) return cardAssetsCache;
+  const toData = async (url, mime) => {
+    try { const r = await fetchImpl(url); if (!r.ok) return null;
+      const buf = new Uint8Array(await r.arrayBuffer()); let bin = "";
+      for (let i = 0; i < buf.length; i += 8192) bin += String.fromCharCode(...buf.subarray(i, i + 8192));
+      return `data:${mime};base64,${btoa(bin)}`;
+    } catch { return null; }
+  };
+  const [font, logo] = await Promise.all([
+    toData(SITE + "/fonts/Vazirmatn.ttf", "font/ttf"),
+    toData(SITE + "/share-logo.jpg", "image/jpeg")
+  ]);
+  cardAssetsCache = { font: font || undefined, logo: logo || undefined };
+  return cardAssetsCache;
+}
 export async function handleShareCardText(env, slug) {
   let article=null;
   try { article=await env.DB.prepare("SELECT a.title,a.slug,a.lead,a.body,a.meta_description,a.production_format,a.content_type,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id WHERE a.slug=? AND a.status='published' LIMIT 1").bind(slug).first(); } catch {}
   if(!article) return new Response("پیدا نشد.",{status:404});
-  return new Response(shareCardTextSvg(article),{headers:{"content-type":"image/svg+xml; charset=utf-8","cache-control":"public, max-age=3600","x-content-type-options":"nosniff"}});
+  const assets = await shareCardAssets();
+  return new Response(shareCardTextSvg(article, assets),{headers:{"content-type":"image/svg+xml; charset=utf-8","cache-control":"public, max-age=3600","x-content-type-options":"nosniff"}});
 }
 
 // مسیر GET/HEAD /share/<slug>.jpg — فقط خبر منتشرشده.
@@ -187,6 +219,26 @@ export async function handleShareImage(request, env, slug, fetchImpl = fetch) {
     }
   } catch (error) {
     console.error("Share card transform failed", slug, String(error?.message || error).slice(0, 160));
+  }
+
+  // اگر لایه متن SVG در draw پذیرفته نشد، خود قالب SVG مبنای تبدیل شود.
+  try {
+    const branded = await fetchBytes(fetchImpl,
+      SITE + "/share-text/" + encodeURIComponent(slug) + ".svg?v=" + SHARE_CARD_VERSION, {
+      cf: { image: {
+        width: SHARE_WIDTH, height: SHARE_HEIGHT, fit: "cover", quality: 82, format: "jpeg",
+        draw: [
+          { url: source, width: 960, height: 470, top: 190, left: 60, fit: "cover" },
+          { url: SITE + "/share-frame-overlay.png?v=1", width: SHARE_WIDTH, height: SHARE_HEIGHT, top: 0, left: 0 }
+        ]
+      } }
+    });
+    const size = branded ? imageDimensions(branded.bytes) : null;
+    if (branded && size && size.width === SHARE_WIDTH && size.height === SHARE_HEIGHT) {
+      return imageResponse(branded.bytes, "image/jpeg", true, headOnly);
+    }
+  } catch (error) {
+    console.error("Share card svg transform failed", slug, String(error?.message || error).slice(0, 160));
   }
   // پشتیبان قالب قبلی، اگر تبدیل کارت در دسترس نباشد.
   try {

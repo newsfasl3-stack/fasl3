@@ -94,7 +94,7 @@ test("اگر تبدیل اعمال نشود، عکس تمیز جلد با کش �
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("x-share-branded"), "0");
   assert.match(response.headers.get("cache-control"), /max-age=3600/);
-  assert.equal(call, 3);
+  assert.equal(call, 4);
 });
 
 test("خبر ناموجود یا بی‌عکس ۴۰۴ می‌دهد", async () => {
