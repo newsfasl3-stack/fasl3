@@ -10,7 +10,7 @@
 
 export const SHARE_WIDTH = 1200;
 export const SHARE_HEIGHT = 630;
-export const SHARE_CARD_VERSION = "blank1";
+export const SHARE_CARD_VERSION = "blank2";
 const SITE = "https://faslesevom.ir";
 const GENERIC_IMAGE = SITE + "/og-image.jpg";
 
@@ -168,8 +168,8 @@ async function renderShareTextPng(article) {
     resvgReady = initWasm(wasmModule);
   }
   await resvgReady;
-  const fontRes = await fetch(SITE + "/fonts/Vazirmatn.ttf");
-  const font = new Uint8Array(await fontRes.arrayBuffer());
+  const fontData = (await import("./vendor/Vazirmatn.ttf")).default;
+  const font = new Uint8Array(fontData);
   const svg = shareCardTextSvg(article);
   const rendered = new Resvg(svg, { font: { fontBuffers: [font], loadSystemFonts: false, defaultFontFamily: "Vazirmatn" } });
   return rendered.render().asPng();
