@@ -14,8 +14,8 @@ export const SHARE_HEIGHT = 630;
 // قالب پهن ۳٫۶:۱ نوار باریک نشان داده می‌شد. همان طرح شهرام در قاب بلند
 // تمام‌صفحه می‌نشیند: عکس جلد در قاب زاویه‌دار چپ، تیتر در بخش سرمه‌ای
 // راست، زیرتیتر/لید نثر در باکس سفید، برچسب بخش بالا-چپ، لوگو و نشانی‌ها.
-export const SHARE_PHOTO = { width: 578, height: 357, left: 44, top: 171 };
-export const SHARE_CARD_VERSION = "large3";
+export const SHARE_PHOTO = { width: 410, height: 367, left: 32, top: 172 };
+export const SHARE_CARD_VERSION = "large4";
 const SITE = "https://faslesevom.ir";
 const GENERIC_IMAGE = SITE + "/og-image.jpg";
 
@@ -134,25 +134,21 @@ export function shareCardTextSvg(article, assets = {}) {
   const isReport=article?.production_format==="analytical_report";
   const label=article?.content_type==="article"?"مقالات":isReport?"تحلیل روز":plainText(article?.desk_title||"خبر روز");
   const title=plainText(article?.title||"فصل سوم");
-  const font=title.length<=42?44:title.length<=68?38:32;
-  const lines=wrapFa(title,font>=44?23:font>=38?27:32,3);
-  const lineH=Math.round(font*1.5);
-  const startY=lines.length===1?300:lines.length===2?272:244;
+  const font=title.length<=36?44:title.length<=60?38:34;
+  const lines=wrapFa(title,font>=44?24:font>=38?28:32,3);
+  const lineH=Math.round(font*1.45);
+  const startY=lines.length===1?262:lines.length===2?238:212;
   const lead=plainText(article?.lead||article?.meta_description||"").replace(/^به گزارش فصل سوم،?\s*/,"");
   const leadLines=wrapFa(lead||"شرح کامل خبر و تحلیل حقوقی آن را در فصل سوم بخوانید",52,3);
-  const labelWidth=Math.max(130,Math.min(250,label.length*13+36));
+  const labelWidth=Math.max(118,Math.min(240,label.length*12+34));
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${SHARE_WIDTH}" height="${SHARE_HEIGHT}" viewBox="0 0 ${SHARE_WIDTH} ${SHARE_HEIGHT}">
 <style>text{font-family:Vazirmatn,Tahoma,sans-serif;direction:rtl}.latin{direction:ltr}</style>
-<rect x="35" y="34" width="${labelWidth}" height="60" fill="#0a2c4e"/>
-<rect x="${35+labelWidth}" y="34" width="48" height="60" fill="#e9a51f"/>
-<text x="${35+labelWidth/2}" y="73" text-anchor="middle" font-size="24" font-weight="800" fill="#ffffff">${escXml(label)}</text>
-<g stroke="#ffffff" stroke-width="2.5" fill="none"><rect x="${47+labelWidth}" y="51" width="24" height="22"/><path d="M${52+labelWidth} 58h14M${52+labelWidth} 65h14"/></g>
-${lines.map((l,i)=>`<text x="1165" y="${startY+i*lineH}" text-anchor="end" font-size="${font}" font-weight="900" fill="${i===0?"#f0be37":"#ffffff"}">${escXml(l)}</text>`).join("\n")}
-${leadLines.map((l,i)=>`<text x="1145" y="${488+i*26}" text-anchor="end" font-size="21" font-weight="700" fill="#172633">${escXml(l)}</text>`).join("\n")}
-<rect x="0" y="578" width="1200" height="52" fill="#0a2c4e"/>
-<text class="latin" x="35" y="612" font-size="21" font-weight="700" fill="#ffffff">@Faslsevom</text>
-<text class="latin" x="600" y="612" text-anchor="middle" font-size="21" font-weight="700" fill="#ffffff">@FASL_E_SEVOM</text>
-<text class="latin" x="1165" y="612" text-anchor="end" font-size="21" font-weight="700" fill="#ffffff">faslesevom.ir</text>
+<rect x="18" y="84" width="${labelWidth}" height="44" fill="#0a2c4e"/>
+<rect x="${18+labelWidth}" y="84" width="42" height="44" fill="#e9a51f"/>
+<text x="${18+labelWidth/2}" y="113" text-anchor="middle" font-size="22" font-weight="800" fill="#ffffff">${escXml(label)}</text>
+<g stroke="#ffffff" stroke-width="2.5" fill="none"><rect x="${27+labelWidth}" y="95" width="24" height="22"/><path d="M${32+labelWidth} 102h14M${32+labelWidth} 109h14"/></g>
+${lines.map((l,i)=>`<text x="1168" y="${startY+i*lineH}" text-anchor="end" font-size="${font}" font-weight="900" fill="${i===0?"#f0be37":"#ffffff"}">${escXml(l)}</text>`).join("\n")}
+${leadLines.map((l,i)=>`<text x="1145" y="${412+i*30}" text-anchor="end" font-size="21" font-weight="700" fill="#172633">${escXml(l)}</text>`).join("\n")}
 </svg>`;
 }
 
@@ -220,12 +216,12 @@ export async function handleShareImage(request, env, slug, fetchImpl = fetch) {
   // ۱) قالب کارت اشتراک (طرح ارسالی شهرام): عکس جلد در قاب زاویه‌دار
   // سرمه‌ای/طلایی، لوگو و برچسب بخش، تیتر و سه نکته خلاصه.
   try {
-    const branded = await fetchBytes(fetchImpl, SITE + "/share-template.jpg?v=2", {
+    const branded = await fetchBytes(fetchImpl, SITE + "/share-template.jpg?v=3", {
       cf: { image: {
         width: SHARE_WIDTH, height: SHARE_HEIGHT, fit: "cover", quality: 85, format: "jpeg",
         draw: [
           { url: source, width: SHARE_PHOTO.width, height: SHARE_PHOTO.height, top: SHARE_PHOTO.top, left: SHARE_PHOTO.left, fit: "cover" },
-          { url: SITE + "/share-large-overlay.png?v=1", width: SHARE_WIDTH, height: SHARE_HEIGHT, top: 0, left: 0 },
+          { url: SITE + "/share-large-overlay.png?v=2", width: SHARE_WIDTH, height: SHARE_HEIGHT, top: 0, left: 0 },
           { url: SITE + "/share-text/" + encodeURIComponent(slug) + ".png?v=" + SHARE_CARD_VERSION, width: SHARE_WIDTH, height: SHARE_HEIGHT, top: 0, left: 0 }
         ]
       } }
