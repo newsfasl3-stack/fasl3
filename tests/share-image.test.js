@@ -64,11 +64,11 @@ test("ابعاد JPEG و PNG از بایت‌ها خوانده می‌شود", (
   assert.equal(imageDimensions(new Uint8Array([1, 2, 3])), null);
 });
 
-test("مسیر اشتراک با تبدیل موفق، خروجی برنددار ۱۲۰۰×۶۳۰ می‌دهد", async () => {
+test("مسیر اشتراک با تبدیل موفق، خروجی برنددار ۱۲۰۰×۱۲۰۰ می‌دهد و طرح وسط بوم است", async () => {
   const calls = [];
   const fetchImpl = async (url, options) => {
     calls.push({ url, options });
-    return new Response(fakeJpeg(1200, 630), { headers: { "content-type": "image/jpeg" } });
+    return new Response(fakeJpeg(1200, 1200), { headers: { "content-type": "image/jpeg" } });
   };
   const env = mockEnv({ slug: "test-article", image_url: "https://faslesevom.ir/media/a.jpg" });
   const response = await handleShareImage({ method: "GET" }, env, "test-article", fetchImpl);
@@ -76,10 +76,18 @@ test("مسیر اشتراک با تبدیل موفق، خروجی برنددار
   assert.equal(response.headers.get("x-share-branded"), "1");
   assert.match(response.headers.get("cache-control"), /immutable/);
   assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, "https://faslesevom.ir/share-canvas.jpg?v=1");
   assert.equal(calls[0].options.cf.image.width, 1200);
-  assert.equal(calls[0].options.cf.image.height, 630);
-  assert.equal(calls[0].options.cf.image.draw[1].url, "https://faslesevom.ir/share-frame-overlay.png?v=4");
-  assert.match(calls[0].options.cf.image.draw[2].url, /share-text\/test-article\.png/);
+  assert.equal(calls[0].options.cf.image.height, 1200);
+  // طرح کوچک‌شده وسط بوم: در برش مربعی و برش پهن ۱٫۹۱ کامل می‌ماند.
+  const design = calls[0].options.cf.image.draw[0];
+  assert.deepEqual(
+    { width: design.width, height: design.height, top: design.top, left: design.left },
+    { width: 1120, height: 588, top: 306, left: 40 }
+  );
+  assert.ok(design.top >= 286 && design.top + design.height <= 914, "طرح باید داخل برش مرکزی ۱٫۹۱ بماند");
+  assert.equal(calls[0].options.cf.image.draw[2].url, "https://faslesevom.ir/share-frame-overlay.png?v=4");
+  assert.match(calls[0].options.cf.image.draw[3].url, /share-text\/test-article\.png/);
 });
 
 test("اگر تبدیل اعمال نشود، عکس تمیز جلد با کش کوتاه برگردانده می‌شود", async () => {
@@ -112,4 +120,11 @@ test("پوشش قالب اشتراک در public هست و PNG شفاف ۱۲۰۰
   const buf = readFileSync(path);
   assert.deepEqual(imageDimensions(new Uint8Array(buf)), { width: 1200, height: 630 });
   assert.ok(buf.length < 300 * 1024, `share-overlay.png باید زیر ۳۰۰ کیلوبایت باشد (الان ${buf.length} بایت)`);
+});
+
+test("بوم مربعی اشتراک در public هست و ۱۲۰۰×۱۲۰۰ است", () => {
+  const path = new URL("../public/share-canvas.jpg", import.meta.url);
+  assert.ok(existsSync(path), "public/share-canvas.jpg باید وجود داشته باشد");
+  const buf = readFileSync(path);
+  assert.deepEqual(imageDimensions(new Uint8Array(buf)), { width: 1200, height: 1200 });
 });

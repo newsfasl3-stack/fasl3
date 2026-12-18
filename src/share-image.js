@@ -9,8 +9,11 @@
 // پیوند هیچ‌وقت بی‌عکس نماند؛ سربرگ x-share-branded وضعیت را نشان می‌دهد.
 
 export const SHARE_WIDTH = 1200;
-export const SHARE_HEIGHT = 630;
-export const SHARE_CARD_VERSION = "blank5";
+export const SHARE_HEIGHT = 1200;
+// طرح ۱۲۰۰×۶۳۰ کوچک‌شده و وسط بوم مربعی می‌نشیند تا برش مربعی واتس‌اپ
+// و برش پهن ۱٫۹۱ هر دو کل قاب را نشان دهند.
+export const SHARE_DESIGN = { width: 1120, height: 588, left: 40, top: 306 };
+export const SHARE_CARD_VERSION = "square1";
 const SITE = "https://faslesevom.ir";
 const GENERIC_IMAGE = SITE + "/og-image.jpg";
 
@@ -49,7 +52,7 @@ export function coverSourceUrl(imageUrl) {
 }
 
 // ابعاد JPEG/PNG از روی بایت‌ها؛ برای تشخیص اینکه تبدیل کلادفلر واقعاً
-// اعمال شده (خروجی دقیقاً ۱۲۰۰×۶۳۰) یا عکس اصلی دست‌نخورده برگشته است.
+// اعمال شده (خروجی دقیقاً ۱۲۰۰×۱۲۰۰) یا عکس اصلی دست‌نخورده برگشته است.
 export function imageDimensions(bytes) {
   if (!bytes || bytes.length < 11) return null;
   // PNG: IHDR در بایت‌های ۱۶ تا ۲۴
@@ -134,12 +137,14 @@ export function shareCardTextSvg(article, assets = {}) {
   const startY=255; const lineH=Math.round(font*1.55);
   const points=shareSummaryPoints(article);
   const faDigits=["۱","۲","۳"];
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${SHARE_WIDTH}" height="${SHARE_HEIGHT}" viewBox="0 0 ${SHARE_WIDTH} ${SHARE_HEIGHT}">
 <style>text{font-family:Vazirmatn,Tahoma,sans-serif;direction:rtl}</style>
+<g transform="translate(${SHARE_DESIGN.left} ${SHARE_DESIGN.top}) scale(${SHARE_DESIGN.width / 1200})">
 ${label !== "تحلیل روز" ? `<rect x="35" y="35" width="170" height="50" fill="#013765"/><text x="120" y="70" text-anchor="middle" font-size="25" font-weight="800" fill="#ffffff">${escXml(label)}</text>` : ""}
 ${lines.map((l,i)=>`<text x="1165" y="${startY+i*lineH}" text-anchor="end" font-size="${font}" font-weight="900" fill="${i===0?"#f0be37":"#ffffff"}">${escXml(l)}</text>`).join("\n")}
 <text x="1145" y="452" text-anchor="end" font-size="24" font-weight="900" fill="#01203e">در این مطلب می‌خوانید:</text>
 ${points.map((pt,i)=>`<text x="1145" y="${492+i*30}" text-anchor="end" font-size="22" font-weight="700" fill="#172633">\u200f${faDigits[i]}. ${escXml(pt)}</text>`).join("\n")}
+</g>
 </svg>`;
 }
 
@@ -207,12 +212,14 @@ export async function handleShareImage(request, env, slug, fetchImpl = fetch) {
   // ۱) قالب کارت اشتراک (طرح ارسالی شهرام): عکس جلد در قاب زاویه‌دار
   // سرمه‌ای/طلایی، لوگو و برچسب بخش، تیتر و سه نکته خلاصه.
   try {
-    const branded = await fetchBytes(fetchImpl, SITE + "/share-template.jpg?v=1", {
+    const scale = SHARE_DESIGN.width / 1200;
+    const branded = await fetchBytes(fetchImpl, SITE + "/share-canvas.jpg?v=1", {
       cf: { image: {
         width: SHARE_WIDTH, height: SHARE_HEIGHT, fit: "cover", quality: 82, format: "jpeg",
         draw: [
-          { url: source, width: 578, height: 357, top: 171, left: 44 },
-          { url: SITE + "/share-frame-overlay.png?v=4", width: SHARE_WIDTH, height: SHARE_HEIGHT, top: 0, left: 0 },
+          { url: SITE + "/share-template.jpg?v=1", width: SHARE_DESIGN.width, height: SHARE_DESIGN.height, top: SHARE_DESIGN.top, left: SHARE_DESIGN.left },
+          { url: source, width: Math.round(578 * scale), height: Math.round(357 * scale), top: SHARE_DESIGN.top + Math.round(171 * scale), left: SHARE_DESIGN.left + Math.round(44 * scale) },
+          { url: SITE + "/share-frame-overlay.png?v=4", width: SHARE_DESIGN.width, height: SHARE_DESIGN.height, top: SHARE_DESIGN.top, left: SHARE_DESIGN.left },
           { url: SITE + "/share-text/" + encodeURIComponent(slug) + ".png?v=" + SHARE_CARD_VERSION, width: SHARE_WIDTH, height: SHARE_HEIGHT, top: 0, left: 0 }
         ]
       } }
@@ -228,11 +235,11 @@ export async function handleShareImage(request, env, slug, fetchImpl = fetch) {
   // پشتیبان قالب قبلی، اگر تبدیل کارت در دسترس نباشد.
   try {
     const branded = await fetchBytes(fetchImpl, source, {
-      cf: { image: { width: 1200, height: 630, fit: "cover", quality: 75, format: "jpeg",
-        draw: [{ url: SITE + "/share-overlay.png", width: 1200, height: 630, top: 0, left: 0 }] } }
+      cf: { image: { width: SHARE_WIDTH, height: SHARE_HEIGHT, fit: "cover", quality: 75, format: "jpeg",
+        draw: [{ url: SITE + "/share-overlay.png", width: SHARE_WIDTH, height: SHARE_HEIGHT, top: 0, left: 0 }] } }
     });
     const size = branded ? imageDimensions(branded.bytes) : null;
-    if (branded && size && size.width === 1200 && size.height === 630) {
+    if (branded && size && size.width === SHARE_WIDTH && size.height === SHARE_HEIGHT) {
       return imageResponse(branded.bytes, "image/jpeg", "old", headOnly);
     }
   } catch (error) {

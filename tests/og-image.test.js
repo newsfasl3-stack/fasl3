@@ -48,7 +48,7 @@ test("صفحه خبر og:image را با عکس خود خبر می‌گذارد"
   assert.match(html, /<meta property="og:image" content="https:\/\/faslesevom\.ir\/share\/test-article\.jpg\?v=[a-z0-9]+">/);
   assert.match(html, /<meta name="twitter:image" content="https:\/\/faslesevom\.ir\/share\/test-article\.jpg\?v=[a-z0-9]+">/);
   assert.match(html, /<meta property="og:image:width" content="1200">/);
-  assert.match(html, /<meta property="og:image:height" content="630">/);
+  assert.match(html, /<meta property="og:image:height" content="1200">/);
   assert.doesNotMatch(html, /(?:content|src)="https:\/\/(?:upload|thumb)\.wikimedia\.org/);
   assert.match(html, /<meta property="og:image:alt" content="خبر آزمایشی \| فصل سوم">/);
 });
