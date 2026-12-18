@@ -8,9 +8,9 @@
 // اگر تبدیل در دسترس نباشد، عکس تمیز جلد برگردانده می‌شود تا پیش‌نمایش
 // پیوند هیچ‌وقت بی‌عکس نماند؛ سربرگ x-share-branded وضعیت را نشان می‌دهد.
 
-export const SHARE_WIDTH = 1080;
-export const SHARE_HEIGHT = 1350;
-export const SHARE_CARD_VERSION = "card3";
+export const SHARE_WIDTH = 1200;
+export const SHARE_HEIGHT = 630;
+export const SHARE_CARD_VERSION = "landscape1";
 const SITE = "https://faslesevom.ir";
 const GENERIC_IMAGE = SITE + "/og-image.jpg";
 
@@ -87,6 +87,7 @@ const imageResponse = (bytes, mime, branded, headOnly) => new Response(headOnly 
       ? "public, max-age=31536000, immutable"
       : "public, max-age=3600",
     "x-share-branded": branded ? "1" : "0",
+    "x-share-variant": typeof branded === "string" ? branded : branded ? "card" : "clean",
     "x-content-type-options": "nosniff",
     "content-security-policy": "default-src 'none'; sandbox"
   }
@@ -122,39 +123,39 @@ export function shareSummaryPoints(article) {
     for (const x of sentences) { if(points.length>=3)break; if(!points.includes(x))points.push(x); }
   }
   if (!points.length) points=["شرح کامل خبر و تحلیل حقوقی آن را در فصل سوم بخوانید"];
-  return points.slice(0,3).map(x=>x.length>62?x.slice(0,61).replace(/\s+\S*$/,"")+"…":x);
+  return points.slice(0,3).map(x=>x.length>46?x.slice(0,45).replace(/\s+\S*$/,"")+"…":x);
 }
 export function shareCardTextSvg(article, assets = {}) {
   const isReport=article?.production_format==="analytical_report";
   const label=article?.content_type==="article"?"مقالات":isReport?"تحلیل روز":plainText(article?.desk_title||"خبر روز");
   const title=plainText(article?.title||"فصل سوم");
-  const font=title.length<=52?66:title.length<=78?58:50;
-  const lines=wrapFa(title,font>=66?24:font>=58?28:32,3);
-  const startY=760; const lineH=Math.round(font*1.55);
+  const font=title.length<=42?46:title.length<=68?40:34;
+  const lines=wrapFa(title,font>=46?22:font>=40?26:30,3);
+  const startY=245; const lineH=Math.round(font*1.55);
   const points=shareSummaryPoints(article);
   const faDigits=["۱","۲","۳"];
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1350" viewBox="0 0 1080 1350">
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
 <style>@font-face{font-family:Vazirmatn;src:url(${assets.font || "https://faslesevom.ir/fonts/Vazirmatn.ttf"}) format('truetype');font-weight:100 900}text{font-family:Vazirmatn,Tahoma,sans-serif;direction:rtl}</style>
-<rect width="1080" height="1350" fill="#f7f3ea"/>
-<polygon points="0,430 300,430 120,720 0,720" fill="#daa521"/>
-<polygon points="1080,300 1080,650 820,650 980,430" fill="#daa521"/>
-<polygon points="0,720 250,650 1080,650 1080,1350 0,1350" fill="#01203e"/>
-<polygon points="0,720 250,650 330,650 90,760 0,790" fill="#f0be37"/>
-<rect x="65" y="1060" width="950" height="195" fill="#f7f3ea"/>
-<rect x="65" y="1060" width="950" height="52" fill="#daa521"/>
-<polygon points="65,1255 145,1255 65,1175" fill="#daa521"/>
-<line x1="65" y1="1290" x2="1015" y2="1290" stroke="#daa521" stroke-width="3"/>
-<rect x="45" y="55" width="240" height="70" fill="#013765"/>
-<rect x="285" y="55" width="60" height="70" fill="#daa521"/>
-<line x1="345" y1="90" x2="610" y2="90" stroke="#daa521" stroke-width="4"/>
-<image href="${assets.logo || "https://faslesevom.ir/share-logo.jpg"}" x="605" y="8" width="430" height="164"/>
-<text x="165" y="103" text-anchor="middle" font-size="34" font-weight="800" fill="#ffffff">${escXml(label)}</text>
-<rect x="300" y="72" width="28" height="34" fill="none" stroke="#ffffff" stroke-width="3"/><path d="M306 84h16M306 94h16" stroke="#ffffff" stroke-width="3"/>
-${lines.map((l,i)=>`<text x="1015" y="${startY+i*lineH}" text-anchor="end" font-size="${font}" font-weight="900" fill="${i===0?"#f0be37":"#ffffff"}">${escXml(l)}</text>`).join("\n")}
-<text x="985" y="1097" text-anchor="end" font-size="31" font-weight="900" fill="#01203e">در این مطلب می‌خوانید:</text>
-${points.map((pt,i)=>`<text x="985" y="${1158+i*38}" text-anchor="end" font-size="29" font-weight="700" fill="#172633">${escXml(pt)} <tspan fill="#c28a00" font-weight="900">.${faDigits[i]}</tspan></text>`).join("\n")}
-<text x="1015" y="1332" text-anchor="end" font-size="27" font-weight="800" fill="#ffffff">faslesevom.ir</text>
-<text x="65" y="1332" text-anchor="start" font-size="27" font-weight="800" fill="#ffffff">@faslesevom</text>
+<rect width="1200" height="630" fill="#f7f3ea"/>
+<polygon points="0,330 90,330 35,500 0,500" fill="#daa521"/>
+<polygon points="560,150 1200,150 1200,190 620,190" fill="#daa521"/>
+<polygon points="35,500 90,330 560,330 620,390 620,630 0,630 0,500" fill="#01203e"/>
+<rect x="620" y="190" width="580" height="440" fill="#01203e"/>
+<rect x="645" y="425" width="520" height="140" fill="#f7f3ea"/>
+<rect x="645" y="425" width="520" height="37" fill="#daa521"/>
+<polygon points="645,565 700,565 645,510" fill="#daa521"/>
+<line x1="35" y1="592" x2="1165" y2="592" stroke="#daa521" stroke-width="2"/>
+<rect x="35" y="35" width="170" height="50" fill="#013765"/>
+<rect x="205" y="35" width="45" height="50" fill="#daa521"/>
+<line x1="250" y1="60" x2="800" y2="60" stroke="#daa521" stroke-width="3"/>
+<image href="${assets.logo || "https://faslesevom.ir/share-logo.jpg"}" x="835" y="5" width="330" height="125"/>
+<text x="120" y="70" text-anchor="middle" font-size="26" font-weight="800" fill="#ffffff">${escXml(label)}</text>
+<rect x="216" y="48" width="22" height="26" fill="none" stroke="#ffffff" stroke-width="2"/><path d="M221 57h12M221 65h12" stroke="#ffffff" stroke-width="2"/>
+${lines.map((l,i)=>`<text x="1165" y="${startY+i*lineH}" text-anchor="end" font-size="${font}" font-weight="900" fill="${i===0?"#f0be37":"#ffffff"}">${escXml(l)}</text>`).join("\n")}
+<text x="1145" y="452" text-anchor="end" font-size="24" font-weight="900" fill="#01203e">در این مطلب می‌خوانید:</text>
+${points.map((pt,i)=>`<text x="1145" y="${492+i*30}" text-anchor="end" font-size="22" font-weight="700" fill="#172633">${escXml(pt)} <tspan fill="#c28a00" font-weight="900">.${faDigits[i]}</tspan></text>`).join("\n")}
+<text x="1165" y="620" text-anchor="end" font-size="21" font-weight="800" fill="#ffffff">faslesevom.ir</text>
+<text x="35" y="620" text-anchor="start" font-size="21" font-weight="800" fill="#ffffff">@faslesevom</text>
 </svg>`;
 }
 
@@ -207,15 +208,15 @@ export async function handleShareImage(request, env, slug, fetchImpl = fetch) {
       cf: { image: {
         width: SHARE_WIDTH, height: SHARE_HEIGHT, fit: "cover", quality: 82, format: "jpeg",
         draw: [
-          { url: source, width: 960, height: 470, top: 190, left: 60, fit: "cover" },
-          { url: SITE + "/share-card-overlay.png?v=1", width: SHARE_WIDTH, height: SHARE_HEIGHT, top: 0, left: 0 },
+          { url: source, width: 525, height: 360, top: 150, left: 35 },
+          { url: SITE + "/share-card-overlay.png?v=2", width: SHARE_WIDTH, height: SHARE_HEIGHT, top: 0, left: 0 },
           { url: SITE + "/share-text/" + encodeURIComponent(slug) + ".svg?v=" + SHARE_CARD_VERSION, width: SHARE_WIDTH, height: SHARE_HEIGHT, top: 0, left: 0 }
         ]
       } }
     });
     const size = branded ? imageDimensions(branded.bytes) : null;
     if (branded && size && size.width === SHARE_WIDTH && size.height === SHARE_HEIGHT) {
-      return imageResponse(branded.bytes, "image/jpeg", true, headOnly);
+      return imageResponse(branded.bytes, "image/jpeg", "card-draw", headOnly);
     }
   } catch (error) {
     console.error("Share card transform failed", slug, String(error?.message || error).slice(0, 160));
@@ -228,14 +229,14 @@ export async function handleShareImage(request, env, slug, fetchImpl = fetch) {
       cf: { image: {
         width: SHARE_WIDTH, height: SHARE_HEIGHT, fit: "cover", quality: 82, format: "jpeg",
         draw: [
-          { url: source, width: 960, height: 470, top: 190, left: 60, fit: "cover" },
-          { url: SITE + "/share-frame-overlay.png?v=1", width: SHARE_WIDTH, height: SHARE_HEIGHT, top: 0, left: 0 }
+          { url: source, width: 525, height: 360, top: 150, left: 35 },
+          { url: SITE + "/share-frame-overlay.png?v=2", width: SHARE_WIDTH, height: SHARE_HEIGHT, top: 0, left: 0 }
         ]
       } }
     });
     const size = branded ? imageDimensions(branded.bytes) : null;
     if (branded && size && size.width === SHARE_WIDTH && size.height === SHARE_HEIGHT) {
-      return imageResponse(branded.bytes, "image/jpeg", true, headOnly);
+      return imageResponse(branded.bytes, "image/jpeg", "svg-base", headOnly);
     }
   } catch (error) {
     console.error("Share card svg transform failed", slug, String(error?.message || error).slice(0, 160));
@@ -248,7 +249,7 @@ export async function handleShareImage(request, env, slug, fetchImpl = fetch) {
     });
     const size = branded ? imageDimensions(branded.bytes) : null;
     if (branded && size && size.width === 1200 && size.height === 630) {
-      return imageResponse(branded.bytes, "image/jpeg", true, headOnly);
+      return imageResponse(branded.bytes, "image/jpeg", "old", headOnly);
     }
   } catch (error) {
     console.error("Share image transform failed", slug, String(error?.message || error).slice(0, 160));
