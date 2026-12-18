@@ -8,8 +8,9 @@
 // اگر تبدیل در دسترس نباشد، عکس تمیز جلد برگردانده می‌شود تا پیش‌نمایش
 // پیوند هیچ‌وقت بی‌عکس نماند؛ سربرگ x-share-branded وضعیت را نشان می‌دهد.
 
-export const SHARE_WIDTH = 1200;
-export const SHARE_HEIGHT = 630;
+export const SHARE_WIDTH = 1080;
+export const SHARE_HEIGHT = 1350;
+export const SHARE_CARD_VERSION = "card2";
 const SITE = "https://faslesevom.ir";
 const GENERIC_IMAGE = SITE + "/og-image.jpg";
 
@@ -31,7 +32,7 @@ export function shareImagePath(article) {
   const imageUrl = String(article?.image_url || "").trim();
   if (!article?.slug || !imageUrl || imageUrl.includes("/og-image.jpg")) return null;
   return "/share/" + encodeURIComponent(article.slug) + ".jpg?v=" +
-    shareImageVersion(imageUrl, article.updated_at || article.published_at || "");
+    shareImageVersion(imageUrl + "|" + (article.title || "") + "|" + SHARE_CARD_VERSION, article.updated_at || article.published_at || "");
 }
 
 // نشانی مطلق عکس جلد برای دریافت در ورکر؛ نشانی نسبی و دامنه قدیمی
@@ -100,13 +101,63 @@ async function fetchBytes(fetchImpl, url, options) {
   return bytes.length ? { bytes, mime } : null;
 }
 
+
+const escXml = (v) => String(v || "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+const plainText = (v) => String(v || "").replace(/<[^>]+>/g," ").replace(/&nbsp;/g," ").replace(/\s+/g," ").trim();
+function wrapFa(text, maxChars, maxLines) {
+  const words = plainText(text).split(" ").filter(Boolean); const lines=[]; let line="";
+  for (const w of words) { const next=line?line+" "+w:w; if (next.length>maxChars && line){lines.push(line);line=w;if(lines.length===maxLines)break;} else line=next; }
+  if (line && lines.length<maxLines) lines.push(line);
+  if (lines.length===maxLines && words.join(" ").length>lines.join(" ").length) lines[maxLines-1]=lines[maxLines-1].replace(/[،؛:.؟!]*$/,"")+"…";
+  return lines;
+}
+export function shareSummaryPoints(article) {
+  const body=String(article?.body||"");
+  const heads=[...body.matchAll(/<h2[^>]*>([\s\S]*?)<\/h2>/gi)].map(m=>plainText(m[1])).filter(Boolean);
+  const md=[...body.matchAll(/^##\s+(.+)$/gm)].map(m=>plainText(m[1])).filter(Boolean);
+  let points=[...heads,...md].filter((v,i,a)=>a.indexOf(v)===i).slice(0,3);
+  if (points.length<3) {
+    const lead=plainText(article?.lead||article?.meta_description||"").replace(/^به گزارش فصل سوم،?\s*/,"");
+    const sentences=lead.split(/(?<=[.؟!])\s+/).map(x=>x.trim()).filter(x=>x.length>18);
+    for (const x of sentences) { if(points.length>=3)break; if(!points.includes(x))points.push(x); }
+  }
+  if (!points.length) points=["شرح کامل خبر و تحلیل حقوقی آن را در فصل سوم بخوانید"];
+  return points.slice(0,3).map(x=>x.length>62?x.slice(0,61).replace(/\s+\S*$/,"")+"…":x);
+}
+export function shareCardTextSvg(article) {
+  const isReport=article?.production_format==="analytical_report";
+  const label=article?.content_type==="article"?"مقالات":isReport?"تحلیل روز":plainText(article?.desk_title||"خبر روز");
+  const title=plainText(article?.title||"فصل سوم");
+  const font=title.length<=52?66:title.length<=78?58:50;
+  const lines=wrapFa(title,font>=66?24:font>=58?28:32,3);
+  const startY=760; const lineH=Math.round(font*1.55);
+  const points=shareSummaryPoints(article);
+  const faDigits=["۱","۲","۳"];
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1350" viewBox="0 0 1080 1350">
+<style>@font-face{font-family:Vazirmatn;src:url(https://faslesevom.ir/fonts/Vazirmatn.ttf) format('truetype');font-weight:100 900}text{font-family:Vazirmatn,Tahoma,sans-serif;direction:rtl}</style>
+<text x="165" y="103" text-anchor="middle" font-size="34" font-weight="800" fill="#ffffff">${escXml(label)}</text>
+<rect x="300" y="72" width="28" height="34" fill="none" stroke="#ffffff" stroke-width="3"/><path d="M306 84h16M306 94h16" stroke="#ffffff" stroke-width="3"/>
+${lines.map((l,i)=>`<text x="1015" y="${startY+i*lineH}" text-anchor="end" font-size="${font}" font-weight="900" fill="${i===0?"#f0be37":"#ffffff"}">${escXml(l)}</text>`).join("\n")}
+<text x="985" y="1097" text-anchor="end" font-size="31" font-weight="900" fill="#01203e">در این مطلب می‌خوانید:</text>
+${points.map((pt,i)=>`<text x="985" y="${1158+i*38}" text-anchor="end" font-size="29" font-weight="700" fill="#172633">${escXml(pt)} <tspan fill="#c28a00" font-weight="900">.${faDigits[i]}</tspan></text>`).join("\n")}
+<text x="1015" y="1332" text-anchor="end" font-size="27" font-weight="800" fill="#ffffff">faslesevom.ir</text>
+<text x="65" y="1332" text-anchor="start" font-size="27" font-weight="800" fill="#ffffff">@faslesevom</text>
+</svg>`;
+}
+export async function handleShareCardText(env, slug) {
+  let article=null;
+  try { article=await env.DB.prepare("SELECT a.title,a.slug,a.lead,a.body,a.meta_description,a.production_format,a.content_type,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id WHERE a.slug=? AND a.status='published' LIMIT 1").bind(slug).first(); } catch {}
+  if(!article) return new Response("پیدا نشد.",{status:404});
+  return new Response(shareCardTextSvg(article),{headers:{"content-type":"image/svg+xml; charset=utf-8","cache-control":"public, max-age=3600","x-content-type-options":"nosniff"}});
+}
+
 // مسیر GET/HEAD /share/<slug>.jpg — فقط خبر منتشرشده.
 export async function handleShareImage(request, env, slug, fetchImpl = fetch) {
   const headOnly = request.method === "HEAD";
   let article = null;
   try {
     article = await env.DB.prepare(
-      "SELECT slug,image_url FROM articles WHERE slug=? AND status='published' LIMIT 1"
+      "SELECT a.slug,a.image_url,a.title,a.lead,a.body,a.meta_description,a.production_format,a.content_type,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id WHERE a.slug=? AND a.status='published' LIMIT 1"
     ).bind(slug).first();
   } catch (error) {
     console.error("Share image D1 read failed", error);
@@ -117,28 +168,34 @@ export async function handleShareImage(request, env, slug, fetchImpl = fetch) {
     return new Response("تصویر اشتراک پیدا نشد.", { status: 404 });
   }
 
-  // ۱) ترکیب قالب روی عکس جلد با Image Transformations کلادفلر.
+  // ۱) قالب کارت اشتراک (طرح ارسالی شهرام): عکس جلد در قاب زاویه‌دار
+  // سرمه‌ای/طلایی، لوگو و برچسب بخش، تیتر و سه نکته خلاصه.
   try {
-    const branded = await fetchBytes(fetchImpl, source, {
-      cf: {
-        image: {
-          width: SHARE_WIDTH,
-          height: SHARE_HEIGHT,
-          fit: "cover",
-          quality: 75, // زیر سقف حجم پیش‌نمایش واتساپ بماند
-          format: "jpeg",
-          draw: [{
-            url: SITE + "/share-overlay.png",
-            width: SHARE_WIDTH,
-            height: SHARE_HEIGHT,
-            top: 0,
-            left: 0
-          }]
-        }
-      }
+    const branded = await fetchBytes(fetchImpl, GENERIC_IMAGE, {
+      cf: { image: {
+        width: SHARE_WIDTH, height: SHARE_HEIGHT, fit: "cover", quality: 82, format: "jpeg",
+        draw: [
+          { url: source, width: 960, height: 470, top: 190, left: 60, fit: "cover" },
+          { url: SITE + "/share-card-overlay.png?v=1", width: SHARE_WIDTH, height: SHARE_HEIGHT, top: 0, left: 0 },
+          { url: SITE + "/share-text/" + encodeURIComponent(slug) + ".svg?v=" + SHARE_CARD_VERSION, width: SHARE_WIDTH, height: SHARE_HEIGHT, top: 0, left: 0 }
+        ]
+      } }
     });
     const size = branded ? imageDimensions(branded.bytes) : null;
     if (branded && size && size.width === SHARE_WIDTH && size.height === SHARE_HEIGHT) {
+      return imageResponse(branded.bytes, "image/jpeg", true, headOnly);
+    }
+  } catch (error) {
+    console.error("Share card transform failed", slug, String(error?.message || error).slice(0, 160));
+  }
+  // پشتیبان قالب قبلی، اگر تبدیل کارت در دسترس نباشد.
+  try {
+    const branded = await fetchBytes(fetchImpl, source, {
+      cf: { image: { width: 1200, height: 630, fit: "cover", quality: 75, format: "jpeg",
+        draw: [{ url: SITE + "/share-overlay.png", width: 1200, height: 630, top: 0, left: 0 }] } }
+    });
+    const size = branded ? imageDimensions(branded.bytes) : null;
+    if (branded && size && size.width === 1200 && size.height === 630) {
       return imageResponse(branded.bytes, "image/jpeg", true, headOnly);
     }
   } catch (error) {

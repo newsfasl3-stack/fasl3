@@ -6,7 +6,7 @@ import { runDrafts, draftsFetch } from "./drafts.js";
 import { downloadImageFile, bytesToArrayBuffer, storedImageToBytes, commonsFileUrl, loadStoredImageBytes, articleImageInsertStatements, articleImageDeleteStatements } from "./images.js";
 import { publicationWorkflowFetch } from "./publication-workflows.js";
 import { handleImageProxy } from "./image-proxy.js";
-import { handleShareImage } from "./share-image.js";
+import { handleShareImage, handleShareCardText } from "./share-image.js";
 
 const PANEL_HEADERS = {
   "content-type": "text/html; charset=utf-8",
@@ -180,6 +180,12 @@ export default {
     if (pathname.startsWith("/img/") && (request.method === "GET" || request.method === "HEAD")) return handleImageProxy(request, env, ctx);
     // تصویر اشتراک‌گذاری خبر: قالب فصل سوم روی عکس جلد، فقط برای پیش‌نمایش
     // پیوند؛ عکس صفحه خبر تمیز می‌ماند. /share/<slug>.jpg
+    if (pathname.startsWith("/share-text/") && pathname.endsWith(".svg") && (request.method === "GET" || request.method === "HEAD")) {
+      let slug; try { slug = decodeURIComponent(pathname.slice("/share-text/".length, -".svg".length)); } catch { return new Response("نشانی معتبر نیست.", { status: 400 }); }
+      if (!slug || slug.includes("/")) return new Response("پیدا نشد.", { status: 404 });
+      const r = await handleShareCardText(env, slug);
+      return request.method === "HEAD" ? new Response(null, r) : r;
+    }
     if (pathname.startsWith("/share/") && pathname.endsWith(".jpg") && (request.method === "GET" || request.method === "HEAD")) {
       let slug;
       try { slug = decodeURIComponent(pathname.slice("/share/".length, -".jpg".length)); }

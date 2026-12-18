@@ -55,7 +55,7 @@ test("نشانی منبع جلد: نسبی و دامنه قدیمی به دام�
 });
 
 test("ابعاد JPEG و PNG از بایت‌ها خوانده می‌شود", () => {
-  assert.deepEqual(imageDimensions(fakeJpeg(1200, 630)), { width: 1200, height: 630 });
+  assert.deepEqual(imageDimensions(fakeJpeg(1080, 1350)), { width: 1080, height: 1350 });
   const png = new Uint8Array(24);
   png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
   new DataView(png.buffer).setUint32(16, 1200);
@@ -64,11 +64,11 @@ test("ابعاد JPEG و PNG از بایت‌ها خوانده می‌شود", (
   assert.equal(imageDimensions(new Uint8Array([1, 2, 3])), null);
 });
 
-test("مسیر اشتراک با تبدیل موفق، خروجی برنددار ۱۲۰۰×۶۳۰ می‌دهد", async () => {
+test("مسیر اشتراک با تبدیل موفق، خروجی برنددار ۱۰۸۰×۱۳۵۰ می‌دهد", async () => {
   const calls = [];
   const fetchImpl = async (url, options) => {
     calls.push({ url, options });
-    return new Response(fakeJpeg(1200, 630), { headers: { "content-type": "image/jpeg" } });
+    return new Response(fakeJpeg(1080, 1350), { headers: { "content-type": "image/jpeg" } });
   };
   const env = mockEnv({ slug: "test-article", image_url: "https://faslesevom.ir/media/a.jpg" });
   const response = await handleShareImage({ method: "GET" }, env, "test-article", fetchImpl);
@@ -76,9 +76,10 @@ test("مسیر اشتراک با تبدیل موفق، خروجی برنددار
   assert.equal(response.headers.get("x-share-branded"), "1");
   assert.match(response.headers.get("cache-control"), /immutable/);
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].options.cf.image.width, 1200);
-  assert.equal(calls[0].options.cf.image.height, 630);
-  assert.equal(calls[0].options.cf.image.draw[0].url, "https://faslesevom.ir/share-overlay.png");
+  assert.equal(calls[0].options.cf.image.width, 1080);
+  assert.equal(calls[0].options.cf.image.height, 1350);
+  assert.equal(calls[0].options.cf.image.draw[1].url, "https://faslesevom.ir/share-card-overlay.png?v=1");
+  assert.match(calls[0].options.cf.image.draw[2].url, /share-text\/test-article\.svg/);
 });
 
 test("اگر تبدیل اعمال نشود، عکس تمیز جلد با کش کوتاه برگردانده می‌شود", async () => {
@@ -93,7 +94,7 @@ test("اگر تبدیل اعمال نشود، عکس تمیز جلد با کش �
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("x-share-branded"), "0");
   assert.match(response.headers.get("cache-control"), /max-age=3600/);
-  assert.equal(call, 2);
+  assert.equal(call, 3);
 });
 
 test("خبر ناموجود یا بی‌عکس ۴۰۴ می‌دهد", async () => {
@@ -105,10 +106,10 @@ test("خبر ناموجود یا بی‌عکس ۴۰۴ می‌دهد", async () =
   );
 });
 
-test("پوشش قالب اشتراک در public هست و PNG شفاف ۱۲۰۰×۶۳۰ است", () => {
-  const path = new URL("../public/share-overlay.png", import.meta.url);
-  assert.ok(existsSync(path), "public/share-overlay.png باید وجود داشته باشد");
+test("پوشش قالب اشتراک در public هست و PNG شفاف ۱۰۸۰×۱۳۵۰ است", () => {
+  const path = new URL("../public/share-card-overlay.png", import.meta.url);
+  assert.ok(existsSync(path), "public/share-card-overlay.png باید وجود داشته باشد");
   const buf = readFileSync(path);
-  assert.deepEqual(imageDimensions(new Uint8Array(buf)), { width: 1200, height: 630 });
+  assert.deepEqual(imageDimensions(new Uint8Array(buf)), { width: 1080, height: 1350 });
   assert.ok(buf.length < 300 * 1024, `share-overlay.png باید زیر ۳۰۰ کیلوبایت باشد (الان ${buf.length} بایت)`);
 });
