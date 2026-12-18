@@ -6,7 +6,7 @@ import { runDrafts, draftsFetch } from "./drafts.js";
 import { downloadImageFile, bytesToArrayBuffer, storedImageToBytes, commonsFileUrl, loadStoredImageBytes, articleImageInsertStatements, articleImageDeleteStatements } from "./images.js";
 import { publicationWorkflowFetch } from "./publication-workflows.js";
 import { handleImageProxy } from "./image-proxy.js";
-import { handleShareImage, handleShareCardText } from "./share-image.js";
+import { handleShareImage, handleShareCardText, handleShareDebug } from "./share-image.js";
 
 const PANEL_HEADERS = {
   "content-type": "text/html; charset=utf-8",
@@ -192,6 +192,7 @@ export default {
       catch { return new Response("نشانی معتبر نیست.", { status: 400 }); }
       if (!slug || slug.includes("/")) return new Response("تصویر اشتراک پیدا نشد.", { status: 404 });
       try { const r = await env.DB.prepare("SELECT new_slug FROM slug_redirects WHERE old_slug=? LIMIT 1").bind(slug).first(); if (r) return Response.redirect(new URL("/share/" + encodeURIComponent(r.new_slug) + ".jpg", url).toString(), 301); } catch {}
+      const dbg=url.searchParams.get("debug"); if(dbg) return handleShareDebug(env, slug, dbg);
       return handleShareImage(request, env, slug);
     }
     if (pathname.startsWith("/api/publication-workflows")) return publicationWorkflowFetch(request, env);

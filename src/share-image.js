@@ -184,6 +184,31 @@ export async function handleShareCardText(env, slug) {
   return new Response(shareCardTextSvg(article, assets),{headers:{"content-type":"image/svg+xml; charset=utf-8","cache-control":"public, max-age=3600","x-content-type-options":"nosniff"}});
 }
 
+
+export async function handleShareDebug(env, slug, mode, fetchImpl = fetch) {
+  let article=null;
+  try { article=await env.DB.prepare("SELECT slug,image_url,title FROM articles WHERE slug=? AND status='published' LIMIT 1").bind(slug).first(); } catch(e){ return Response.json({error:String(e)}); }
+  const source=coverSourceUrl(article?.image_url); if(!source) return Response.json({error:"no source"});
+  const photo={url:source,width:525,height:360,top:150,left:35};
+  const overlay={url:SITE+"/share-card-overlay.png?v=2",width:1200,height:630,top:0,left:0};
+  const frame={url:SITE+"/share-frame-overlay.png?v=2",width:1200,height:630,top:0,left:0};
+  const text={url:SITE+"/share-text/"+encodeURIComponent(slug)+".svg?v="+SHARE_CARD_VERSION,width:1200,height:630,top:0,left:0};
+  const svg=SITE+"/share-text/"+encodeURIComponent(slug)+".svg?v="+SHARE_CARD_VERSION;
+  const variants={
+    "1":[GENERIC_IMAGE,[overlay]], "2":[GENERIC_IMAGE,[photo,overlay]],
+    "3":[GENERIC_IMAGE,[overlay,text]], "4":[svg,[]],
+    "5":[svg,[photo]], "6":[svg,[photo,frame]],
+    "7":[source,[overlay]], "8":[GENERIC_IMAGE,[text]],
+    "9":[GENERIC_IMAGE,[photo]], "10":[source,[]]
+  };
+  const v=variants[mode]; if(!v) return Response.json({error:"bad mode"});
+  try {
+    const r=await fetchImpl(v[0],{cf:{image:{width:1200,height:630,fit:"cover",quality:82,format:"jpeg",...(v[1].length?{draw:v[1]}:{})}}});
+    const buf=new Uint8Array(await r.arrayBuffer());
+    return Response.json({mode,status:r.status,mime:r.headers.get("content-type"),bytes:buf.length,dims:imageDimensions(buf),snippet:new TextDecoder().decode(buf.slice(0,200))});
+  } catch(e){ return Response.json({mode,error:String(e?.message||e)}); }
+}
+
 // مسیر GET/HEAD /share/<slug>.jpg — فقط خبر منتشرشده.
 export async function handleShareImage(request, env, slug, fetchImpl = fetch) {
   const headOnly = request.method === "HEAD";
