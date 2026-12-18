@@ -86,7 +86,7 @@ export function isTransientDraftError(message) {
   return /(\b429\b|\b5\d\d\b|gemini|network|fetch failed|timeout|timed out|econn|socket|مهلت|تقاضای زیاد)/i.test(String(message || ""));
 }
 export function isShortDraftError(message) {
-  return /کمتر از حداقل ۲۵۰ واژه|SHORT_DRAFT/.test(String(message || ""));
+  return /کمتر از حداقل (?:۲۵۰|۸۰۰) واژه|SHORT_DRAFT/.test(String(message || ""));
 }
 export function isLegalQualityError(message) {
   return /چک‌لیست کیفیت تحریریه|DRAFT_QUALITY_FAILED|LEGAL_ANALYSIS_IRRELEVANT/.test(String(message || ""));
@@ -615,7 +615,7 @@ export async function generate(env, item, model, corroboratingSources = [], edit
   // بازتولید گسترشی محدود: خروجی کوتاه همان‌جا با دستور صریح رسیدن به
   // حدود ۳۳۰ واژه بازنویسی می‌شود؛ فقط بر پایه همان منابع ورودی و بدون
   // ساختن واقعیت تازه. حداکثر دو بازنویسی، سپس توقف روشن برای دبیر.
-  for (let expansion = 0; expansion < 2; expansion++) {
+  for (let expansion = 0; expansion < (isReport ? 1 : 2); expansion++) {
     const words = countPublicationWords(draftBodyToHtml(text(out.body, bodyCap)));
     const assessedQuality = assessDraftQuality(out, item);
     const similarity = options.previousVersion ? assessRegenerateSimilarity(out, options.previousVersion) : null;
@@ -643,7 +643,7 @@ export async function generate(env, item, model, corroboratingSources = [], edit
   // دقیق به فهرست تأیید نهایی می‌رود، نه بی‌صدا به‌عنوان آماده.
   const draftDefects = (candidate) => [...new Set([...assessLegalAnalysisRelevance(text(candidate.body, bodyCap)).issues, ...assessSourceNameInText(candidate, item), ...assessLiteralTranslation(candidate), ...assessHeadlineFluency(candidate)])];
   let analysisIssues = draftDefects(out);
-  if (analysisIssues.length && countPublicationWords(draftBodyToHtml(text(out.body, bodyCap))) >= formatSpec.minWords) {
+  if (!isReport && analysisIssues.length && countPublicationWords(draftBodyToHtml(text(out.body, bodyCap))) >= formatSpec.minWords) {
     try {
       const defects = analysisIssues.map((code) => ANALYSIS_ISSUE_LABELS_FA[code] || code).join("؛ ");
       const retry = await geminiJson(env, systemPrompt, basePrompt + "\n\nبندهای تحلیلی خبر زیر را اصلاح کن و اگر نقص «ترجمه لفظی» هست، تیتر و لید و ساختار متن را هم مفهومی بازنویسی کن تا برای خواننده فارسی در یک نگاه معنا داشته باشد؛ نقص‌ها: " + defects + ". واقعیت‌ها، ارقام و انتساب‌ها را تغییر نده و هیچ واقعیت یا استناد تازه‌ای نساز: تحلیل نهایی باید چهار جزء داشته باشد: حق مشخص شهروند، نام کامل قانون با اصل یا ماده دقیق، نهاد مسئول با نام مشخص و راه عملی شهروند؛ هرگز ننویس نام قانون یا ماده‌ای ذکر نشده یا راهکاری نیامده است. استناد دقیق را فقط از ورودی یا چارچوب قانونی قطعی و شناخته‌شده همین موضوع بیاور و ماده‌ای نساز. جمله‌های پرکننده و قالب «پرسش اصلی این است که…» را حذف، نام منبع را از همه جای متن حذف کن و انتساب را با «وی/او/این مقام» یا نام گوینده نگه دار و پایان‌بندی را با پرسشی مشخص و تازه تمام کن.\nخروجی قبلی:\n" + JSON.stringify(out), { temperature: 0.3, maxOutputTokens: isReport ? 6000 : 2600, model });
@@ -1432,7 +1432,7 @@ export async function completeShortAutoDrafts(env, model, options = {}) {
     if (options.force !== true && !needsProductionRegeneration(row)) continue;
     checked++;
     const failRows = await env.DB.prepare("SELECT details_json,created_at FROM audit_logs WHERE action='ai_draft_failed' AND entity_id=? ORDER BY created_at DESC LIMIT 50").bind(row.story_idea_id).all();
-    if (options.explicit !== true && (!shortDraftRetryDue(failRows.results || []) || countEffectiveDraftFailures(failRows.results || []) >= MAX_FAILURES)) { skipped++; continue; }
+    if (options.explicit !== true && (!shortDraftRetryDue(failRows.results || []) || countEffectiveDraftFailures(failRows.results || []) >= MAX_FAILURES)) { skipped++; errors.push('تولید پس از شکست‌های قبلی در فاصله تلاش دوباره است یا به سقف سه شکست رسیده؛ با انتخاب دوباره سوژه تلاش تازه آغاز می‌شود.'); continue; }
     const risk = classifyEditorialRisk({ title: row.title, summary: row.summary, deskTitle: row.desk_title, geography: row.ai_geography || null });
     if (risk.classification === "blocked") {
       await markEditorialBlocked(env, { radarItemId: row.item_id, articleId: row.article_id, reason: risk.reason, stage: 2 });
@@ -1444,7 +1444,7 @@ export async function completeShortAutoDrafts(env, model, options = {}) {
       await stage('sources');
       try { corroboratingSources = await findCorroboratingSources(env, row, model); }
       catch (sourceError) { console.error("Short-draft completion corroborating sources failed", row.item_id, line(sourceError.message, 180)); }
-      if (isVokalapressSource(row) && !corroboratingSources.some((src) => !isVokalapressSource(src))) { skipped++; continue; }
+      if (isVokalapressSource(row) && !corroboratingSources.some((src) => !isVokalapressSource(src))) { skipped++; errors.push('منبع سوژه وکلاپرس است و منبع اصلی هنوز ردیابی نشده؛ تولید گزارش تا یافتن منبع اصلی متوقف است.'); continue; }
       const previousVersion = options.force === true
         ? previousVersionContext(options.previousVersion || { title: row.article_title, lead: row.lead, body: row.body })
         : null;
@@ -1543,15 +1543,15 @@ export async function processQueuedRegenerates(env, model) {
   let recovered = 0;
   for (const row of rows.results || []) {
     const article = await env.DB.prepare('SELECT id,title,lead,body,production_format,kicker,status,desk_id FROM articles WHERE id=?').bind(row.article_id).first().catch(() => null);
-    if (!article) continue;
+    if (!article) { await updateRegenerateState(env, row.article_id, 'failed', 'failed', 'پرونده مطلب برای تولید گزارش پیدا نشد.'); continue; }
     let defects = []; try { defects = JSON.parse(row.defects || '[]'); } catch {}
     const previousVersion = previousVersionContext(article);
     const feedback = text(row.feedback, 2000);
     await updateRegenerateState(env, row.article_id, 'running', 'sources');
     const targetFormat = normalizeProductionFormat(row.production_format || article.production_format);
     const result = await completeShortAutoDrafts(env, model, { articleId: row.article_id, explicit: true, force: true, limit: 1, allowPublishedConversion: Number(row.convert_was_published || 0) === 1, productionFormat: targetFormat, editorialInstructions: buildRegenerateInstructions(feedback, defects, previousVersion), editorFeedback: feedback, previousDefects: defects, previousVersion, onStage: (name) => updateRegenerateState(env, row.article_id, 'running', name) }).catch((e) => ({ completed: 0, errors: [line(e && e.message, 240)] }));
-    if (result.completed > 0) { await finalizeFormatConversion(env, row.article_id, targetFormat, row.convert_previous_desk_id || null).catch(() => {}); await updateRegenerateState(env, row.article_id, 'done', 'ready'); recovered++; }
-    else await updateRegenerateState(env, row.article_id, 'failed', 'failed', (result.errors || [])[0] || 'تنظیم دوباره به نتیجه نرسید.');
+    if (result.completed > 0) { await finalizeFormatConversion(env, row.article_id, targetFormat, row.convert_previous_desk_id || null).catch(() => {}); await updateRegenerateState(env, row.article_id, 'running', 'verification'); await retryPendingVerifications(env, model, null, null, row.article_id).catch((e) => console.error('Queued regenerate verification failed', row.article_id, line(e && e.message, 200))); await updateRegenerateState(env, row.article_id, 'done', 'ready'); recovered++; }
+    else await updateRegenerateState(env, row.article_id, 'failed', 'failed', (result.errors || [])[0] || ('تولید گزارش به نتیجه نرسید؛ پرونده واجد شرایط تولید پیدا نشد (بررسی‌شده: '+(result.checked||0)+'، ردشده: '+(result.skipped||0)+').'));
   }
   return { recovered };
 }
@@ -1660,13 +1660,20 @@ export async function runDrafts(env, options = {}) {
       continue;
     }
     if (risk.classification !== "standard" && risk.classification !== "manager_review") {
+      await env.DB.prepare("UPDATE publication_workflows SET status='blocked',current_step='بررسی منابع مکمل',input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason',?,'$.stop_code','EDITORIAL_CLASSIFICATION_UNKNOWN'),updated_at=? WHERE radar_item_id=? AND mode='automatic' AND status='in_progress' AND (? IS NULL OR id=?)").bind("طبقه‌بندی تحریریه سوژه مشخص نیست ("+risk.classification+")؛ تولید گزارش/خبر تا تعیین دسته متوقف است.",stamp(),item.item_id,workflowId,workflowId).run();
       skipped++;
       continue;
     }
     const failRows = await env.DB.prepare("SELECT details_json,created_at FROM audit_logs WHERE action='ai_draft_failed' AND entity_id=? ORDER BY created_at DESC LIMIT 50").bind(item.story_idea_id).all();
     const explicitRetry = Boolean(targetRadarItemId && item.item_id === targetRadarItemId);
-    if (!explicitRetry && countEffectiveDraftFailures(failRows.results || []) >= MAX_FAILURES) { skipped++; continue; }
-    if (!explicitRetry && !shortDraftRetryDue(failRows.results || [])) { skipped++; continue; }
+    if (!explicitRetry && countEffectiveDraftFailures(failRows.results || []) >= MAX_FAILURES) {
+      await env.DB.prepare("UPDATE publication_workflows SET status='failed',current_step='تدوین خبر',input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason','تولید پس از سه شکست متوقف شد؛ علت آخرین شکست در پرونده ثبت است و با انتخاب دوباره سوژه تلاش تازه آغاز می‌شود.','$.stop_code','DRAFT_FAILURE_LIMIT'),updated_at=? WHERE radar_item_id=? AND mode='automatic' AND status='in_progress' AND (? IS NULL OR id=?)").bind(stamp(),item.item_id,workflowId,workflowId).run();
+      skipped++; continue;
+    }
+    if (!explicitRetry && !shortDraftRetryDue(failRows.results || [])) {
+      await env.DB.prepare("UPDATE publication_workflows SET status='blocked',current_step='تدوین خبر',input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason','خروجی قبلی کوتاه بود و فاصله تلاش دوباره هنوز تمام نشده است؛ بازیابی خودکار پس از این فاصله ادامه می‌دهد.','$.stop_code','SHORT_DRAFT_RETRY_WAIT'),updated_at=? WHERE radar_item_id=? AND mode='automatic' AND status='in_progress' AND (? IS NULL OR id=?)").bind(stamp(),item.item_id,workflowId,workflowId).run();
+      skipped++; continue;
+    }
     // بازتولید زمان‌بندی‌شده گردش ناموفق را دوباره فعال می‌کند تا پیشرفت و
     // گذارهای بعدی روی همان کارت دیده شوند؛ گردش مسدود سیاستی باز نمی‌شود.
     await env.DB.prepare("UPDATE publication_workflows SET status='in_progress',current_step='بررسی منابع مکمل',progress=?,steps_json=?,input_json=json_remove(COALESCE(input_json,'{}'),'$.stop_reason','$.stop_code'),updated_at=? WHERE radar_item_id=? AND mode='automatic' AND status='failed' AND (? IS NULL OR id=?)")
@@ -1855,6 +1862,19 @@ export async function runImageStageNow(env, articleId) {
 // سقف تلاش و فاصله زمانی خودکار از سر می‌گیرد. توقف سیاستی، ادعای
 // متناقض و نبود منبع اصلی هرگز خودکار باز نمی‌شوند.
 export const NON_RESUMABLE_STOP_CODES = ["EDITORIAL_POLICY_BLOCKED","FACT_CHECK_CONTRADICTED","FACT_CHECK_NO_CLAIMS","VOKALAPRESS_ORIGINAL_SOURCE_REQUIRED","STALE_NO_TARGET","DRAFT_DELETED"];
+
+async function failIfStillInProgress(env, workflowId, result) {
+  const after = await env.DB.prepare("SELECT status FROM publication_workflows WHERE id=?").bind(workflowId).first().catch(() => null);
+  if (after?.status !== "in_progress" || Number(result?.created || 0) > 0) return false;
+  const reason = line(result?.message, 300) || (Number(result?.locked || 0) > 0
+    ? "تولید هم‌زمان دیگری روی همین سوژه در جریان بود و این تلاش کنار رفت؛ بازیابی دقیقه‌ای دوباره تلاش می‌کند."
+    : Number(result?.failed || 0) > 0
+      ? "تولید گزارش/خبر در بازیابی خودکار ناموفق شد؛ علت دقیق در سابقه شکست پرونده ثبت است و با انتخاب دوباره سوژه تلاش تازه آغاز می‌شود."
+      : "تولید گزارش/خبر در بازیابی خودکار پیش نرفت و سوژه واجد شرایط تدوین پیدا نشد؛ وضعیت سوژه و پرونده روی کارت بررسی شود.");
+  await env.DB.prepare("UPDATE publication_workflows SET status='failed',input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason',?,'$.stop_code','RECOVERY_NO_PROGRESS'),updated_at=? WHERE id=? AND status='in_progress'")
+    .bind(reason, stamp(), workflowId).run();
+  return true;
+}
 export async function resumeStoppedAutomaticWorkflows(env, options = {}) {
   if (!env.DB) return { checked: 0, resumed: 0, skipped: 0, errors: 0 };
   const now = Number.isFinite(options.now) ? options.now : Date.now();
@@ -1880,7 +1900,7 @@ export async function resumeStoppedAutomaticWorkflows(env, options = {}) {
     if (Number(claim.meta?.changes || 0) === 0) { skipped++; continue; }
     try {
       const result = await runDrafts(env, { radarItemId: row.radar_item_id, workflowId: row.id, targetArticleId: row.article_id || null, suppressTelegramNotificationForRadarItemId: row.radar_item_id });
-      if (Number(result?.locked || 0) > 0) skipped++; else resumed++;
+      if (await failIfStillInProgress(env, row.id, result)) errors++; else if (Number(result?.locked || 0) > 0) skipped++; else resumed++;
     } catch (error) {
       errors++;
       console.error("Auto-resume of stopped workflow failed", row.id, line(error && error.message, 220));
@@ -2033,7 +2053,8 @@ export async function recoverStaleAutomaticWorkflows(env, options = {}) {
           targetArticleId: row.article_id || null,
           suppressTelegramNotificationForRadarItemId: row.radar_item_id
         });
-        if (Number(result?.locked || 0) > 0) skipped++;
+        if (await failIfStillInProgress(env, row.id, result)) errors++;
+        else if (Number(result?.locked || 0) > 0) skipped++;
         else recovered++;
       } else {
         await env.DB.prepare(
