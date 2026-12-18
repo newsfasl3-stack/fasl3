@@ -15,7 +15,7 @@ export const SHARE_HEIGHT = 356;
 // عکس جلد در قاب زاویه‌دار چپ، تیتر در بخش سرمه‌ای راست، زیرتیتر/لید در
 // باکس سفید، برچسب بخش بالا-چپ و لوگو و نشانی‌ها عین قالب.
 export const SHARE_PHOTO = { width: 394, height: 212, left: 33, top: 101 };
-export const SHARE_CARD_VERSION = "wide1";
+export const SHARE_CARD_VERSION = "wide2";
 const SITE = "https://faslesevom.ir";
 const GENERIC_IMAGE = SITE + "/og-image.jpg";
 
@@ -220,7 +220,7 @@ export async function handleShareImage(request, env, slug, fetchImpl = fetch) {
       cf: { image: {
         width: SHARE_WIDTH, height: SHARE_HEIGHT, fit: "cover", quality: 85, format: "jpeg",
         draw: [
-          { url: source, width: SHARE_PHOTO.width, height: SHARE_PHOTO.height, top: SHARE_PHOTO.top, left: SHARE_PHOTO.left },
+          { url: source, width: SHARE_PHOTO.width, height: SHARE_PHOTO.height, top: SHARE_PHOTO.top, left: SHARE_PHOTO.left, fit: "cover" },
           { url: SITE + "/share-wide-overlay.png?v=1", width: SHARE_WIDTH, height: SHARE_HEIGHT, top: 0, left: 0 },
           { url: SITE + "/share-text/" + encodeURIComponent(slug) + ".png?v=" + SHARE_CARD_VERSION, width: SHARE_WIDTH, height: SHARE_HEIGHT, top: 0, left: 0 }
         ]
