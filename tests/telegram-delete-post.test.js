@@ -86,3 +86,16 @@ test("panel button, route guard, scheduled processing and migration are wired", 
   assert.ok(migration.includes("draft-7906e25e-bafc-4fbe-8265-ad11b1c79b28"));
   assert.ok(migration.includes("delete_requested_at"));
 });
+
+test("independent deletion request survives article deletion", async () => {
+  const { db, env } = makeEnv();
+  db.exec(`CREATE TABLE telegram_deletion_requests (id TEXT PRIMARY KEY, article_id TEXT, chat_id TEXT, telegram_message_id INTEGER, deleted_at TEXT, error TEXT, created_at TEXT, updated_at TEXT);
+    INSERT INTO telegram_deletion_requests (id,article_id,chat_id,telegram_message_id) VALUES ('r1','gone','-100999',77);`);
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ ok: true, result: true }) });
+  try {
+    const result = await processTelegramDeletionRequests(env);
+    assert.equal(result.deleted, 1);
+    assert.ok(db.prepare("SELECT deleted_at FROM telegram_deletion_requests WHERE id='r1'").get().deleted_at);
+  } finally { globalThis.fetch = originalFetch; }
+});
