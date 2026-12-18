@@ -32,7 +32,7 @@ test("shared starter records stage one, origin, timestamp, and active editorial 
   assert.match(selection, /'selected','انتخاب سوژه'/);
   assert.match(selection, /const DESK_CODES = Object\.freeze/);
   assert.match(selection, /other:\s*"other"/);
-  assert.match(radar, /group_purpose='editorial' AND is_active=1/);
+  assert.match(radar, /tgIsPrivateChatId\(chatId\)/);
   assert.match(selection, /priorReview\?\.classification === "blocked" \|\| priorReview\?\.status === "rejected"/);
   assert.match(selection, /item\.ai_desk_code === "international"/);
   assert.match(otherDeskMigration, /desk-other.*other.*سایر/);
@@ -69,7 +69,7 @@ test("Telegram starts drafting only after the shared selection has succeeded", (
 });
 
 test("plain Telegram take is draft-only and auto-publish needs the explicit second button", () => {
-  assert.match(radar, /برمی‌دارم \+ انتشار خودکار پس از کنترل‌ها/);
+  assert.match(radar, /برداشتن \+ انتشار خودکار پس از کنترل‌ها/);
   assert.match(radar, /callback_data:"takeauto:"\+item\.id/);
   assert.match(radar, /این انتخاب فقط پیش‌نویس می‌سازد و مجوز انتشار خودکار ثبت نمی‌کند/);
   assert.match(selection, /const autoPublish = explicitAutoPermission \? suppliedInput\.auto_publish === true : false;/);

@@ -255,26 +255,12 @@ export async function scoreRadarItems(env,options={}) {
  return {enabled:true,scored,batches};
 }
 
+// دستور شهرام (۲۷ آذر ۱۴۰۵): خلاصه تحریریه و سوژه‌ها هرگز خودکار به کانال
+// عمومی یا هیچ مقصد انتشار (desk_telegram_channels) فرستاده نمی‌شوند؛
+// فقط کاربر مجاز با زدن منوی «سوژه» در چت خصوصی ربات آن‌ها را می‌بیند.
+// مقصدهای کانال فقط برای خبر منتشرشده‌اند (telegram-publication.js).
 async function sendTelegramAlerts(env) {
- if(!env.TELEGRAM_BOT_TOKEN) return {enabled:false,sent:0};
- const threshold=Math.max(85,Math.min(100,Number(env.TELEGRAM_MIN_SCORE)||85));
- const pending=await env.DB.prepare("SELECT i.id,i.title,i.summary,i.ai_geography,i.ai_score,i.ai_summary,i.ai_reason,i.item_url,s.desk_id,d.title desk_title,ch.chat_id FROM radar_items i JOIN radar_sources s ON s.id=i.source_id JOIN desks d ON d.id=s.desk_id JOIN desk_telegram_channels ch ON ch.desk_id=d.id AND ch.is_active=1 WHERE i.status='new' AND COALESCE(i.ai_desk_code,'') NOT IN ('other','uncertain') AND i.ai_score>=? AND (s.desk_id!='desk-world' OR i.translated_at IS NOT NULL) AND i.telegram_sent_at IS NULL AND NOT EXISTS (SELECT 1 FROM editorial_review_queue q WHERE q.radar_item_id=i.id AND q.status IN ('manager_review','blocked')) ORDER BY i.ai_score DESC,i.discovered_at DESC LIMIT 10").bind(threshold).all();
- let sent=0,errors=0;
- for(const item of pending.results||[]){
-  // سوژه ممنوعه‌ای که هنوز تریاژ نشده ردیف صف ندارد؛ پیش از پیشنهاد در
-  // تلگرام طبقه‌بندی می‌شود تا دسته ممنوعه به‌صورت سوژه قابل برداشتن
-  // عرضه نشود.
-  if(classifyEditorialRisk({title:item.title,summary:item.summary||item.ai_summary||"",deskTitle:item.desk_title||"",geography:item.ai_geography||null}).classification==="blocked")continue;
-  try{
-   const message="سوژه پیشنهادی فصل سوم\n"+item.title+"\n\nاولویت پیگیری: "+item.ai_score+"/۱۰۰\nبخش: "+item.desk_title+"\n\n"+(item.ai_summary||"")+(item.ai_reason?"\n\nدلیل اولویت: "+item.ai_reason:"")+"\n\nمنبع: "+item.item_url+"\n\nاین پیشنهاد خودکار است و صحت خبر باید مستقلاً بررسی شود.\n«برمی‌دارم» فقط پیش‌نویس می‌سازد؛ انتشار خودکار فقط با دکمه دوم و پس از همه کنترل‌ها انجام می‌شود.";
-   const response=await fetch("https://api.telegram.org/bot"+env.TELEGRAM_BOT_TOKEN+"/sendMessage",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({chat_id:item.chat_id,text:message,disable_web_page_preview:true,reply_markup:{inline_keyboard:[[{text:"برمی‌دارم",callback_data:"take:"+item.id},{text:"مناسب نیست",callback_data:"skip:"+item.id}],[{text:"برمی‌دارم + انتشار خودکار پس از کنترل‌ها",callback_data:"takeauto:"+item.id}]]}}),signal:AbortSignal.timeout(10000)});
-   const result=await response.json();
-   if(!response.ok||!result.ok)throw new Error(clean(result.description||("Telegram "+response.status),220));
-   await env.DB.prepare("UPDATE radar_items SET telegram_sent_at=?,telegram_error=NULL WHERE id=? AND telegram_sent_at IS NULL").bind(stamp(),item.id).run();
-   sent++;
-  }catch(e){errors++;await env.DB.prepare("UPDATE radar_items SET telegram_error=? WHERE id=?").bind(clean(e.message,240),item.id).run();}
- }
- return {enabled:true,sent,errors};
+ return {enabled:false,sent:0,errors:0,disabled:true,reason:"سوژه‌ها فقط از منوی سوژه در چت خصوصی ربات برای کاربران مجاز نمایش داده می‌شوند."};
 }
 
 export async function triageRadarItems(env,options={}) {
@@ -485,25 +471,9 @@ export async function runRadar(env,executionType="scheduled",options={}){
  return withRadarExecution(env,executionType,metrics=>runRadarUnlocked(env,metrics,options),options.details||{});
 }
 export async function sendTelegramDigest(env) {
- if(!env.TELEGRAM_BOT_TOKEN)return {enabled:false,sent:0};
- const since=new Date(Date.now()-6*60*60*1000).toISOString();
- const r=await env.DB.prepare("SELECT i.id,i.title,i.summary,i.ai_geography,i.ai_score,i.ai_summary,i.item_url,d.id desk_id,d.title desk_title,ch.chat_id FROM radar_items i JOIN radar_sources s ON s.id=i.source_id JOIN desks d ON d.id=s.desk_id JOIN desk_telegram_channels ch ON ch.desk_id=d.id AND ch.is_active=1 WHERE i.status!='dismissed' AND i.ai_score IS NOT NULL AND (s.desk_id!='desk-world' OR i.translated_at IS NOT NULL) AND i.discovered_at>=? AND i.telegram_digest_sent_at IS NULL AND NOT EXISTS (SELECT 1 FROM editorial_review_queue q WHERE q.radar_item_id=i.id AND q.status IN ('manager_review','blocked')) ORDER BY d.title,i.ai_score DESC,i.discovered_at DESC LIMIT 120").bind(since).all();
- const grouped=new Map();
- for(const item of r.results||[]){if(classifyEditorialRisk({title:item.title,summary:item.summary||item.ai_summary||"",deskTitle:item.desk_title||"",geography:item.ai_geography||null}).classification==="blocked")continue;const key=item.desk_id+":"+item.chat_id;if(!grouped.has(key))grouped.set(key,[]);if(grouped.get(key).length<7)grouped.get(key).push(item)}
- let sent=0,errors=0;
- for(const items of grouped.values()){
-  if(!items.length)continue;
-  const first=items[0];
-  const lines=items.map((x,i)=>(i+1)+") "+clean(x.title,160)+" — اولویت "+x.ai_score+"/۱۰۰\n"+clean(x.ai_summary,120)+"\n"+clean(x.item_url,220));
-  const message="خلاصه تحریریه فصل سوم\nبخش: "+first.desk_title+"\nبازه: ۶ ساعت گذشته\n\n"+lines.join("\n\n")+"\n\nاین موارد پیشنهاد هوش مصنوعی برای پیگیری‌اند؛ صحت و جزئیات باید پیش از انتشار بررسی شوند.";
-  try{
-   const response=await fetch("https://api.telegram.org/bot"+env.TELEGRAM_BOT_TOKEN+"/sendMessage",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({chat_id:first.chat_id,text:message,disable_web_page_preview:true}),signal:AbortSignal.timeout(10000)});
-   const result=await response.json();if(!response.ok||!result.ok)throw new Error(clean(result.description||("Telegram "+response.status),220));
-   for(const item of items)await env.DB.prepare("UPDATE radar_items SET telegram_digest_sent_at=? WHERE id=? AND telegram_digest_sent_at IS NULL").bind(stamp(),item.id).run();
-   sent++;
-  }catch(e){errors++;console.error("Telegram digest failed",first.desk_title,clean(e.message,200))}
- }
- return {enabled:true,sent,errors};
+ // خلاصه تحریریه به هیچ کانال/گروهی ارسال نمی‌شود؛ نمایش آن فقط با منوی
+ // «سوژه» در چت خصوصی ربات و برای کاربر مجاز است.
+ return {enabled:false,sent:0,errors:0,disabled:true,reason:"خلاصه تحریریه فقط از منوی سوژه در چت خصوصی ربات برای کاربران مجاز نمایش داده می‌شود."};
 }
 
 
@@ -512,7 +482,7 @@ const TELEGRAM_COMMANDS=[
  {command:"menu",description:"نمایش منوی ربات"},
  {command:"publish",description:"تولید خبر"},
  {command:"desks",description:"فهرست بخش‌های خبری"},
- {command:"ideas",description:"سوژه‌های تازه این گروه"},
+ {command:"ideas",description:"سوژه‌ها (فقط چت خصوصی ربات)"},
  {command:"status",description:"وضعیت اتصال این گروه"},
  {command:"help",description:"راهنمای استفاده"}
 ];
@@ -524,6 +494,8 @@ async function tgCall(env,method,payload){
 async function tgSend(env,chatId,text,markup){
  return tgCall(env,"sendMessage",{chat_id:chatId,text,disable_web_page_preview:true,...(markup?{reply_markup:markup}:{})});
 }
+// چت خصوصی تلگرام شناسه مثبتِ خود کاربر است؛ گروه و کانال شناسه منفی دارند.
+function tgIsPrivateChatId(chatId){return Number(chatId)>0}
 // ربات خصوصی است: هرکسی با نام کاربری می‌تواند پیام بدهد، اما فقط شناسه‌های
 // عددی ثبت‌شده در telegram_authorized_users (پنل ← تلگرام ← کاربران مجاز
 // ربات) یا TELEGRAM_ALLOWED_USER_IDS دستور می‌گیرند؛ بقیه پیش‌فرض ردند.
@@ -540,11 +512,11 @@ export async function tgIsAuthorizedUser(env,telegramUserId){
 async function tgMenu(env,chatId){
  const keyboard=[
   [{text:"🏠 منوی اصلی"},{text:"📰 تولید خبر"}],
-  [{text:"📚 فهرست دپارتمان‌ها"},{text:"🆕 سوژه‌های تازه رادار"}],
+  [{text:"📚 فهرست دپارتمان‌ها"},{text:"🆕 سوژه"}],
   [{text:"📌 سوژه‌های انتخاب‌شده"},{text:"📊 گزارش گردش سوژه"}],
   [{text:"🔎 وضعیت اتصال"},{text:"❔ راهنما"}]
  ];
- return tgSend(env,chatId,"پنل تحریریه فصل سوم\nبرای تولید خبر، مرکز اختصاصی را باز کنید؛ سایر بخش‌ها نیز از منوی اصلی در دسترس‌اند.",{keyboard,resize_keyboard:true,is_persistent:true});
+ return tgSend(env,chatId,"پنل تحریریه فصل سوم\nخلاصه تحریریه و سوژه‌ها فقط همین‌جا و با منوی «سوژه» دیده می‌شوند و به کانال عمومی فرستاده نمی‌شوند.",{keyboard,resize_keyboard:true,is_persistent:true});
 }
 async function tgShowPublicationCenter(env,chatId){
  const base="https://faslesevom.ir/panel/workflow/";
@@ -571,8 +543,7 @@ async function tgShowDesks(env,chatId){
  return tgSend(env,chatId,"دپارتمان موردنظر را انتخاب کنید:",{inline_keyboard:keyboard});
 }
 async function tgForwardSelectedItem(env,chatId,itemId,telegramUser,autoPublish=false){
- const allowedGroup=await env.DB.prepare("SELECT id FROM org_unit_telegram_groups WHERE chat_id=? AND group_purpose='editorial' AND is_active=1 LIMIT 1").bind(chatId).first();
- if(!allowedGroup){await tgSend(env,chatId,"این گروه هنوز به‌عنوان گروه تحریریه ثبت نشده است؛ انتخاب سوژه از این گروه مجاز نیست.");return null;}
+ if(!tgIsPrivateChatId(chatId)||String(chatId)!==String(telegramUser?.id||""))return null;
  try{
   const result=await startRadarSubjectSelection(env,{
    radarItemId:itemId,
@@ -644,7 +615,7 @@ function tgStartAutomaticDrafting(env,chatId,itemId,ctx){
 
 async function tgShowFlow(env,chatId,stage){
  const configs={
-  radar_new:{title:"سوژه‌های ۴۸ ساعت اخیر رادار",sql:"SELECT i.id,i.title,i.summary,i.ai_score FROM radar_items i WHERE i.status='new' AND COALESCE(NULLIF(i.published_at,''),i.discovered_at) >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-48 hours') AND NOT EXISTS (SELECT 1 FROM editorial_review_queue q WHERE q.radar_item_id=i.id AND (q.status='rejected' OR q.classification='blocked')) ORDER BY COALESCE(i.published_at,i.discovered_at) DESC,i.discovered_at DESC LIMIT 8",kind:"radar",empty:"سوژه‌ای از ۴۸ ساعت اخیر در رادار نیست."},
+  radar_new:{title:"خلاصه تحریریه — سوژه‌ها",sql:"SELECT i.id,i.title,i.summary,i.ai_summary,i.ai_score,i.item_url,d.title AS desk_title FROM radar_items i LEFT JOIN radar_sources s ON s.id=i.source_id LEFT JOIN desks d ON d.id=s.desk_id WHERE i.status='new' AND COALESCE(NULLIF(i.published_at,''),i.discovered_at) >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-48 hours') AND NOT EXISTS (SELECT 1 FROM editorial_review_queue q WHERE q.radar_item_id=i.id AND (q.status='rejected' OR q.classification='blocked')) ORDER BY COALESCE(i.published_at,i.discovered_at) DESC,i.discovered_at DESC LIMIT 8",kind:"radar",empty:"سوژه‌ای از ۴۸ ساعت اخیر در رادار نیست."},
   radar_reviewing:{title:"سوژه‌های انتخاب‌شده و در مسیر تولید خبر",sql:"SELECT i.id,i.title,i.summary,i.ai_score,i.status,i.story_idea_id,d.title AS editorial_desk_title,a.id AS article_id,a.status AS article_status,q.status AS review_status FROM radar_items i LEFT JOIN story_ideas si ON si.id=i.story_idea_id LEFT JOIN desks d ON d.id=si.desk_id LEFT JOIN articles a ON a.story_idea_id=i.story_idea_id LEFT JOIN editorial_review_queue q ON q.article_id=a.id WHERE i.status IN ('reviewing','promoted') ORDER BY COALESCE(i.published_at,i.discovered_at) DESC,i.discovered_at DESC LIMIT 8",kind:"radar",empty:"سوژه‌ای در مرحله تولید خبر نیست."},
   drafts:{title:"خبرهای در حال تدوین و آماده بررسی",sql:"SELECT id,title,status,slug FROM articles WHERE status IN ('draft','editing') ORDER BY created_at DESC LIMIT 8",kind:"article",empty:"پیش‌نویسی در حال تدوین نیست."},
   factcheck:{title:"خبرهای در انتظار بازبینی و راستی‌آزمایی",sql:"SELECT q.id,q.status,q.reason,a.id AS article_id,a.title AS article_title FROM editorial_review_queue q LEFT JOIN articles a ON a.id=q.article_id WHERE q.status='awaiting_fact_check' ORDER BY q.updated_at DESC LIMIT 8",kind:"review",empty:"خبری در این مرحله منتظر نیست."},
@@ -666,7 +637,7 @@ async function tgShowFlow(env,chatId,stage){
  const config=configs[stage];if(!config)return tgSend(env,chatId,"این بخش از گردش کار شناخته نشد.");
  const result=await env.DB.prepare(config.sql).all(),items=result.results||[];
  if(!items.length)return tgSend(env,chatId,config.title+"\n"+config.empty);
- const lines=items.map((item,index)=>(index+1)+". "+clean(item.title||item.article_title||item.item_title||"بدون عنوان",180)+(item.ai_score!==undefined&&item.ai_score!==null?"\nامتیاز رادار: "+item.ai_score+"/۱۰۰":"")+(item.summary?"\n"+clean(item.summary,180):"")+(item.reason?"\nیادداشت: "+clean(item.reason,180):""));
+ const lines=items.map((item,index)=>(index+1)+". "+clean(item.title||item.article_title||item.item_title||"بدون عنوان",180)+(item.desk_title?"\nبخش: "+clean(item.desk_title,80):"")+(item.ai_score!==undefined&&item.ai_score!==null?"\nاولویت پیگیری: "+item.ai_score+"/۱۰۰":"")+((item.ai_summary||item.summary)?"\n"+clean(item.ai_summary||item.summary,220):"")+(item.item_url?"\n"+clean(item.item_url,220):"")+(item.reason?"\nیادداشت: "+clean(item.reason,180):""));
  const keyboard=[];
  if(config.kind==="radar"&&stage==="radar_new")for(const item of items){keyboard.push([{text:"برداشتن سوژه "+(items.indexOf(item)+1),callback_data:"take:"+item.id}]);keyboard.push([{text:"برداشتن + انتشار خودکار پس از کنترل‌ها "+(items.indexOf(item)+1),callback_data:"takeauto:"+item.id}]);}
  const statusLines=stage==="radar_reviewing"?items.map(item=>item.review_status==="manager_review"?"وضعیت: منتظر تصمیم مدیر یا سردبیر است؛ برای بررسی پرونده، دکمه زیر را بزنید.":item.article_id?(item.article_status==="editing"?"وضعیت: خبر تنظیم شده و آماده بازبینی نهایی دبیر است.":"وضعیت: پیش‌نویس خبر در حال بررسی است."):(item.status==="promoted"?"وضعیت: در صف تدوین خودکار؛ دپارتمان "+(item.editorial_desk_title||"در حال تعیین"):"وضعیت: انتخاب شده و در صف پردازش خودکار")):null;
@@ -721,16 +692,23 @@ export async function telegramWebhook(request,env,ctx){
    }
    const cmd=clean(m.text,500).split(/\s+/)[0].split("@")[0].toLowerCase();
    const menuText=clean(m.text,100);
+   // منوی تحریریه و سوژه‌ها فقط در چت خصوصی کاربر مجاز کار می‌کند؛ در
+   // گروه و کانال هیچ پاسخ تحریریه‌ای ارسال نمی‌شود (ثبت مقصد انتشار
+   // خبر منتشرشده در بالا سر جایش است).
+   if(ch.type!=="private"){
+    try{await env.DB.prepare("UPDATE telegram_webhook_events SET status=?,error=NULL WHERE id=?").bind("non_private_ignored",eventId).run()}catch{}
+    return json({ok:true});
+   }
    if(cmd==="/start"||cmd==="/menu"||menuText==="🏠 منوی اصلی")await tgMenu(env,cid);
    else if(cmd==="/publish"||menuText==="📰 تولید خبر"||menuText==="📰 مرکز تولید و انتشار خبر")await tgShowPublicationCenter(env,cid);
-   else if(cmd==="/help"||menuText==="❔ راهنما")await tgSend(env,cid,"راهنمای ربات تحریریه فصل سوم:\n• تولید خبر: یک صفحه با بانک سوژه رادار، خبر دستی و سه انتخاب انتشار؛ تنظیمات انتشار هوشمند جداست\n• فهرست دپارتمان‌ها: نمایش دپارتمان‌های فعال\n• سوژه‌های تازه و انتخاب‌شده: مشاهده و پیگیری سوژه‌ها\n• گزارش گردش سوژه: مشاهده پیش‌نویس‌ها، بازبینی، تأیید مدیر و خبرهای منتشرشده\nتصمیم‌های تحریریه و انتشار طبق سطح دسترسی و قواعد فعلی انجام می‌شود.");
+   else if(cmd==="/help"||menuText==="❔ راهنما")await tgSend(env,cid,"راهنمای ربات تحریریه فصل سوم:\n• تولید خبر: یک صفحه با بانک سوژه رادار، خبر دستی و سه انتخاب انتشار؛ تنظیمات انتشار هوشمند جداست\n• فهرست دپارتمان‌ها: نمایش دپارتمان‌های فعال\n• سوژه: خلاصه تحریریه و سوژه‌های تازه، فقط در همین چت خصوصی\n• گزارش گردش سوژه: مشاهده پیش‌نویس‌ها، بازبینی، تأیید مدیر و خبرهای منتشرشده\nتصمیم‌های تحریریه و انتشار طبق سطح دسترسی و قواعد فعلی انجام می‌شود.");
    else if(menuText==="📚 فهرست دپارتمان‌ها"||cmd==="/desks")await tgShowDesks(env,cid);
    else if(menuText.startsWith("📂 ")) {
     const departmentTitle=menuText.slice(3).replace(/\s+\(متوقف\)$/,"");
     const d=await env.DB.prepare("SELECT code FROM desks WHERE title=? LIMIT 1").bind(departmentTitle).first();
     if(d)await tgShowDesk(env,cid,d.code);else await tgSend(env,cid,"دپارتمان انتخاب‌شده پیدا نشد.");
    }
-   else if(menuText==="🆕 سوژه‌های تازه رادار")await tgShowFlow(env,cid,"radar_new");
+   else if(menuText==="🆕 سوژه"||menuText==="سوژه"||menuText==="🆕 سوژه‌های تازه رادار")await tgShowFlow(env,cid,"radar_new");
    else if(menuText==="📌 سوژه‌های انتخاب‌شده")await tgShowFlow(env,cid,"radar_reviewing");
    else if(menuText==="📝 در حال تدوین")await tgShowFlow(env,cid,"drafts");
    else if(menuText==="🔍 در انتظار بازبینی")await tgShowFlow(env,cid,"factcheck");
@@ -745,23 +723,25 @@ export async function telegramWebhook(request,env,ctx){
     const a=await env.DB.prepare("SELECT d.title,ch.is_active FROM desk_telegram_channels ch JOIN desks d ON d.id=ch.desk_id WHERE ch.chat_id=?").bind(cid).first();
     await tgSend(env,cid,a?"اتصال به بخش "+a.title+"؛ "+(a.is_active?"فعال":"متوقف")+".":"این گروه هنوز به بخش خبری متصل نیست.");
    }else if(cmd==="/ideas"||menuText==="📰 سوژه‌های تازه"){
-    const a=await env.DB.prepare("SELECT desk_id FROM desk_telegram_channels WHERE chat_id=? AND is_active=1 LIMIT 1").bind(cid).first();
-    if(!a)await tgSend(env,cid,"این گروه به بخش خبری فعالی متصل نیست.");
-    else{
-     const rows=await env.DB.prepare("SELECT title,summary FROM story_ideas WHERE desk_id=? AND status IN ('new','reviewing','approved','assigned') ORDER BY created_at DESC LIMIT 8").bind(a.desk_id).all();
-     await tgSend(env,cid,(rows.results||[]).length?"سوژه‌های تازه:\n"+rows.results.map((x,i)=>(i+1)+". "+x.title+(x.summary?"\n"+clean(x.summary,150):"")).join("\n\n"):"سوژه تازه‌ای ثبت نشده است.");
-    }
+    await tgShowFlow(env,cid,"radar_new");
    }
   }
   if(u.callback_query){
    const q=u.callback_query,p=clean(q.data,100).split(":"),cid=q.message&&String(q.message.chat.id);
+   if(q.message?.chat?.type!=="private"||!tgIsPrivateChatId(cid)){
+    // دکمه‌های قدیمی سوژه در کانال/گروه هیچ پیام تحریریه‌ای به آنجا نمی‌فرستند.
+    try{await tgCall(env,"answerCallbackQuery",{callback_query_id:q.id,text:"سوژه‌ها فقط در چت خصوصی ربات و از منوی «سوژه» دیده می‌شوند.",show_alert:true})}catch{}
+    try{await env.DB.prepare("UPDATE telegram_webhook_events SET status=?,error=NULL WHERE id=?").bind("non_private_ignored",eventId).run()}catch{}
+    return json({ok:true});
+   }
    await tgCall(env,"answerCallbackQuery",{callback_query_id:q.id});
    if(p[0]==="dept"&&cid&&p[1])await tgShowDesk(env,cid,p[1]);
    if(p[0]==="flow"&&cid&&p[1])await tgShowFlow(env,cid,p[1]);
    if(p[0]==="menu"&&cid){
     if(p[1]==="desks"){const a=await env.DB.prepare("SELECT CASE WHEN o.title LIKE 'دپارتمان %' THEN substr(o.title,10) ELSE o.title END AS title FROM org_units o JOIN desks d ON d.id=o.linked_desk_id WHERE o.unit_type='editorial' AND o.is_active=1 AND d.is_active=1 ORDER BY o.sort_order").all();await tgSend(env,cid,"دپارتمان‌های خبری:\n"+(a.results||[]).map(x=>x.title).join("\n"));}
     else if(p[1]==="status"){const a=await env.DB.prepare("SELECT d.title,ch.is_active FROM desk_telegram_channels ch JOIN desks d ON d.id=ch.desk_id WHERE ch.chat_id=?").bind(cid).first();await tgSend(env,cid,a?"اتصال: "+a.title+" — "+(a.is_active?"فعال":"متوقف"):"گروه متصل نیست.");}
-    else await tgSend(env,cid,p[1]==="ideas"?"برای سوژه‌های تازه دستور /ideas را در گروه بفرستید.":"دستورات: /start، /desks، /ideas، /status، /help");
+    else if(p[1]==="ideas")await tgShowFlow(env,cid,"radar_new");
+    else await tgSend(env,cid,"دستورات: /start، /desks، /ideas، /status، /help");
    }
    if(p[0]==="forward"&&p[1]&&q.from&&cid){
     const selection=await tgForwardSelectedItem(env,cid,p[1],q.from);
@@ -774,12 +754,8 @@ export async function telegramWebhook(request,env,ctx){
     await env.DB.prepare("INSERT INTO telegram_item_responses(id,radar_item_id,telegram_user_id,telegram_username,action,chat_id) VALUES(?,?,?,?,?,?) ON CONFLICT(radar_item_id,telegram_user_id) DO UPDATE SET action=excluded.action,chat_id=excluded.chat_id,created_at=?")
      .bind(uid(),p[1],String(q.from.id),clean(q.from.username,80)||null,recordedAction,cid,stamp()).run();
     if(p[0]==="take"||p[0]==="takeauto"){
-     const allowedGroup=await env.DB.prepare("SELECT id FROM org_unit_telegram_groups WHERE chat_id=? AND group_purpose='editorial' AND is_active=1 LIMIT 1").bind(cid).first();
-     if(!allowedGroup)await tgSend(env,cid,"این گروه هنوز به‌عنوان گروه تحریریه در ساختار سازمانی فصل سوم ثبت نشده است؛ انتخاب سوژه از گروه ثبت‌نشده مجاز نیست.");
-     else{
-      const selection=await tgForwardSelectedItem(env,cid,p[1],q.from,p[0]==="takeauto");
-      if(selection?.shouldStartDraft)tgStartAutomaticDrafting(env,cid,p[1],ctx);
-     }
+     const selection=await tgForwardSelectedItem(env,cid,p[1],q.from,p[0]==="takeauto");
+     if(selection?.shouldStartDraft)tgStartAutomaticDrafting(env,cid,p[1],ctx);
     }else await tgSend(env,cid,(q.from.first_name||"همکار")+" این سوژه را مناسب ندانست.");
    }
   }
@@ -898,7 +874,7 @@ export async function radarFetch(request,env,ctx){
    if(item.article_id&&item.radar_item_id){
     const notify=(async()=>{
      const selected=await env.DB.prepare("SELECT chat_id FROM telegram_item_responses WHERE radar_item_id=? AND action='take' ORDER BY created_at DESC LIMIT 1").bind(item.radar_item_id).first();
-     if(selected?.chat_id)await tgSend(env,selected.chat_id,"خبر در مرحله تصمیم سردبیر یا مدیر سایت رد شد."+(note?"\nتوضیح: "+note:"")+(item.article_title?"\n"+item.article_title:"")+"\nhttps://faslesevom.ir/panel/articles/"+encodeURIComponent(item.article_id));
+     if(tgIsPrivateChatId(selected?.chat_id))await tgSend(env,selected.chat_id,"خبر در مرحله تصمیم سردبیر یا مدیر سایت رد شد."+(note?"\nتوضیح: "+note:"")+(item.article_title?"\n"+item.article_title:"")+"\nhttps://faslesevom.ir/panel/articles/"+encodeURIComponent(item.article_id));
     })().catch(error=>console.error("Telegram manager decision notification failed",item.article_id,clean(error.message,180)));
     if(ctx&&typeof ctx.waitUntil==="function")ctx.waitUntil(notify);
    }
@@ -993,7 +969,7 @@ export async function radarFetch(request,env,ctx){
   if(item.article_id&&item.radar_item_id){
    try{
     const selected=await env.DB.prepare("SELECT chat_id FROM telegram_item_responses WHERE radar_item_id=? AND action='take' ORDER BY created_at DESC LIMIT 1").bind(item.radar_item_id).first();
-    if(selected?.chat_id){
+    if(tgIsPrivateChatId(selected?.chat_id)){
      const article=await env.DB.prepare("SELECT id,title,status FROM articles WHERE id=?").bind(item.article_id).first();
      const message=decision==="approve"
       ?article?.status==="editing"?"تأیید دوگانه سردبیر و مدیر سایت ثبت شد. خبر اکنون برای تأیید نهایی یا اصلاح دبیر دپارتمان آماده است؛ انتشار همچنان با دستور انسانی انجام می‌شود.":"تأیید دوگانه سردبیر و مدیر سایت ثبت شد؛ راستی‌آزمایی خودکار هنوز در جریان است. پس از آماده‌شدن نسخه نهایی برای بررسی، اطلاع می‌دهیم."

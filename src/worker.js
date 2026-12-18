@@ -1,7 +1,7 @@
 import app from "./index.js";
 import { PANEL_HTML } from "./panel.js";
 import { renderHome, renderArticle, renderArticles, renderDesk, renderAbout, renderChapterThree, renderPopular } from "./home.js";
-import { radarFetch, runRadar, sendTelegramDigest, telegramWebhook } from "./radar.js";
+import { radarFetch, runRadar, telegramWebhook } from "./radar.js";
 import { runDrafts, draftsFetch } from "./drafts.js";
 import { downloadImageFile, bytesToArrayBuffer, storedImageToBytes, commonsFileUrl, loadStoredImageBytes, articleImageInsertStatements, articleImageDeleteStatements } from "./images.js";
 import { publicationWorkflowFetch } from "./publication-workflows.js";
@@ -290,18 +290,6 @@ export default {
 // مستقیم await کند و سپس تصویر را اجرا کند؛ در غیر این صورت runDrafts دو بار
 // و هم‌زمان با زنجیره اصلی اجرا می‌شد.
 export async function runScheduledEditorialCycle(controller, env) {
-  // خلاصه تلگرام مستقل از چرخه ساعتی رادار و تدوین اجرا می‌شود.
-  if (controller.cron === "0 5 * * *") {
-    try {
-      const digest = await sendTelegramDigest(env);
-      console.log("خلاصه تلگرامی فصل سوم:", JSON.stringify(digest));
-      return { digest };
-    } catch (error) {
-      console.error("ارسال خلاصه تلگرامی ناموفق بود؛ چرخه ساعتی تغییری نمی‌کند:", error);
-      return { digest: null, errors: { digest: String(error?.message || error).slice(0, 240) } };
-    }
-  }
-
   // شکست رادار نباید مانع پردازش سوژه‌هایی شود که دبیران قبلاً انتخاب کرده‌اند.
   // هر مرحله مستقل ثبت می‌شود تا خطای شبکه/خوراک، تولید پیش‌نویس یا پاک‌سازی را
   // از کار نیندازد. ترتیب رادار سپس تدوین حفظ می‌شود.

@@ -84,7 +84,7 @@ test("automatic draft workflow records real stages and never leaves empty runs a
 });
 
 test("smart monitoring has its own schedule and does not replace the radar schedule",()=>{
- assert.ok(wrangler.includes('crons = ["0 * * * *", "0 5 * * *", "*/15 * * * *", "* * * * *"]'));
+ assert.ok(wrangler.includes('crons = ["0 * * * *", "*/15 * * * *", "* * * * *"]'));
  assert.ok(main.includes('controller.cron === "*/15 * * * *"'));
  assert.ok(main.includes("runSmartPublicationMonitor(env)"));
 });

@@ -28,7 +28,7 @@ test("active bank shows radar subjects from the last 48 hours by source time", (
   // انتشار منبع است و نبود آن با زمان ورود به رادار جایگزین می‌شود.
   assert.ok(radar.includes("ACTIVE_RADAR_ELIGIBLE_WHERE")&&radar.includes("RADAR_FRESH_WINDOW"));
   assert.ok(!radar.includes("'-24 hours'"), "the old 24-hour radar window must be gone");
-  assert.ok(radar.includes("سوژه‌های ۴۸ ساعت اخیر رادار"), "telegram fresh list uses the same 48-hour window");
+  assert.ok(radar.includes("خلاصه تحریریه — سوژه‌ها")&&radar.includes("-48 hours"), "telegram fresh list uses the same 48-hour window");
   assert.ok(radar.includes("ORDER BY COALESCE(i.published_at,i.discovered_at) DESC,i.discovered_at DESC"));
 });
 
@@ -58,9 +58,9 @@ test("48-hour cleanup expires stale raw subjects even with a queue row", () => {
   assert.doesNotMatch(worker, /DELETE\s+FROM\s+articles/i);
 });
 
-test("untriaged banned subjects are not suggested on Telegram", () => {
-  const guards = radar.match(/classification==="blocked"\)continue/g) || [];
-  assert.ok(guards.length >= 2, "telegram alert and digest both skip blocked subjects");
+test("banned subjects are not shown in the bot سوژه menu and never auto-sent", () => {
+  assert.match(radar, /radar_new:\{title:"خلاصه تحریریه — سوژه‌ها"[\s\S]*?classification='blocked'/);
+  assert.doesNotMatch(radar, /سوژه پیشنهادی فصل سوم/);
 });
 
 // اسکرین‌شات موبایل شهرام: رادیوهای «انتخاب انتشار» دایره‌های عظیم جدا از

@@ -1194,7 +1194,7 @@ export async function verifyArticleClaims(env, article, claims, sources, model) 
 async function notifyTelegramDraftReady(env, article, reviewStatus) {
   if (!env.TELEGRAM_BOT_TOKEN || !article?.id) return;
   const selection = await env.DB.prepare("SELECT chat_id FROM telegram_item_responses WHERE radar_item_id=? AND action='take' ORDER BY created_at DESC LIMIT 1").bind(article.item_id).first();
-  if (!selection?.chat_id) return;
+  if (!(Number(selection?.chat_id) > 0)) return; // فقط چت خصوصی کاربر مجاز؛ هرگز کانال/گروه
   const stage = reviewStatus === "manager_review"
     ? "راستی‌آزمایی خودکار انجام شد؛ خبر حساس در انتظار تصمیم مدیر یا سردبیر است."
     : "خبر تنظیم و راستی‌آزمایی شد و برای تأیید نهایی یا اصلاح دبیر دپارتمان آماده است.";
