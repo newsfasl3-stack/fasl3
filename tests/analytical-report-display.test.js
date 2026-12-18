@@ -73,6 +73,26 @@ test("گزارش تحلیلی انتساب فصل سوم را در روتیتر 
   assert.doesNotMatch(html, /این گزارش تحلیلی توسط تحریریه فصل سوم تهیه شده است/);
 });
 
+test("روتیتر گزارش تحلیلی تکراری نمی‌شود و نویسنده مشخص نمایش داده می‌شود", async () => {
+  const { renderArticle } = await import("../src/home.js");
+  for (const kicker of ["گزارش تحلیلی فصل سوم", "گزارش تحلیلی فصل سوم | گزارش تحلیلی فصل سوم", "گزارش تحلیلی فصل سوم | وکالت | گزارش تحلیلی فصل سوم"]) {
+    const article = {
+      id: "report-tashil", desk_id: "daily-report", title: "قانون تسهیل و وکالت", slug: "tashil-law-bar-admissions-crisis",
+      lead: "لید گزارش", body: "<p>متن گزارش</p>", kicker, production_format: "analytical_report",
+      author_name: "شهرام مختاری", author_title: "وکیل دادگستری",
+      published_at: "2026-12-17T22:10:00Z", desk_code: "daily-report", desk_title: "گزارش روز"
+    };
+    const env = { DB: { prepare: (sql) => ({ bind: () => ({
+      first: async () => sql.includes("FROM articles a") ? article : sql.includes("view_count") ? { view_count: 3 } : null,
+      all: async () => ({ results: [] }), run: async () => ({})
+    }) }) } };
+    const html = await (await renderArticle({ url: "https://faslesevom.ir/news/tashil-law-bar-admissions-crisis", method: "GET" }, env, article.slug)).text();
+    assert.doesNotMatch(html, /گزارش تحلیلی فصل سوم \| گزارش تحلیلی فصل سوم/);
+    assert.equal((html.match(/<span class="kicker report-kicker">[^<]*گزارش تحلیلی فصل سوم/g) || []).length, 1);
+    assert.match(html, /نویسنده: شهرام مختاری، وکیل دادگستری/);
+  }
+});
+
 test("قالب تولید گزارش انتساب فصل سوم را در روتیتر و زیر تیتر می‌خواهد و جمله پایانی را ممنوع می‌کند", async () => {
   const { systemPromptForFormat } = await import("../src/drafts.js");
   const prompt = systemPromptForFormat("analytical_report");
