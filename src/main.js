@@ -32,9 +32,9 @@ export default {
     // پایان تدوین قطع شود؛ گردش قطع‌شده حداکثر ظرف حدود سه دقیقه یا کامل
     // می‌شود یا با علت روشن روی کارت می‌نشیند، نه اینکه «در حال ساخت» بماند.
     if (controller.cron === "* * * * *") {
+      try { await processQueuedRegenerates(env, env.GEMINI_MODEL || "gemini-3.5-flash-lite"); } catch (e) { console.error("Minute regenerate recovery failed", e); }
       try { await recoverStaleAutomaticWorkflows(env, { limit: 2 }); } catch (e) { console.error("Minute stale recovery failed", e); }
       try { await resumeStoppedAutomaticWorkflows(env, { limit: 1 }); } catch (e) { console.error("Minute stopped resume failed", e); }
-      try { await processQueuedRegenerates(env, env.GEMINI_MODEL || "gemini-3.5-flash-lite"); } catch (e) { console.error("Minute regenerate recovery failed", e); }
       return;
     }
     // ارسال تلگرام اول اجرا می‌شود: سریع و مستقل است و نباید پشت
