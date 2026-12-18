@@ -15,7 +15,7 @@ export const SHARE_HEIGHT = 630;
 // تمام‌صفحه می‌نشیند: عکس جلد در قاب زاویه‌دار چپ، تیتر در بخش سرمه‌ای
 // راست، زیرتیتر/لید نثر در باکس سفید، برچسب بخش بالا-چپ، لوگو و نشانی‌ها.
 export const SHARE_PHOTO = { width: 578, height: 357, left: 44, top: 171 };
-export const SHARE_CARD_VERSION = "large2";
+export const SHARE_CARD_VERSION = "large3";
 const SITE = "https://faslesevom.ir";
 const GENERIC_IMAGE = SITE + "/og-image.jpg";
 
