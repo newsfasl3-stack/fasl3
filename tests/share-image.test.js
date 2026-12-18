@@ -78,8 +78,8 @@ test("مسیر اشتراک با تبدیل موفق، خروجی برنددار
   assert.equal(calls.length, 1);
   assert.equal(calls[0].options.cf.image.width, 1200);
   assert.equal(calls[0].options.cf.image.height, 630);
-  assert.equal(calls[0].options.cf.image.draw[1].url, "https://faslesevom.ir/share-card-overlay.png?v=2");
-  assert.match(calls[0].options.cf.image.draw[2].url, /share-text\/test-article\.svg/);
+  assert.equal(calls[0].options.cf.image.draw[1].url, "https://faslesevom.ir/share-frame-overlay.png?v=3");
+  assert.match(calls[0].options.cf.image.draw[2].url, /share-text\/test-article\.png/);
 });
 
 test("اگر تبدیل اعمال نشود، عکس تمیز جلد با کش کوتاه برگردانده می‌شود", async () => {
@@ -94,7 +94,7 @@ test("اگر تبدیل اعمال نشود، عکس تمیز جلد با کش �
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("x-share-branded"), "0");
   assert.match(response.headers.get("cache-control"), /max-age=3600/);
-  assert.equal(call, 4);
+  assert.equal(call, 3);
 });
 
 test("خبر ناموجود یا بی‌عکس ۴۰۴ می‌دهد", async () => {
@@ -107,8 +107,8 @@ test("خبر ناموجود یا بی‌عکس ۴۰۴ می‌دهد", async () =
 });
 
 test("پوشش قالب اشتراک در public هست و PNG شفاف ۱۲۰۰×۶۳۰ است", () => {
-  const path = new URL("../public/share-card-overlay.png", import.meta.url);
-  assert.ok(existsSync(path), "public/share-card-overlay.png باید وجود داشته باشد");
+  const path = new URL("../public/share-frame-overlay.png", import.meta.url);
+  assert.ok(existsSync(path), "public/share-frame-overlay.png باید وجود داشته باشد");
   const buf = readFileSync(path);
   assert.deepEqual(imageDimensions(new Uint8Array(buf)), { width: 1200, height: 630 });
   assert.ok(buf.length < 300 * 1024, `share-overlay.png باید زیر ۳۰۰ کیلوبایت باشد (الان ${buf.length} بایت)`);
