@@ -101,6 +101,11 @@ test("manual essay: create, editorial publish, public pages, excluded from news"
     const slider = homeHtml.slice(homeHtml.indexOf("featured-slider"), homeHtml.indexOf('id="latest"'));
     assert.match(slider, /\/articles\/test-essay/);
     assert.match(slider, /<span class="kicker">مقالات<\/span>/);
+    // نقطه‌های تعویض اسلاید نمایش داده نمی‌شوند؛ فلش‌ها و چرخش خودکار می‌مانند
+    assert.doesNotMatch(homeHtml, /featured-dots|data-featured-dot/);
+    assert.match(slider, /data-featured-prev/);
+    assert.match(slider, /data-featured-next/);
+    assert.match(homeHtml, /setInterval\(function\(\)\{show\(index\+1\)\},delay\)/);
 
     const sitemap = await worker.fetch(new Request("https://faslesevom.ir/sitemap.xml"), env, { waitUntil() {} });
     const sitemapXml = await sitemap.text();
