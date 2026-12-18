@@ -30,6 +30,15 @@ test("report prompt carries the attached-sample template, news prompt does not",
   assert.ok(!news.includes("روتیتر"));
 });
 
+// شهرام، ۲۷ آذر ۱۴۰۵: قالب گزارش اجتماعی بازنشستگان ذخیره شود و برای
+// مطالب و گزارش‌های اجتماعی به‌کار رود.
+test("report prompt carries the social-report template", () => {
+  const report = systemPromptForFormat("analytical_report");
+  for (const marker of ["قالب اجتماعی", "تنگنای معیشتی بازنشستگان", "صاحب حق قانونی", "نه موضوع ترحم", "افت انباشته قدرت خرید", "کمک مقطعی", "کف قانونی به معنای کفایت نیست", "ضمانت حقوق قانونی", "مطالبه شفافیت"]) {
+    assert.ok(report.includes(marker), marker);
+  }
+});
+
 const sentence = "شهروند برای پیگیری حق خود باید مهلت قانونی و مرجع صالح را بشناسد و رسید درخواست را نگه دارد. ";
 function reportBody(words) {
   const perSentence = sentence.trim().split(/\s+/).length;
