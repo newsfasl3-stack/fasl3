@@ -77,17 +77,18 @@ test("مسیر اشتراک با تبدیل موفق، خروجی برنددار
   assert.equal(response.headers.get("x-share-branded"), "1");
   assert.match(response.headers.get("cache-control"), /immutable/);
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].url, "https://faslesevom.ir/share-template.jpg?v=3");
+  assert.equal(calls[0].url, "https://faslesevom.ir/share-template.jpg?v=4");
   assert.equal(calls[0].options.cf.image.width, 1200);
   assert.equal(calls[0].options.cf.image.height, 630);
-  // قاب ۱۲۰۰×۶۳۰ (۱٫۹۱:۱) پیش‌نمایش بزرگ واتس‌اپ را فعال می‌کند؛
-  // عکس جلد در قاب چپ، پوشش قالب روی آن و متن روی کل بوم، بی‌حاشیه.
+  // قاب ۱۲۰۰×۶۳۰ (۱٫۹۱:۱) پیش‌نمایش بزرگ واتس‌اپ را فعال می‌کند؛ کل طرح
+  // با مقیاس ۰٫۸۶ وسط بوم است تا هدر و فوتر داخل برش مرکزی واتس‌اپ
+  // (ناحیه امن y=۶۵ تا ۵۶۵) بمانند و پس‌زمینه تا لبه‌ها ادامه دارد.
   const photo = calls[0].options.cf.image.draw[0];
   assert.deepEqual(
     { width: photo.width, height: photo.height, top: photo.top, left: photo.left },
-    { width: 410, height: 367, top: 172, left: 32 }
+    { width: 353, height: 316, top: 192, left: 112 }
   );
-  assert.equal(calls[0].options.cf.image.draw[1].url, "https://faslesevom.ir/share-large-overlay.png?v=2");
+  assert.equal(calls[0].options.cf.image.draw[1].url, "https://faslesevom.ir/share-large-overlay.png?v=3");
   assert.match(calls[0].options.cf.image.draw[2].url, /share-text\/test-article\.png/);
 });
 
@@ -137,6 +138,7 @@ test("تیتر بلند داخل بخش سرمه‌ای و زیرتیتر نثر
     production_format: "analytical_report"
   });
   assert.match(svg, /width="1200" height="630"/);
+  assert.match(svg, /translate\(84,44\) scale\(0\.86\)/, "متن باید با همان مقیاس طرح داخل ناحیه امن مرکزی باشد");
   const texts = [...svg.matchAll(/<text x="(\d+)" y="(\d+)"[^>]*>([^<]*)<\/text>/g)]
     .map((m) => ({ x: Number(m[1]), y: Number(m[2]), text: m[3] }));
   const headline = texts.filter((t) => t.x === 1168);

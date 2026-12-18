@@ -11,11 +11,14 @@
 export const SHARE_WIDTH = 1200;
 export const SHARE_HEIGHT = 630;
 // پیش‌نمایش بزرگ واتس‌اپ با og:image نسبت ۱٫۹۱:۱ (۱۲۰۰×۶۳۰) فعال می‌شود؛
-// قالب پهن ۳٫۶:۱ نوار باریک نشان داده می‌شد. همان طرح شهرام در قاب بلند
-// تمام‌صفحه می‌نشیند: عکس جلد در قاب زاویه‌دار چپ، تیتر در بخش سرمه‌ای
-// راست، زیرتیتر/لید نثر در باکس سفید، برچسب بخش بالا-چپ، لوگو و نشانی‌ها.
-export const SHARE_PHOTO = { width: 410, height: 367, left: 32, top: 172 };
-export const SHARE_CARD_VERSION = "large4";
+// ولی واتس‌اپ از مرکز بوم با نسبت حدود ۲٫۳۶:۱ برش می‌زند (ناحیه امن
+// مرکزی حدود ۵۰۰ پیکسل ارتفاع، y=۶۵ تا ۵۶۵). برای همین کل طرح شهرام
+// با مقیاس ۰٫۸۶ وسط بوم نشسته و پس‌زمینه کرم/سرمه‌ای تا لبه‌ها ادامه
+// دارد تا هدر (لوگو و برچسب بخش، y≈۱۱۶) و فوتر (نشانی‌ها، y≈۵۳۰ تا
+// ۵۵۱) هر دو داخل برش مرکزی بمانند و بریده نشوند.
+export const SHARE_SAFE_AREA = { top: 65, bottom: 565 };
+export const SHARE_PHOTO = { width: 353, height: 316, left: 112, top: 192 };
+export const SHARE_CARD_VERSION = "large5";
 const SITE = "https://faslesevom.ir";
 const GENERIC_IMAGE = SITE + "/og-image.jpg";
 
@@ -143,12 +146,14 @@ export function shareCardTextSvg(article, assets = {}) {
   const labelWidth=Math.max(118,Math.min(240,label.length*12+34));
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${SHARE_WIDTH}" height="${SHARE_HEIGHT}" viewBox="0 0 ${SHARE_WIDTH} ${SHARE_HEIGHT}">
 <style>text{font-family:Vazirmatn,Tahoma,sans-serif;direction:rtl}.latin{direction:ltr}</style>
+<g transform="translate(84,44) scale(0.86)">
 <rect x="18" y="84" width="${labelWidth}" height="44" fill="#0a2c4e"/>
 <rect x="${18+labelWidth}" y="84" width="42" height="44" fill="#e9a51f"/>
 <text x="${18+labelWidth/2}" y="113" text-anchor="middle" font-size="22" font-weight="800" fill="#ffffff">${escXml(label)}</text>
 <g stroke="#ffffff" stroke-width="2.5" fill="none"><rect x="${27+labelWidth}" y="95" width="24" height="22"/><path d="M${32+labelWidth} 102h14M${32+labelWidth} 109h14"/></g>
 ${lines.map((l,i)=>`<text x="1168" y="${startY+i*lineH}" text-anchor="end" font-size="${font}" font-weight="900" fill="${i===0?"#f0be37":"#ffffff"}">${escXml(l)}</text>`).join("\n")}
 ${leadLines.map((l,i)=>`<text x="1145" y="${412+i*30}" text-anchor="end" font-size="21" font-weight="700" fill="#172633">${escXml(l)}</text>`).join("\n")}
+</g>
 </svg>`;
 }
 
@@ -216,12 +221,12 @@ export async function handleShareImage(request, env, slug, fetchImpl = fetch) {
   // ۱) قالب کارت اشتراک (طرح ارسالی شهرام): عکس جلد در قاب زاویه‌دار
   // سرمه‌ای/طلایی، لوگو و برچسب بخش، تیتر و سه نکته خلاصه.
   try {
-    const branded = await fetchBytes(fetchImpl, SITE + "/share-template.jpg?v=3", {
+    const branded = await fetchBytes(fetchImpl, SITE + "/share-template.jpg?v=4", {
       cf: { image: {
         width: SHARE_WIDTH, height: SHARE_HEIGHT, fit: "cover", quality: 85, format: "jpeg",
         draw: [
           { url: source, width: SHARE_PHOTO.width, height: SHARE_PHOTO.height, top: SHARE_PHOTO.top, left: SHARE_PHOTO.left, fit: "cover" },
-          { url: SITE + "/share-large-overlay.png?v=2", width: SHARE_WIDTH, height: SHARE_HEIGHT, top: 0, left: 0 },
+          { url: SITE + "/share-large-overlay.png?v=3", width: SHARE_WIDTH, height: SHARE_HEIGHT, top: 0, left: 0 },
           { url: SITE + "/share-text/" + encodeURIComponent(slug) + ".png?v=" + SHARE_CARD_VERSION, width: SHARE_WIDTH, height: SHARE_HEIGHT, top: 0, left: 0 }
         ]
       } }
