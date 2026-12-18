@@ -126,10 +126,28 @@ export async function deleteArticleFromTelegram(env,articleId,actor=null){
 export async function processTelegramDeletionRequests(env){
  if(!env?.DB||!env.TELEGRAM_BOT_TOKEN)return {processed:0,deleted:0,errors:0};
  const rows=await env.DB.prepare("SELECT DISTINCT article_id FROM article_telegram_deliveries WHERE delete_requested_at IS NOT NULL AND deleted_at IS NULL AND status='sent' LIMIT 10").all();
- let deleted=0,errors=0;
+ let deleted=0,errors=0,processed=(rows.results||[]).length;
  for(const row of rows.results||[]){
   const result=await deleteArticleFromTelegram(env,row.article_id);
   deleted+=result.deleted;errors+=result.errors;
  }
- return {processed:(rows.results||[]).length,deleted,errors};
+ // درخواست‌های مستقلِ مقاله حذف‌شده: رکورد ارسال با حذف مقاله cascade
+ // می‌شود، پس chat/message در جدول جدا می‌ماند تا deleteMessage گم نشود.
+ try{
+  const independent=await env.DB.prepare("SELECT id,chat_id,telegram_message_id FROM telegram_deletion_requests WHERE deleted_at IS NULL LIMIT 10").all();
+  for(const row of independent.results||[]){
+   processed++;
+   try{
+    const result=await deleteDeliveryMessage(env,row);
+    if(result.ok){
+     await env.DB.prepare("UPDATE telegram_deletion_requests SET deleted_at=?,error=NULL,updated_at=? WHERE id=?").bind(stamp(),stamp(),row.id).run();
+     deleted++;
+    }else{
+     errors++;
+     await env.DB.prepare("UPDATE telegram_deletion_requests SET error=?,updated_at=? WHERE id=?").bind(clean(result.error,240),stamp(),row.id).run();
+    }
+   }catch(error){errors++}
+  }
+ }catch{}
+ return {processed,deleted,errors};
 }
