@@ -1,4 +1,4 @@
-import { classifyEditorialRisk, countEditorialWords, countPublicationWords, trustedSourceAssessment, editorialApprovalEligibility, hasContradictedClaim, normalizeProductionFormat, stripInternalDraftNotice } from "./editorial-policy.js";
+import { classifyEditorialRisk, countEditorialWords, countPublicationWords, trustedSourceAssessment, editorialApprovalEligibility, hasContradictedClaim, isSeniorManager, SENIOR_APPROVAL_REASON, normalizeProductionFormat, stripInternalDraftNotice } from "./editorial-policy.js";
 import { bytesToArrayBuffer, mediaStorageKey, articleImageInsertStatements, articleImageDeleteStatements } from "./images.js";
 import { sendPublishedArticleToTelegram, sendPendingPublishedArticlesToTelegram, deleteArticleFromTelegram } from "./telegram-publication.js";
 import { evaluateArticleWorkflowState, evaluateAutomaticPublication } from "./workflow-core.js";
@@ -1182,6 +1182,13 @@ async function api(req, env, ctx) {
       const riskDesk = essay.desk_id ? await env.DB.prepare("SELECT title,code FROM desks WHERE id=?").bind(essay.desk_id).first() : null;
       const risk = classifyEditorialRisk({title:essay.title,lead:essay.lead,body:essay.body,deskTitle:riskDesk?.title || "",deskCode:riskDesk?.code || ""});
       if (risk.classification === "blocked") return json({error:risk.reason,classification:"blocked"},409);
+      if (!isSeniorManager(actor)) {
+        const q=await env.DB.prepare("SELECT id FROM editorial_review_queue WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(id).first();
+        if(q)await env.DB.prepare("UPDATE editorial_review_queue SET classification='manager_review',status='manager_review',reason=?,decision_by=NULL,decision_at=NULL,updated_at=? WHERE id=?").bind(SENIOR_APPROVAL_REASON,stamp(),q.id).run();
+        else await env.DB.prepare("INSERT INTO editorial_review_queue (id,article_id,classification,status,reason) VALUES (?,?,'manager_review','manager_review',?)").bind(uid(),id,SENIOR_APPROVAL_REASON).run();
+        await env.DB.prepare("UPDATE publication_workflows SET status='waiting_manager',current_step='در انتظار تأیید نهایی مدیر ارشد',updated_at=? WHERE article_id=? AND status NOT IN ('completed','cancelled')").bind(stamp(),id).run();
+        return json({ok:false,status:"waiting_manager",waiting_for:"senior_manager",message:SENIOR_APPROVAL_REASON,reason:SENIOR_APPROVAL_REASON},202);
+      }
       if (!String(essay.title || "").trim() || !String(essay.lead || "").trim() || countPublicationWords(essay.body || "") < 250)
         return json({error:"برای انتشار مقاله، تیتر، لید و متن دست‌کم ۲۵۰ واژه لازم است."},409);
       await ensureMeaningfulSlug(env.DB, essay);
@@ -1558,6 +1565,14 @@ async function api(req, env, ctx) {
     if (!publishedEdit && status==="published" && !hasRole(actor,["admin","chief_editor"]) && !departmentEditor) return json({error:"دبیر فقط در دپارتمان منصوب‌شده خود و برای خبرهای عادی مجاز به دستور انتشار است."},403);
     if (!publishedEdit && (title!==old.title || lead!==old.lead || body!==old.body)) {
       await env.DB.prepare("UPDATE article_claims SET status='unverified',assessment=NULL,checked_by=NULL,checked_at=NULL,updated_at=? WHERE article_id=?").bind(stamp(),id).run();
+    }
+    if (!publishedEdit && status==="published" && old.status!=="published" && !isSeniorManager(actor)) {
+      // خبر دیگران: دستور انتشار فقط پرونده را به صف مدیر ارشد می‌برد.
+      if(editorialQueue)await env.DB.prepare("UPDATE editorial_review_queue SET classification='manager_review',status='manager_review',reason=?,decision_by=NULL,decision_at=NULL,decision_note=NULL,updated_at=? WHERE id=?").bind(SENIOR_APPROVAL_REASON,stamp(),editorialQueue.id).run();
+      else await env.DB.prepare("INSERT INTO editorial_review_queue (id,article_id,classification,status,reason) VALUES (?,?,'manager_review','manager_review',?)").bind(uid(),id,SENIOR_APPROVAL_REASON).run();
+      await env.DB.prepare("UPDATE publication_workflows SET status='waiting_manager',current_step='در انتظار تأیید نهایی مدیر ارشد',input_json=json_set(COALESCE(input_json,'{}'),'$.waiting_for','تأیید نهایی مدیر ارشد سایت','$.last_publish_error',?),updated_at=? WHERE article_id=? AND status NOT IN ('completed','cancelled')").bind(SENIOR_APPROVAL_REASON,stamp(),id).run();
+      await audit(env.DB,actor,"senior_manager_approval_requested","article",id,{});
+      return json({ok:false,status:"waiting_manager",waiting_for:"senior_manager",message:SENIOR_APPROVAL_REASON,reason:SENIOR_APPROVAL_REASON},202);
     }
     if (!publishedEdit && status==="published") {
       const risk = currentRisk;

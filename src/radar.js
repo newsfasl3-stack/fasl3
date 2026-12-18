@@ -1,5 +1,5 @@
 // International radar translation deployment trigger.
-import { classifyEditorialRisk, evaluateDualApproval, DUAL_APPROVAL_SLOTS, normalizeProductionFormat } from "./editorial-policy.js";
+import { classifyEditorialRisk, evaluateDualApproval, DUAL_APPROVAL_SLOTS, normalizeProductionFormat, isSeniorManager, SENIOR_APPROVAL_REASON } from "./editorial-policy.js";
 import { startRadarSubjectSelection, beginRadarSubjectDrafting } from "./subject-selection.js";
 import { resolveFinalUrl, runDrafts } from "./drafts.js";
 import { publishAutomaticArticle } from "./index.js";
@@ -894,6 +894,7 @@ export async function radarFetch(request,env,ctx){
    await env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,?,'editorial_policy_blocked','editorial_review',?,?)").bind(uid(),actor.id,id,JSON.stringify({decision,classification:"blocked",reason:currentRisk.reason})).run();
    return json({error:currentRisk.reason,classification:"blocked",status:"blocked",complete:false,pending_slot:null},409);
   }
+  if(decision==="approve"&&!isSeniorManager(actor))return json({error:SENIOR_APPROVAL_REASON,complete:false,pending_slot:"senior_manager"},403);
   if(currentRisk.classification==="standard"&&item.classification==="manager_review"&&item.status==="manager_review"){
    // مثبت کاذب حساسیت همان لحظه آزاد می‌شود؛ تأیید قبلی یا کلیک فعلی
    // به‌عنوان تأیید تحریریه حفظ می‌شود و خبر به مسیر عادی برمی‌گردد.
@@ -906,7 +907,7 @@ export async function radarFetch(request,env,ctx){
    if(item.radar_item_id)await env.DB.prepare("UPDATE publication_workflows SET status='waiting_user',current_step='بازبینی نهایی و تأیید انتشار',input_json=json_remove(json_set(COALESCE(input_json,'{}'),'$.waiting_for','تأیید ویراستار یا مدیر برای انتشار','$.waiting_since',COALESCE(json_extract(input_json,'$.waiting_since'),?)),'$.stop_reason','$.stop_code','$.watchdog_flagged_at'),updated_at=? WHERE radar_item_id=? AND status='waiting_manager'").bind(stamp(),stamp(),item.radar_item_id).run();
    await env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,?,'sensitive_false_positive_released','editorial_review_queue',?,?)")
     .bind(uid(),actor.id,id,JSON.stringify({title:item.article_title||item.radar_title||null,preserved_approval_by:approvalBy})).run();
-   return json({ok:true,status:"awaiting_fact_check",classification:"standard",complete:true,pending_slot:null,message:"این خبر عادی است و تأیید دوگانه نمی‌خواهد؛ تأیید تحریریه ثبت شد و خبر به مسیر عادی تأیید نهایی رفت."});
+   return json({ok:true,status:"awaiting_fact_check",classification:"standard",complete:true,pending_slot:null,message:"تأیید نهایی مدیر ارشد ثبت شد؛ خبر در «منتظر تأیید انتشار» آماده انتشار است."});
   }
   if(item.classification!=="manager_review"||item.status!=="manager_review")return json({error:"این مورد در صف تصمیم سردبیر و مدیر سایت قرار ندارد."},409);
   const dual=evaluateDualApproval({queue:item,actorId:actor.id,roles:actor.roles,decision,requestedSlot});

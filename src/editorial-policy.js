@@ -235,6 +235,14 @@ export function classifyEditorialRisk(input = {}) {
 // تأیید خبر حساس موقتاً به دستور شهرام (۲۷ آذر ۱۴۰۵) برداشته شده است:
 // یک تأیید سردبیر یا مدیر کافی است. دسته ممنوعه داخلی همچنان blocked است.
 export const DUAL_APPROVAL_ENABLED = false;
+// دستور شهرام (۲۷ آذر ۱۴۰۵): فعلاً خبر دیگران فقط با تأیید نهایی مدیر
+// ارشد سایت (شهرام؛ نقش admin/development_manager) منتشر می‌شود و خبر
+// خود مدیر ارشد مستقیم منتشر می‌شود.
+export const SENIOR_APPROVAL_REASON = "در انتظار تأیید نهایی مدیر ارشد سایت؛ خبر دیگران فعلاً فقط با تأیید مدیر ارشد منتشر می‌شود.";
+export function isSeniorManager(actorOrRoles) {
+  const roles = Array.isArray(actorOrRoles) ? actorOrRoles : [...(actorOrRoles?.allRoles || []), ...(actorOrRoles?.roles || [])];
+  return roles.includes("admin") || roles.includes("development_manager");
+}
 // تأیید خبر حساس: دو جایگاه مستقل سردبیر (chief_editor) و مدیر
 // سایت/سامانه (admin). نقش site_manager وجود ندارد. یک شخص با هر دو نقش
 // نمی‌تواند هر دو جایگاه را پر کند؛ شناسه کاربر دو جایگاه باید متفاوت باشد.

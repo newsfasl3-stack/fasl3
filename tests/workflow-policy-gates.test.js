@@ -300,7 +300,9 @@ test("decision endpoint: single approval releases sensitive item", async () => {
   assert.equal((await decisionRequest(mediaDb, "media-1", { decision: "approve" })).status, 403);
 
   const firstDb = fakeRadarDb({ item: { ...baseItem }, rolesByUser: roles });
-  const first = await decisionRequest(firstDb, "chief-1", { decision: "approve" });
+  const chiefDb = fakeRadarDb({ item: { ...baseItem }, rolesByUser: roles });
+  assert.equal((await decisionRequest(chiefDb, "chief-1", { decision: "approve" })).status, 403);
+  const first = await decisionRequest(firstDb, "admin-1", { decision: "approve" });
   assert.equal(first.status, 200);
   const firstBody = await first.json();
   assert.equal(firstBody.classification, "standard");
@@ -343,7 +345,7 @@ test("decision endpoint releases administrative-objection false positive immedia
   const body = await response.json();
   assert.equal(body.classification, "standard");
   assert.equal(body.status, "awaiting_fact_check");
-  assert.match(body.message, /تأیید دوگانه نمی‌خواهد/);
+  assert.match(body.message, /تأیید نهایی مدیر ارشد/);
   assert.ok(db.writes.some((w) => w.sql.includes("classification='standard'") && w.args.includes("admin-1")));
   assert.ok(db.writes.some((w) => w.sql.includes("sensitive_false_positive_released")));
 });
