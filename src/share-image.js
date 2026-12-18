@@ -10,7 +10,7 @@
 
 export const SHARE_WIDTH = 1200;
 export const SHARE_HEIGHT = 630;
-export const SHARE_CARD_VERSION = "blank3";
+export const SHARE_CARD_VERSION = "blank4";
 const SITE = "https://faslesevom.ir";
 const GENERIC_IMAGE = SITE + "/og-image.jpg";
 
@@ -139,7 +139,7 @@ export function shareCardTextSvg(article, assets = {}) {
 ${label !== "تحلیل روز" ? `<rect x="35" y="35" width="170" height="50" fill="#013765"/><text x="120" y="70" text-anchor="middle" font-size="25" font-weight="800" fill="#ffffff">${escXml(label)}</text>` : ""}
 ${lines.map((l,i)=>`<text x="1165" y="${startY+i*lineH}" text-anchor="end" font-size="${font}" font-weight="900" fill="${i===0?"#f0be37":"#ffffff"}">${escXml(l)}</text>`).join("\n")}
 <text x="1145" y="452" text-anchor="end" font-size="24" font-weight="900" fill="#01203e">در این مطلب می‌خوانید:</text>
-${points.map((pt,i)=>`<text x="1145" y="${492+i*30}" text-anchor="end" font-size="22" font-weight="700" fill="#172633"><tspan fill="#c28a00" font-weight="900">${faDigits[i]}.</tspan> ${escXml(pt)}</text>`).join("\n")}
+${points.map((pt,i)=>`<text x="1145" y="${492+i*30}" text-anchor="end" font-size="22" font-weight="700" fill="#172633">${faDigits[i]}. ${escXml(pt)}</text>`).join("\n")}
 </svg>`;
 }
 
