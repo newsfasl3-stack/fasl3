@@ -16,7 +16,7 @@ export const SHARE_HEIGHT = 630;
 // چپ/راست ۲۹۰) تا کل قاب — لوگو، تیتر، نکته‌ها و نشانی سایت — داخل
 // برش مرکزی ۳٫۶:۱ (ارتفاع ۳۳۳، از ۱۴۸ تا ۴۸۲) کامل دیده شود.
 export const SHARE_DESIGN = { width: 620, height: 326, left: 290, top: 152 };
-export const SHARE_CARD_VERSION = "wasafe1";
+export const SHARE_CARD_VERSION = "wasafe2";
 const SITE = "https://faslesevom.ir";
 const GENERIC_IMAGE = SITE + "/og-image.jpg";
 
@@ -129,16 +129,16 @@ export function shareSummaryPoints(article) {
     for (const x of sentences) { if(points.length>=3)break; if(!points.includes(x))points.push(x); }
   }
   if (!points.length) points=["شرح کامل خبر و تحلیل حقوقی آن را در فصل سوم بخوانید"];
-  return points.slice(0,3).map(x=>x.length>38?x.slice(0,37).replace(/\s+\S*$/,"")+"…":x);
+  return points.slice(0,3).map(x=>x.length>40?x.slice(0,39).replace(/\s+\S*$/,"")+"…":x);
 }
 export function shareCardTextSvg(article, assets = {}) {
   const isReport=article?.production_format==="analytical_report";
   const label=article?.content_type==="article"?"مقالات":isReport?"تحلیل روز":plainText(article?.desk_title||"خبر روز");
   const title=plainText(article?.title||"فصل سوم");
   // فونت‌ها بزرگ‌تر از قبل‌اند تا پس از کوچک‌شدن طرح در برش واتس‌اپ خوانا بمانند.
-  const font=title.length<=42?56:title.length<=74?50:44;
-  const lines=wrapFa(title,font>=56?17:font>=50?20:23,3);
-  const startY=240; const lineH=Math.round(font*1.45);
+  const font=title.length<=42?52:title.length<=74?46:40;
+  const lines=wrapFa(title,font>=52?19:font>=46?22:26,3);
+  const startY=245; const lineH=Math.round(font*1.5);
   const points=shareSummaryPoints(article);
   const faDigits=["۱","۲","۳"];
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${SHARE_WIDTH}" height="${SHARE_HEIGHT}" viewBox="0 0 ${SHARE_WIDTH} ${SHARE_HEIGHT}">
@@ -146,8 +146,8 @@ export function shareCardTextSvg(article, assets = {}) {
 <g transform="translate(${SHARE_DESIGN.left} ${SHARE_DESIGN.top}) scale(${SHARE_DESIGN.width / 1200})">
 ${label !== "تحلیل روز" ? `<rect x="35" y="35" width="170" height="50" fill="#013765"/><text x="120" y="70" text-anchor="middle" font-size="25" font-weight="800" fill="#ffffff">${escXml(label)}</text>` : ""}
 ${lines.map((l,i)=>`<text x="1165" y="${startY+i*lineH}" text-anchor="end" font-size="${font}" font-weight="900" fill="${i===0?"#f0be37":"#ffffff"}">${escXml(l)}</text>`).join("\n")}
-<text x="1145" y="450" text-anchor="end" font-size="28" font-weight="900" fill="#01203e">در این مطلب می‌خوانید:</text>
-${points.map((pt,i)=>`<text x="1145" y="${486+i*32}" text-anchor="end" font-size="26" font-weight="700" fill="#172633">\u200f${faDigits[i]}. ${escXml(pt)}</text>`).join("\n")}
+<text x="1145" y="450" text-anchor="end" font-size="26" font-weight="900" fill="#01203e">در این مطلب می‌خوانید:</text>
+${points.map((pt,i)=>`<text x="1145" y="${484+i*31}" text-anchor="end" font-size="24" font-weight="700" fill="#172633">\u200f${faDigits[i]}. ${escXml(pt)}</text>`).join("\n")}
 </g>
 </svg>`;
 }
