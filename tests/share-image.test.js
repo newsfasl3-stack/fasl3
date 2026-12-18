@@ -78,7 +78,7 @@ test("مسیر اشتراک با تبدیل موفق، خروجی برنددار
   assert.equal(calls.length, 1);
   assert.equal(calls[0].options.cf.image.width, 1200);
   assert.equal(calls[0].options.cf.image.height, 630);
-  assert.equal(calls[0].options.cf.image.draw[1].url, "https://faslesevom.ir/share-frame-overlay.png?v=3");
+  assert.equal(calls[0].options.cf.image.draw[1].url, "https://faslesevom.ir/share-frame-overlay.png?v=4");
   assert.match(calls[0].options.cf.image.draw[2].url, /share-text\/test-article\.png/);
 });
 

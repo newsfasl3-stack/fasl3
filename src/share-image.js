@@ -10,7 +10,7 @@
 
 export const SHARE_WIDTH = 1200;
 export const SHARE_HEIGHT = 630;
-export const SHARE_CARD_VERSION = "blank2";
+export const SHARE_CARD_VERSION = "blank3";
 const SITE = "https://faslesevom.ir";
 const GENERIC_IMAGE = SITE + "/og-image.jpg";
 
@@ -129,8 +129,8 @@ export function shareCardTextSvg(article, assets = {}) {
   const isReport=article?.production_format==="analytical_report";
   const label=article?.content_type==="article"?"مقالات":isReport?"تحلیل روز":plainText(article?.desk_title||"خبر روز");
   const title=plainText(article?.title||"فصل سوم");
-  const font=title.length<=42?46:title.length<=68?40:34;
-  const lines=wrapFa(title,font>=46?22:font>=40?26:30,3);
+  const font=title.length<=42?48:title.length<=74?42:36;
+  const lines=wrapFa(title,font>=48?20:font>=42?24:28,3);
   const startY=255; const lineH=Math.round(font*1.55);
   const points=shareSummaryPoints(article);
   const faDigits=["۱","۲","۳"];
@@ -139,7 +139,7 @@ export function shareCardTextSvg(article, assets = {}) {
 ${label !== "تحلیل روز" ? `<rect x="35" y="35" width="170" height="50" fill="#013765"/><text x="120" y="70" text-anchor="middle" font-size="25" font-weight="800" fill="#ffffff">${escXml(label)}</text>` : ""}
 ${lines.map((l,i)=>`<text x="1165" y="${startY+i*lineH}" text-anchor="end" font-size="${font}" font-weight="900" fill="${i===0?"#f0be37":"#ffffff"}">${escXml(l)}</text>`).join("\n")}
 <text x="1145" y="452" text-anchor="end" font-size="24" font-weight="900" fill="#01203e">در این مطلب می‌خوانید:</text>
-${points.map((pt,i)=>`<text x="1145" y="${492+i*30}" text-anchor="end" font-size="22" font-weight="700" fill="#172633">${escXml(pt)} <tspan fill="#c28a00" font-weight="900">.${faDigits[i]}</tspan></text>`).join("\n")}
+${points.map((pt,i)=>`<text x="1145" y="${492+i*30}" text-anchor="end" font-size="22" font-weight="700" fill="#172633"><tspan fill="#c28a00" font-weight="900">${faDigits[i]}.</tspan> ${escXml(pt)}</text>`).join("\n")}
 </svg>`;
 }
 
@@ -212,7 +212,7 @@ export async function handleShareImage(request, env, slug, fetchImpl = fetch) {
         width: SHARE_WIDTH, height: SHARE_HEIGHT, fit: "cover", quality: 82, format: "jpeg",
         draw: [
           { url: source, width: 578, height: 357, top: 171, left: 44 },
-          { url: SITE + "/share-frame-overlay.png?v=3", width: SHARE_WIDTH, height: SHARE_HEIGHT, top: 0, left: 0 },
+          { url: SITE + "/share-frame-overlay.png?v=4", width: SHARE_WIDTH, height: SHARE_HEIGHT, top: 0, left: 0 },
           { url: SITE + "/share-text/" + encodeURIComponent(slug) + ".png?v=" + SHARE_CARD_VERSION, width: SHARE_WIDTH, height: SHARE_HEIGHT, top: 0, left: 0 }
         ]
       } }
