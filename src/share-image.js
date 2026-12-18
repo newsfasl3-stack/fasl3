@@ -15,7 +15,7 @@ export const SHARE_HEIGHT = 630;
 // تمام‌صفحه می‌نشیند: عکس جلد در قاب زاویه‌دار چپ، تیتر در بخش سرمه‌ای
 // راست، زیرتیتر/لید نثر در باکس سفید، برچسب بخش بالا-چپ، لوگو و نشانی‌ها.
 export const SHARE_PHOTO = { width: 578, height: 357, left: 44, top: 171 };
-export const SHARE_CARD_VERSION = "large1";
+export const SHARE_CARD_VERSION = "large2";
 const SITE = "https://faslesevom.ir";
 const GENERIC_IMAGE = SITE + "/og-image.jpg";
 
@@ -143,9 +143,9 @@ export function shareCardTextSvg(article, assets = {}) {
   const labelWidth=Math.max(130,Math.min(250,label.length*13+36));
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${SHARE_WIDTH}" height="${SHARE_HEIGHT}" viewBox="0 0 ${SHARE_WIDTH} ${SHARE_HEIGHT}">
 <style>text{font-family:Vazirmatn,Tahoma,sans-serif;direction:rtl}.latin{direction:ltr}</style>
-<rect x="35" y="38" width="${labelWidth}" height="48" fill="#0a2c4e"/>
-<rect x="${35+labelWidth}" y="38" width="48" height="48" fill="#e9a51f"/>
-<text x="${35+labelWidth/2}" y="71" text-anchor="middle" font-size="24" font-weight="800" fill="#ffffff">${escXml(label)}</text>
+<rect x="35" y="34" width="${labelWidth}" height="60" fill="#0a2c4e"/>
+<rect x="${35+labelWidth}" y="34" width="48" height="60" fill="#e9a51f"/>
+<text x="${35+labelWidth/2}" y="73" text-anchor="middle" font-size="24" font-weight="800" fill="#ffffff">${escXml(label)}</text>
 <g stroke="#ffffff" stroke-width="2.5" fill="none"><rect x="${47+labelWidth}" y="51" width="24" height="22"/><path d="M${52+labelWidth} 58h14M${52+labelWidth} 65h14"/></g>
 ${lines.map((l,i)=>`<text x="1165" y="${startY+i*lineH}" text-anchor="end" font-size="${font}" font-weight="900" fill="${i===0?"#f0be37":"#ffffff"}">${escXml(l)}</text>`).join("\n")}
 ${leadLines.map((l,i)=>`<text x="1145" y="${488+i*26}" text-anchor="end" font-size="21" font-weight="700" fill="#172633">${escXml(l)}</text>`).join("\n")}
