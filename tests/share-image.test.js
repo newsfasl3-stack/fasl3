@@ -77,7 +77,7 @@ test("مسیر اشتراک با تبدیل موفق، خروجی برنددار
   assert.equal(response.headers.get("x-share-branded"), "1");
   assert.match(response.headers.get("cache-control"), /immutable/);
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].url, "https://faslesevom.ir/share-template.jpg?v=6");
+  assert.equal(calls[0].url, "https://faslesevom.ir/share-template-full.jpg?v=1");
   assert.equal(calls[0].options.cf.image.width, 1200);
   assert.equal(calls[0].options.cf.image.height, 630);
   // قاب ۱۲۰۰×۶۳۰ (۱٫۹۱:۱) پیش‌نمایش بزرگ واتس‌اپ را فعال می‌کند؛ قالب
@@ -88,7 +88,13 @@ test("مسیر اشتراک با تبدیل موفق، خروجی برنددار
     { width: photo.width, height: photo.height, top: photo.top, left: photo.left },
     { width: 374, height: 263, top: 213, left: 38 }
   );
-  assert.equal(calls[0].options.cf.image.draw[1].url, "https://faslesevom.ir/share-large-overlay.png?v=5");
+  assert.equal(calls[0].options.cf.image.draw[1].url, "https://faslesevom.ir/share-overlay-full.png?v=1");
+  // طرح تمام‌عرض و لبه‌به‌لبه است: پوشش از x=۰ با عرض کامل ۱۲۰۰ می‌نشیند
+  // و هیچ حاشیه جانبی/نوار خالی دو طرف ندارد.
+  assert.deepEqual(
+    { width: calls[0].options.cf.image.draw[1].width, left: calls[0].options.cf.image.draw[1].left },
+    { width: 1200, left: 0 }
+  );
   assert.match(calls[0].options.cf.image.draw[2].url, /share-text\/test-article\.png/);
 });
 
@@ -117,15 +123,15 @@ test("خبر ناموجود یا بی‌عکس ۴۰۴ می‌دهد", async () =
 });
 
 test("پوشش قالب بلند اشتراک در public هست و PNG شفاف ۱۲۰۰×۶۳۰ است", () => {
-  const path = new URL("../public/share-large-overlay.png", import.meta.url);
-  assert.ok(existsSync(path), "public/share-large-overlay.png باید وجود داشته باشد");
+  const path = new URL("../public/share-overlay-full.png", import.meta.url);
+  assert.ok(existsSync(path), "public/share-overlay-full.png باید وجود داشته باشد");
   const buf = readFileSync(path);
   assert.deepEqual(imageDimensions(new Uint8Array(buf)), { width: 1200, height: 630 });
-  assert.ok(buf.length < 300 * 1024, `share-large-overlay.png باید زیر ۳۰۰ کیلوبایت باشد (الان ${buf.length} بایت)`);
+  assert.ok(buf.length < 300 * 1024, `share-overlay-full.png باید زیر ۳۰۰ کیلوبایت باشد (الان ${buf.length} بایت)`);
 });
 
 test("قالب بلند اشتراک در public هست و ۱۲۰۰×۶۳۰ است", () => {
-  const path = new URL("../public/share-template.jpg", import.meta.url);
+  const path = new URL("../public/share-template-full.jpg", import.meta.url);
   assert.ok(existsSync(path), "public/share-wide-template.jpg باید وجود داشته باشد");
   const buf = readFileSync(path);
   assert.deepEqual(imageDimensions(new Uint8Array(buf)), { width: 1200, height: 630 });
