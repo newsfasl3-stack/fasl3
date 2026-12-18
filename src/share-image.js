@@ -15,10 +15,13 @@ export const SHARE_HEIGHT = 630;
 // ۴۰۰ پیکسل ارتفاع، y=۱۱۵ تا ۵۱۵؛ اسکرین‌شات شهرام ۲۷ آذر). برای همین
 // قالب تازه شهرام دقیقاً ۳:۱ است و تمام‌عرض (۱۲۰۰×۴۰۰) وسط بوم
 // نشسته و پس‌زمینه تا لبه‌ها ادامه دارد تا هدر (لوگو و برچسب بخش) و
-// فوتر (نشانی‌ها) هر دو داخل برش مرکزی بمانند و بریده نشوند.
+// فوتر (نشانی‌ها) هر دو داخل برش مرکزی بمانند و بریده نشوند. نام فایل
+// قالب/پوشش تازه است (share-template-full / share-overlay-full) تا کش
+// نسخه کوچک‌شده قبلی با نوارهای خالی دو طرف، دوباره سرو نشود؛ طرح از
+// لبه چپ تا لبه راست بوم ۱۲۰۰ پیکسلی است و حاشیه جانبی ندارد.
 export const SHARE_SAFE_AREA = { top: 115, bottom: 515 };
 export const SHARE_PHOTO = { width: 374, height: 263, left: 38, top: 213 };
-export const SHARE_CARD_VERSION = "large7";
+export const SHARE_CARD_VERSION = "fullwidth1";
 const SITE = "https://faslesevom.ir";
 const GENERIC_IMAGE = SITE + "/og-image.jpg";
 
@@ -219,12 +222,12 @@ export async function handleShareImage(request, env, slug, fetchImpl = fetch) {
   // ۱) قالب کارت اشتراک (طرح ارسالی شهرام): عکس جلد در قاب زاویه‌دار
   // سرمه‌ای/طلایی، لوگو و برچسب بخش، تیتر و سه نکته خلاصه.
   try {
-    const branded = await fetchBytes(fetchImpl, SITE + "/share-template.jpg?v=6", {
+    const branded = await fetchBytes(fetchImpl, SITE + "/share-template-full.jpg?v=1", {
       cf: { image: {
         width: SHARE_WIDTH, height: SHARE_HEIGHT, fit: "cover", quality: 85, format: "jpeg",
         draw: [
           { url: source, width: SHARE_PHOTO.width, height: SHARE_PHOTO.height, top: SHARE_PHOTO.top, left: SHARE_PHOTO.left, fit: "cover" },
-          { url: SITE + "/share-large-overlay.png?v=5", width: SHARE_WIDTH, height: SHARE_HEIGHT, top: 0, left: 0 },
+          { url: SITE + "/share-overlay-full.png?v=1", width: SHARE_WIDTH, height: SHARE_HEIGHT, top: 0, left: 0 },
           { url: SITE + "/share-text/" + encodeURIComponent(slug) + ".png?v=" + SHARE_CARD_VERSION, width: SHARE_WIDTH, height: SHARE_HEIGHT, top: 0, left: 0 }
         ]
       } }
