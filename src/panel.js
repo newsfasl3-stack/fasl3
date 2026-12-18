@@ -2332,7 +2332,7 @@ function telegramView(box){
    ]));
   }).catch(function(e){diagnostics.textContent="گزارش‌گیری ناموفق بود: "+(e.message||"خطای نامشخص")}).finally(function(){diagBtn.disabled=false;diagBtn.textContent="بررسی دوباره وضعیت اتصال تلگرام"})
  });
- setup.addEventListener("click",function(){setup.disabled=true;setup.textContent="در حال راه‌اندازی…";api("/api/radar/telegram/setup","POST",{}).then(function(){toast("منوی فارسی ربات فعال شد؛ اکنون در گروه‌ها دستور /start را بفرستید.")}).catch(fail).finally(function(){setup.disabled=false;setup.textContent="راه‌اندازی دوباره ربات"})});
+ setup.addEventListener("click",function(){setup.disabled=true;setup.textContent="در حال راه‌اندازی…";api("/api/radar/telegram/setup","POST",{}).then(function(){toast("منوی فارسی ربات فعال شد؛ سوژه‌ها از منوی «سوژه» در چت خصوصی ربات دیده می‌شوند.")}).catch(fail).finally(function(){setup.disabled=false;setup.textContent="راه‌اندازی دوباره ربات"})});
  discover.addEventListener("click",function(){
   discover.disabled=true;discover.textContent="در حال شناسایی…";
   api("/api/radar/telegram-discover").then(function(d){
@@ -2403,7 +2403,7 @@ function telegramView(box){
  box.appendChild(h("div",{class:"card"},[h("strong",{},["عیب‌یابی اتصال ربات"]),h("p",{class:"mut"},["این گزارش نشان می‌دهد تلگرام پیام‌ها را به وب‌هوک تحویل می‌دهد یا خیر؛ بدون نمایش توکن محرمانه."]),diagBtn,diagnostics]));
  box.appendChild(h("div",{class:"card"},[h("strong",{},["راه‌اندازی ربات و منوی تلگرام"]),h("p",{class:"mut"},["ابتدا منوی فارسی و وب‌هوک امن ربات را فعال کنید. سپس در هر گروه خبری دستور /start را بفرستید تا گروه در فهرست شناسایی شود."]),setup]));
  box.appendChild(h("div",{class:"card"},[h("strong",{},["شناسایی خودکار گروه‌ها و کانال‌ها"]),h("p",{class:"mut"},["پس از راه‌اندازی ربات و فرستادن /start در گروه‌ها، گروه‌ها را شناسایی کنید؛ سپس بخش خبری را انتخاب و اتصال را ثبت کنید. هر بخش می‌تواند چند گروه داشته باشد."]),discover,field("گروه‌های شناسایی‌شده",found),h("div",{class:"row"},[desk,useFound])]));
- box.appendChild(form);box.appendChild(h("h2",{},["مقصدهای فعال تلگرام"]));box.appendChild(list);load();
+ box.appendChild(h("p",{class:"mut"},["مقصدهای زیر فقط برای خبر منتشرشده‌اند. خلاصه تحریریه و سوژه‌ها به کانال عمومی یا هیچ مقصدی فرستاده نمی‌شوند و فقط کاربر مجاز با منوی «سوژه» در چت خصوصی ربات آن‌ها را می‌بیند."]));box.appendChild(form);box.appendChild(h("h2",{},["مقصدهای فعال تلگرام"]));box.appendChild(list);load();
 
 }
 

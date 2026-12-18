@@ -10,7 +10,7 @@ test("active Radar only exposes translated, scored high-quality items",()=>{
  assert.ok(radar.includes("ACTIVE_RADAR_ELIGIBLE_WHERE")&&radar.includes("i.ai_score>=75"));
  assert.ok(radar.includes("i.translated_at IS NOT NULL"));
  assert.ok(radar.includes('model+":radar-v2"'));
- assert.ok(radar.includes("Math.max(85,Math.min(100,Number(env.TELEGRAM_MIN_SCORE)||85))"));
+ assert.ok(!radar.includes("TELEGRAM_MIN_SCORE"), "subjects are not auto-sent to Telegram channels anymore");
  assert.ok(radar.includes("COALESCE(i.ai_model,'') NOT LIKE '%:radar-v2'"));
 });
 
