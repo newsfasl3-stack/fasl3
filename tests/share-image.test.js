@@ -77,7 +77,7 @@ test("مسیر اشتراک با تبدیل موفق، خروجی برنددار
   assert.equal(response.headers.get("x-share-branded"), "1");
   assert.match(response.headers.get("cache-control"), /immutable/);
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].url, "https://faslesevom.ir/share-template.jpg?v=2");
+  assert.equal(calls[0].url, "https://faslesevom.ir/share-template.jpg?v=3");
   assert.equal(calls[0].options.cf.image.width, 1200);
   assert.equal(calls[0].options.cf.image.height, 630);
   // قاب ۱۲۰۰×۶۳۰ (۱٫۹۱:۱) پیش‌نمایش بزرگ واتس‌اپ را فعال می‌کند؛
@@ -85,9 +85,9 @@ test("مسیر اشتراک با تبدیل موفق، خروجی برنددار
   const photo = calls[0].options.cf.image.draw[0];
   assert.deepEqual(
     { width: photo.width, height: photo.height, top: photo.top, left: photo.left },
-    { width: 578, height: 357, top: 171, left: 44 }
+    { width: 410, height: 367, top: 172, left: 32 }
   );
-  assert.equal(calls[0].options.cf.image.draw[1].url, "https://faslesevom.ir/share-large-overlay.png?v=1");
+  assert.equal(calls[0].options.cf.image.draw[1].url, "https://faslesevom.ir/share-large-overlay.png?v=2");
   assert.match(calls[0].options.cf.image.draw[2].url, /share-text\/test-article\.png/);
 });
 
@@ -139,14 +139,12 @@ test("تیتر بلند داخل بخش سرمه‌ای و زیرتیتر نثر
   assert.match(svg, /width="1200" height="630"/);
   const texts = [...svg.matchAll(/<text x="(\d+)" y="(\d+)"[^>]*>([^<]*)<\/text>/g)]
     .map((m) => ({ x: Number(m[1]), y: Number(m[2]), text: m[3] }));
-  const headline = texts.filter((t) => t.x === 1165);
+  const headline = texts.filter((t) => t.x === 1168);
   const lead = texts.filter((t) => t.x === 1145);
   assert.ok(headline.length >= 2 && headline.length <= 3);
-  assert.ok(headline.every((t) => t.y >= 200 && t.y <= 410), "تیتر باید داخل بخش سرمه‌ای بماند");
+  assert.ok(headline.every((t) => t.y >= 190 && t.y <= 325), "تیتر باید داخل بخش سرمه‌ای بماند");
   assert.match(headline.map((t) => t.text).join(" "), /عمیق‌تر؟/);
   assert.ok(lead.length >= 1 && lead.length <= 3);
-  assert.ok(lead.every((t) => t.y >= 470 && t.y <= 545), "زیرتیتر باید داخل باکس سفید بماند");
-  assert.match(svg, /@Faslsevom/);
-  assert.match(svg, /@FASL_E_SEVOM/);
-  assert.match(svg, /faslesevom\.ir/);
+  assert.ok(lead.every((t) => t.y >= 390 && t.y <= 500), "زیرتیتر باید داخل باکس سفید بماند");
+  assert.doesNotMatch(svg, /@Faslsevom/, "نشانی‌ها در خود قالب‌اند و روی آن تکرار نمی‌شوند");
 });
