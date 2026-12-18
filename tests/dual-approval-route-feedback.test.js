@@ -121,10 +121,10 @@ test("queue comments GET/POST work through worker routing; availability lists ap
     assert.deepEqual(data.dual_approval_availability.site_manager, [{ id: "admin-1", name: "شهرام مختاری" }]);
     assert.deepEqual(data.dual_approval_availability.chief_editor, []);
 
-    // همان کاربر نمی‌تواند جایگاه دوم را هم تأیید کند
-    const selfSecond = await call("/api/radar/editorial-review/q-1/decision", "POST", { decision: "approve", slot: "chief_editor" });
-    assert.notEqual(selfSecond.status, 200);
-    assert.equal(db.prepare("SELECT chief_decision_by FROM editorial_review_queue WHERE id='q-1'").get().chief_decision_by, null);
+    // تأیید دوگانه موقتاً برداشته شده؛ یک تأیید کافی است و مورد آزاد می‌شود
+    const selfSecond = await call("/api/radar/editorial-review/q-1/decision", "POST", { decision: "approve" });
+    assert.equal(selfSecond.status, 200, await selfSecond.clone().text());
+    assert.equal(db.prepare("SELECT classification FROM editorial_review_queue WHERE id='q-1'").get().classification, "standard");
   } finally {
     db.close();
   }

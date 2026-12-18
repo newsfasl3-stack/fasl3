@@ -46,7 +46,7 @@ test("manager counter in dashboard summary both branches, badge cache and metric
  assert.equal((index.match(/manager_review:\+m/g)||[]).length,2);
  assert.ok(index.includes("FROM editorial_review_queue WHERE status='manager_review'"));
  assert.ok(panel.includes("S.managerReviewCount"));
- assert.ok(panel.includes('"صف مدیر (در انتظار تأیید دوگانه)",s.manager_review,"editorialreview"'));
+ assert.ok(panel.includes('"صف مدیر",s.manager_review,"editorialreview"'));
 });
 
 test("unified selectSubject, explicit draft-only default, no selection confirms",()=>{

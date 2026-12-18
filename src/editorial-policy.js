@@ -192,10 +192,10 @@ export function classifyEditorialRisk(input = {}) {
   if (containsAny(topic, bannedMarkers)) {
     if (isInternationalScope(input)) {
       return {
-        classification: "manager_review",
-        reason: "موضوع بین‌المللی در گروه بازداشت، حبس یا امنیت قرار دارد؛ انتشار آن فقط با تأیید جداگانه سردبیر و مدیر سایت ممکن است.",
+        classification: "standard",
+        reason: "موضوع بین‌المللی حساس است؛ تأیید دوگانه موقتاً برداشته شده و تأیید یک دبیر، سردبیر یا مدیر برای انتشار کافی است.",
         publishAllowed: false,
-        requiresManager: true,
+        requiresManager: false,
         blocked: false
       };
     }
@@ -216,10 +216,10 @@ export function classifyEditorialRisk(input = {}) {
   const nationalSecurity = containsPhrase(topic, NATIONAL_SECURITY_MARKERS);
   if (protest || electionDispute || nationalSecurity) {
     return {
-      classification: "manager_review",
-      reason: "موضوع در گروه اخبار حساس (شورش یا اعتراض خیابانی، تجمع اعتراضی، امنیت ملی، عملیات نظامی یا امنیتی، جاسوسی، تروریسم یا مناقشه انتخاباتی) قرار دارد؛ انتشار آن به تأیید جداگانه سردبیر و مدیر سایت نیاز دارد.",
+      classification: "standard",
+      reason: "موضوع در گروه اخبار حساس قرار دارد؛ تأیید دوگانه موقتاً برداشته شده و تأیید یک دبیر، سردبیر یا مدیر برای انتشار کافی است.",
       publishAllowed: false,
-      requiresManager: true,
+      requiresManager: false,
       blocked: false
     };
   }
@@ -232,7 +232,10 @@ export function classifyEditorialRisk(input = {}) {
   };
 }
 
-// تأیید دوگانه خبر حساس: دو جایگاه مستقل سردبیر (chief_editor) و مدیر
+// تأیید خبر حساس موقتاً به دستور شهرام (۲۷ آذر ۱۴۰۵) برداشته شده است:
+// یک تأیید سردبیر یا مدیر کافی است. دسته ممنوعه داخلی همچنان blocked است.
+export const DUAL_APPROVAL_ENABLED = false;
+// تأیید خبر حساس: دو جایگاه مستقل سردبیر (chief_editor) و مدیر
 // سایت/سامانه (admin). نقش site_manager وجود ندارد. یک شخص با هر دو نقش
 // نمی‌تواند هر دو جایگاه را پر کند؛ شناسه کاربر دو جایگاه باید متفاوت باشد.
 // media_manager حق تصمیم ندارد. رد هر جایگاه نهایی است. decision_by فقط
@@ -246,7 +249,7 @@ export function evaluateDualApproval({ queue = {}, actorId = null, roles = [], d
   const roleList = Array.isArray(roles) ? roles : [];
   const allowedSlots = Object.keys(DUAL_APPROVAL_SLOTS).filter((slot) => roleList.includes(DUAL_APPROVAL_SLOTS[slot].role));
   if (!allowedSlots.length) {
-    return { ok: false, status: 403, error: "فقط سردبیر و مدیر سایت می‌توانند درباره خبر حساس تصمیم بگیرند؛ تأیید دوگانه هر دو لازم است." };
+    return { ok: false, status: 403, error: "فقط سردبیر و مدیر سایت می‌توانند درباره خبر حساس تصمیم بگیرند." };
   }
   if (decision === "reject") {
     return { ok: true, action: "reject", slot: allowedSlots[0], complete: true, pendingSlot: null };
@@ -263,20 +266,17 @@ export function evaluateDualApproval({ queue = {}, actorId = null, roles = [], d
       return { ok: false, status: 409, error: "جایگاه «" + DUAL_APPROVAL_SLOTS[requestedSlot].label + "» قبلاً توسط کاربر دیگری تأیید شده است." };
     }
     const otherSlot = requestedSlot === "chief_editor" ? "site_manager" : "chief_editor";
-    if (filledBy(otherSlot) && filledBy(otherSlot) === actorId) {
-      return { ok: false, status: 409, error: "یک کاربر نمی‌تواند هر دو جایگاه تأیید دوگانه را پر کند؛ تأیید کاربر دوم با نقش دیگر لازم است." };
-    }
     if (holder === actorId) {
-      return { ok: true, action: "approve", slot: requestedSlot, idempotent: true, complete: Boolean(filledBy(otherSlot)), pendingSlot: filledBy(otherSlot) ? null : otherSlot };
+      return { ok: true, action: "approve", slot: requestedSlot, idempotent: true, complete: true, pendingSlot: null };
     }
-    return { ok: true, action: "approve", slot: requestedSlot, idempotent: false, complete: Boolean(filledBy(otherSlot)), pendingSlot: filledBy(otherSlot) ? null : otherSlot };
+    return { ok: true, action: "approve", slot: requestedSlot, idempotent: false, complete: true, pendingSlot: null };
   }
   // بدون جایگاه صریح: اگر این کاربر قبلاً جایگاهی را پر کرده، تأیید دوباره
   // همان جایگاه idempotent است و تلاش برای جایگاه دوم محسوب نمی‌شود.
   const ownSlot = Object.keys(DUAL_APPROVAL_SLOTS).find((slot) => filledBy(slot) && filledBy(slot) === actorId);
   if (ownSlot) {
     const otherSlot = ownSlot === "chief_editor" ? "site_manager" : "chief_editor";
-    return { ok: true, action: "approve", slot: ownSlot, idempotent: true, complete: Boolean(filledBy(otherSlot)), pendingSlot: filledBy(otherSlot) ? null : otherSlot };
+    return { ok: true, action: "approve", slot: ownSlot, idempotent: true, complete: true, pendingSlot: null };
   }
   const openAllowed = allowedSlots.filter((slot) => !filledBy(slot));
   if (!openAllowed.length) {
@@ -286,7 +286,7 @@ export function evaluateDualApproval({ queue = {}, actorId = null, roles = [], d
   // جایگاه مدیر سایت برای کاربر دوم باقی می‌ماند.
   const slot = openAllowed.includes("chief_editor") && !filledBy("site_manager") ? "chief_editor" : openAllowed[0];
   const otherSlot = slot === "chief_editor" ? "site_manager" : "chief_editor";
-  return { ok: true, action: "approve", slot, idempotent: false, complete: Boolean(filledBy(otherSlot)), pendingSlot: filledBy(otherSlot) ? null : otherSlot };
+  return { ok: true, action: "approve", slot, idempotent: false, complete: true, pendingSlot: null };
 }
 
 // ادعای contradicted مانع مطلق انتشار است؛ تأیید دبیر دپارتمان هم آن را
@@ -307,7 +307,7 @@ export function hasContradictedClaim(claims = []) {
 // ماشینی ناتمام در مسیر انتشار دستی است؛ انتشار خودکار دست‌نخورده است.
 export function editorialApprovalEligibility({ classification = "", status = "", sources = [], claims = [], manualSubjectLead = false } = {}) {
   if (classification === "blocked") return { eligible: false, reason: "این موضوع در دسته ممنوعه قرار دارد و تأیید تحریریه برای آن ممکن نیست." };
-  if (classification !== "standard") return { eligible: false, reason: "تأیید دبیر دپارتمان فقط برای خبر عادی است؛ خبر حساس به تأیید دوگانه سردبیر و مدیر سایت نیاز دارد." };
+  if (classification !== "standard") return { eligible: false, reason: "تأیید دبیر دپارتمان فقط برای خبر عادی است؛ خبر حساس به تأیید سردبیر یا مدیر نیاز دارد." };
   if (!["draft", "fact_check", "editing", "seo_review", "approved"].includes(status)) return { eligible: false, reason: "تأیید تحریریه فقط برای خبر منتشرنشده ممکن است." };
   const hasHttpsSource = (Array.isArray(sources) ? sources : []).some((source) => {
     try { return new URL(String(source?.url || source || "")).protocol === "https:"; } catch { return false; }

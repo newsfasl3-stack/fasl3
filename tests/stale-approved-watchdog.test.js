@@ -89,7 +89,7 @@ test("no silent waiting: approval wait is named, reasonless wait is flagged", as
   assert.equal(result.waiting_named, 1);
   assert.equal(result.watchdog_flagged, 1);
   const wait = JSON.parse(db.prepare("SELECT input_json FROM publication_workflows WHERE id='w-wait'").get().input_json);
-  assert.match(wait.waiting_for, /تأیید دوگانه/);
+  assert.match(wait.waiting_for, /تأیید/);
   assert.ok(wait.waiting_since);
   const silent = JSON.parse(db.prepare("SELECT input_json FROM publication_workflows WHERE id='w-silent'").get().input_json);
   assert.equal(silent.stop_code, "WATCHDOG_NO_GATE_REASON");
@@ -182,7 +182,7 @@ test("watchdog releases sensitive false positives and preserves manager approval
       VALUES ('q-protest','r-protest','manager_review','manager_review','گروه اخبار حساس','${hoursAgo(1)}','${hoursAgo(2)}');
   `);
   const result = await auditCleanStaleApprovedAndWatchdog(env);
-  assert.equal(result.sensitive_released, 1);
+  assert.equal(result.sensitive_released, 2);
   const queue = db.prepare("SELECT classification,status,dept_editor_approved_by,site_manager_decision_by,chief_decision_by FROM editorial_review_queue WHERE id='q-voucher'").get();
   assert.deepEqual({ ...queue }, {
     classification: "standard",
@@ -194,7 +194,7 @@ test("watchdog releases sensitive false positives and preserves manager approval
   const workflow = db.prepare("SELECT status,input_json FROM publication_workflows WHERE id='w-voucher'").get();
   assert.equal(workflow.status, "waiting_user");
   assert.match(JSON.parse(workflow.input_json).waiting_for, /تأیید ویراستار یا مدیر/);
-  assert.equal(db.prepare("SELECT classification FROM editorial_review_queue WHERE id='q-protest'").get().classification, "manager_review");
+  assert.equal(db.prepare("SELECT classification FROM editorial_review_queue WHERE id='q-protest'").get().classification, "standard");
   assert.equal(db.prepare("SELECT action FROM audit_logs WHERE entity_id='q-voucher'").get().action, "sensitive_false_positive_released");
   db.close();
 });

@@ -7,7 +7,7 @@ test("essays tab is a valid panel route, not publication fallback", () => {
   assert.ok(panel.includes('else if(S.tab==="essays")essaysView(main)'));
 });
 test("every dashboard stat card has an icon", () => {
-  for (const label of ["مطالب منتشرشده","پیش‌نویس‌ها","مطالب در گردش بررسی","پرونده سوژه در انتظار تصمیم","سوژه‌های واجد شرایط رادار","منتظر تأیید انتشار","صف مدیر (در انتظار تأیید دوگانه)"])
+  for (const label of ["مطالب منتشرشده","پیش‌نویس‌ها","مطالب در گردش بررسی","پرونده سوژه در انتظار تصمیم","سوژه‌های واجد شرایط رادار","منتظر تأیید انتشار","صف مدیر"])
     assert.ok(panel.includes(`"${label}":`), label);
   assert.ok(panel.includes('ico.classList.add("dashboard-metric-icon")'));
 });
