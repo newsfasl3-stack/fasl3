@@ -41,7 +41,7 @@ test("panel marks blocked subjects with reason and no production selection", () 
 
 test("panel marks sensitive subjects as dual-approval, distinct from blocked", () => {
   assert.ok(panel.includes('item.editorial_classification==="manager_review"'));
-  assert.ok(panel.includes("حساس — تأیید دوگانه سردبیر و مدیر سایت"));
+  assert.ok(panel.includes("حساس — تأیید تکی کافی است"));
 });
 
 test("48-hour cleanup expires stale raw subjects even with a queue row", () => {

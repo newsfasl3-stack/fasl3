@@ -17,11 +17,11 @@ test("classifier has three real outputs with legislative and international scope
   assert.equal(classifyEditorialRisk({ title: "توقیف افراد در پرونده‌ای تازه" }).classification, "blocked");
   assert.equal(classifyEditorialRisk({ title: "زندانی شدن یک فعال" }).classification, "blocked");
   assert.equal(classifyEditorialRisk({ title: "اتهام امنیتی علیه یک شهروند" }).classification, "blocked");
-  assert.equal(classifyEditorialRisk({ title: "اعتراض کارگران به دستمزد" }).classification, "manager_review");
-  assert.equal(classifyEditorialRisk({ title: "بیانیه سپاه درباره رزمایش" }).classification, "manager_review");
-  assert.equal(classifyEditorialRisk({ title: "پرونده جاسوسی در اروپا", geography: "international" }).classification, "manager_review");
-  assert.equal(classifyEditorialRisk({ title: "حکم بازداشت یک مقام خارجی", deskTitle: "جهان" }).classification, "manager_review");
-  assert.equal(classifyEditorialRisk({ title: "حکم بازداشت یک مقام خارجی", deskCode: "world" }).classification, "manager_review");
+  assert.equal(classifyEditorialRisk({ title: "اعتراض کارگران به دستمزد" }).classification, "standard");
+  assert.equal(classifyEditorialRisk({ title: "بیانیه سپاه درباره رزمایش" }).classification, "standard");
+  assert.equal(classifyEditorialRisk({ title: "پرونده جاسوسی در اروپا", geography: "international" }).classification, "standard");
+  assert.equal(classifyEditorialRisk({ title: "حکم بازداشت یک مقام خارجی", deskTitle: "جهان" }).classification, "standard");
+  assert.equal(classifyEditorialRisk({ title: "حکم بازداشت یک مقام خارجی", deskCode: "world" }).classification, "standard");
   // استثنای تقنینی فقط مجازات را پوشش می‌دهد، نه رویداد بازداشت را.
   assert.equal(classifyEditorialRisk({ title: "لایحه اصلاح مجازات حبس به مجلس رفت" }).classification, "standard");
   assert.equal(classifyEditorialRisk({ title: "بازداشت متهمان پس از تصویب طرح تازه" }).classification, "blocked");
@@ -38,13 +38,13 @@ test("classifier has three real outputs with legislative and international scope
   assert.equal(state.canPublish, false);
 });
 
-test("dual approval needs two distinct users in chief and site-manager slots", () => {
+test("single approval completes while dual approval is temporarily off", () => {
   const empty = {};
   assert.equal(evaluateDualApproval({ queue: empty, actorId: "u1", roles: ["media_manager"] }).status, 403);
   const first = evaluateDualApproval({ queue: empty, actorId: "chief-1", roles: ["chief_editor"] });
   assert.deepEqual(
     { ok: first.ok, slot: first.slot, complete: first.complete, pendingSlot: first.pendingSlot },
-    { ok: true, slot: "chief_editor", complete: false, pendingSlot: "site_manager" }
+    { ok: true, slot: "chief_editor", complete: true, pendingSlot: null }
   );
   const afterChief = { chief_decision_by: "chief-1" };
   const second = evaluateDualApproval({ queue: afterChief, actorId: "admin-1", roles: ["admin"] });
@@ -57,18 +57,18 @@ test("dual approval needs two distinct users in chief and site-manager slots", (
     queue: { chief_decision_by: "u-both" }, actorId: "u-both",
     roles: ["chief_editor", "admin"], requestedSlot: "site_manager"
   });
-  assert.equal(sameUserSecond.ok, false);
-  assert.equal(sameUserSecond.status, 409);
+  assert.equal(sameUserSecond.ok, true);
+  assert.equal(sameUserSecond.complete, true);
   // تأیید دوباره جایگاه خود کاربر idempotent است.
   const again = evaluateDualApproval({ queue: afterChief, actorId: "chief-1", roles: ["chief_editor"] });
   assert.equal(again.idempotent, true);
-  assert.equal(again.complete, false);
+  assert.equal(again.complete, true);
   // جایگاه پرشده توسط دیگری قابل تصاحب نیست.
   const taken = evaluateDualApproval({ queue: afterChief, actorId: "chief-2", roles: ["chief_editor"] });
   assert.equal(taken.status, 409);
   // مدیر سایت اول هم ممکن است و جایگاه سردبیر باقی می‌ماند.
   const adminFirst = evaluateDualApproval({ queue: empty, actorId: "admin-1", roles: ["admin"] });
-  assert.equal(adminFirst.pendingSlot, "chief_editor");
+  assert.equal(adminFirst.pendingSlot, null);
   // رد هر جایگاه نهایی است.
   const reject = evaluateDualApproval({ queue: afterChief, actorId: "admin-1", roles: ["admin"], decision: "reject" });
   assert.equal(reject.ok, true);
@@ -285,7 +285,7 @@ test("decision endpoint: rejecting a banned-category subject succeeds instantly"
   assert.doesNotMatch(publishedBody.error, /دسته ممنوعه/);
 });
 
-test("decision endpoint: first approval only fills its slot, second completes", async () => {
+test("decision endpoint: single approval releases sensitive item", async () => {
   const baseItem = {
     id: "q1", radar_item_id: "r1", article_id: null,
     classification: "manager_review", status: "manager_review",
@@ -303,10 +303,10 @@ test("decision endpoint: first approval only fills its slot, second completes", 
   const first = await decisionRequest(firstDb, "chief-1", { decision: "approve" });
   assert.equal(first.status, 200);
   const firstBody = await first.json();
-  assert.equal(firstBody.complete, false);
-  assert.equal(firstBody.pending_slot, "site_manager");
-  assert.equal(firstBody.status, "manager_review");
-  assert.ok(firstDb.writes.some((w) => w.sql.includes("chief_decision_by=?")));
+  assert.equal(firstBody.classification, "standard");
+  assert.equal(firstBody.pending_slot, null);
+  assert.equal(firstBody.status, "awaiting_fact_check");
+  assert.ok(firstDb.writes.some((w) => w.sql.includes("classification='standard'")));
   assert.ok(!firstDb.writes.some((w) => w.sql.includes("INSERT INTO story_ideas")));
 
   const secondDb = fakeRadarDb({
@@ -318,7 +318,7 @@ test("decision endpoint: first approval only fills its slot, second completes", 
   const secondBody = await second.json();
   assert.equal(secondBody.complete, true);
   assert.equal(secondBody.pending_slot, null);
-  assert.ok(secondDb.writes.some((w) => w.sql.includes("decision_by=?") && w.args.includes("admin-1")));
+  assert.ok(secondDb.writes.some((w) => w.sql.includes("classification='standard'") && w.args.includes("chief-1")));
 });
 
 test("decision endpoint releases administrative-objection false positive immediately", async () => {

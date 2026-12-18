@@ -281,7 +281,7 @@ export async function triageRadarItems(env,options={}) {
    blocked++;continue;
   }
   if(!item.desk_id||!item.ai_geography||item.ai_geography==="uncertain"||!item.ai_desk_code||item.ai_desk_code==="uncertain"){
-   await env.DB.prepare("INSERT INTO editorial_review_queue (id,radar_item_id,classification,status,reason) VALUES (?,?,'manager_review','manager_review',?)").bind(queueId,item.id,"دسته‌بندی دپارتمان یا جغرافیای خبر با اطمینان کافی انجام نشده است؛ تأیید دوگانه سردبیر و مدیر سایت لازم است.").run();
+   await env.DB.prepare("INSERT INTO editorial_review_queue (id,radar_item_id,classification,status,reason) VALUES (?,?,'standard','awaiting_fact_check',?)").bind(queueId,item.id,"دسته‌بندی دپارتمان یا جغرافیای خبر با اطمینان کافی انجام نشده است؛ تأیید یک دبیر، سردبیر یا مدیر کافی است.").run();
    managerReview++;continue;
   }
   try {
@@ -840,9 +840,9 @@ export async function radarFetch(request,env,ctx){
  }
  const reviewDecision=path.match(/^\/api\/radar\/editorial-review\/([^/]+)\/decision$/);
  if(reviewDecision&&method==="POST"){
-  // تصمیم خبر حساس فقط با تأیید دوگانه سردبیر و مدیر سایت (admin) ممکن است؛
+  // تصمیم خبر حساس فقط با تأیید سردبیر یا مدیر (admin) ممکن است؛
   // media_manager صف را می‌بیند ولی حق تصمیم ندارد.
-  if(!actor.roles.some(x=>["admin","chief_editor"].includes(x)))return json({error:"فقط سردبیر و مدیر سایت می‌توانند درباره خبر حساس تصمیم بگیرند؛ تأیید دوگانه هر دو لازم است."},403);
+  if(!actor.roles.some(x=>["admin","chief_editor"].includes(x)))return json({error:"فقط سردبیر و مدیر سایت می‌توانند درباره خبر حساس تصمیم بگیرند."},403);
   let body;try{body=await request.json()}catch{return json({error:"درخواست معتبر نیست."},400)}
   const decision=clean(body.decision,30),note=clean(body.note,500),requestedSlot=clean(body.slot,40)||null,id=decodeURIComponent(reviewDecision[1]);
   if(!["approve","reject"].includes(decision))return json({error:"تصمیم معتبر نیست."},400);
@@ -906,7 +906,7 @@ export async function radarFetch(request,env,ctx){
    if(item.radar_item_id)await env.DB.prepare("UPDATE publication_workflows SET status='waiting_user',current_step='بازبینی نهایی و تأیید انتشار',input_json=json_remove(json_set(COALESCE(input_json,'{}'),'$.waiting_for','تأیید ویراستار یا مدیر برای انتشار','$.waiting_since',COALESCE(json_extract(input_json,'$.waiting_since'),?)),'$.stop_reason','$.stop_code','$.watchdog_flagged_at'),updated_at=? WHERE radar_item_id=? AND status='waiting_manager'").bind(stamp(),stamp(),item.radar_item_id).run();
    await env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,?,'sensitive_false_positive_released','editorial_review_queue',?,?)")
     .bind(uid(),actor.id,id,JSON.stringify({title:item.article_title||item.radar_title||null,preserved_approval_by:approvalBy})).run();
-   return json({ok:true,status:"awaiting_fact_check",classification:"standard",complete:false,pending_slot:null,message:"این خبر عادی است و تأیید دوگانه نمی‌خواهد؛ تأیید تحریریه ثبت شد و خبر به مسیر عادی تأیید نهایی رفت."});
+   return json({ok:true,status:"awaiting_fact_check",classification:"standard",complete:true,pending_slot:null,message:"این خبر عادی است و تأیید دوگانه نمی‌خواهد؛ تأیید تحریریه ثبت شد و خبر به مسیر عادی تأیید نهایی رفت."});
   }
   if(item.classification!=="manager_review"||item.status!=="manager_review")return json({error:"این مورد در صف تصمیم سردبیر و مدیر سایت قرار ندارد."},409);
   const dual=evaluateDualApproval({queue:item,actorId:actor.id,roles:actor.roles,decision,requestedSlot});
@@ -947,11 +947,11 @@ export async function radarFetch(request,env,ctx){
     if(Number(pendingClaims?.count||0)===0){
      await env.DB.prepare("UPDATE editorial_review_queue SET status='approved',updated_at=? WHERE id=?").bind(stamp(),id).run();
      await env.DB.prepare("UPDATE articles SET status='approved',updated_at=? WHERE id=?").bind(stamp(),item.article_id).run();
-     await env.DB.prepare("UPDATE smart_publication_items SET status='awaiting_final_review',decision_reason='تأیید دوگانه سردبیر و مدیر سایت ثبت شد؛ در انتظار بازبینی نهایی کاربر.' WHERE article_id=?").bind(item.article_id).run();
+     await env.DB.prepare("UPDATE smart_publication_items SET status='awaiting_final_review',decision_reason='تأیید سردبیر یا مدیر ثبت شد؛ در انتظار بازبینی نهایی کاربر.' WHERE article_id=?").bind(item.article_id).run();
      const finalSteps=["تطبیق منابع مستقل","دریافت متن منابع","تدوین خبر","راستی‌آزمایی ادعاها","کنترل حساسیت و سیاست","انتشار یا ارجاع مدیریتی"].map((label,index)=>({key:String(index+1),label,status:index<5?"completed": "waiting_user"}));
      await env.DB.prepare("UPDATE publication_workflows SET status='waiting_user',current_step='بازبینی نهایی کاربر',progress=85,steps_json=?,updated_at=? WHERE article_id=? AND mode='smart'").bind(JSON.stringify(finalSteps),stamp(),item.article_id).run();
     }else{
-     await env.DB.prepare("UPDATE smart_publication_items SET status='awaiting_verification',decision_reason='تأیید دوگانه سردبیر و مدیر سایت ثبت شد؛ تکمیل راستی‌آزمایی ادعاها همچنان الزامی است.' WHERE article_id=?").bind(item.article_id).run();
+     await env.DB.prepare("UPDATE smart_publication_items SET status='awaiting_verification',decision_reason='تأیید سردبیر یا مدیر ثبت شد؛ تکمیل راستی‌آزمایی ادعاها همچنان الزامی است.' WHERE article_id=?").bind(item.article_id).run();
      await env.DB.prepare("UPDATE publication_workflows SET status='in_progress',current_step='راستی‌آزمایی ادعاها',progress=65,updated_at=? WHERE article_id=? AND mode='smart'").bind(stamp(),item.article_id).run();
     }
    }else{
@@ -972,7 +972,7 @@ export async function radarFetch(request,env,ctx){
     if(tgIsPrivateChatId(selected?.chat_id)){
      const article=await env.DB.prepare("SELECT id,title,status FROM articles WHERE id=?").bind(item.article_id).first();
      const message=decision==="approve"
-      ?article?.status==="editing"?"تأیید دوگانه سردبیر و مدیر سایت ثبت شد. خبر اکنون برای تأیید نهایی یا اصلاح دبیر دپارتمان آماده است؛ انتشار همچنان با دستور انسانی انجام می‌شود.":"تأیید دوگانه سردبیر و مدیر سایت ثبت شد؛ راستی‌آزمایی خودکار هنوز در جریان است. پس از آماده‌شدن نسخه نهایی برای بررسی، اطلاع می‌دهیم."
+      ?article?.status==="editing"?"تأیید سردبیر یا مدیر ثبت شد. خبر اکنون برای تأیید نهایی یا اصلاح دبیر دپارتمان آماده است؛ انتشار همچنان با دستور انسانی انجام می‌شود.":"تأیید سردبیر یا مدیر ثبت شد؛ راستی‌آزمایی خودکار هنوز در جریان است. پس از آماده‌شدن نسخه نهایی برای بررسی، اطلاع می‌دهیم."
       :"خبر در مرحله تصمیم سردبیر یا مدیر سایت رد شد."+(note?"\nتوضیح: "+note:"");
      await tgSend(env,selected.chat_id,message+(article?"\n"+article.title+"\nhttps://faslesevom.ir/panel/articles/"+encodeURIComponent(article.id):""));
     }
@@ -1187,7 +1187,7 @@ export async function radarFetch(request,env,ctx){
     // ردیف صف: سوژه‌ای که هنوز تریاژ نشده یا پیش از طبقه‌بند سه‌خروجی
     // (PR #318) صف گرفته، نباید در بانک سوژه عادی و قابل انتخاب دیده
     // شود. دسته ممنوعه داخلی blocked با علت دقیق؛ بین‌المللی و حساس
-    // manager_review با مسیر تأیید دوگانه سردبیر و مدیر سایت.
+    // manager_review با مسیر تأیید سردبیر یا مدیر.
     const risk=classifyEditorialRisk({title:item.title,summary:item.summary||item.ai_summary||"",deskTitle:item.desk_title||"",deskCode:item.ai_desk_code==="international"?"world":(item.source_desk_code||""),geography:item.ai_geography||null});
     item.editorial_classification=risk.classification;
     item.editorial_reason=risk.reason;

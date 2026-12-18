@@ -25,7 +25,7 @@ export const ACTIVE_FRESH_MS = 30 * 60 * 1000;
 export const WAITING_WATCHDOG_MS = 30 * 60 * 1000;
 
 export const WAITING_FOR = {
-  waiting_manager: "تأیید دوگانه سردبیر و مدیر سایت",
+  waiting_manager: "تأیید سردبیر یا مدیر",
   waiting_user: "تأیید ویراستار یا مدیر برای انتشار"
 };
 

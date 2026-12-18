@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { classifyEditorialRisk, canAutoPublish, countEditorialWords, validateEditorialLength, RADAR_MIN_SCORE } from "../src/editorial-policy.js";
 
-test("banned categories are really blocked while riots and protests need dual approval", () => {
+test("banned categories are really blocked while riots and protests need single approval while dual approval is off", () => {
   // تصمیم ۱ بسته ۲: دسته ممنوعه داخلی blocked واقعی است و با تأیید هم
   // منتشر نمی‌شود؛ حساس غیرممنوعه به تأیید دوگانه می‌رود.
   for (const title of [
@@ -16,7 +16,7 @@ test("banned categories are really blocked while riots and protests need dual ap
     assert.equal(classifyEditorialRisk({ title }).classification, "blocked", title);
   }
   for (const title of ["شورش و ناآرامی در شهر", "اعتراض و تجمع شهروندان"]) {
-    assert.equal(classifyEditorialRisk({ title }).classification, "manager_review", title);
+    assert.equal(classifyEditorialRisk({ title }).classification, "standard", title);
   }
 });
 
@@ -36,13 +36,13 @@ test("the Mehr detention subject from the panel screenshot is blocked, not selec
     title: "سردار الهی: ۶ مأمور مرتبط با پرونده اهورا محمودی در بازداشت هستند",
     deskTitle: "بین‌الملل",
     geography: "international"
-  }).classification, "manager_review");
+  }).classification, "standard");
 });
 
-test("election disputes and national-security topics require dual approval", () => {
+test("election disputes and national-security topics need single approval while dual approval is off", () => {
   assert.equal(classifyEditorialRisk({ title: "تحولات انتخابات و احزاب سیاسی ایران" }).classification, "standard");
-  assert.equal(classifyEditorialRisk({ title: "اعتراض به نتایج انتخابات و درخواست ابطال انتخابات" }).classification, "manager_review");
-  assert.equal(classifyEditorialRisk({ title: "گزارش درباره امنیت ملی ایران" }).classification, "manager_review");
+  assert.equal(classifyEditorialRisk({ title: "اعتراض به نتایج انتخابات و درخواست ابطال انتخابات" }).classification, "standard");
+  assert.equal(classifyEditorialRisk({ title: "گزارش درباره امنیت ملی ایران" }).classification, "standard");
 });
 
 test("administrative objection is ordinary news, not a protest", () => {
@@ -67,7 +67,7 @@ test("administrative objection is ordinary news, not a protest", () => {
     "عملیات امنیتی سپاه پاسداران در مرز",
     "شبکه جاسوسی و اقدام تروریستی شناسایی شد"
   ]) {
-    assert.equal(classifyEditorialRisk({ title }).classification, "manager_review", title);
+    assert.equal(classifyEditorialRisk({ title }).classification, "standard", title);
   }
 });
 
@@ -92,12 +92,12 @@ test("requires independent trusted sources and verified claims", () => {
   assert.equal(canAutoPublish({ ...base, imageUrl: "https://example.test/a.jpg" }).allowed, false);
 });
 
-test("domestic banned topics block while the international desk downgrades to dual approval", () => {
+test("domestic banned topics block while the international desk downgrades to single approval", () => {
   assert.equal(classifyEditorialRisk({ title: "بازداشت یک فعال", deskTitle: "حقوق شهروندی" }).classification, "blocked");
-  assert.equal(classifyEditorialRisk({ title: "بازداشت یک فعال", deskTitle: "بین‌الملل" }).classification, "manager_review");
-  assert.equal(classifyEditorialRisk({ title: "بازداشت یک فعال", geography: "international" }).classification, "manager_review");
+  assert.equal(classifyEditorialRisk({ title: "بازداشت یک فعال", deskTitle: "بین‌الملل" }).classification, "standard");
+  assert.equal(classifyEditorialRisk({ title: "بازداشت یک فعال", geography: "international" }).classification, "standard");
   assert.equal(classifyEditorialRisk({ title: "بازداشت یک فعال", geography: "uncertain" }).classification, "blocked");
-  assert.equal(classifyEditorialRisk({ title: "گزارش اعتراضات", deskTitle: "جامعه" }).requiresManager, true);
+  assert.equal(classifyEditorialRisk({ title: "گزارش اعتراضات", deskTitle: "جامعه" }).requiresManager, false);
 });
 
 test("news must contain at least 250 words while other formats are not forced to", () => {

@@ -27,7 +27,7 @@ test("blocked subjects stay last and sensitive keep dual-approval rank", () => {
   assert.ok(radar.includes("const classificationRank={standard:0,manager_review:1,blocked:2}"));
   assert.ok(radar.includes("(classificationRank[a.editorial_classification]??0)-(classificationRank[b.editorial_classification]??0)||itemTime(b)-itemTime(a)"));
   assert.ok(panel.includes("var classificationRank={standard:0,manager_review:1,blocked:2}"));
-  assert.ok(panel.includes("حساس — تأیید دوگانه سردبیر و مدیر سایت"));
+  assert.ok(panel.includes("حساس — تأیید تکی کافی است"));
 });
 
 test("panel radar list re-sorts by publication time, not priority", () => {
