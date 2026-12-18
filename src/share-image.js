@@ -10,7 +10,7 @@
 
 export const SHARE_WIDTH = 1200;
 export const SHARE_HEIGHT = 630;
-export const SHARE_CARD_VERSION = "landscape1";
+export const SHARE_CARD_VERSION = "blank1";
 const SITE = "https://faslesevom.ir";
 const GENERIC_IMAGE = SITE + "/og-image.jpg";
 
@@ -131,31 +131,15 @@ export function shareCardTextSvg(article, assets = {}) {
   const title=plainText(article?.title||"فصل سوم");
   const font=title.length<=42?46:title.length<=68?40:34;
   const lines=wrapFa(title,font>=46?22:font>=40?26:30,3);
-  const startY=245; const lineH=Math.round(font*1.55);
+  const startY=255; const lineH=Math.round(font*1.55);
   const points=shareSummaryPoints(article);
   const faDigits=["۱","۲","۳"];
   return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
-<style>@font-face{font-family:Vazirmatn;src:url(${assets.font || "https://faslesevom.ir/fonts/Vazirmatn.ttf"}) format('truetype');font-weight:100 900}text{font-family:Vazirmatn,Tahoma,sans-serif;direction:rtl}</style>
-<rect width="1200" height="630" fill="#f7f3ea"/>
-<polygon points="0,330 90,330 35,500 0,500" fill="#daa521"/>
-<polygon points="560,150 1200,150 1200,190 620,190" fill="#daa521"/>
-<polygon points="35,500 90,330 560,330 620,390 620,630 0,630 0,500" fill="#01203e"/>
-<rect x="620" y="190" width="580" height="440" fill="#01203e"/>
-<rect x="645" y="425" width="520" height="140" fill="#f7f3ea"/>
-<rect x="645" y="425" width="520" height="37" fill="#daa521"/>
-<polygon points="645,565 700,565 645,510" fill="#daa521"/>
-<line x1="35" y1="592" x2="1165" y2="592" stroke="#daa521" stroke-width="2"/>
-<rect x="35" y="35" width="170" height="50" fill="#013765"/>
-<rect x="205" y="35" width="45" height="50" fill="#daa521"/>
-<line x1="250" y1="60" x2="800" y2="60" stroke="#daa521" stroke-width="3"/>
-<image href="${assets.logo || "https://faslesevom.ir/share-logo.jpg"}" x="835" y="5" width="330" height="125"/>
-<text x="120" y="70" text-anchor="middle" font-size="26" font-weight="800" fill="#ffffff">${escXml(label)}</text>
-<rect x="216" y="48" width="22" height="26" fill="none" stroke="#ffffff" stroke-width="2"/><path d="M221 57h12M221 65h12" stroke="#ffffff" stroke-width="2"/>
+<style>text{font-family:Vazirmatn,Tahoma,sans-serif;direction:rtl}</style>
+${label !== "تحلیل روز" ? `<rect x="35" y="35" width="170" height="50" fill="#013765"/><text x="120" y="70" text-anchor="middle" font-size="25" font-weight="800" fill="#ffffff">${escXml(label)}</text>` : ""}
 ${lines.map((l,i)=>`<text x="1165" y="${startY+i*lineH}" text-anchor="end" font-size="${font}" font-weight="900" fill="${i===0?"#f0be37":"#ffffff"}">${escXml(l)}</text>`).join("\n")}
 <text x="1145" y="452" text-anchor="end" font-size="24" font-weight="900" fill="#01203e">در این مطلب می‌خوانید:</text>
 ${points.map((pt,i)=>`<text x="1145" y="${492+i*30}" text-anchor="end" font-size="22" font-weight="700" fill="#172633">${escXml(pt)} <tspan fill="#c28a00" font-weight="900">.${faDigits[i]}</tspan></text>`).join("\n")}
-<text x="1165" y="620" text-anchor="end" font-size="21" font-weight="800" fill="#ffffff">faslesevom.ir</text>
-<text x="35" y="620" text-anchor="start" font-size="21" font-weight="800" fill="#ffffff">@faslesevom</text>
 </svg>`;
 }
 
@@ -176,37 +160,31 @@ async function shareCardAssets(fetchImpl = fetch) {
   cardAssetsCache = { font: font || undefined, logo: logo || undefined };
   return cardAssetsCache;
 }
+let resvgReady = null;
+async function renderShareTextPng(article) {
+  const { initWasm, Resvg } = await import("./vendor/resvg.mjs");
+  if (!resvgReady) {
+    const wasmModule = (await import("./vendor/index_bg.wasm")).default;
+    resvgReady = initWasm(wasmModule);
+  }
+  await resvgReady;
+  const fontRes = await fetch(SITE + "/fonts/Vazirmatn.ttf");
+  const font = new Uint8Array(await fontRes.arrayBuffer());
+  const svg = shareCardTextSvg(article);
+  const rendered = new Resvg(svg, { font: { fontBuffers: [font], loadSystemFonts: false, defaultFontFamily: "Vazirmatn" } });
+  return rendered.render().asPng();
+}
 export async function handleShareCardText(env, slug) {
   let article=null;
   try { article=await env.DB.prepare("SELECT a.title,a.slug,a.lead,a.body,a.meta_description,a.production_format,a.content_type,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id WHERE a.slug=? AND a.status='published' LIMIT 1").bind(slug).first(); } catch {}
   if(!article) return new Response("پیدا نشد.",{status:404});
-  const assets = await shareCardAssets();
-  return new Response(shareCardTextSvg(article, assets),{headers:{"content-type":"image/svg+xml; charset=utf-8","cache-control":"public, max-age=3600","x-content-type-options":"nosniff"}});
-}
-
-
-export async function handleShareDebug(env, slug, mode, fetchImpl = fetch) {
-  let article=null;
-  try { article=await env.DB.prepare("SELECT slug,image_url,title FROM articles WHERE slug=? AND status='published' LIMIT 1").bind(slug).first(); } catch(e){ return Response.json({error:String(e)}); }
-  const source=coverSourceUrl(article?.image_url); if(!source) return Response.json({error:"no source"});
-  const photo={url:source,width:525,height:360,top:150,left:35};
-  const overlay={url:SITE+"/share-card-overlay.png?v=2",width:1200,height:630,top:0,left:0};
-  const frame={url:SITE+"/share-frame-overlay.png?v=2",width:1200,height:630,top:0,left:0};
-  const text={url:SITE+"/share-text/"+encodeURIComponent(slug)+".svg?v="+SHARE_CARD_VERSION,width:1200,height:630,top:0,left:0};
-  const svg=SITE+"/share-text/"+encodeURIComponent(slug)+".svg?v="+SHARE_CARD_VERSION;
-  const variants={
-    "1":[GENERIC_IMAGE,[overlay]], "2":[GENERIC_IMAGE,[photo,overlay]],
-    "3":[GENERIC_IMAGE,[overlay,text]], "4":[svg,[]],
-    "5":[svg,[photo]], "6":[svg,[photo,frame]],
-    "7":[source,[overlay]], "8":[GENERIC_IMAGE,[text]],
-    "9":[GENERIC_IMAGE,[photo]], "10":[source,[]]
-  };
-  const v=variants[mode]; if(!v) return Response.json({error:"bad mode"});
   try {
-    const r=await fetchImpl(v[0],{cf:{image:{width:1200,height:630,fit:"cover",quality:82,format:"jpeg",...(v[1].length?{draw:v[1]}:{})}}});
-    const buf=new Uint8Array(await r.arrayBuffer());
-    return Response.json({mode,status:r.status,mime:r.headers.get("content-type"),bytes:buf.length,dims:imageDimensions(buf),snippet:new TextDecoder().decode(buf.slice(0,200))});
-  } catch(e){ return Response.json({mode,error:String(e?.message||e)}); }
+    const png = await renderShareTextPng(article);
+    return new Response(png,{headers:{"content-type":"image/png","cache-control":"public, max-age=3600","x-content-type-options":"nosniff"}});
+  } catch (error) {
+    console.error("Share text render failed", slug, String(error?.message || error).slice(0,160));
+    return new Response("رندر متن ممکن نشد.",{status:500});
+  }
 }
 
 // مسیر GET/HEAD /share/<slug>.jpg — فقط خبر منتشرشده.
@@ -229,13 +207,13 @@ export async function handleShareImage(request, env, slug, fetchImpl = fetch) {
   // ۱) قالب کارت اشتراک (طرح ارسالی شهرام): عکس جلد در قاب زاویه‌دار
   // سرمه‌ای/طلایی، لوگو و برچسب بخش، تیتر و سه نکته خلاصه.
   try {
-    const branded = await fetchBytes(fetchImpl, GENERIC_IMAGE, {
+    const branded = await fetchBytes(fetchImpl, SITE + "/share-template.jpg?v=1", {
       cf: { image: {
         width: SHARE_WIDTH, height: SHARE_HEIGHT, fit: "cover", quality: 82, format: "jpeg",
         draw: [
-          { url: source, width: 525, height: 360, top: 150, left: 35 },
-          { url: SITE + "/share-card-overlay.png?v=2", width: SHARE_WIDTH, height: SHARE_HEIGHT, top: 0, left: 0 },
-          { url: SITE + "/share-text/" + encodeURIComponent(slug) + ".svg?v=" + SHARE_CARD_VERSION, width: SHARE_WIDTH, height: SHARE_HEIGHT, top: 0, left: 0 }
+          { url: source, width: 578, height: 357, top: 171, left: 44 },
+          { url: SITE + "/share-frame-overlay.png?v=3", width: SHARE_WIDTH, height: SHARE_HEIGHT, top: 0, left: 0 },
+          { url: SITE + "/share-text/" + encodeURIComponent(slug) + ".png?v=" + SHARE_CARD_VERSION, width: SHARE_WIDTH, height: SHARE_HEIGHT, top: 0, left: 0 }
         ]
       } }
     });
@@ -247,25 +225,6 @@ export async function handleShareImage(request, env, slug, fetchImpl = fetch) {
     console.error("Share card transform failed", slug, String(error?.message || error).slice(0, 160));
   }
 
-  // اگر لایه متن SVG در draw پذیرفته نشد، خود قالب SVG مبنای تبدیل شود.
-  try {
-    const branded = await fetchBytes(fetchImpl,
-      SITE + "/share-text/" + encodeURIComponent(slug) + ".svg?v=" + SHARE_CARD_VERSION, {
-      cf: { image: {
-        width: SHARE_WIDTH, height: SHARE_HEIGHT, fit: "cover", quality: 82, format: "jpeg",
-        draw: [
-          { url: source, width: 525, height: 360, top: 150, left: 35 },
-          { url: SITE + "/share-frame-overlay.png?v=2", width: SHARE_WIDTH, height: SHARE_HEIGHT, top: 0, left: 0 }
-        ]
-      } }
-    });
-    const size = branded ? imageDimensions(branded.bytes) : null;
-    if (branded && size && size.width === SHARE_WIDTH && size.height === SHARE_HEIGHT) {
-      return imageResponse(branded.bytes, "image/jpeg", "svg-base", headOnly);
-    }
-  } catch (error) {
-    console.error("Share card svg transform failed", slug, String(error?.message || error).slice(0, 160));
-  }
   // پشتیبان قالب قبلی، اگر تبدیل کارت در دسترس نباشد.
   try {
     const branded = await fetchBytes(fetchImpl, source, {
