@@ -56,7 +56,7 @@ test("نشانی منبع جلد: نسبی و دامنه قدیمی به دام�
 });
 
 test("ابعاد JPEG و PNG از بایت‌ها خوانده می‌شود", () => {
-  assert.deepEqual(imageDimensions(fakeJpeg(1280, 356)), { width: 1280, height: 356 });
+  assert.deepEqual(imageDimensions(fakeJpeg(1200, 630)), { width: 1200, height: 630 });
   const png = new Uint8Array(24);
   png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
   new DataView(png.buffer).setUint32(16, 1200);
@@ -65,11 +65,11 @@ test("ابعاد JPEG و PNG از بایت‌ها خوانده می‌شود", (
   assert.equal(imageDimensions(new Uint8Array([1, 2, 3])), null);
 });
 
-test("مسیر اشتراک با تبدیل موفق، خروجی برنددار ۱۲۸۰×۳۵۶ تمام‌عرض می‌دهد", async () => {
+test("مسیر اشتراک با تبدیل موفق، خروجی برنددار ۱۲۰۰×۶۳۰ پیش‌نمایش بزرگ می‌دهد", async () => {
   const calls = [];
   const fetchImpl = async (url, options) => {
     calls.push({ url, options });
-    return new Response(fakeJpeg(1280, 356), { headers: { "content-type": "image/jpeg" } });
+    return new Response(fakeJpeg(1200, 630), { headers: { "content-type": "image/jpeg" } });
   };
   const env = mockEnv({ slug: "test-article", image_url: "https://faslesevom.ir/media/a.jpg" });
   const response = await handleShareImage({ method: "GET" }, env, "test-article", fetchImpl);
@@ -77,17 +77,17 @@ test("مسیر اشتراک با تبدیل موفق، خروجی برنددار
   assert.equal(response.headers.get("x-share-branded"), "1");
   assert.match(response.headers.get("cache-control"), /immutable/);
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].url, "https://faslesevom.ir/share-wide-template.jpg?v=1");
-  assert.equal(calls[0].options.cf.image.width, 1280);
-  assert.equal(calls[0].options.cf.image.height, 356);
-  // قالب پهن تمام‌عرض است: عکس جلد در قاب چپ، پوشش قالب روی آن و متن
-  // روی کل بوم ۱۲۸۰×۳۵۶ (نسبت ۳٫۶:۱ نوار پیش‌نمایش واتس‌اپ، بی‌حاشیه).
+  assert.equal(calls[0].url, "https://faslesevom.ir/share-template.jpg?v=2");
+  assert.equal(calls[0].options.cf.image.width, 1200);
+  assert.equal(calls[0].options.cf.image.height, 630);
+  // قاب ۱۲۰۰×۶۳۰ (۱٫۹۱:۱) پیش‌نمایش بزرگ واتس‌اپ را فعال می‌کند؛
+  // عکس جلد در قاب چپ، پوشش قالب روی آن و متن روی کل بوم، بی‌حاشیه.
   const photo = calls[0].options.cf.image.draw[0];
   assert.deepEqual(
     { width: photo.width, height: photo.height, top: photo.top, left: photo.left },
-    { width: 394, height: 212, top: 101, left: 33 }
+    { width: 578, height: 357, top: 171, left: 44 }
   );
-  assert.equal(calls[0].options.cf.image.draw[1].url, "https://faslesevom.ir/share-wide-overlay.png?v=1");
+  assert.equal(calls[0].options.cf.image.draw[1].url, "https://faslesevom.ir/share-large-overlay.png?v=1");
   assert.match(calls[0].options.cf.image.draw[2].url, /share-text\/test-article\.png/);
 });
 
@@ -115,34 +115,38 @@ test("خبر ناموجود یا بی‌عکس ۴۰۴ می‌دهد", async () =
   );
 });
 
-test("پوشش قالب پهن اشتراک در public هست و PNG شفاف ۱۲۸۰×۳۵۶ است", () => {
-  const path = new URL("../public/share-wide-overlay.png", import.meta.url);
-  assert.ok(existsSync(path), "public/share-wide-overlay.png باید وجود داشته باشد");
+test("پوشش قالب بلند اشتراک در public هست و PNG شفاف ۱۲۰۰×۶۳۰ است", () => {
+  const path = new URL("../public/share-large-overlay.png", import.meta.url);
+  assert.ok(existsSync(path), "public/share-large-overlay.png باید وجود داشته باشد");
   const buf = readFileSync(path);
-  assert.deepEqual(imageDimensions(new Uint8Array(buf)), { width: 1280, height: 356 });
-  assert.ok(buf.length < 300 * 1024, `share-wide-overlay.png باید زیر ۳۰۰ کیلوبایت باشد (الان ${buf.length} بایت)`);
+  assert.deepEqual(imageDimensions(new Uint8Array(buf)), { width: 1200, height: 630 });
+  assert.ok(buf.length < 300 * 1024, `share-large-overlay.png باید زیر ۳۰۰ کیلوبایت باشد (الان ${buf.length} بایت)`);
 });
 
-test("قالب پهن اشتراک در public هست و ۱۲۸۰×۳۵۶ است", () => {
-  const path = new URL("../public/share-wide-template.jpg", import.meta.url);
+test("قالب بلند اشتراک در public هست و ۱۲۰۰×۶۳۰ است", () => {
+  const path = new URL("../public/share-template.jpg", import.meta.url);
   assert.ok(existsSync(path), "public/share-wide-template.jpg باید وجود داشته باشد");
   const buf = readFileSync(path);
-  assert.deepEqual(imageDimensions(new Uint8Array(buf)), { width: 1280, height: 356 });
+  assert.deepEqual(imageDimensions(new Uint8Array(buf)), { width: 1200, height: 630 });
 });
 
-test("تیتر بلند در دو خط داخل بخش سرمه‌ای و زیرتیتر داخل باکس سفید می‌ماند", () => {
+test("تیتر بلند داخل بخش سرمه‌ای و زیرتیتر نثر داخل باکس سفید می‌ماند", () => {
   const svg = shareCardTextSvg({
     title: "قانون تسهیل و وکالت؛ ۱۱۲ هزار پذیرفته در پنج سال، عدالت بیشتر شد یا بحران عمیق‌تر؟",
     lead: "پنج سال پس از قانون تسهیل صدور مجوزهای کسب‌وکار، فقط در دو مسیر کانون‌های وکلا و مرکز وکلای قوه قضاییه حدود ۱۱۲ هزار و ۲۶۷ نفر کارآموز وکالت پذیرفته شده‌اند؛ رقمی که قرار بود انحصار را بشکند.",
     production_format: "analytical_report"
   });
-  const texts = [...svg.matchAll(/<text x="1248" y="(\d+)"[^>]*>([^<]*)<\/text>/g)]
-    .map((m) => ({ y: Number(m[1]), text: m[2] }));
-  const headline = texts.filter((t) => t.y < 200);
-  const lead = texts.filter((t) => t.y >= 200);
-  assert.equal(headline.length, 2, "تیتر باید دو خط باشد");
-  assert.ok(headline.every((t) => t.y <= 185), "تیتر نباید روی نوار طلایی بیفتد");
+  assert.match(svg, /width="1200" height="630"/);
+  const texts = [...svg.matchAll(/<text x="(\d+)" y="(\d+)"[^>]*>([^<]*)<\/text>/g)]
+    .map((m) => ({ x: Number(m[1]), y: Number(m[2]), text: m[3] }));
+  const headline = texts.filter((t) => t.x === 1165);
+  const lead = texts.filter((t) => t.x === 1145);
+  assert.ok(headline.length >= 2 && headline.length <= 3);
+  assert.ok(headline.every((t) => t.y >= 200 && t.y <= 410), "تیتر باید داخل بخش سرمه‌ای بماند");
   assert.match(headline.map((t) => t.text).join(" "), /عمیق‌تر؟/);
   assert.ok(lead.length >= 1 && lead.length <= 3);
-  assert.ok(lead.every((t) => t.y >= 235 && t.y <= 295), "زیرتیتر باید داخل باکس سفید بماند");
+  assert.ok(lead.every((t) => t.y >= 470 && t.y <= 545), "زیرتیتر باید داخل باکس سفید بماند");
+  assert.match(svg, /@Faslsevom/);
+  assert.match(svg, /@FASL_E_SEVOM/);
+  assert.match(svg, /faslesevom\.ir/);
 });
