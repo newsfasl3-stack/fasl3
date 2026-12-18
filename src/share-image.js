@@ -9,11 +9,14 @@
 // پیوند هیچ‌وقت بی‌عکس نماند؛ سربرگ x-share-branded وضعیت را نشان می‌دهد.
 
 export const SHARE_WIDTH = 1200;
-export const SHARE_HEIGHT = 1200;
-// طرح ۱۲۰۰×۶۳۰ کوچک‌شده و وسط بوم مربعی می‌نشیند تا برش مربعی واتس‌اپ
-// و برش پهن ۱٫۹۱ هر دو کل قاب را نشان دهند.
-export const SHARE_DESIGN = { width: 1120, height: 588, left: 40, top: 306 };
-export const SHARE_CARD_VERSION = "square1";
+export const SHARE_HEIGHT = 630;
+// نوار پیش‌نمایش واتس‌اپ بسیار پهن است (در اسکرین‌شات شهرام حدود
+// ۳٫۶:۱) و از مرکز تصویر برش می‌زند؛ پس طرح ۱۲۰۰×۶۳۰ تا ۶۲۰×۳۲۶
+// کوچک و دقیقاً وسط بوم ۱۲۰۰×۶۳۰ می‌نشیند (حاشیه بالا/پایین ۱۵۲ و
+// چپ/راست ۲۹۰) تا کل قاب — لوگو، تیتر، نکته‌ها و نشانی سایت — داخل
+// برش مرکزی ۳٫۶:۱ (ارتفاع ۳۳۳، از ۱۴۸ تا ۴۸۲) کامل دیده شود.
+export const SHARE_DESIGN = { width: 620, height: 326, left: 290, top: 152 };
+export const SHARE_CARD_VERSION = "wasafe1";
 const SITE = "https://faslesevom.ir";
 const GENERIC_IMAGE = SITE + "/og-image.jpg";
 
@@ -52,7 +55,7 @@ export function coverSourceUrl(imageUrl) {
 }
 
 // ابعاد JPEG/PNG از روی بایت‌ها؛ برای تشخیص اینکه تبدیل کلادفلر واقعاً
-// اعمال شده (خروجی دقیقاً ۱۲۰۰×۱۲۰۰) یا عکس اصلی دست‌نخورده برگشته است.
+// اعمال شده (خروجی دقیقاً ۱۲۰۰×۶۳۰) یا عکس اصلی دست‌نخورده برگشته است.
 export function imageDimensions(bytes) {
   if (!bytes || bytes.length < 11) return null;
   // PNG: IHDR در بایت‌های ۱۶ تا ۲۴
@@ -126,15 +129,16 @@ export function shareSummaryPoints(article) {
     for (const x of sentences) { if(points.length>=3)break; if(!points.includes(x))points.push(x); }
   }
   if (!points.length) points=["شرح کامل خبر و تحلیل حقوقی آن را در فصل سوم بخوانید"];
-  return points.slice(0,3).map(x=>x.length>46?x.slice(0,45).replace(/\s+\S*$/,"")+"…":x);
+  return points.slice(0,3).map(x=>x.length>38?x.slice(0,37).replace(/\s+\S*$/,"")+"…":x);
 }
 export function shareCardTextSvg(article, assets = {}) {
   const isReport=article?.production_format==="analytical_report";
   const label=article?.content_type==="article"?"مقالات":isReport?"تحلیل روز":plainText(article?.desk_title||"خبر روز");
   const title=plainText(article?.title||"فصل سوم");
-  const font=title.length<=42?48:title.length<=74?42:36;
-  const lines=wrapFa(title,font>=48?20:font>=42?24:28,3);
-  const startY=255; const lineH=Math.round(font*1.55);
+  // فونت‌ها بزرگ‌تر از قبل‌اند تا پس از کوچک‌شدن طرح در برش واتس‌اپ خوانا بمانند.
+  const font=title.length<=42?56:title.length<=74?50:44;
+  const lines=wrapFa(title,font>=56?17:font>=50?20:23,3);
+  const startY=240; const lineH=Math.round(font*1.45);
   const points=shareSummaryPoints(article);
   const faDigits=["۱","۲","۳"];
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${SHARE_WIDTH}" height="${SHARE_HEIGHT}" viewBox="0 0 ${SHARE_WIDTH} ${SHARE_HEIGHT}">
@@ -142,8 +146,8 @@ export function shareCardTextSvg(article, assets = {}) {
 <g transform="translate(${SHARE_DESIGN.left} ${SHARE_DESIGN.top}) scale(${SHARE_DESIGN.width / 1200})">
 ${label !== "تحلیل روز" ? `<rect x="35" y="35" width="170" height="50" fill="#013765"/><text x="120" y="70" text-anchor="middle" font-size="25" font-weight="800" fill="#ffffff">${escXml(label)}</text>` : ""}
 ${lines.map((l,i)=>`<text x="1165" y="${startY+i*lineH}" text-anchor="end" font-size="${font}" font-weight="900" fill="${i===0?"#f0be37":"#ffffff"}">${escXml(l)}</text>`).join("\n")}
-<text x="1145" y="452" text-anchor="end" font-size="24" font-weight="900" fill="#01203e">در این مطلب می‌خوانید:</text>
-${points.map((pt,i)=>`<text x="1145" y="${492+i*30}" text-anchor="end" font-size="22" font-weight="700" fill="#172633">\u200f${faDigits[i]}. ${escXml(pt)}</text>`).join("\n")}
+<text x="1145" y="450" text-anchor="end" font-size="28" font-weight="900" fill="#01203e">در این مطلب می‌خوانید:</text>
+${points.map((pt,i)=>`<text x="1145" y="${486+i*32}" text-anchor="end" font-size="26" font-weight="700" fill="#172633">\u200f${faDigits[i]}. ${escXml(pt)}</text>`).join("\n")}
 </g>
 </svg>`;
 }
@@ -213,7 +217,7 @@ export async function handleShareImage(request, env, slug, fetchImpl = fetch) {
   // سرمه‌ای/طلایی، لوگو و برچسب بخش، تیتر و سه نکته خلاصه.
   try {
     const scale = SHARE_DESIGN.width / 1200;
-    const branded = await fetchBytes(fetchImpl, SITE + "/share-canvas.jpg?v=1", {
+    const branded = await fetchBytes(fetchImpl, SITE + "/share-canvas.jpg?v=2", {
       cf: { image: {
         width: SHARE_WIDTH, height: SHARE_HEIGHT, fit: "cover", quality: 82, format: "jpeg",
         draw: [
