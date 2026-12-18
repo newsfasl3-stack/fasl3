@@ -8,15 +8,14 @@
 // اگر تبدیل در دسترس نباشد، عکس تمیز جلد برگردانده می‌شود تا پیش‌نمایش
 // پیوند هیچ‌وقت بی‌عکس نماند؛ سربرگ x-share-branded وضعیت را نشان می‌دهد.
 
-export const SHARE_WIDTH = 1200;
-export const SHARE_HEIGHT = 630;
-// نوار پیش‌نمایش واتس‌اپ بسیار پهن است (در اسکرین‌شات شهرام حدود
-// ۳٫۶:۱) و از مرکز تصویر برش می‌زند؛ پس طرح ۱۲۰۰×۶۳۰ تا ۶۲۰×۳۲۶
-// کوچک و دقیقاً وسط بوم ۱۲۰۰×۶۳۰ می‌نشیند (حاشیه بالا/پایین ۱۵۲ و
-// چپ/راست ۲۹۰) تا کل قاب — لوگو، تیتر، نکته‌ها و نشانی سایت — داخل
-// برش مرکزی ۳٫۶:۱ (ارتفاع ۳۳۳، از ۱۴۸ تا ۴۸۲) کامل دیده شود.
-export const SHARE_DESIGN = { width: 620, height: 326, left: 290, top: 152 };
-export const SHARE_CARD_VERSION = "wasafe2";
+export const SHARE_WIDTH = 1280;
+export const SHARE_HEIGHT = 356;
+// قالب پهن ارسالی شهرام (۲۷ آذر ۱۴۰۵) دقیقاً هم‌اندازه نوار پیش‌نمایش
+// واتس‌اپ (۳٫۶:۱) است و تمام‌عرض، بدون حاشیه خالی، قاب را پر می‌کند:
+// عکس جلد در قاب زاویه‌دار چپ، تیتر در بخش سرمه‌ای راست، زیرتیتر/لید در
+// باکس سفید، برچسب بخش بالا-چپ و لوگو و نشانی‌ها عین قالب.
+export const SHARE_PHOTO = { width: 394, height: 212, left: 33, top: 101 };
+export const SHARE_CARD_VERSION = "wide1";
 const SITE = "https://faslesevom.ir";
 const GENERIC_IMAGE = SITE + "/og-image.jpg";
 
@@ -129,26 +128,27 @@ export function shareSummaryPoints(article) {
     for (const x of sentences) { if(points.length>=3)break; if(!points.includes(x))points.push(x); }
   }
   if (!points.length) points=["شرح کامل خبر و تحلیل حقوقی آن را در فصل سوم بخوانید"];
-  return points.slice(0,3).map(x=>x.length>40?x.slice(0,39).replace(/\s+\S*$/,"")+"…":x);
+  return points.slice(0,3).map(x=>x.length>58?x.slice(0,57).replace(/\s+\S*$/,"")+"…":x);
 }
 export function shareCardTextSvg(article, assets = {}) {
   const isReport=article?.production_format==="analytical_report";
   const label=article?.content_type==="article"?"مقالات":isReport?"تحلیل روز":plainText(article?.desk_title||"خبر روز");
   const title=plainText(article?.title||"فصل سوم");
-  // فونت‌ها بزرگ‌تر از قبل‌اند تا پس از کوچک‌شدن طرح در برش واتس‌اپ خوانا بمانند.
-  const font=title.length<=42?52:title.length<=74?46:40;
-  const lines=wrapFa(title,font>=52?19:font>=46?22:26,3);
-  const startY=245; const lineH=Math.round(font*1.5);
-  const points=shareSummaryPoints(article);
-  const faDigits=["۱","۲","۳"];
+  const font=title.length<=40?40:title.length<=66?36:31;
+  const lines=wrapFa(title,font>=40?30:font>=36?34:40,3);
+  const lineH=Math.round(font*1.32);
+  const startY=lines.length===1?158:lines.length===2?140:126;
+  const lead=plainText(article?.lead||article?.meta_description||"").replace(/^به گزارش فصل سوم،?\s*/,"");
+  const leadLines=wrapFa(lead||"شرح کامل خبر و تحلیل حقوقی آن را در فصل سوم بخوانید",64,3);
+  const labelWidth=Math.max(96,Math.min(230,label.length*10+28));
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${SHARE_WIDTH}" height="${SHARE_HEIGHT}" viewBox="0 0 ${SHARE_WIDTH} ${SHARE_HEIGHT}">
 <style>text{font-family:Vazirmatn,Tahoma,sans-serif;direction:rtl}</style>
-<g transform="translate(${SHARE_DESIGN.left} ${SHARE_DESIGN.top}) scale(${SHARE_DESIGN.width / 1200})">
-${label !== "تحلیل روز" ? `<rect x="35" y="35" width="170" height="50" fill="#013765"/><text x="120" y="70" text-anchor="middle" font-size="25" font-weight="800" fill="#ffffff">${escXml(label)}</text>` : ""}
-${lines.map((l,i)=>`<text x="1165" y="${startY+i*lineH}" text-anchor="end" font-size="${font}" font-weight="900" fill="${i===0?"#f0be37":"#ffffff"}">${escXml(l)}</text>`).join("\n")}
-<text x="1145" y="450" text-anchor="end" font-size="26" font-weight="900" fill="#01203e">در این مطلب می‌خوانید:</text>
-${points.map((pt,i)=>`<text x="1145" y="${484+i*31}" text-anchor="end" font-size="24" font-weight="700" fill="#172633">\u200f${faDigits[i]}. ${escXml(pt)}</text>`).join("\n")}
-</g>
+<rect x="29" y="33" width="${labelWidth}" height="37" fill="#0a2c4e"/>
+<rect x="${29+labelWidth}" y="33" width="37" height="37" fill="#e9a51f"/>
+<text x="${29+labelWidth/2}" y="59" text-anchor="middle" font-size="18" font-weight="800" fill="#ffffff">${escXml(label)}</text>
+<g stroke="#ffffff" stroke-width="2" fill="none"><rect x="${38+labelWidth}" y="43" width="19" height="17"/><path d="M${42+labelWidth} 48h11M${42+labelWidth} 53h11"/></g>
+${lines.map((l,i)=>`<text x="1248" y="${startY+i*lineH}" text-anchor="end" font-size="${font}" font-weight="900" fill="${i===0?"#f0be37":"#ffffff"}">${escXml(l)}</text>`).join("\n")}
+${leadLines.map((l,i)=>`<text x="1248" y="${248+i*27}" text-anchor="end" font-size="20" font-weight="700" fill="#172633">${escXml(l)}</text>`).join("\n")}
 </svg>`;
 }
 
@@ -216,14 +216,12 @@ export async function handleShareImage(request, env, slug, fetchImpl = fetch) {
   // ۱) قالب کارت اشتراک (طرح ارسالی شهرام): عکس جلد در قاب زاویه‌دار
   // سرمه‌ای/طلایی، لوگو و برچسب بخش، تیتر و سه نکته خلاصه.
   try {
-    const scale = SHARE_DESIGN.width / 1200;
-    const branded = await fetchBytes(fetchImpl, SITE + "/share-canvas.jpg?v=2", {
+    const branded = await fetchBytes(fetchImpl, SITE + "/share-wide-template.jpg?v=1", {
       cf: { image: {
-        width: SHARE_WIDTH, height: SHARE_HEIGHT, fit: "cover", quality: 82, format: "jpeg",
+        width: SHARE_WIDTH, height: SHARE_HEIGHT, fit: "cover", quality: 85, format: "jpeg",
         draw: [
-          { url: SITE + "/share-template.jpg?v=1", width: SHARE_DESIGN.width, height: SHARE_DESIGN.height, top: SHARE_DESIGN.top, left: SHARE_DESIGN.left },
-          { url: source, width: Math.round(578 * scale), height: Math.round(357 * scale), top: SHARE_DESIGN.top + Math.round(171 * scale), left: SHARE_DESIGN.left + Math.round(44 * scale) },
-          { url: SITE + "/share-frame-overlay.png?v=4", width: SHARE_DESIGN.width, height: SHARE_DESIGN.height, top: SHARE_DESIGN.top, left: SHARE_DESIGN.left },
+          { url: source, width: SHARE_PHOTO.width, height: SHARE_PHOTO.height, top: SHARE_PHOTO.top, left: SHARE_PHOTO.left },
+          { url: SITE + "/share-wide-overlay.png?v=1", width: SHARE_WIDTH, height: SHARE_HEIGHT, top: 0, left: 0 },
           { url: SITE + "/share-text/" + encodeURIComponent(slug) + ".png?v=" + SHARE_CARD_VERSION, width: SHARE_WIDTH, height: SHARE_HEIGHT, top: 0, left: 0 }
         ]
       } }
