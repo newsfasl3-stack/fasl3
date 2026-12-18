@@ -15,7 +15,7 @@ export const SHARE_HEIGHT = 356;
 // عکس جلد در قاب زاویه‌دار چپ، تیتر در بخش سرمه‌ای راست، زیرتیتر/لید در
 // باکس سفید، برچسب بخش بالا-چپ و لوگو و نشانی‌ها عین قالب.
 export const SHARE_PHOTO = { width: 394, height: 212, left: 33, top: 101 };
-export const SHARE_CARD_VERSION = "wide2";
+export const SHARE_CARD_VERSION = "wide3";
 const SITE = "https://faslesevom.ir";
 const GENERIC_IMAGE = SITE + "/og-image.jpg";
 
@@ -134,12 +134,15 @@ export function shareCardTextSvg(article, assets = {}) {
   const isReport=article?.production_format==="analytical_report";
   const label=article?.content_type==="article"?"مقالات":isReport?"تحلیل روز":plainText(article?.desk_title||"خبر روز");
   const title=plainText(article?.title||"فصل سوم");
-  const font=title.length<=40?40:title.length<=66?36:31;
-  const lines=wrapFa(title,font>=40?30:font>=36?34:40,3);
-  const lineH=Math.round(font*1.32);
-  const startY=lines.length===1?158:lines.length===2?140:126;
+  // تیتر فقط داخل بخش سرمه‌ای (تا پیش از نوار طلایی) می‌نشیند: حداکثر دو
+  // خط، با فونت کوچک‌تر برای تیتر بلند تا خط سوم روی نوار طلایی نیفتد.
+  const font=title.length<=40?38:title.length<=58?34:title.length<=82?29:26;
+  const lines=wrapFa(title,font>=38?32:font>=34?38:font>=29?46:52,2);
+  const lineH=Math.round(font*1.35);
+  const startY=lines.length===1?160:142;
   const lead=plainText(article?.lead||article?.meta_description||"").replace(/^به گزارش فصل سوم،?\s*/,"");
-  const leadLines=wrapFa(lead||"شرح کامل خبر و تحلیل حقوقی آن را در فصل سوم بخوانید",64,3);
+  // زیرتیتر نثر داخل باکس سفید: سه خط با فاصله کمتر تا خط آخر بریده نشود.
+  const leadLines=wrapFa(lead||"شرح کامل خبر و تحلیل حقوقی آن را در فصل سوم بخوانید",70,3);
   const labelWidth=Math.max(96,Math.min(230,label.length*10+28));
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${SHARE_WIDTH}" height="${SHARE_HEIGHT}" viewBox="0 0 ${SHARE_WIDTH} ${SHARE_HEIGHT}">
 <style>text{font-family:Vazirmatn,Tahoma,sans-serif;direction:rtl}</style>
@@ -148,7 +151,7 @@ export function shareCardTextSvg(article, assets = {}) {
 <text x="${29+labelWidth/2}" y="59" text-anchor="middle" font-size="18" font-weight="800" fill="#ffffff">${escXml(label)}</text>
 <g stroke="#ffffff" stroke-width="2" fill="none"><rect x="${38+labelWidth}" y="43" width="19" height="17"/><path d="M${42+labelWidth} 48h11M${42+labelWidth} 53h11"/></g>
 ${lines.map((l,i)=>`<text x="1248" y="${startY+i*lineH}" text-anchor="end" font-size="${font}" font-weight="900" fill="${i===0?"#f0be37":"#ffffff"}">${escXml(l)}</text>`).join("\n")}
-${leadLines.map((l,i)=>`<text x="1248" y="${248+i*27}" text-anchor="end" font-size="20" font-weight="700" fill="#172633">${escXml(l)}</text>`).join("\n")}
+${leadLines.map((l,i)=>`<text x="1248" y="${244+i*24}" text-anchor="end" font-size="18" font-weight="700" fill="#172633">${escXml(l)}</text>`).join("\n")}
 </svg>`;
 }
 

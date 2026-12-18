@@ -6,7 +6,8 @@ import {
   shareImageVersion,
   coverSourceUrl,
   imageDimensions,
-  handleShareImage
+  handleShareImage,
+  shareCardTextSvg
 } from "../src/share-image.js";
 
 // JPEG حداقلی با نشانگر SOF0 و ابعاد داده‌شده، برای آزمون تشخیص ابعاد.
@@ -127,4 +128,21 @@ test("قالب پهن اشتراک در public هست و ۱۲۸۰×۳۵۶ است
   assert.ok(existsSync(path), "public/share-wide-template.jpg باید وجود داشته باشد");
   const buf = readFileSync(path);
   assert.deepEqual(imageDimensions(new Uint8Array(buf)), { width: 1280, height: 356 });
+});
+
+test("تیتر بلند در دو خط داخل بخش سرمه‌ای و زیرتیتر داخل باکس سفید می‌ماند", () => {
+  const svg = shareCardTextSvg({
+    title: "قانون تسهیل و وکالت؛ ۱۱۲ هزار پذیرفته در پنج سال، عدالت بیشتر شد یا بحران عمیق‌تر؟",
+    lead: "پنج سال پس از قانون تسهیل صدور مجوزهای کسب‌وکار، فقط در دو مسیر کانون‌های وکلا و مرکز وکلای قوه قضاییه حدود ۱۱۲ هزار و ۲۶۷ نفر کارآموز وکالت پذیرفته شده‌اند؛ رقمی که قرار بود انحصار را بشکند.",
+    production_format: "analytical_report"
+  });
+  const texts = [...svg.matchAll(/<text x="1248" y="(\d+)"[^>]*>([^<]*)<\/text>/g)]
+    .map((m) => ({ y: Number(m[1]), text: m[2] }));
+  const headline = texts.filter((t) => t.y < 200);
+  const lead = texts.filter((t) => t.y >= 200);
+  assert.equal(headline.length, 2, "تیتر باید دو خط باشد");
+  assert.ok(headline.every((t) => t.y <= 185), "تیتر نباید روی نوار طلایی بیفتد");
+  assert.match(headline.map((t) => t.text).join(" "), /عمیق‌تر؟/);
+  assert.ok(lead.length >= 1 && lead.length <= 3);
+  assert.ok(lead.every((t) => t.y >= 235 && t.y <= 295), "زیرتیتر باید داخل باکس سفید بماند");
 });
