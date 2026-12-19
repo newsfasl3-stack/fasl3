@@ -1874,7 +1874,7 @@ function articleEditorView(box,id){
    }).catch(function(e){splitNote.textContent="تفکیک انجام نشد: "+(e&&e.message?e.message:e)+" فیلدها را دستی وارد کنید.";fail(e)}).finally(function(){splitBtn.disabled=false;splitBtn.textContent="تفکیک خودکار فیلدها"});
   });
   var pasteSection=h("section",{class:"paste-split-box"},[
-   h("div",{class:"manual-section-heading"},[h("strong",{},["۱. ثبت خبر با چسباندن مطلب"])]),
+   h("div",{class:"manual-section-heading"},[h("strong",{},["۱. چسباندن مطلب و تفکیک خودکار فیلدها"])]),
    h("p",{class:"mut"},["وقتی متن خبر را از قبل آماده دارید، تیتر و متن کامل را یک‌جا در کادر زیر بچسبانید. سامانه فقط آن را به فیلدهای فرم تقسیم می‌کند و متن را بازنویسی نمی‌کند."]),
    h("ol",{class:"manual-howto"},[
     h("li",{},["تیتر و متن کامل مطلب را در کادر بچسبانید."]),
