@@ -416,7 +416,7 @@ export async function publicationReadiness(db, articleId, article, opts = {}) {
   if (!article.image_url && !editorialApproval) {
     return { ok:false, reason:"تصویر خبر پیوست نشده است." };
   }
-  if (!String(normalizeImageUrl(article.image_url)||"").startsWith("https://")) {
+  if (article.image_url && !String(normalizeImageUrl(article.image_url)||"").startsWith("https://")) {
     return { ok:false, reason:"نشانی تصویر باید امن و معتبر باشد." };
   }
   return { ok:true, sources:sources.length, independent_domains:domains.size, claims:claims.length, editorial_approval:editorialApproval, manual_subject_lead:manualSubjectLead };
