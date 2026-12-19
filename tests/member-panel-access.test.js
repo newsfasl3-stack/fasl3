@@ -78,6 +78,7 @@ test("API method and route map to the intended action permission", async () => {
   assert.equal(await panelActionForRequest(new Request("https://faslesevom.ir/api/articles/1", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ title: "x" }) }), "/api/articles/1"), "edit");
   assert.equal(await panelActionForRequest(new Request("https://faslesevom.ir/api/articles/1", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ status: "published" }) }), "/api/articles/1"), "publish");
   assert.equal(await panelActionForRequest(new Request("https://faslesevom.ir/api/articles/1/editorial-approval", { method: "POST" }), "/api/articles/1/editorial-approval"), "approve");
+  assert.equal(await panelActionForRequest(new Request("https://faslesevom.ir/api/articles/1/publish", { method: "POST" }), "/api/articles/1/publish"), "publish");
   assert.equal(await panelActionForRequest(new Request("https://faslesevom.ir/api/articles/delete", { method: "POST" }), "/api/articles/delete"), "delete");
   assert.equal(await panelActionForRequest(new Request("https://faslesevom.ir/api/radar/organization/units", { method: "POST" }), "/api/radar/organization/units", "organization"), "manage");
 });
