@@ -217,6 +217,7 @@ async function panelActionForRequest(req, path) {
   if (method === "GET" || method === "HEAD") return "view";
   if (method === "DELETE" || /\/delete(?:\/|$)/i.test(path)) return "delete";
   if (/\/(?:approve|approval|decision|reject|publish)(?:\/|$)/i.test(path) || /\/editorial-approval(?:\/|$)/i.test(path) || path.startsWith("/api/final-approval")) return "approve";
+  if (["organization","desks"].includes(panelSectionForPath(path)) && method !== "GET" && method !== "HEAD") return "manage";
   if (method === "PATCH" || method === "PUT") {
     try {
       const body = await req.clone().json();
