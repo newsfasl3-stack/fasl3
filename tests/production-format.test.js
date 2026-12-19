@@ -22,7 +22,7 @@ test("production format defaults to news and only accepts the report value", () 
 test("report prompt carries the attached-sample template, news prompt does not", () => {
   const report = systemPromptForFormat("analytical_report");
   assert.equal(report, ANALYTICAL_REPORT_PROMPT);
-  for (const marker of ["روتیتر", "پرسش طبیعی", "صحنه", "میان‌تیتر", "مثال فرضی", "راه عملی شهروند", "۱۰۰۰ تا ۱۵۰۰ واژه", "نام منبع"]) {
+  for (const marker of ["روتیتر", "لید", "صحنه", "میان‌تیتر", "مثال فرضی", "مسیر عملی شهروند", "۱۰۰۰ تا ۱۵۰۰ واژه", "نام منبع"]) {
     assert.ok(report.includes(marker), marker);
   }
   const news = systemPromptForFormat("news");
