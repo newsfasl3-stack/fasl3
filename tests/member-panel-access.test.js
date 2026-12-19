@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 
 const migration = readFileSync(new URL("../migrations/0152_member_panel_access.sql", import.meta.url), "utf8");
+const accessLevelMigration = readFileSync(new URL("../migrations/0153_member_panel_access_levels.sql", import.meta.url), "utf8");
 const indexSource = readFileSync(new URL("../src/index.js", import.meta.url), "utf8");
 const panelSource = readFileSync(new URL("../src/panel.js", import.meta.url), "utf8");
 
@@ -11,8 +12,10 @@ test("member panel access migration stores only known sections and ties grants t
   const db = new DatabaseSync(":memory:");
   db.exec("PRAGMA foreign_keys=ON; CREATE TABLE users (id TEXT PRIMARY KEY); INSERT INTO users VALUES ('u1');");
   db.exec(migration);
-  db.prepare("INSERT INTO user_panel_access (user_id,section_code,can_view) VALUES (?,?,1)").run("u1","articles");
-  assert.equal(db.prepare("SELECT section_code FROM user_panel_access WHERE user_id='u1'").get().section_code,"articles");
+  db.exec(accessLevelMigration);
+  db.prepare("INSERT INTO user_panel_access (user_id,section_code,can_view,access_level) VALUES (?,?,1,?)").run("u1","articles","manager");
+  assert.deepEqual(db.prepare("SELECT section_code,access_level FROM user_panel_access WHERE user_id='u1'").get(),{section_code:"articles",access_level:"manager"});
+  assert.throws(() => db.prepare("UPDATE user_panel_access SET access_level='root' WHERE user_id='u1'").run());
   assert.throws(() => db.prepare("INSERT INTO user_panel_access (user_id,section_code,can_view) VALUES (?,?,1)").run("u1","super_admin"));
   assert.throws(() => db.prepare("INSERT INTO user_panel_access (user_id,section_code,can_view) VALUES (?,?,1)").run("missing","articles"));
   db.close();
@@ -24,6 +27,8 @@ test("custom section grants apply to GET only and admin-only APIs remain protect
   assert.ok(!indexSource.includes("panelAccessOverride"));
   assert.ok(!indexSource.includes("relatedReadAccess"));
   assert.ok(indexSource.includes("user_panel_access صرفاً برای نمایش منو/بخش پنل است."));
+  assert.ok(indexSource.includes("panelAccessLevels"));
+  assert.ok(indexSource.includes("access_level"));
   assert.ok(indexSource.includes("فقط مدیر سامانه می‌تواند دسترسی پنل اعضا را تغییر دهد"));
   assert.ok(indexSource.includes("INSERT OR IGNORE INTO user_roles"));
   assert.ok(indexSource.includes("user_panel_access_changed"));
@@ -34,5 +39,6 @@ test("admin user table exposes additive role assignment and per-member panel sec
   assert.ok(panelSource.includes("/roles/assign"));
   assert.ok(panelSource.includes("/access"));
   assert.ok(panelSource.includes("نقش‌های قبلی حفظ شدند"));
-  assert.ok(panelSource.includes("دسترسی‌های این صفحه برای مشاهده بخش‌هاست"));
+  assert.ok(panelSource.includes("دسترسی مدیریتی"));
+  assert.ok(panelSource.includes("ذخیره دسترسی‌ها"));
 });
