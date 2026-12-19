@@ -628,7 +628,7 @@ async function api(req, env, ctx) {
   // مدیر ارشد از این محدودیت‌های بخشی مستثناست؛ نقش‌های دیگر همچنان تابع مجوزهای صریح‌اند.
   const scopedSection = panelSectionForPath(path);
   if (scopedSection && actor.panelAccess.includes(scopedSection) && !hasRole(actor, ["admin"])) {
-    const scopedAction = await panelActionForRequest(req, path);
+    const scopedAction = await panelActionForRequest(req, path, scopedSection);
     if (!panelPermissionGranted(actor, scopedSection, scopedAction)) {
       return json({ error: "برای انجام این اقدام در این بخش مجوز ندارید.", section: scopedSection, action: scopedAction }, 403);
     }
