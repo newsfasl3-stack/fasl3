@@ -135,3 +135,27 @@ test("hand-written manual news is recognized in editor readiness", () => {
   assert.ok(panel.includes("ثبت خبر دستی"));
   assert.ok(panel.includes("منبع خارجی و صف تولید لازم نیست"));
 });
+
+
+// انتشار دستی خبر یا گزارش بدون تصویر مجاز است؛ انتشار خودکار همچنان
+// تصویر و دو منبع مستقل را الزامی می‌داند.
+test("manual editorial publish may omit image while automatic publication remains blocked", async () => {
+  const db = {
+    prepare(sql) {
+      return {
+        bind() { return this; },
+        async all() {
+          if (sql.includes("article_sources")) return { results: [{ id: "s1", title: "ایرنا", url: "https://www.irna.ir/news/1", reliability_note: "معتبر" }] };
+          return { results: [] };
+        },
+        async first() { return null; }
+      };
+    }
+  };
+  const article = { image_url: null };
+  const manual = await publicationReadiness(db, "a1", article, { editorialApproval: true, live: false });
+  assert.equal(manual.ok, true, manual.reason);
+  const automatic = await publicationReadiness(db, "a1", article, { live: false });
+  assert.equal(automatic.ok, false);
+  assert.match(automatic.reason, /دو منبع مستقل/);
+});

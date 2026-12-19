@@ -397,3 +397,26 @@ test("migration 0055 adds dual/department columns and revokes implicit telegram 
   assert.match(sql, /status NOT IN \('completed', 'cancelled'\)/);
   assert.doesNotMatch(sql, /DROP TABLE|DELETE FROM/);
 });
+
+
+// مسیر دستی می‌تواند خبر/گزارشِ تکمیل‌شده را بدون تصویر از وضعیت‌های
+// قدیمی تحریریه به انتشار ببرد؛ مسیر خودکار چنین مجوزی ندارد.
+test("manual editorial workflow permits no-image publication from legacy editorial statuses", () => {
+  for (const status of ["draft", "fact_check", "editing", "seo_review", "approved"]) {
+    const state = evaluateArticleWorkflowState({
+      article: { id: "a1", title: "گزارش حقوقی", lead: "لید", body: "متن گزارش", status, image_url: null },
+      workflow: { status: "image_blocked" },
+      publicationReadiness: { ok: true },
+      allowMissingImage: true,
+      manualEditorialApproval: true
+    });
+    assert.equal(state.canPublish, true, status);
+    assert.equal(state.status, "ready_to_publish", status);
+  }
+  const automatic = evaluateArticleWorkflowState({
+    article: { id: "a1", title: "گزارش حقوقی", lead: "لید", body: "متن گزارش", status: "editing", image_url: null },
+    publicationReadiness: { ok: true }
+  });
+  assert.equal(automatic.canPublish, false);
+  assert.equal(automatic.status, "image_blocked");
+});
