@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { normalizeProductionFormat, productionFormatSpec } from "../src/editorial-policy.js";
-import { assessDraftQuality, draftBodyToHtml, systemPromptForFormat, ANALYTICAL_REPORT_PROMPT, countReportSubheadings } from "../src/drafts.js";
+import { assessDraftQuality, draftBodyToHtml, systemPromptForFormat, ANALYTICAL_REPORT_PROMPT, countReportSubheadings, extractReportSubheadings } from "../src/drafts.js";
 import { startRadarSubjectSelection } from "../src/subject-selection.js";
 
 // شهرام، ۲۵ آذر ۱۴۰۵: پیش از تولید، گزینه کشویی «خبر» یا «گزارش تحلیلی»
@@ -22,7 +22,7 @@ test("production format defaults to news and only accepts the report value", () 
 test("report prompt carries the attached-sample template, news prompt does not", () => {
   const report = systemPromptForFormat("analytical_report");
   assert.equal(report, ANALYTICAL_REPORT_PROMPT);
-  for (const marker of ["روتیتر", "پرسش طبیعی", "صحنه", "میان‌تیتر", "مثال فرضی", "راه عملی شهروند", "۱۰۰۰ تا ۱۵۰۰ واژه", "نام منبع"]) {
+  for (const marker of ["روتیتر", "لید", "صحنه", "میان‌تیتر", "مثال فرضی", "مسیر عملی شهروند", "۱۰۰۰ تا ۱۵۰۰ واژه", "منبع گزارش‌دهنده"]) {
     assert.ok(report.includes(marker), marker);
   }
   const news = systemPromptForFormat("news");
@@ -32,11 +32,12 @@ test("report prompt carries the attached-sample template, news prompt does not",
 
 // شهرام، ۲۷ آذر ۱۴۰۵: قالب گزارش اجتماعی بازنشستگان ذخیره شود و برای
 // مطالب و گزارش‌های اجتماعی به‌کار رود.
-test("report prompt carries the social-report template", () => {
+test("report prompt adapts its sections to the subject instead of imposing one outline", () => {
   const report = systemPromptForFormat("analytical_report");
-  for (const marker of ["قالب اجتماعی", "تنگنای معیشتی بازنشستگان", "صاحب حق قانونی", "نه موضوع ترحم", "افت انباشته قدرت خرید", "کمک مقطعی", "کف قانونی به معنای کفایت نیست", "ضمانت حقوق قانونی", "مطالبه شفافیت"]) {
+  for (const marker of ["قالب اجتماعی", "حق قانونی مردم", "کرامت", "کمک مقطعی", "تعداد، ترتیب و کارکرد بخش‌ها ثابت نیست", "۳ تا ۷ میان‌تیتر", "ساختار گزارش را از نو", "عنوان‌های گزارش‌های قبلی", "مسیر عملی شهروند"]) {
     assert.ok(report.includes(marker), marker);
   }
+  assert.ok(!report.includes("دقیقاً همین ترتیب بخش‌ها"));
 });
 
 const sentence = "شهروند برای پیگیری حق خود باید مهلت قانونی و مرجع صالح را بشناسد و رسید درخواست را نگه دارد. ";
@@ -65,6 +66,32 @@ test("report quality requires kicker, subheadings and the higher word floor", ()
   assert.ok(short.issues.includes("report_too_short"));
   assert.ok(short.issues.includes("report_missing_subheadings"));
   assert.ok(short.issues.includes("report_missing_kicker"));
+});
+
+test("report quality rejects duplicate headings and headings reused from recent reports", () => {
+  const item = { title: "کالابرگ و مهلت اعتراض", production_format: "analytical_report" };
+  const good = {
+    kicker: "مهلت اعتراض و حق خانواده‌های حذف‌شده",
+    title: "شش روز برای اعتراض به حذف کالابرگ؛ حقوق جاماندگان چه می‌شود؟",
+    lead: "جاماندگان کالابرگ تنها شش روز فرصت اعتراض دارند؛ این ناهماهنگی چه پیامدی برای حقوق خانواده‌های حذف‌شده دارد؟",
+    body: reportBody(900) + "\n\nاصل ۲۹ قانون اساسی برخورداری از تأمین اجتماعی را حق همگانی شناخته و وزارت رفاه مکلف است پاسخ اعتراض را اعلام کند تا شهروند بتواند شکایت خود را در دیوان عدالت اداری پیگیری کند."
+  };
+  const repeated = { ...good, body: good.body.replace("## قانون چه می‌گوید؟", "## مسئله از کجا آغاز شد؟") };
+  assert.ok(assessDraftQuality(repeated, item).issues.includes("report_duplicate_subheadings"));
+  const reused = assessDraftQuality(good, {
+    ...item,
+    recent_report_titles: [good.title],
+    recent_report_headings: ["قانون چه می‌گوید؟"]
+  });
+  assert.ok(reused.issues.includes("report_reused_title"));
+  assert.ok(reused.issues.includes("report_reused_subheading"));
+});
+
+test("report heading extraction works for Markdown and rendered HTML", () => {
+  assert.deepEqual(extractReportSubheadings("## مهلت اعتراض تا چه روزی است؟\n\n<h2>حق خانواده پس از اصلاح اطلاعات</h2>"), [
+    "مهلت اعتراض تا چه روزی است؟",
+    "حق خانواده پس از اصلاح اطلاعات"
+  ]);
 });
 
 test("news quality is unchanged by the format selector", () => {
