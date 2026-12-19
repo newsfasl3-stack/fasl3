@@ -863,7 +863,7 @@ async function api(req, env, ctx) {
   if (assignRolesMatch && method === "POST") {
     if (!hasRole(actor, ["admin"])) return json({ error: "فقط مدیر سامانه می‌تواند نقش اعضا را تغییر دهد." }, 403);
     const userId = decodeURIComponent(assignRolesMatch[1]);
-    if (!(await env.DB.prepare("SELECT id FROM users WHERE id=? AND status='active'").bind(userId).first())) return json({ error: "عضو فعال پیدا نشد." }, 404);
+    if (!(await env.DB.prepare("SELECT id FROM users WHERE id=? AND ").bind(userId).first())) return json({ error: "کاربر پیدا نشد." }, 404);
     const b = await bodyOf(req);
     const codes = Array.isArray(b.roles) ? [...new Set(b.roles.map(x => text(x, 40)))] : [text(b.role_code, 40)].filter(Boolean);
     if (!codes.length) return json({ error: "نقش موجود را انتخاب کنید." }, 400);
@@ -878,7 +878,7 @@ async function api(req, env, ctx) {
   if (userAccessMatch && method === "PATCH") {
     if (!hasRole(actor, ["admin"])) return json({ error: "فقط مدیر سامانه می‌تواند دسترسی پنل اعضا را تغییر دهد." }, 403);
     const userId = decodeURIComponent(userAccessMatch[1]);
-    if (!(await env.DB.prepare("SELECT id FROM users WHERE id=? AND status='active'").bind(userId).first())) return json({ error: "عضو فعال پیدا نشد." }, 404);
+    if (!(await env.DB.prepare("SELECT id FROM users WHERE id=? AND ").bind(userId).first())) return json({ error: "کاربر پیدا نشد." }, 404);
     const b = await bodyOf(req);
     const allowedSections = ["dashboard","publication","ideas","radar","articles","factcheck","finalapproval","editorialreview","telegram","instagram","assignments","sources","desks","analytics","organization","chat"];
     const sections = Array.isArray(b.sections) ? [...new Set(b.sections.map(x => text(x, 40)))] : null;
