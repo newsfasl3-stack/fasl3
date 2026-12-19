@@ -23,6 +23,10 @@ const KNOWN_NAMES = {
   "vokalapress.ir": "وکلاپرس",
   "scoda.org": "اسکودا — اتحادیه سراسری کانون‌های وکلای دادگستری ایران",
   "icbar.ir": "کانون وکلای دادگستری مرکز",
+  "bazresi.ir": "سازمان بازرسی کل کشور",
+  "tamin.ir": "سازمان تأمین اجتماعی",
+  "lvp.ir": "معاونت حقوقی رئیس‌جمهور",
+  "judiciary.ir": "قوه قضاییه جمهوری اسلامی ایران",
 };
 
 // دسته‌های بانک منابع برای تحریریه حقوقی؛ ترتیب نمایش در پنل همین است.
@@ -42,6 +46,8 @@ export const SOURCE_CATEGORY_KEYS = SOURCE_CATEGORIES.map((c) => c.key);
 const KNOWN_CATEGORIES = {
   "rrk.ir": "official_regulations", "qavanin.ir": "official_regulations",
   "dotic.ir": "official_regulations", "foia.iran.gov.ir": "official_regulations",
+  "bazresi.ir": "judiciary", "tamin.ir": "judiciary", "judiciary.ir": "judiciary",
+  "lvp.ir": "government_parliament",
   "mizanonline.ir": "judiciary", "adliran.ir": "judiciary",
   "divan-edalat.ir": "judiciary", "dadrahnama.ir": "judiciary",
   "ssaa.ir": "judiciary", "lmo.ir": "judiciary", "prisons.ir": "judiciary",
@@ -113,6 +119,23 @@ function usableName(title, domain) {
   return name;
 }
 
+// منابع رسمی و اولویت‌دار رصد حقوقی و قضایی؛ مستقل از اینکه قبلاً در خبرها
+// یا خوراک‌های رادار استفاده شده باشند، در بانک منابع ثبت می‌شوند.
+const CURATED_LEGAL_SOURCES = [
+  ["روزنامه رسمی جمهوری اسلامی ایران", "https://rrk.ir/"],
+  ["سامانه ملی قوانین و مقررات کشور", "https://qavanin.ir/"],
+  ["پایگاه ملی اطلاع‌رسانی قوانین و مقررات کشور", "https://dotic.ir/"],
+  ["خبرگزاری میزان — رسانه رسمی قوه قضاییه", "https://mizanonline.ir/"],
+  ["دیوان عدالت اداری", "https://divan-edalat.ir/"],
+  ["مجلس شورای اسلامی", "https://majlis.ir/"],
+  ["شورای نگهبان", "https://shora-gc.ir/"],
+  ["معاونت حقوقی رئیس‌جمهور", "https://lvp.ir/"],
+  ["سازمان ثبت اسناد و املاک کشور", "https://ssaa.ir/"],
+  ["سازمان بازرسی کل کشور", "https://bazresi.ir/"],
+  ["سازمان تأمین اجتماعی", "https://tamin.ir/"],
+  ["مرکز پژوهش‌های مجلس شورای اسلامی", "https://rc.majlis.ir/"],
+];
+
 export async function syncSourceBank(env) {
   const [articleSources, radarSources] = await Promise.all([
     env.DB.prepare("SELECT title,source_type,url FROM sources WHERE url IS NOT NULL AND url<>''").all(),
@@ -134,6 +157,7 @@ export async function syncSourceBank(env) {
       byDomain.set(domain, { domain, name: resolvedName, type: type || current?.type || "media", category: sourceCategory(domain, resolvedName, type), priority });
     }
   };
+  for (const [name, url] of CURATED_LEGAL_SOURCES) consider(name, url, "official", 3);
   for (const row of articleSources.results || []) consider(row.title, row.url, row.source_type, 1);
   for (const row of radarSources.results || []) consider(row.title, row.feed_url, "media", 2);
 
