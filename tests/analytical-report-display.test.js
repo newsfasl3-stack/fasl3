@@ -33,10 +33,10 @@ test("ویرایشگر پنل میان‌تیتر را با ## نگه می‌د�
 });
 
 test("روتیتر، لید و میان‌تیتر گزارش سبک متمایز سرمه‌ای و طلایی دارند", () => {
-  assert.match(home, /\.article\.analytical-report>\.kicker\{color:#8a6508\}/);
+  assert.match(home, /\.article\.analytical-report>\.report-type\{color:var\(--gold\)!important;font-weight:900/);
   assert.match(home, /\.article>\.kicker\{color:#013765/);
   assert.match(home, /\.article\.analytical-report \.lead\{font-size:15.5px;font-weight:500/);
-  assert.match(home, /\.articlebody h2\{font-size:15px;font-weight:900;line-height:1\.9;color:#013765/);
+  assert.match(home, /\.articlebody h2\{font-size:15px;font-weight:900;line-height:1\.9;color:#013765/);\n  assert.match(home, /\.articlebody h2,\.articlebody h3\{color:#013765!important;font-weight:900!important\}/);\n  assert.match(home, /\.articlebody p:has\(>strong:only-child\)/);
   assert.match(home, /border-right:4px solid var\(--gold\)/);
   assert.match(home, /analytical-report/);
   assert.match(home, /report-kicker/);
