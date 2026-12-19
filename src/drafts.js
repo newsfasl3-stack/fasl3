@@ -1472,6 +1472,29 @@ export function needsProductionRegeneration(row = {}) {
     image_alt: row.image_alt, image_source_url: row.image_source_url, image_credit: row.image_credit
   });
 }
+// وقتی تنظیم دوباره یا تبدیل قالب برای یک پرونده مشخص هیچ نامزدی پیدا نمی‌کند، پیش‌تر کاربر فقط
+// «به نتیجه نرسید» می‌دید. این تابع علت واقعی را به فارسی روشن برمی‌گرداند.
+export async function explainMissingRegenerateCandidate(env, articleId, conversion = false) {
+  const id = line(articleId, 100);
+  if (!id) return null;
+  const a = await env.DB.prepare(
+    "SELECT a.id,a.status,a.desk_id,a.story_idea_id,a.content_type,COALESCE(TRIM(a.body),'') AS body,d.is_active AS desk_active,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id WHERE a.id=?"
+  ).bind(id).first();
+  if (!a) return "پرونده خبر پیدا نشد.";
+  const allowed = conversion ? ["draft","editing","fact_check","approved","seo_review","published","corrected"] : ["draft","editing","fact_check","approved","seo_review"];
+  if (!allowed.includes(a.status)) return "وضعیت پرونده («" + a.status + "») اجازه تنظیم دوباره نمی‌دهد.";
+  if (!a.body) return "پرونده متن ندارد؛ تنظیم دوباره از روی متن موجود انجام می‌شود. نخست متن را بنویسید یا تولید را از سوژه شروع کنید.";
+  if (!a.desk_id) return "برای این پرونده بخش (دپارتمان) تعیین نشده است؛ در ویرایش خبر یکی از بخش‌های فعال را انتخاب و ذخیره کنید، سپس دوباره تبدیل را بزنید.";
+  if (!a.desk_active) return "بخش این پرونده («" + (a.desk_title || a.desk_id) + "») فعال نیست؛ در ویرایش خبر یکی از بخش‌های فعال را انتخاب و ذخیره کنید، سپس دوباره تبدیل را بزنید.";
+  if (a.story_idea_id) {
+    const radar = await env.DB.prepare("SELECT i.status FROM radar_items i WHERE i.story_idea_id=? ORDER BY i.discovered_at DESC LIMIT 1").bind(a.story_idea_id).first();
+    if (radar && radar.status !== "promoted") return "سوژه رادارِ متصل به این پرونده در وضعیت «" + radar.status + "» است و برای تولید مجدد آماده نیست.";
+  }
+  const queue = await env.DB.prepare("SELECT classification FROM editorial_review_queue WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(id).first().catch(() => null);
+  if (queue && queue.classification === "blocked") return "این پرونده در صف بازبینی «مسدود» علامت خورده و خودکار دوباره تنظیم نمی‌شود.";
+  return null;
+}
+
 export async function completeShortAutoDrafts(env, model, options = {}) {
   const limit = clamp(options.limit, 2, 1, 3);
   // تبدیل قالب خبر منتشرشده (شهرام، ۲۶ آذر ۱۴۰۵): همان مسیر تولید مجدد،
@@ -1492,6 +1515,10 @@ export async function completeShortAutoDrafts(env, model, options = {}) {
   ).bind(line(options.articleId, 100) || null, line(options.articleId, 100) || null, conversion ? 1 : 0).all();
   let checked = 0, completed = 0, failed = 0, skipped = 0;
   const errors = [];
+  if (!(rows.results || []).length && options.articleId) {
+    const why = await explainMissingRegenerateCandidate(env, options.articleId, conversion).catch(() => null);
+    errors.push(why || "پرونده شرایط تنظیم دوباره را ندارد (بخش فعال، متن موجود و سوژه آماده لازم است)؛ علت دقیق‌تر در سامانه ثبت نشد.");
+  }
   const stage = async (name) => { try { await options.onStage?.(name); } catch {} };
   for (const row of rows.results || []) {
     if (completed + failed >= limit) break;
@@ -1503,6 +1530,7 @@ export async function completeShortAutoDrafts(env, model, options = {}) {
     if (risk.classification === "blocked") {
       await markEditorialBlocked(env, { radarItemId: row.item_id, articleId: row.article_id, reason: risk.reason, stage: 2 });
       skipped++;
+      errors.push("موضوع مسدود شد: " + line(risk.reason, 200));
       continue;
     }
     try {
@@ -1521,6 +1549,7 @@ export async function completeShortAutoDrafts(env, model, options = {}) {
       if (finalRisk.classification === "blocked") {
         await markEditorialBlocked(env, { radarItemId: row.item_id, articleId: row.article_id, reason: finalRisk.reason, stage: 2 });
         skipped++;
+        errors.push("متن تازه مسدود شد: " + line(finalRisk.reason, 200));
         continue;
       }
       const savedBody = stripInternalDraftNotice(draft.body);
