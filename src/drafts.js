@@ -386,7 +386,10 @@ export const DRAFT_QUALITY_ISSUE_LABELS_FA = {
   near_duplicate_previous: "متن تازه به نسخه قبلی بیش از حد شبیه است؛ باید از زاویه دیگری با تیتر، لید، ساختار و کانون تحلیل متفاوت نوشته شود",
   report_too_short: "گزارش تحلیلی کمتر از حداقل ۸۰۰ واژه است؛ قالب گزارش ۱۰۰۰ تا ۱۵۰۰ واژه می‌خواهد",
   report_missing_subheadings: "گزارش تحلیلی میان‌تیتر موضوعی ندارد؛ دست‌کم سه میان‌تیتر با «## » لازم است",
-  report_missing_kicker: "گزارش تحلیلی روتیتر ندارد"
+  report_missing_kicker: "گزارش تحلیلی روتیتر ندارد",
+  report_duplicate_subheadings: "در همین گزارش میان‌تیتر تکراری وجود دارد؛ هر بخش باید عنوان مستقل داشته باشد",
+  report_reused_title: "تیتر اصلی عیناً در یکی از گزارش‌های اخیر تکرار شده است؛ زاویه و تیتر تازه انتخاب کن",
+  report_reused_subheading: "یک یا چند میان‌تیتر عیناً از گزارش‌های اخیر تکرار شده است؛ عنوان‌های اختصاصی و تازه بساز"
 };
 // ایرادهای متن قبلی پیش از تنظیم دوباره جمع می‌شوند تا مدل فقط به
 // بازخورد تازه دبیر تکیه نکند و نقص‌های شناخته‌شده چک‌لیست و صف
@@ -525,7 +528,14 @@ export function assessDraftQuality(out = {}, item = {}) {
   if (format === "news" && !/(اعلام کرد|گفت|خبر داد|به گفته|اظهار کرد|منتشر کرد|ابلاغ کرد)/.test(lead)) issues.push("lead_missing_source");
   if (format === "analytical_report") {
     if (!line(out.kicker, 120)) issues.push("report_missing_kicker");
-    if (countReportSubheadings(body) < 3) issues.push("report_missing_subheadings");
+    const headings = extractReportSubheadings(body);
+    if (headings.length < 3) issues.push("report_missing_subheadings");
+    const headingKeys = headings.map(reportHeadingKey);
+    if (new Set(headingKeys).size !== headingKeys.length) issues.push("report_duplicate_subheadings");
+    const recentTitles = (Array.isArray(item.recent_report_titles) ? item.recent_report_titles : []).map(reportHeadingKey).filter(Boolean);
+    if (recentTitles.includes(reportHeadingKey(title))) issues.push("report_reused_title");
+    const recentHeadings = new Set((Array.isArray(item.recent_report_headings) ? item.recent_report_headings : []).map(reportHeadingKey).filter(Boolean));
+    if (headingKeys.some((heading) => recentHeadings.has(heading))) issues.push("report_reused_subheading");
   }
   const sentences = plain.split(/(?<=[.؟!])\s+/).filter(Boolean);
   const attribution = /(به گفته|اعلام کرد|گفت|خبر داد|اظهار کرد|به نقل از|گزارش)/;
