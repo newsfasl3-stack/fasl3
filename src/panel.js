@@ -1138,16 +1138,27 @@ function usersView(box){
     addRole.addEventListener("click",function(){if(!roleSelect.value){toast("ابتدا یک نقش موجود را انتخاب کنید.",true);return}addRole.disabled=true;api("/api/users/"+encodeURIComponent(u.id)+"/roles/assign","POST",{role_code:roleSelect.value}).then(function(){toast("نقش به عضو اضافه شد؛ نقش‌های قبلی حفظ شدند.");load()}).catch(fail).finally(function(){addRole.disabled=false})});
     roleDetails.appendChild(h("div",{class:"user-control-row"},[roleSelect,addRole]));
     var accessOptions=h("div",{class:"user-access-grid"});
-    options.forEach(function(option){var cb=h("input",{type:"checkbox",value:option[0]});cb.checked=(u.panel_access||[]).indexOf(option[0])>=0;accessOptions.appendChild(h("label",{class:"user-access-option"},[cb,h("span",{},[option[1]])]))});
+    var accessLevels={};
+    options.forEach(function(option){
+     var enabled=(u.panel_access||[]).indexOf(option[0])>=0;
+     var level=h("select",{class:"user-control user-access-level"});
+     [["standard","عادی"],["manager","مدیریتی"]].forEach(function(item){level.appendChild(h("option",{value:item[0]},[item[1]]))});
+     level.value=(u.panel_access_levels||{})[option[0]]==="manager"?"manager":"standard";
+     level.disabled=!enabled;
+     var cb=h("input",{type:"checkbox",value:option[0]});cb.checked=enabled;
+     cb.addEventListener("change",function(){level.disabled=!cb.checked});
+     accessLevels[option[0]]=level;
+     accessOptions.appendChild(h("label",{class:"user-access-option"},[cb,h("span",{},[option[1]]),level]));
+    });
     var presetSelect=h("select",{class:"user-control"});presetSelect.appendChild(h("option",{value:""},["انتخاب الگوی آماده"]));
     presets.forEach(function(preset){presetSelect.appendChild(h("option",{value:preset.value},[preset.label]))});
     var applyPreset=h("button",{class:"btn ghost",type:"button"},["اعمال الگو"]);
     applyPreset.addEventListener("click",function(){var preset=presets.find(function(item){return item.value===presetSelect.value});if(!preset){toast("ابتدا یک الگو انتخاب کنید.",true);return}[].slice.call(accessOptions.querySelectorAll("input")).forEach(function(cb){cb.checked=preset.sections.indexOf(cb.value)>=0});toast("الگوی "+preset.label+" انتخاب شد؛ برای ثبت، ذخیره دسترسی‌ها را بزنید.")});
     var saveAccess=h("button",{class:"btn",type:"button"},["ذخیره دسترسی‌ها"]);
-    saveAccess.addEventListener("click",function(){var sections=[].slice.call(accessOptions.querySelectorAll("input:checked")).map(function(input){return input.value});saveAccess.disabled=true;api("/api/users/"+encodeURIComponent(u.id)+"/access","PATCH",{sections:sections}).then(function(){toast("دسترسی‌های پنل ذخیره شد.");load()}).catch(fail).finally(function(){saveAccess.disabled=false})});
+    saveAccess.addEventListener("click",function(){var access={};[].slice.call(accessOptions.querySelectorAll("input:checked")).forEach(function(input){access[input.value]=accessLevels[input.value].value});saveAccess.disabled=true;api("/api/users/"+encodeURIComponent(u.id)+"/access","PATCH",{access:access}).then(function(){toast("سطح دسترسی‌ها ذخیره شد.");load()}).catch(fail).finally(function(){saveAccess.disabled=false})});
     accessDetails.appendChild(h("div",{class:"user-access-tools"},[presetSelect,applyPreset]));
     accessDetails.appendChild(accessOptions);
-    accessDetails.appendChild(h("div",{class:"user-access-footer"},[h("small",{class:"role-picker-help"},["این انتخاب‌ها فقط مجوز مشاهده بخش‌ها را تعیین می‌کنند."]),saveAccess]));
+    accessDetails.appendChild(h("div",{class:"user-access-footer"},[h("small",{class:"role-picker-help"},["دسترسی عادی: فعالیت‌های معمول؛ دسترسی مدیریتی: فعالیت‌های معمول به‌علاوه تأیید، انتشار و حذف در همان بخش."]),saveAccess]));
     roleDetails.open=false;accessDetails.open=false;
     var statusButton=h("button",{class:"btn ghost user-status-action",type:"button"},[u.status==="active"?"تعلیق حساب":(u.status==="invited"?"فعال‌سازی حساب دعوت‌شده":"فعال‌سازی حساب")]);
     statusButton.addEventListener("click",function(){statusButton.disabled=true;api("/api/users/"+encodeURIComponent(u.id)+"/status","PATCH",{status:u.status==="active"?"suspended":"active"}).then(load).catch(fail).finally(function(){statusButton.disabled=false})});
@@ -1163,7 +1174,7 @@ function usersView(box){
  if(admin)invitationsView(box);
  box.appendChild(h("h2",{},["کاربران پنل و دسترسی‌ها"]));
  box.appendChild(formBox);
- box.appendChild(h("p",{class:"mut user-admin-note"},["برای هر عضو، نقش‌ها و دسترسی‌های پنل را جداگانه تنظیم کنید. انتساب نقش، نقش‌های قبلی را حذف نمی‌کند. دسترسی‌های این صفحه برای مشاهده بخش‌هاست و عملیات ثبت، ویرایش، حذف و انتشار تابع مجوزهای عملیاتی نقش عضو باقی می‌ماند."]));
+ box.appendChild(h("p",{class:"mut user-admin-note"},["برای هر عضو، نقش سازمانی و سطح دسترسی هر بخش را جداگانه تعیین کنید. دسترسی عادی برای فعالیت‌های معمول و دسترسی مدیریتی برای اختیارهای مدیریتی همان بخش است. انتساب نقش، نقش‌های قبلی را حذف نمی‌کند."]));
  box.appendChild(list);load()
 }
 
