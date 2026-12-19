@@ -1689,7 +1689,9 @@ async function api(req, env, ctx) {
       const actorCanApprove=(actor.departmentDeskIds||[]).includes(deskId)||hasRole(actor,["chief_editor","admin"]);
       const approvalContext=await editorialApprovalContext(env.DB,id);
       if(!storedEditorialApproval&&actorCanApprove&&currentRisk.classification==="standard"){
-        implicitEditorialApproval=editorialApprovalEligibility({classification:currentRisk.classification,status:old.status,sources:approvalContext.sources,claims:approvalContext.claims,manualSubjectLead:approvalContext.manualSubjectLead}).eligible;
+        // بارگذاری دستی موضوع ممنوعه توسط مدیر ارشد، نیازمند تأیید شخص دیگری نیست؛
+        // کلیک صریح خود مدیر جایگزین تأیید تحریریه می‌شود و در audit ثبت خواهد شد.
+        implicitEditorialApproval=currentRisk.seniorManagerOverride===true||editorialApprovalEligibility({classification:currentRisk.classification,status:old.status,sources:approvalContext.sources,claims:approvalContext.claims,manualSubjectLead:approvalContext.manualSubjectLead}).eligible;
       }
       const readiness = await publicationReadiness(env.DB,id,{...old,title,lead,body:publicationBody,image_url:imageUrl,image_source_url:imageSource,image_license:imageLicense},{editorialApproval:storedEditorialApproval||implicitEditorialApproval,manualSubjectLead:approvalContext.manualSubjectLead});
       const workflow = await env.DB.prepare("SELECT status,COALESCE(json_extract(input_json,'$.stop_reason'),json_extract(input_json,'$.last_publish_error')) AS stop_reason,json_extract(input_json,'$.image_error') AS image_error,radar_item_id,story_idea_id,article_id,input_json FROM publication_workflows WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(id).first() || {};
