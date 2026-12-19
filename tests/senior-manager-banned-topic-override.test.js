@@ -13,6 +13,7 @@ test("senior manager exception is limited to manually uploaded articles they aut
 
 test("senior manager override does not enable automatic or implicit publication", () => {
   assert.match(api, /انتشار فقط از مسیر نهایی صفحه ویرایش و با تأیید صریح کاربر مجاز است/);
+  assert.match(api, /implicitEditorialApproval=currentRisk\.seniorManagerOverride===true\|\|editorialApprovalEligibility/);
   assert.match(api, /senior_manager_banned_topic_override:currentRisk\.seniorManagerOverride===true/);
   assert.match(api, /status===\"published\"&&old\.status!==\"published\"&&!isSeniorManager\(actor\)/);
 });
