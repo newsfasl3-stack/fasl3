@@ -7,24 +7,24 @@ const esc = (v = "") => faText(v).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<":
 const escUrl = (v = "") => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const clip = (v, n = 180) => String(v || "").replace(/\s+/g, " ").trim().slice(0, n);
 export function renderReferencesHtml(value = "") {
-  const paragraphs = String(value || "").trim().split(/\\n\\s*\\n/).map((part) => part.trim()).filter(Boolean);
+  const paragraphs = String(value || "").trim().split(/\n\s*\n/).map((part) => part.trim()).filter(Boolean);
   if (!paragraphs.length) return "";
   const renderParagraph = (paragraph) => {
-    const pattern = /https:\\/\\/[^\\s<>"']+/gi;
+    const pattern = /https:\/\/[^\s<>"']+/gi;
     let html = "", cursor = 0, match;
     while ((match = pattern.exec(paragraph))) {
       const matchedUrl = match[0];
-      const href = matchedUrl.replace(/[.,،؛:!?؟)\\]}»”]+$/u, "");
+      const href = matchedUrl.replace(/[.,،؛:!?؟)\]}»”]+$/u, "");
       if (!href) continue;
       const punctuation = matchedUrl.slice(href.length);
       const before = paragraph.slice(cursor, match.index);
-      const label = before.trim().replace(/[؛,،:：\\-–—]+$/u, "").trim();
+      const label = before.trim().replace(/[؛,،:：\-–—]+$/u, "").trim();
       const leading = label ? before.slice(0, before.lastIndexOf(label)) : before;
       html += esc(leading) + '<a class="reference-link" href="' + escUrl(href) + '" target="_blank" rel="nofollow noopener">' + esc(label || "مشاهده منبع") + "</a>" + esc(punctuation);
       cursor = match.index + matchedUrl.length;
     }
     html += esc(paragraph.slice(cursor));
-    return html.replace(/\\n/g, "<br>");
+    return html.replace(/\n/g, "<br>");
   };
   return '<section class="article-references"><h2>منابع و مستندات</h2>' + paragraphs.map((p) => "<p>" + renderParagraph(p) + "</p>").join("") + "</section>";
 }
