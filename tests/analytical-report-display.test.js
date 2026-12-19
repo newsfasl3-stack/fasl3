@@ -133,3 +133,20 @@ test("فونت زیرتیتر یک سایز و متن مطلب دو سایز ک�
   assert.match(home, /@media\(max-width:600px\)\{\.articlebody h2\{font-size:14px[^}]*\}\.article\.analytical-report \.lead\{font-size:15px/);
   assert.match(home, /\.article h1\{font-size:18px\}\.article \.lead\{font-size:15px\}/);
 });
+
+
+test("میان‌تیتر گزارش در خروجی عمومی با رنگ آبی نفتی و وزن پررنگ رندر می‌شود", async () => {
+  const { renderArticle } = await import("../src/home.js");
+  const article = {
+    id: "report-heading", desk_id: "daily-report", title: "عنوان گزارش", slug: "report-heading",
+    lead: "لید گزارش", body: "<p>## عنوان میان‌تیتر</p><p>متن گزارش</p>", kicker: "روتیتر",
+    production_format: "analytical_report", author_name: "تحریریه فصل سوم",
+    published_at: "2026-12-19T08:00:00Z", desk_code: "daily-report", desk_title: "گزارش روز"
+  };
+  const env = { DB: { prepare: (sql) => ({ bind: () => ({
+    first: async () => sql.includes("FROM articles a") ? article : sql.includes("view_count") ? { view_count: 1 } : null,
+    all: async () => ({ results: [] }), run: async () => ({})
+  }) }) } };
+  const html = await (await renderArticle({ url: "https://faslesevom.ir/news/report-heading", method: "GET" }, env, article.slug)).text();
+  assert.match(html, /<h2 style="color:#013765!important;font-weight:900!important">عنوان میان‌تیتر<\\/h2>/);
+});
