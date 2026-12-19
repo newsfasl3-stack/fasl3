@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { paragraphizeText, paragraphizeHtml, splitSentences } from "../src/paragraphs.js";
+import { paragraphizeText, paragraphizeHtml, splitSentences, normalizeBodyHtml } from "../src/paragraphs.js";
 import { draftBodyToHtml } from "../src/drafts.js";
 
 const sentence = (n) => `جمله شماره ${n} درباره موضوع خبر و اثر آن بر مردم و حقوق شهروندان توضیح می‌دهد و جزئیات لازم را روشن می‌کند.`;
@@ -30,4 +30,11 @@ test("paragraphizeHtml بند بلند منتشرشده را می‌شکند و 
   assert.match(html, /<p>بند کوتاه\.<\/p>/);
   assert.match(html, /<a href="https:\/\/example\.com">پیوند<\/a>/);
   assert.equal(paragraphizeHtml(""), "");
+});
+
+
+test("میان‌تیترهای Markdown در متن و بند HTML به h2 واقعی تبدیل می‌شوند", () => {
+  assert.equal(normalizeBodyHtml("## عنوان نخست\\n\\nمتن توضیحی"), "<h2>عنوان نخست</h2>\\n<p>متن توضیحی</p>");
+  assert.equal(normalizeBodyHtml("<p>متن پیشین</p><p>## <strong>عنوان دوم</strong></p><p>متن بعدی</p>"), "<p>متن پیشین</p><h2>عنوان دوم</h2><p>متن بعدی</p>");
+  assert.match(paragraphizeHtml("<p>## <strong>عنوان سوم</strong></p><p>متن بعدی</p>"), /<h2>عنوان سوم<\\/h2>/);
 });
