@@ -481,7 +481,6 @@ export function assessLegalAnalysisRelevance(body, options = {}) {
   const namedLaw = /اصل\s+[۰-۹0-9]+\s+قانون اساسی/.test(plain)
     || /(?:ماده|بند|تبصره)\s+[۰-۹0-9]+\s+(?:قانون|آیین‌نامه|آیین نامه)/.test(plain)
     || /(?:قانون|آیین‌نامه|آیین نامه|بخشنامه|مصوبه|مقرره)\s+(?!(?:دانست|می‌داند|است|بود|شد|می‌شود|می شود|را|و|حاکم)\s)[^\s،؛.]{2,}\s+(?!(?:دانست|می‌داند|است|بود|شد|می‌شود|را|و)\s)[^\s،؛.]{2,}/.test(plain);
-  const acknowledgedMissingDocument = options.evidenceHasArticle === false && MISSING_LEGAL_DOCUMENT_PATTERN.test(plain);
   if (!namedLaw && options.evidenceHasArticle !== false) issues.push("missing_named_law");
   const exactCitation = /اصل\s+[۰-۹0-9]+\s+قانون اساسی/.test(plain)
     || /(?:ماده|بند|تبصره)\s+[۰-۹0-9]+\s+(?:قانون|آیین‌نامه|آیین نامه)/.test(plain);
