@@ -243,6 +243,26 @@ export function isSeniorManager(actorOrRoles) {
   const roles = Array.isArray(actorOrRoles) ? actorOrRoles : [...(actorOrRoles?.allRoles || []), ...(actorOrRoles?.roles || [])];
   return roles.includes("admin") || roles.includes("development_manager");
 }
+
+// استثنای محدود برای بارگذاری دستی مدیر ارشد: فقط نقش احرازشده سمت سرور
+// می‌تواند موضوع ممنوعه را از مسدودیت اولیه خارج کند. کنترل‌های تحریریه،
+// راستی‌آزمایی و انتشار با کلیک صریح همچنان برقرار می‌مانند.
+export function classifyManualUploadRisk(input = {}, actor = null) {
+  const risk = classifyEditorialRisk(input);
+  if (risk.classification !== "blocked" || !isSeniorManager(actor)) {
+    return { ...risk, seniorManagerOverride: false };
+  }
+  return {
+    ...risk,
+    classification: "standard",
+    blocked: false,
+    requiresManager: false,
+    publishAllowed: false,
+    seniorManagerOverride: true,
+    originalClassification: "blocked",
+    reason: "موضوع ممنوعه با اختیار مستقیم مدیر ارشد سایت ثبت شده است؛ کنترل‌های عادی تحریریه و انتشار دستی همچنان الزامی است."
+  };
+}
 // تأیید خبر حساس: دو جایگاه مستقل سردبیر (chief_editor) و مدیر
 // سایت/سامانه (admin). نقش site_manager وجود ندارد. یک شخص با هر دو نقش
 // نمی‌تواند هر دو جایگاه را پر کند؛ شناسه کاربر دو جایگاه باید متفاوت باشد.
