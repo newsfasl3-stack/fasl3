@@ -53,7 +53,7 @@ const cleanArticleHtml = (value = "") => {
     const t = name.toLowerCase(), closing = /^<\//.test(tag);
     if (!["p","strong","b","em","i","ul","ol","li","h2","h3","blockquote","a"].includes(t)) return "";
     if (closing) return "</" + t + ">";
-    if (t === "a") {
+    if (t === "h2" || t === "h3") return `<${t} style="color:#013765!important;font-weight:900!important">`;\n    if (t === "a") {
       const href = (attrs.match(/\bhref\s*=\s*["']([^"'<>]+)["']/i) || [])[1] || "";
       if (!/^https:\/\//i.test(href)) return "<a>";
       return '<a href="' + escUrl(href) + '" rel="nofollow noopener" target="_blank">';
