@@ -343,7 +343,10 @@ pre,code{max-width:100%;overflow-wrap:anywhere;white-space:pre-wrap}
 
 /* جداسازی دو مسیر ثبت دستی خبر */
 .paste-split-box{display:flex;flex-direction:column;gap:11px;margin:12px 0 18px;padding:16px;border:1px solid #c9d8e9;border-right:4px solid #b58b45;border-radius:14px;background:#fbfdff}
-.manual-section-heading{display:flex;align-items:center;gap:8px;color:#173b5b;font-size:15px;font-weight:800}
+.manual-section-heading{display:flex;align-items:center;gap:8px;margin:-16px -16px 2px;padding:12px 16px;background:#173b5b;color:#fff;font-size:15px;font-weight:800;border-radius:10px 10px 0 0}
+.manual-fields-heading .manual-section-heading{margin:0 -14px 10px;padding:11px 14px;border-radius:8px}
+.manual-section-heading strong{color:inherit}
+
 .manual-howto{margin:0;padding:0 22px 0 0;color:var(--ink);font-size:12px;line-height:1.9}
 .manual-howto li{padding:2px 0}
 .manual-fields-heading{margin:18px 0 8px;padding:15px 14px 5px;border-top:2px solid #b58b45}
@@ -1886,7 +1889,7 @@ function articleEditorView(box,id){
   ]);
   form.insertBefore(pasteSection,form.children[1]||null);
   form.insertBefore(h("section",{class:"manual-fields-heading"},[
-   h("h3",{},["۲. تکمیل و ثبت دستی خبر"]),
+   h("div",{class:"manual-section-heading"},[h("strong",{},["۲. تکمیل و ثبت دستی خبر"])]),
    h("p",{class:"mut"},["اگر متن آماده‌ای برای تفکیک ندارید، اطلاعات را مستقیماً در فیلدهای زیر وارد کنید. اگر از بخش اول استفاده کرده‌اید، همین‌جا فیلدهای استخراج‌شده را بازبینی و تکمیل کنید؛ سپس بخش خبری را انتخاب و خبر را در گردش کار ثبت کنید."])
   ]),form.children[2]||null);
  }
