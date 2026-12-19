@@ -54,7 +54,7 @@ test("مهاجرت ۰۱۲۱ پنج میان‌تیتر گزارش تورم را 
   assert.match(migration, /slug='inflation-rate-decline-living-costs'/);
 });
 
-test("گزارش تحلیلی انتساب فصل سوم را در روتیتر و زیر تیتر دارد و جمله انتساب پایانی ندارد", async () => {
+test("نوع گزارش، روتیتر، تیتر و نویسنده در چهار جایگاه مستقل نمایش داده می‌شوند", async () => {
   const { renderArticle } = await import("../src/home.js");
   const article = {
     id: "report-1", desk_id: "daily-report", title: "کاهش نرخ تورم؛ چرا افت تورم به معنای ارزانی نیست؟",
@@ -68,7 +68,7 @@ test("گزارش تحلیلی انتساب فصل سوم را در روتیتر 
     run: async () => ({})
   }) }) } };
   const html = await (await renderArticle({ url: "https://faslesevom.ir/news/inflation-rate-decline-living-costs", method: "GET" }, env, article.slug)).text();
-  assert.match(html, /گزارش تحلیلی فصل سوم \| معیشت و قدرت خرید خانوار/);
+  assert.match(html, /<span class="kicker report-type">گزارش تحلیلی فصل سوم<\\/span><p class="report-rotiitr">معیشت و قدرت خرید خانوار<\\/p><h1>/);
   assert.match(html, /<h1>[^<]+<\/h1><p class="byline report-byline">تحریریه فصل سوم<\/p>/);
   assert.doesNotMatch(html, /این گزارش تحلیلی توسط تحریریه فصل سوم تهیه شده است/);
 });
