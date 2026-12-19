@@ -1149,7 +1149,7 @@ function usersView(box){
     accessDetails.appendChild(accessOptions);
     accessDetails.appendChild(h("div",{class:"user-access-footer"},[h("small",{class:"role-picker-help"},["این انتخاب‌ها فقط مجوز مشاهده بخش‌ها را تعیین می‌کنند."]),saveAccess]));
     roleDetails.open=false;accessDetails.open=false;
-    var statusButton=h("button",{class:"btn ghost user-status-action",type:"button"},[u.status==="active"?"تعلیق حساب":"فعال‌سازی"]);
+    var statusButton=h("button",{class:"btn ghost user-status-action",type:"button"},[u.status==="active"?"تعلیق حساب":(u.status==="invited"?"فعال‌سازی حساب دعوت‌شده":"فعال‌سازی حساب")]);
     statusButton.addEventListener("click",function(){statusButton.disabled=true;api("/api/users/"+encodeURIComponent(u.id)+"/status","PATCH",{status:u.status==="active"?"suspended":"active"}).then(load).catch(fail).finally(function(){statusButton.disabled=false})});
     var card=h("article",{class:"card user-admin-card"},[header,roleDetails,accessDetails,statusButton]);
     list.appendChild(card);
