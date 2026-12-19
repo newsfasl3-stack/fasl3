@@ -212,6 +212,33 @@ const panelSectionForPath = (path) => {
 };
 // مجوز مشاهده پنل هرگز نقش یا مجوز عملیاتی ایجاد نمی‌کند.
 const hasRole = (a, roles) => Boolean(a && Array.isArray(a.roles) && a.roles.some(r => roles.includes(r)));
+async function panelActionForRequest(req, path) {
+  const method = req.method.toUpperCase();
+  if (method === "GET" || method === "HEAD") return "view";
+  if (method === "DELETE" || /\/delete(?:\/|$)/i.test(path)) return "delete";
+  if (/\/(?:approve|approval|decision|reject|publish)(?:\/|$)/i.test(path) || /\/editorial-approval(?:\/|$)/i.test(path) || path.startsWith("/api/final-approval")) return "approve";
+  if (method === "PATCH" || method === "PUT") {
+    try {
+      const body = await req.clone().json();
+      if (body && body.explicit_publish === true) return "publish";
+      if (body && ["published","publish"].includes(String(body.status || "").toLowerCase())) return "publish";
+      if (body && ["approved","approve"].includes(String(body.status || "").toLowerCase())) return "approve";
+    } catch {}
+    return "edit";
+  }
+  if (method === "POST") {
+    if (/\/(?:publish|send)(?:\/|$)/i.test(path) || path.startsWith("/api/telegram")) return "publish";
+    return "create";
+  }
+  return "view";
+}
+function panelPermissionGranted(actor, section, action) {
+  const saved = actor.panelAccessPermissions && actor.panelAccessPermissions[section] || {};
+  if (Object.prototype.hasOwnProperty.call(saved, action)) return saved[action] === true;
+  const level = actor.panelAccessLevels && actor.panelAccessLevels[section];
+  if (level === "manager") return true;
+  return ["view","create","edit"].includes(action);
+}
 
 // بازنشانی کامل تصمیم‌ها: هرجا decision_by پاک می‌شود، جایگاه‌های تأیید
 // دوگانه و تأیید دبیر دپارتمان هم پاک می‌شوند تا تأیید کهنه باقی نماند.
@@ -624,6 +651,15 @@ async function api(req, env, ctx) {
 
   const actor = await actorOf(req, env);
   if (!actor) return json({ error: "برای دسترسی به این بخش باید وارد شوید." }, 401);
+  // دسترسی هر بخش، مجوز اقدام را نیز در سمت سرور کنترل می‌کند.
+  // مدیر ارشد از این محدودیت‌های بخشی مستثناست؛ نقش‌های دیگر همچنان تابع مجوزهای صریح‌اند.
+  const scopedSection = panelSectionForPath(path);
+  if (scopedSection && actor.panelAccess.includes(scopedSection) && !hasRole(actor, ["admin"])) {
+    const scopedAction = await panelActionForRequest(req, path);
+    if (!panelPermissionGranted(actor, scopedSection, scopedAction)) {
+      return json({ error: "برای انجام این اقدام در این بخش مجوز ندارید.", section: scopedSection, action: scopedAction }, 403);
+    }
+  }
   // user_panel_access صرفاً برای نمایش منو/بخش پنل است.
   // هیچ endpointی نباید از can_view به‌عنوان نقش یا مجوز خواندن سراسری استفاده کند.
   if (path === "/api/final-approval/reject" && method === "POST") {
