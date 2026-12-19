@@ -1,5 +1,5 @@
 import { proxiedImageUrl } from "./image-proxy.js";
-import { paragraphizeHtml } from "./paragraphs.js";
+import { paragraphizeHtml, promoteAnalyticalReportHeadings } from "./paragraphs.js";
 import { shareImagePath } from "./share-image.js";
 import { stripInternalDraftNotice } from "./editorial-policy.js";
 const faText = (v = "") => String(v ?? "").replace(/[0-9]/g, d => "۰۱۲۳۴۵۶۷۸۹"[Number(d)]);
@@ -40,7 +40,7 @@ const normalizeLead = (lead = "", body = "") => {
   if (result && !/[.!؟؛…»”"')\]]$/.test(result)) result += "。";
   return result;
 };
-const cleanArticleHtml = (value = "") => {
+const cleanArticleHtml = (value = "", productionFormat = "") => {
   let html = stripArticleMetadata(value);
   // قالب خبر یکپارچه است: برچسب یا میان‌تیتر «تحلیل حقوقی» در نمایش عمومی
   // ساخته نمی‌شود؛ برچسب ذخیره‌شده حذف و متن تحلیل بند عادی همان خبر می‌ماند.
@@ -49,11 +49,12 @@ const cleanArticleHtml = (value = "") => {
   html = html.replace(/<strong>(?:رویداد و منبع|متن گزارش|تحلیل حقوقی|منبع)\s*[:：]<\/strong>\s*/gi, "");
   html = html.replace(/<p>\s*(?:تاریخ رویداد|منبع اصلی|نشانی منبع|وضعیت راستی‌آزمایی)\s*[:：][\s\S]*?<\/p>/gi, "");
   html = paragraphizeHtml(html);
+  if (productionFormat === "analytical_report") html = promoteAnalyticalReportHeadings(html);
   return html.replace(/<\/?([a-z0-9]+)(\s[^>]*)?>/gi, (tag, name, attrs = "") => {
     const t = name.toLowerCase(), closing = /^<\//.test(tag);
     if (!["p","strong","b","em","i","ul","ol","li","h2","h3","blockquote","a"].includes(t)) return "";
     if (closing) return "</" + t + ">";
-    if (t === "h2" || t === "h3") return `<${t} style="color:#013765!important;font-weight:900!important">`;\n    if (t === "a") {
+    if (t === "a") {
       const href = (attrs.match(/\bhref\s*=\s*["']([^"'<>]+)["']/i) || [])[1] || "";
       if (!/^https:\/\//i.test(href)) return "<a>";
       return '<a href="' + escUrl(href) + '" rel="nofollow noopener" target="_blank">';
@@ -417,7 +418,7 @@ export async function renderArticle(request, env, slug, contentType = "news") {
   const sourcesHtml = sourceLinks.length
     ? `<div class="article-sources"><strong>منابع:</strong><ul>${sourceLinks.map((l) => `<li>${l}</li>`).join("")}</ul></div>`
     : "";
-  const cleanBody = cleanArticleHtml(article.body);
+  const cleanBody = cleanArticleHtml(article.body, article.production_format);
   const referencesHtml = String(article.references_text || "").trim() ? `<section class="article-references"><h2>منابع و مستندات</h2>${String(article.references_text).trim().split(/\n\s*\n/).map((p) => `<p>${esc(p.trim()).replace(/\n/g, "<br>")}</p>`).join("")}</section>` : "";
   const plainBody = articlePlainText(article.body);
   const description = (article.meta_description || "").trim() || clip(lead || plainBody, 180);
