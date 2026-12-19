@@ -568,7 +568,61 @@ async function api(req, env, ctx) {
       for (const row of rows) if (counts[row.status] !== undefined) counts[row.status]++;
       return { account: account || null, counts, items: rows };
     };
-    // user_panel_access صرفاً برای نمایش منو/بخش پنل است.
+    if (method === "GET") {
+      const reader = await actorOf(req, env);
+      if (!reader) return json({ error: "برای دسترسی به این بخش باید وارد شوید." }, 401);
+      return json({ ok: true, instagram: await instagramState() });
+    }
+    const syncToken = req.headers.get("X-Instagram-Sync-Token") || "";
+    const syncAuthorized = typeof env.INSTAGRAM_SYNC_TOKEN === "string" && env.INSTAGRAM_SYNC_TOKEN.length >= 24 && syncToken === env.INSTAGRAM_SYNC_TOKEN;
+    const writer = syncAuthorized ? null : await actorOf(req, env);
+    if (!syncAuthorized && !hasRole(writer, ["admin", "chief_editor"])) {
+      return json({ error: "به‌روزرسانی وضعیت اینستاگرام فقط با نشست مدیر یا سردبیر ارشد، یا توکن همگام‌سازی خط لوله انتشار ممکن است." }, 403);
+    }
+    const b = await bodyOf(req);
+    const now = stamp();
+    const accountIn = b.account && typeof b.account === "object" && !Array.isArray(b.account) ? b.account : null;
+    if (accountIn) {
+      const status = ["active", "restricted", "unknown"].includes(accountIn.status) ? accountIn.status : "unknown";
+      await env.DB.prepare(
+        "INSERT INTO instagram_account_state (id,username,status,restricted_since,last_attempt_at,last_attempt_result,last_attempt_slug,note,updated_at) VALUES (1,?,?,?,?,?,?,?,?) " +
+        "ON CONFLICT(id) DO UPDATE SET username=excluded.username,status=excluded.status,restricted_since=excluded.restricted_since,last_attempt_at=excluded.last_attempt_at,last_attempt_result=excluded.last_attempt_result,last_attempt_slug=excluded.last_attempt_slug,note=excluded.note,updated_at=excluded.updated_at"
+      ).bind(
+        text(accountIn.username, 80) || "faslsevom", status,
+        text(accountIn.restricted_since, 40) || null,
+        text(accountIn.last_attempt_at, 40) || null,
+        text(accountIn.last_attempt_result, 500) || null,
+        text(accountIn.last_attempt_slug, 200) || null,
+        text(accountIn.note, 500) || null, now
+      ).run();
+    }
+    const itemsIn = Array.isArray(b.items) ? b.items.slice(0, 200) : [];
+    let upserted = 0;
+    for (const item of itemsIn) {
+      if (!item || typeof item !== "object") continue;
+      const slug = text(item.slug, 200);
+      const title = text(item.title, 500);
+      const status = ["published", "pending", "failed"].includes(item.status) ? item.status : null;
+      if (!slug || !title || !status) continue;
+      const captionLen = Number.isInteger(item.caption_len) && item.caption_len >= 0 ? item.caption_len : null;
+      const sortOrder = Number.isInteger(item.sort_order) ? item.sort_order : 0;
+      await env.DB.prepare(
+        "INSERT INTO instagram_publications (slug,title,desk,article_url,status,media_id,published_at,caption_len,last_error,sort_order,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?) " +
+        "ON CONFLICT(slug) DO UPDATE SET title=excluded.title,desk=excluded.desk,article_url=excluded.article_url,status=excluded.status,media_id=excluded.media_id,published_at=excluded.published_at,caption_len=excluded.caption_len,last_error=excluded.last_error,sort_order=excluded.sort_order,updated_at=excluded.updated_at"
+      ).bind(
+        slug, title, text(item.desk, 80) || null, text(item.article_url, 500) || null, status,
+        text(item.media_id, 80) || null, text(item.published_at, 40) || null,
+        captionLen, text(item.last_error, 500) || null, sortOrder, now
+      ).run();
+      upserted++;
+    }
+    if (writer) await audit(env.DB, writer.id, "instagram_state_updated", "instagram", "faslsevom", { items: upserted, account: Boolean(accountIn) });
+    return json({ ok: true, upserted, instagram: await instagramState() });
+  }
+
+  const actor = await actorOf(req, env);
+  if (!actor) return json({ error: "برای دسترسی به این بخش باید وارد شوید." }, 401);
+  // user_panel_access صرفاً برای نمایش منو/بخش پنل است.
   // هیچ endpointی نباید از can_view به‌عنوان نقش یا مجوز خواندن سراسری استفاده کند.
   if (path === "/api/final-approval/reject" && method === "POST") {
     // رد آنی از فهرست «منتظر تأیید انتشار» (دستور شهرام): یک لمس،
