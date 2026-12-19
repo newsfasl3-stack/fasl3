@@ -34,7 +34,7 @@ test("report prompt carries the attached-sample template, news prompt does not",
 // مطالب و گزارش‌های اجتماعی به‌کار رود.
 test("report prompt adapts its sections to the subject instead of imposing one outline", () => {
   const report = systemPromptForFormat("analytical_report");
-  for (const marker of ["قالب اجتماعی", "حق قانونی مردم", "کرامت", "کمک مقطعی", "تعداد، ترتیب و کارکرد بخش‌ها ثابت نیست", "۳ تا ۷ میان‌تیتر", "ساختار گزارش را از نو", "تیترهای گزارش‌های قبلی", "مسیر عملی شهروند"]) {
+  for (const marker of ["قالب اجتماعی", "حق قانونی مردم", "کرامت", "کمک مقطعی", "تعداد، ترتیب و کارکرد بخش‌ها ثابت نیست", "۳ تا ۷ میان‌تیتر", "ساختار گزارش را از نو", "عنوان‌های گزارش‌های قبلی", "مسیر عملی شهروند"]) {
     assert.ok(report.includes(marker), marker);
   }
   assert.ok(!report.includes("دقیقاً همین ترتیب بخش‌ها"));
