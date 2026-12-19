@@ -664,9 +664,11 @@ export async function generate(env, item, model, corroboratingSources = [], edit
     if (words >= formatSpec.minWords && expansion >= 1 && !similarity?.nearDuplicate) break;
     const problems = [];
     if (words < formatSpec.minWords) problems.push("خروجی قبلی فقط "+words+" واژه داشت و کمتر از حداقل "+formatSpec.minWords+" واژه بود؛ آن را به حدود "+formatSpec.targetWords+" واژه برسان");
-    if (!quality.ok) problems.push("چک‌لیست کیفیت خروجی قبلی رد شد ("+quality.issues.join(", ")+")؛ بازنویسی کن تا تیتر خبری روان و مشخص (علامت سؤال فقط برای پرسش واقعی متن)، لید دارای رویداد و گوینده، هر رقم منتسب به گوینده، تحلیل گره‌خورده به همین رویداد با نام کامل قانون حاکم و تکلیف مشخص، بدون عبارت پرکننده یا ممنوعه، بدون نام منبع در هیچ جای متن و با پرسش پایانی مشخص باشد؛ اگر توسعه حقوقی واقعی نیست، پل حقوقی کوتاه و صادقانه با استناد دقیق باشد");
+    if (!quality.ok) problems.push(isReport
+      ? "چک‌لیست کیفیت گزارش رد شد ("+quality.issues.join(", ")+")؛ ساختار و زاویه را متناسب با همین سوژه بازطراحی کن، تیتر اصلی و میان‌تیترها را اختصاصی و غیرتکراری بنویس، استناد و ادعا را فقط از منابع موجود بیاور و هر حق، تکلیف یا مسیر عملی را دقیق و مستند توضیح بده؛ مثال و توصیه عملی را فقط در صورت تناسب نگه دار."
+      : "چک‌لیست کیفیت خبر رد شد ("+quality.issues.join(", ")+")؛ تیتر خبری روان و مشخص، لید دارای رویداد و گوینده، هر رقم منتسب به گوینده، تحلیل گره‌خورده به همین رویداد با نام کامل قانون حاکم و تکلیف مشخص، بدون عبارت پرکننده یا ممنوعه، بدون نام منبع در هیچ جای متن و با پرسش پایانی مشخص باشد؛ اگر توسعه حقوقی واقعی نیست، پل حقوقی کوتاه و صادقانه با استناد دقیق باشد");
     if (similarity?.nearDuplicate) problems.push("خروجی به نسخه قبلی بیش از حد شبیه است (شباهت کلی "+similarity.overall+") و رد شد؛ از زاویه دیگری بنویس: رویکرد تیتر، نقطه شروع لید، ترتیب بندها و کانون تحلیل را عوض کن و جمله‌های نسخه قبلی را تکرار نکن، اما واقعیت‌ها و منابع را تغییر نده");
-    generated = await geminiJson(env,systemPrompt,basePrompt+"\n\n"+problems.join("؛ ")+(isReport ? ". همان گزارش تحلیلی را با روتیتر، میان‌تیترهای موضوعی، مثال فرضی و راه عملی شهروند بازنویسی و کامل کن؛ فقط با داده‌های همان منابع ورودی و بدون ساختن واقعیت یا استناد تازه." : ". همان خبر را یکپارچه و پیوسته بازنویسی کن: زمینه، ترتیب رویداد، اثر بر مردم و ذی‌نفعان، پل حقوقی در دل همان نثر و پرسش پایانی را فقط با داده‌های همان منابع ورودی کامل کن. هیچ واقعیت، عدد، نقل‌قول، تاریخ یا استناد قانونی تازه نساز و هیچ برچسب یا بخش جدایی نیاور.")+"\nخروجی قبلی:\n"+JSON.stringify(out),{temperature:options.previousVersion?0.6:0.3,maxOutputTokens:isReport?6000:2600,model});
+    generated = await geminiJson(env,systemPrompt,basePrompt+"\n\n"+problems.join("؛ ")+(isReport ? ". همان گزارش تحلیلی را با ساختاری متناسب با سوژه، تیتر و میان‌تیترهای اختصاصی و تازه، و تحلیل مستند بازنویسی و کامل کن؛ مثال فرضی و راه عملی شهروند را فقط در صورت تناسب و وجود اطلاعات کافی بیاور؛ فقط از داده‌های همان منابع استفاده کن." : ". همان خبر را یکپارچه و پیوسته بازنویسی کن: زمینه، ترتیب رویداد، اثر بر مردم و ذی‌نفعان، پل حقوقی در دل همان نثر و پرسش پایانی را فقط با داده‌های همان منابع ورودی کامل کن. هیچ واقعیت، عدد، نقل‌قول، تاریخ یا استناد قانونی تازه نساز و هیچ برچسب یا بخش جدایی نیاور.")+"\nخروجی قبلی:\n"+JSON.stringify(out),{temperature:options.previousVersion?0.6:0.3,maxOutputTokens:isReport?6000:2600,model});
     out = generated.out;
   }
   // بازنویسی هدفمند فقط تحلیل: اگر متن کامل است اما تحلیل کلیشه‌ای،
@@ -1079,10 +1081,19 @@ async function draftManualIdeaWithoutSource(env, articleId, research) {
     JSON.stringify({ title: research.ideaTitle || article.title, lead: research.ideaSummary || article.lead, desk: article.desk_title, production_format: manualFormat, recent_report_structures: recentReportStructures }),
     { temperature: 0.2, maxOutputTokens: manualFormat === "analytical_report" ? 6000 : 3000, model });
   const body = draftBodyToHtml(text(drafted.out?.body, 14000));
+  const manualQuality = manualFormat === "analytical_report" ? assessDraftQuality(drafted.out || {}, {
+    title: research.ideaTitle || article.title,
+    production_format: manualFormat,
+    recent_report_titles: recentReportStructures.map((report) => report.title),
+    recent_report_headings: recentReportStructures.flatMap((report) => report.subheadings)
+  }) : null;
   if (countPublicationWords(body) < manualSpec.minWords) return { ok: false, error: "پیش‌نویس سوژه دستی کامل نشد؛ متن را دستی تکمیل کنید یا دوباره تلاش کنید." };
   await env.DB.prepare("UPDATE articles SET title=?,lead=?,body=?,kicker=?,status='editing',updated_at=? WHERE id=?")
     .bind(line(drafted.out?.title, 300) || article.title, line(drafted.out?.lead, 600) || article.lead, body, line(drafted.out?.kicker, 120) || null, stamp(), articleId).run();
-  const queueReason = "نیازمند منبع: جست‌وجوی اینترنتی منبع مرتبطی نیافت؛ پیش‌نویس از ایده دبیر ساخته شد و با تأیید تحریریه دبیر/سردبیر/مدیر قابل انتشار است؛ شرط دو منبع فقط انتشار خودکار است.";
+  const manualQualityNote = manualQuality && !manualQuality.ok
+    ? " نیازمند بازبینی کیفیت گزارش: " + manualQuality.issues.map((code) => DRAFT_QUALITY_ISSUE_LABELS_FA[code] || code).join("؛ ")
+    : "";
+  const queueReason = "نیازمند منبع: جست‌وجوی اینترنتی منبع مرتبطی نیافت؛ پیش‌نویس از ایده دبیر ساخته شد و با تأیید تحریریه دبیر/سردبیر/مدیر قابل انتشار است؛ شرط دو منبع فقط انتشار خودکار است." + manualQualityNote;
   const existingQueue = await env.DB.prepare("SELECT id FROM editorial_review_queue WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(articleId).first();
   if (existingQueue) {
     await env.DB.prepare("UPDATE editorial_review_queue SET classification='standard',status='awaiting_fact_check',reason=?,updated_at=? WHERE id=?")
