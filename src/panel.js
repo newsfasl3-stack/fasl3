@@ -1070,7 +1070,21 @@ function usersView(box){
   formBox.appendChild(f)}
  function draw(us){list.textContent="";us.forEach(function(u){
   var b=admin&&u.id!==S.user.id?h("button",{class:"btn ghost",type:"button",onclick:function(){api("/api/users/"+encodeURIComponent(u.id)+"/status","PATCH",{status:u.status==="active"?"suspended":"active"}).then(function(){load()}).catch(fail)}},[u.status==="active"?"تعلیق حساب":"فعال‌سازی"]):null;
-  list.appendChild(h("div",{class:"card"},[h("div",{class:"row"},[h("strong",{},[u.display_name]),h("span",{class:"tag"},[US[u.status]||u.status])]),h("div",{class:"meta"},[h("span",{},[u.email]),u.username?h("span",{},["نام کاربری: "+u.username]):null,h("span",{},[u.roles.map(function(r){return r.title}).join("، ")||"بدون نقش"])]),b]))})}
+  var roleControls=null;
+  if(admin&&u.status==="active"){
+   var assigned=(u.roles||[]).map(function(r){return r.code});
+   var available=(S.roles||[]).filter(function(r){return assigned.indexOf(r.code)<0});
+   var roleSelect=h("select",{},[h("option",{value:""},["انتخاب نقش موجود برای افزودن"])].concat(available.map(function(r){return h("option",{value:r.code},[r.title])})));
+   var addRole=h("button",{class:"btn ghost",type:"button"},["افزودن نقش"]);
+   addRole.disabled=!available.length;roleSelect.disabled=!available.length;
+   addRole.addEventListener("click",function(){
+    if(!roleSelect.value){toast("ابتدا نقش موردنظر را انتخاب کنید.",true);return}
+    addRole.disabled=true;addRole.textContent="در حال ثبت…";
+    api("/api/users/"+encodeURIComponent(u.id)+"/roles/assign","POST",{role_code:roleSelect.value}).then(function(d){toast(d.assigned?"نقش به عضو اضافه شد؛ نقش‌های قبلی حفظ شدند.":"این نقش از قبل وجود داشت.");load()}).catch(fail).finally(function(){addRole.disabled=false;addRole.textContent="افزودن نقش"});
+   });
+   roleControls=h("div",{class:"bar"},[field(available.length?"افزودن نقش موجود":"همه نقش‌های موجود قبلاً منتسب شده‌اند",roleSelect),addRole]);
+  }
+  list.appendChild(h("div",{class:"card"},[h("div",{class:"row"},[h("strong",{},[u.display_name]),h("span",{class:"tag"},[US[u.status]||u.status])]),h("div",{class:"meta"},[h("span",{},[u.email]),u.username?h("span",{},["نام کاربری: "+u.username]):null,h("span",{},[(u.roles||[]).map(function(r){return r.title}).join("، ")||"بدون نقش"])]),roleControls,b]))})}
  function load(){list.textContent="در حال بارگذاری…";
   Promise.all([api("/api/users"),api("/api/roles")]).then(function(r){S.roles=r[1].roles||[];drawForm();draw(r[0].users||[])}).catch(fail)}
  if(admin)invitationsView(box);box.appendChild(h("h2",{},["کاربران پنل"]));box.appendChild(formBox);box.appendChild(list);load()}
