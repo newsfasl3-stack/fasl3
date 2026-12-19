@@ -46,6 +46,12 @@ const escapeHtml = (s) => String(s || "").replace(/&/g, "&amp;").replace(/</g, "
 // تبدیل می‌شود تا ویرایش و ذخیره دوباره، میان‌تیترها را به بند عادی
 // تبدیل نکند. بدنه‌ای که از پیش HTML است دست‌نخورده می‌ماند، مگر
 // میان‌تیتری که به‌صورت <p>## …</p> ذخیره شده باشد.
+const markdownHeadingParagraph = (whole, attrs = "", inner = "") => {
+  const plain = inner.replace(/<[^>]*>/g, " ").replace(/&nbsp;/gi, " ").replace(/\\s+/g, " ").trim();
+  const heading = plain.match(/^##\\s+(.+)$/);
+  return heading ? `<h2>${escapeHtml(heading[1].trim())}</h2>` : whole;
+};
+
 export function normalizeBodyHtml(value = "") {
   const source = String(value || "").trim();
   if (!source) return source;
