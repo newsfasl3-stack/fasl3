@@ -40,6 +40,6 @@ test("نبود سند به هشدار قالبی در متن عمومی یا س�
     assert.match(policy, /از نسبت‌دادن وظیفه نظارتی/);
   }
   assert.doesNotMatch(drafts, /دقیقاً با این جمله بنویسید/);
-  assert.match(drafts, /نباید به‌صورت هشدار قالبی وارد بدنه/);
+  assert.match(drafts, /یادداشت داخلی بازبینی/);
   assert.match(drafts, /if \(namedLaw && !/);
 });
