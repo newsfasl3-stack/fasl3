@@ -23,6 +23,8 @@ test("custom section grants apply to GET only and admin-only APIs remain protect
   assert.ok(indexSource.includes('panelAccessOverride === true && !(roles.length === 1 && roles[0] === "admin")'));
   assert.ok(indexSource.includes('if (method === "GET")'));
   assert.ok(indexSource.includes("user_panel_access WHERE user_id=?"));
+  assert.ok(indexSource.includes("relatedReadAccess"));
+  assert.ok(indexSource.includes('path.startsWith("/api/story-ideas") && actor.panelAccess.includes("assignments")'));
   assert.ok(indexSource.includes("فقط مدیر سامانه می‌تواند دسترسی پنل اعضا را تغییر دهد"));
   assert.ok(indexSource.includes("INSERT OR IGNORE INTO user_roles"));
   assert.ok(indexSource.includes("user_panel_access_changed"));
