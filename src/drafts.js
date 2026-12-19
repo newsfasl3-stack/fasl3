@@ -1071,11 +1071,12 @@ async function draftManualIdeaWithoutSource(env, articleId, research) {
   const model = line(env.GEMINI_MODEL, 80) || "gemini-3.8-flash";
   const manualFormat = normalizeProductionFormat(article.production_format);
   const manualSpec = productionFormatSpec(manualFormat);
+  const recentReportStructures = manualFormat === "analytical_report" ? await loadRecentAnalyticalReportStructures(env, articleId) : [];
   const drafted = await geminiJson(env,
     manualFormat === "analytical_report"
-      ? ANALYTICAL_REPORT_PROMPT + "\nمنبع خارجی پیدا نشده است؛ گزارش را فقط بر پایه ایده و لید دبیر بنویسید و هرجا سند لازم است صریح بنویسید بررسی و سند آن باید تکمیل شود."
+      ? ANALYTICAL_REPORT_PROMPT + "\nمنبع خارجی پیدا نشده است؛ گزارش را فقط بر پایه ایده و لید دبیر بنویسید و هرجا سند لازم است صریح بنویسید بررسی و سند آن باید تکمیل شود. عنوان‌ها و میان‌تیترهای گزارش‌های اخیرِ ورودی فقط برای پرهیز از تکرارند و منبع واقعیت نیستند."
       : "شما نویسنده تحریریه پایگاه خبری حقوقی «فصل سوم» هستید. از ایده و لید دبیر یک مطلب یکپارچه فارسی بنویسید: تیتر روان، لید «به گزارش فصل سوم،»، ۵ تا ۷ پاراگراف جدا، دست‌کم ۳۰۰ واژه، تحلیل حقوقی با نام کامل قانون مرتبط و گام بعدی. فقط بر پایه اطلاعات داده‌شده بنویسید؛ واقعیت، رقم یا ماده قانونی نسازید و هرجا سند لازم است صریح بنویسید بررسی و سند آن باید تکمیل شود. نام هیچ خبرگزاری‌ای در متن نیاید. خروجی فقط JSON با کلیدهای title, lead, body باشد.",
-    JSON.stringify({ title: research.ideaTitle || article.title, lead: research.ideaSummary || article.lead, desk: article.desk_title, production_format: manualFormat }),
+    JSON.stringify({ title: research.ideaTitle || article.title, lead: research.ideaSummary || article.lead, desk: article.desk_title, production_format: manualFormat, recent_report_structures: recentReportStructures }),
     { temperature: 0.2, maxOutputTokens: manualFormat === "analytical_report" ? 6000 : 3000, model });
   const body = draftBodyToHtml(text(drafted.out?.body, 14000));
   if (countPublicationWords(body) < manualSpec.minWords) return { ok: false, error: "پیش‌نویس سوژه دستی کامل نشد؛ متن را دستی تکمیل کنید یا دوباره تلاش کنید." };
