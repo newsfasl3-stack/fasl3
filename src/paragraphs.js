@@ -43,8 +43,8 @@ export function paragraphizeText(text = "", { minWords = 38, maxWords = 68 } = {
 const escapeHtml = (s) => String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const markdownHeadingParagraph = (whole, attrs = "", inner = "") => {
   const plain = inner.replace(/<[^>]*>/g, " ").replace(/&nbsp;/gi, " ").replace(/\s+/g, " ").trim();
-  const heading = plain.match(/^##\s+(.+)$/);
-  return heading ? `<h2>${escapeHtml(heading[1].trim())}</h2>` : whole;
+  const heading = plain.match(/^#{2,6}\s+(.+)$/);
+  return heading ? `<h2>${escapeHtml(heading[1].replace(/\*\*/g, "").trim())}</h2>` : whole;
 };
 
 // در گزارش‌های تحلیلی قدیمی، میان‌تیترها گاهی بدون ## و به شکل بند مستقل ذخیره شده‌اند.
@@ -54,7 +54,7 @@ export function promoteAnalyticalReportHeadings(html = "") {
     if (/<a\b/i.test(inner)) return whole;
     const plain = inner.replace(/<[^>]*>/g, " ").replace(/&nbsp;/gi, " ").replace(/\s+/g, " ").trim();
     const words = plain.split(/\s+/).filter(Boolean);
-    if (words.length < 4 || words.length > 14 || /[.!…]$/.test(plain)) return whole;
+    if (words.length < 2 || words.length > 14 || /[.!…]$/.test(plain)) return whole;
     return `<h2>${inner}</h2>`;
   });
 }
@@ -72,7 +72,7 @@ export function normalizeBodyHtml(value = "") {
   }
   const html = [];
   for (const block of source.split(/\n+/).map((b) => b.trim()).filter(Boolean)) {
-    const heading = block.match(/^##\s+(.+)$/);
+    const heading = block.match(/^#{2,6}\s+(.+)$/);
     if (heading) { html.push(`<h2>${escapeHtml(heading[1].replace(/\*\*/g, "").trim())}</h2>`); continue; }
     for (const p of paragraphizeText(block)) {
       const clean = p.replace(/^\s*#+\s*/, "").trim();
@@ -96,7 +96,7 @@ export function paragraphizeHtml(html = "") {
       .split(/\n+/).map((b) => b.trim()).filter(Boolean);
     const out = [];
     for (const block of blocks) {
-      const heading = block.match(/^##\s+(.+)$/);
+      const heading = block.match(/^#{2,6}\s+(.+)$/);
       if (heading) { out.push(`<h2>${escapeHtml(heading[1].trim())}</h2>`); continue; }
       const plain = block.replace(/<[^>]*>/g, " ");
       for (const p of paragraphizeText(plain)) out.push(`<p>${escapeHtml(p)}</p>`);

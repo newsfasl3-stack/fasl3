@@ -62,3 +62,22 @@ test("میان‌تیترهای بدون نشانه در گزارش تحلیلی
   assert.ok(out.includes("<p>این یک بند کوتاه معمولی است.</p>"));
   assert.ok(out.includes("<p>متن مقدمه‌ای که باید به شکل بند عادی باقی بماند"));
 });
+
+test("میان‌تیتر با ### یا #### در ورود دستی h2 (بولد و سرمه‌ای) می‌شود، نه بند عادی", async () => {
+  const { normalizeBodyHtml, paragraphizeHtml } = await import("../src/paragraphs.js");
+  const para = "این بند نمونه برای آزمایش است و چند جمله دارد تا بند عادی دیده شود. جمله دوم هم اینجا آمده است.";
+  for (const marker of ["##", "###", "####"]) {
+    const stored = normalizeBodyHtml(`${para}\n\n${marker} قانون چه می‌گوید؟\n\n${para}`);
+    assert.match(stored, /<h2>قانون چه می‌گوید؟<\/h2>/, marker);
+    assert.doesNotMatch(stored, /#/, marker);
+  }
+  assert.match(paragraphizeHtml("<p>بند.</p><p>### میان‌تیتر</p><p>بند دوم.</p>"), /<h2>میان‌تیتر<\/h2>/);
+  assert.match(normalizeBodyHtml("<p>بند.</p><p>### **میان‌تیتر**</p>"), /<h2>میان‌تیتر<\/h2>/);
+});
+
+test("میان‌تیتر دوکلمه‌ای بدون نشانه در گزارش تحلیلی h2 می‌شود ولی بند پایان‌یافته با نقطه نه", async () => {
+  const { promoteAnalyticalReportHeadings } = await import("../src/paragraphs.js");
+  const out = promoteAnalyticalReportHeadings("<p>سابقه قانونی</p><p>این یک بند کوتاه است.</p>");
+  assert.match(out, /<h2>سابقه قانونی<\/h2>/);
+  assert.match(out, /<p>این یک بند کوتاه است\.<\/p>/);
+});
