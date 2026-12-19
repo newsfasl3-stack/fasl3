@@ -283,6 +283,29 @@ export function countReportSubheadings(body = "") {
   const html = (plain.match(/<h2\b/gi) || []).length;
   return markdown + html;
 }
+export function extractReportSubheadings(body = "") {
+  const source = String(body || "");
+  const markdown = [...source.matchAll(/^\s*##\s+(.+)$/gm)].map((match) => match[1]);
+  const html = [...source.matchAll(/<h2\b[^>]*>([\s\S]*?)<\/h2>/gi)].map((match) => match[1].replace(/<[^>]*>/g, " "));
+  return [...markdown, ...html].map((value) => String(value).replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/\s+/g, " ").trim()).filter(Boolean);
+}
+function reportHeadingKey(value) {
+  return normalizeFa(String(value || "")).replace(/[؟?!،؛:.]/g, "").trim();
+}
+async function loadRecentAnalyticalReportStructures(env, currentArticleId = "") {
+  try {
+    const result = await env.DB.prepare(
+      "SELECT id,title,kicker,body FROM articles WHERE production_format='analytical_report' AND status IN ('published','corrected') ORDER BY COALESCE(published_at,updated_at) DESC LIMIT 8"
+    ).all();
+    return (result.results || []).filter((row) => row.id !== currentArticleId).slice(0, 6).map((row) => ({
+      title: line(row.title, 180),
+      kicker: line(row.kicker, 100),
+      subheadings: extractReportSubheadings(row.body).slice(0, 7)
+    })).filter((row) => row.title || row.subheadings.length);
+  } catch {
+    return [];
+  }
+}
 
 async function geminiJson(env,system,user,{temperature=0.1,maxOutputTokens=4096,model:requestedModel}={}) {
   const apiKey=env.GEMINI_API_KEY;
