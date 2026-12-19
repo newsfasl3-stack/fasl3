@@ -624,7 +624,15 @@ async function api(req, env, ctx) {
   if (!actor) return json({ error: "برای دسترسی به این بخش باید وارد شوید." }, 401);
   if (method === "GET") {
     const section = panelSectionForPath(path);
-    if (section && actor.panelAccess.includes(section)) actor.panelAccessOverride = true;
+    const relatedReadAccess =
+      (path.startsWith("/api/articles") && ["factcheck","finalapproval","editorialreview","publication"].some(code => actor.panelAccess.includes(code))) ||
+      (path.startsWith("/api/sources") && ["factcheck","finalapproval"].some(code => actor.panelAccess.includes(code))) ||
+      (path.startsWith("/api/claims") && actor.panelAccess.includes("finalapproval")) ||
+      (path.startsWith("/api/story-ideas") && actor.panelAccess.includes("assignments")) ||
+      (path === "/api/radar/telegram-discover" && actor.panelAccess.includes("organization")) ||
+      ((path === "/api/users" || path === "/api/roles") && actor.panelAccess.includes("organization")) ||
+      (path.startsWith("/api/analytics") && actor.panelAccess.includes("dashboard"));
+    if ((section && actor.panelAccess.includes(section)) || relatedReadAccess) actor.panelAccessOverride = true;
   }
   if (path === "/api/final-approval/reject" && method === "POST") {
     // رد آنی از فهرست «منتظر تأیید انتشار» (دستور شهرام): یک لمس،
