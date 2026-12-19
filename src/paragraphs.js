@@ -41,6 +41,24 @@ export function paragraphizeText(text = "", { minWords = 38, maxWords = 68 } = {
 }
 
 const escapeHtml = (s) => String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const markdownHeadingParagraph = (whole, attrs = "", inner = "") => {
+  const plain = inner.replace(/<[^>]*>/g, " ").replace(/&nbsp;/gi, " ").replace(/\s+/g, " ").trim();
+  const heading = plain.match(/^##\s+(.+)$/);
+  return heading ? `<h2>${escapeHtml(heading[1].trim())}</h2>` : whole;
+};
+
+// در گزارش‌های تحلیلی قدیمی، میان‌تیترها گاهی بدون ## و به شکل بند مستقل ذخیره شده‌اند.
+// فقط بندهای کوتاه و عنوان‌مانند را در همین قالب به h2 تبدیل می‌کنیم.
+export function promoteAnalyticalReportHeadings(html = "") {
+  return String(html || "").replace(/<p\b[^>]*>([\s\S]*?)<\/p>/gi, (whole, inner) => {
+    if (/<a\b/i.test(inner)) return whole;
+    const plain = inner.replace(/<[^>]*>/g, " ").replace(/&nbsp;/gi, " ").replace(/\s+/g, " ").trim();
+    const words = plain.split(/\s+/).filter(Boolean);
+    if (words.length < 4 || words.length > 14 || /[.!…]$/.test(plain)) return whole;
+    return `<h2>${inner}</h2>`;
+  });
+}
+
 
 // متن ساده ویرایشگر پنل (میان‌تیتر گزارش با «## ») به HTML ذخیره‌شونده
 // تبدیل می‌شود تا ویرایش و ذخیره دوباره، میان‌تیترها را به بند عادی
@@ -50,7 +68,7 @@ export function normalizeBodyHtml(value = "") {
   const source = String(value || "").trim();
   if (!source) return source;
   if (/<(?:p|h2|h3|ul|ol|blockquote)\b/i.test(source)) {
-    return source.replace(/<p\b[^>]*>\s*##\s+([^<]+?)\s*<\/p>/gi, (whole, heading) => `<h2>${heading.trim()}</h2>`);
+    return source.replace(/<p\b([^>]*)>([\s\S]*?)<\/p>/gi, markdownHeadingParagraph);
   }
   const html = [];
   for (const block of source.split(/\n+/).map((b) => b.trim()).filter(Boolean)) {
@@ -86,7 +104,7 @@ export function paragraphizeHtml(html = "") {
     return out.join("\n");
   }
   return source
-    .replace(/<p\b[^>]*>\s*##\s+([^<]+?)\s*<\/p>/gi, (whole, heading) => `<h2>${heading.trim()}</h2>`)
+    .replace(/<p\b([^>]*)>([\s\S]*?)<\/p>/gi, markdownHeadingParagraph)
     .replace(/<p\b[^>]*>([\s\S]*?)<\/p>/gi, (whole, inner) => {
       if (/<a\b/i.test(inner) || wordCount(inner) <= 68) return whole;
       const chunks = paragraphizeText(inner);

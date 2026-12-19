@@ -36,7 +36,9 @@ test("روتیتر، لید و میان‌تیتر گزارش سبک متمای�
   assert.match(home, /\.article\.analytical-report>\.report-type\{color:var\(--gold\)!important;font-weight:900/);
   assert.match(home, /\.article>\.kicker\{color:#013765/);
   assert.match(home, /\.article\.analytical-report \.lead\{font-size:15.5px;font-weight:500/);
-  assert.match(home, /\.articlebody h2\{font-size:15px;font-weight:900;line-height:1\.9;color:#013765/);\n  assert.match(home, /\.articlebody h2,\.articlebody h3\{color:#013765!important;font-weight:900!important\}/);\n  assert.match(home, /\.articlebody p:has\(>strong:only-child\)/);
+  assert.match(home, /\.articlebody h2\{font-size:15px;font-weight:900;line-height:1\.9;color:#013765/);
+  assert.match(home, /\.articlebody h2,\.articlebody h3\{color:#013765!important;font-weight:900!important\}/);
+  assert.match(home, /\.articlebody p:has\(>strong:only-child\)/);
   assert.match(home, /border-right:4px solid var\(--gold\)/);
   assert.match(home, /analytical-report/);
   assert.match(home, /report-kicker/);
@@ -132,4 +134,25 @@ test("فونت زیرتیتر یک سایز و متن مطلب دو سایز ک�
   assert.match(home, /\.articlebody\{[^}]*font-size:14px/);
   assert.match(home, /@media\(max-width:600px\)\{\.articlebody h2\{font-size:14px[^}]*\}\.article\.analytical-report \.lead\{font-size:15px/);
   assert.match(home, /\.article h1\{font-size:18px\}\.article \.lead\{font-size:15px\}/);
+});
+
+
+test("میان‌تیترهای بدون نشانه در صفحه عمومی گزارش تحلیلی به h2 تبدیل می‌شوند", async () => {
+  const { renderArticle } = await import("../src/home.js");
+  const article = {
+    id: "housing-report", desk_id: "daily-report", title: "زمین هست، متقاضی هست؛ پس چرا خانه‌ای در کار نیست؟",
+    slug: "housing-report", lead: "لید گزارش",
+    body: "<p>مقدمه گزارش که باید به شکل بند عادی باقی بماند.</p><p>تأیید نهایی متقاضی، پایان بررسی نیست؛ آغاز تعهد اجرایی است</p><p>قانون چه چیزی را از دولت خواسته است؟</p><p>زمین الحاق‌شده، هنوز خانه نیست</p>",
+    kicker: "هشدار سازمان بازرسی", production_format: "analytical_report",
+    author_name: "تحریریه فصل سوم", published_at: "2026-12-19T10:33:58Z",
+    desk_code: "daily-report", desk_title: "گزارش روز"
+  };
+  const env = { DB: { prepare: (sql) => ({ bind: () => ({
+    first: async () => sql.includes("FROM articles a") ? article : sql.includes("view_count") ? { view_count: 1 } : null,
+    all: async () => ({ results: [] }), run: async () => ({})
+  }) }) } };
+  const html = await (await renderArticle({ url: "https://faslesevom.ir/news/housing-report", method: "GET" }, env, article.slug)).text();
+  assert.ok(html.includes("<h2>تأیید نهایی متقاضی، پایان بررسی نیست؛ آغاز تعهد اجرایی است</h2>"));
+  assert.ok(html.includes("<h2>قانون چه چیزی را از دولت خواسته است؟</h2>"));
+  assert.ok(html.includes("<h2>زمین الحاق‌شده، هنوز خانه نیست</h2>"));
 });
