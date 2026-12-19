@@ -1068,12 +1068,41 @@ function usersView(box){
    var codes=[].slice.call(chk.querySelectorAll("input")).filter(function(i){return i.checked}).map(function(i){return i.value});
    api("/api/users","POST",{display_name:nm.value,email:em.value,password:pw.value,roles:codes}).then(function(){toast("کاربر ایجاد شد.");load()}).catch(fail)});
   formBox.appendChild(f)}
- function draw(us){list.textContent="";us.forEach(function(u){
-  var b=admin&&u.id!==S.user.id?h("button",{class:"btn ghost",type:"button",onclick:function(){api("/api/users/"+encodeURIComponent(u.id)+"/status","PATCH",{status:u.status==="active"?"suspended":"active"}).then(function(){load()}).catch(fail)}},[u.status==="active"?"تعلیق حساب":"فعال‌سازی"]):null;
-  list.appendChild(h("div",{class:"card"},[h("div",{class:"row"},[h("strong",{},[u.display_name]),h("span",{class:"tag"},[US[u.status]||u.status])]),h("div",{class:"meta"},[h("span",{},[u.email]),u.username?h("span",{},["نام کاربری: "+u.username]):null,h("span",{},[u.roles.map(function(r){return r.title}).join("، ")||"بدون نقش"])]),b]))})}
+ function draw(us){
+  list.textContent="";
+  var table=h("table",{style:"width:100%;border-collapse:collapse;min-width:560px"}),head=h("thead",{}),body=h("tbody",{});
+  head.appendChild(h("tr",{},["عضو","نقش‌ها","دسترسی به بخش‌های پنل","وضعیت"].map(function(label){return h("th",{style:"padding:10px;text-align:right;border-bottom:1px solid var(--line)"},[label])})));
+  us.forEach(function(u){
+   var roleCell=h("td",{style:"padding:10px;vertical-align:top;border-bottom:1px solid var(--line)"}),accessCell=h("td",{style:"padding:10px;vertical-align:top;border-bottom:1px solid var(--line)"}),nameCell=h("td",{style:"padding:10px;vertical-align:top;border-bottom:1px solid var(--line)"}),statusCell=h("td",{style:"padding:10px;vertical-align:top;border-bottom:1px solid var(--line)"});
+   nameCell.appendChild(h("strong",{},[u.display_name]));nameCell.appendChild(h("div",{class:"meta"},[u.email,u.username?"نام کاربری: "+u.username:""]));
+   statusCell.appendChild(h("span",{class:"tag"},[US[u.status]||u.status]));
+   if(admin&&u.status==="active"){
+    var roleDetails=h("details",{class:"role-picker"}),roleCurrent=h("div",{class:"role-selected"}),roleSelect=h("select",{}),addRole=h("button",{class:"btn ghost",type:"button"},["افزودن نقش"]);
+    roleDetails.appendChild(h("summary",{},["مدیریت نقش‌ها"]));
+    (u.roles||[]).forEach(function(r){roleCurrent.appendChild(h("span",{class:"tag"},[r.title]))});
+    roleSelect.appendChild(h("option",{value:""},["انتخاب نقش موجود"]));
+    S.roles.filter(function(r){return !(u.roles||[]).some(function(current){return current.code===r.code})}).forEach(function(r){roleSelect.appendChild(h("option",{value:r.code},[r.title]))});
+    addRole.addEventListener("click",function(){if(!roleSelect.value){toast("ابتدا یک نقش موجود را انتخاب کنید.",true);return}addRole.disabled=true;api("/api/users/"+encodeURIComponent(u.id)+"/roles/assign","POST",{role_code:roleSelect.value}).then(function(){toast("نقش به عضو اضافه شد؛ نقش‌های قبلی حفظ شدند.");load()}).catch(fail).finally(function(){addRole.disabled=false})});
+    roleDetails.appendChild(roleCurrent);roleDetails.appendChild(field("نقش جدید",roleSelect));roleDetails.appendChild(addRole);roleCell.appendChild(roleDetails);
+    var accessDetails=h("details",{class:"role-picker"}),accessOptions=h("div",{class:"role-picker-options"}),saveAccess=h("button",{class:"btn ghost",type:"button"},["ذخیره دسترسی‌ها"]);
+    accessDetails.appendChild(h("summary",{},["تنظیم بخش‌های مجاز"]));
+    var options=[["dashboard","پیشخوان"],["publication","تولید خبر"],["ideas","سوژه‌ها"],["radar","رادار خبری"],["articles","اخبار و مقالات"],["factcheck","راستی‌آزمایی"],["finalapproval","تأیید انتشار"],["editorialreview","صف مدیر"],["telegram","تلگرام"],["instagram","اینستاگرام"],["assignments","مأموریت‌ها"],["sources","منابع"],["desks","بخش‌های خبری"],["analytics","تحلیل و آمار"],["organization","ساختار سازمانی"],["chat","گفت‌وگو"]];
+    options.forEach(function(option){var cb=h("input",{type:"checkbox",value:option[0]});cb.checked=(u.panel_access||[]).indexOf(option[0])>=0;accessOptions.appendChild(h("label",{},[cb,option[1]]))});
+    saveAccess.addEventListener("click",function(){var sections=[].slice.call(accessOptions.querySelectorAll("input:checked")).map(function(input){return input.value});saveAccess.disabled=true;api("/api/users/"+encodeURIComponent(u.id)+"/access","PATCH",{sections:sections}).then(function(){toast("دسترسی‌های پنل ذخیره شد.");load()}).catch(fail).finally(function(){saveAccess.disabled=false})});
+    accessDetails.appendChild(accessOptions);accessDetails.appendChild(saveAccess);accessCell.appendChild(accessDetails);
+   }else{
+    roleCell.appendChild(h("div",{class:"meta"},[(u.roles||[]).map(function(r){return r.title}).join("، ")||"بدون نقش"]));
+    accessCell.appendChild(h("div",{class:"meta"},[(u.panel_access||[]).length?(u.panel_access||[]).join("، "):"دسترسی افزوده‌ای ثبت نشده است"]));
+   }
+   if(admin&&u.id!==S.user.id)statusCell.appendChild(h("button",{class:"btn ghost",type:"button",onclick:function(){api("/api/users/"+encodeURIComponent(u.id)+"/status","PATCH",{status:u.status==="active"?"suspended":"active"}).then(load).catch(fail)}},[u.status==="active"?"تعلیق حساب":"فعال‌سازی"]));
+   body.appendChild(h("tr",{},[nameCell,roleCell,accessCell,statusCell]));
+  });
+  table.appendChild(head);table.appendChild(body);
+  list.appendChild(h("div",{class:"card",style:"overflow-x:auto"},[table]));
+ }
  function load(){list.textContent="در حال بارگذاری…";
   Promise.all([api("/api/users"),api("/api/roles")]).then(function(r){S.roles=r[1].roles||[];drawForm();draw(r[0].users||[])}).catch(fail)}
- if(admin)invitationsView(box);box.appendChild(h("h2",{},["کاربران پنل"]));box.appendChild(formBox);box.appendChild(list);load()}
+ if(admin)invitationsView(box);box.appendChild(h("h2",{},["کاربران پنل و دسترسی‌ها"]));box.appendChild(formBox);box.appendChild(h("p",{class:"mut"},["انتساب نقش‌های موجود، نقش‌های قبلی عضو را حذف نمی‌کند. دسترسی‌های این جدول برای مشاهده بخش‌هاست؛ ثبت، ویرایش، حذف و انتشار همچنان تابع مجوزهای عملیاتی نقش عضو باقی می‌ماند."]));box.appendChild(list);load()}
 
 
 function organizationView(box){
@@ -2702,6 +2731,8 @@ function appView(){
  if(!deptUser&&has(["admin","media_manager","chief_editor","auditor"]))tabs.push(["analytics","تحلیل سایت و اخبار"]);
  if(!deptUser&&has(["admin","media_manager","chief_editor","auditor"]))tabs.push(["organization","ساختار سازمانی"]);
  if((deptUser||has(["admin","media_manager","chief_editor"]))&&!tabs.some(function(t){return t[0]==="chat"}))tabs.push(["chat","گفت‌وگو"]);
+  var extraPanelTabs={analytics:["analytics","تحلیل سایت و اخبار"],organization:["organization","ساختار سازمانی"],telegram:["telegram","تلگرام"],instagram:["instagram","اینستاگرام"],assignments:["assignments","مأموریت‌ها"],sources:["sources","منابع"],desks:["desks","بخش‌های خبری"],chat:["chat","گفت‌وگو"],radar:["radar","رادار خبری"],ideas:["ideas","سوژه‌ها"],articles:["articles","مدیریت مطالب"],factcheck:["factcheck","راستی‌آزمایی"],finalapproval:["finalapproval","منتظر تأیید انتشار"],editorialreview:["editorialreview","صف مدیر"],publication:["publication","تولید خبر"],dashboard:["dashboard","نمای کلی"]};
+  (S.user.panelAccess||[]).forEach(function(code){var item=extraPanelTabs[code];if(item&&!tabs.some(function(t){return t[0]===code}))tabs.push(item)});
  if(!page&&!tabs.some(function(t){return t[0]===S.tab}))S.tab="dashboard";if(!page&&window.location.pathname!=="/panel/"+S.tab)window.history.replaceState({panelTab:S.tab},"","/panel/"+S.tab);
  var main=h("main",{}),titleMap={essays:"مقالات",publication:"تولید خبر",smart:"تنظیمات انتشار هوشمند",analytics:"مدیریت تحلیل سایت و اخبار",dashboard:deptUser?"پیشخوان دپارتمان":"نمای کلی تحریریه",ideas:"مدیریت سوژه‌ها",radar:"رادار خبری هوشمند",articles:deptUser?"اخبار دپارتمان":"مدیریت مطالب",factcheck:"راستی‌آزمایی",finalapproval:"منتظر تأیید انتشار",editorialreview:"صف مدیر",telegram:"اتصال تلگرام",instagram:"اینستاگرام",assignments:deptUser?"ارجاعات سردبیر":"مأموریت‌های تحریریه",sources:"بانک منابع",desks:"بخش‌های خبری",account:"حساب کاربری",users:"مدیریت کاربران",organization:"ساختار سازمانی",chat:"گفت‌وگوی داخلی"};
  var navGroups=[

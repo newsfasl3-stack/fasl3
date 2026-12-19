@@ -181,11 +181,35 @@ async function actorOf(req, env) {
   const departments = await env.DB.prepare("SELECT DISTINCT o.linked_desk_id AS desk_id,d.code AS desk_code FROM org_unit_members m JOIN roles r ON r.id=m.role_id JOIN org_units o ON o.id=m.org_unit_id JOIN desks d ON d.id=o.linked_desk_id WHERE m.user_id=? AND o.is_active=1 AND o.unit_type='editorial' AND o.linked_desk_id IS NOT NULL AND ((r.code='dept_citizenship_editor' AND o.code='department-citizenship') OR (r.code='dept_society_editor' AND o.code='department-law-society') OR (r.code='dept_education_editor' AND o.code='department-public-education') OR (r.code='dept_business_editor' AND o.code='department-business-innovation-economy') OR (r.code='dept_multimedia_editor' AND o.code='department-multimedia-social') OR (r.code='dept_international_editor' AND o.code='department-international') OR (r.code='dept_other_editor' AND o.code='department-other'))").bind(user.id).all();
   const roleRows = rs.results || [];
   const deskCodes = (departments.results || []).map(x => x.desk_code);
+  const accessRows = await env.DB.prepare("SELECT section_code FROM user_panel_access WHERE user_id=? AND can_view=1").bind(user.id).all();
+  const panelAccess = (accessRows.results || []).map(x => x.section_code);
   const actor = { ...user, roles: roleRows.map(x => x.code), departmentDeskIds: (departments.results || []).map(x => x.desk_id), departmentDeskCodes: deskCodes,
+    panelAccess,
     roleOptions: roleRows.map(x => ({ code: x.code, title: x.title || x.code, desk_code: DEPT_ROLE_DESK[x.code] && deskCodes.includes(DEPT_ROLE_DESK[x.code]) ? DEPT_ROLE_DESK[x.code] : null })) };
   return applyRoleView(actor, requestedActiveRole(req));
 }
-const hasRole = (a, roles) => a && a.roles.some(r => roles.includes(r));
+const panelSectionForPath = (path) => {
+  if (path.startsWith("/api/dashboard")) return "dashboard";
+  if (path.startsWith("/api/drafts") || path.startsWith("/api/publication-workflows")) return "publication";
+  if (path.startsWith("/api/story-ideas")) return "ideas";
+  if (path.startsWith("/api/radar/telegram") || path.startsWith("/api/telegram")) return "telegram";
+  if (path.startsWith("/api/radar/organization")) return "organization";
+  if (path.startsWith("/api/radar/editorial-review")) return "editorialreview";
+  if (path.startsWith("/api/radar")) return "radar";
+  if (/^\/api\/articles\/[^/]+\/claims/.test(path) || path.startsWith("/api/fact-check") || path.startsWith("/api/claims")) return "factcheck";
+  if (path.startsWith("/api/articles") || path.startsWith("/api/essays")) return "articles";
+  if (path.startsWith("/api/final-approval")) return "finalapproval";
+  if (path.startsWith("/api/editorial-review")) return "editorialreview";
+  if (path.startsWith("/api/instagram")) return "instagram";
+  if (path.startsWith("/api/assignments")) return "assignments";
+  if (path.startsWith("/api/sources")) return "sources";
+  if (path.startsWith("/api/desks")) return "desks";
+  if (path.startsWith("/api/analytics")) return "analytics";
+  if (path.startsWith("/api/messages") || path.startsWith("/api/editorial-messages")) return "chat";
+  return null;
+};
+const hasRole = (a, roles) => a && (a.roles.some(r => roles.includes(r)) ||
+  (a.panelAccessOverride === true && !(roles.length === 1 && roles[0] === "admin")));
 
 // بازنشانی کامل تصمیم‌ها: هرجا decision_by پاک می‌شود، جایگاه‌های تأیید
 // دوگانه و تأیید دبیر دپارتمان هم پاک می‌شوند تا تأیید کهنه باقی نماند.
@@ -598,6 +622,18 @@ async function api(req, env, ctx) {
 
   const actor = await actorOf(req, env);
   if (!actor) return json({ error: "برای دسترسی به این بخش باید وارد شوید." }, 401);
+  if (method === "GET") {
+    const section = panelSectionForPath(path);
+    const relatedReadAccess =
+      (path.startsWith("/api/articles") && ["factcheck","finalapproval","editorialreview","publication"].some(code => actor.panelAccess.includes(code))) ||
+      (path.startsWith("/api/sources") && ["factcheck","finalapproval"].some(code => actor.panelAccess.includes(code))) ||
+      (path.startsWith("/api/claims") && actor.panelAccess.includes("finalapproval")) ||
+      (path.startsWith("/api/story-ideas") && actor.panelAccess.includes("assignments")) ||
+      (path === "/api/radar/telegram-discover" && actor.panelAccess.includes("organization")) ||
+      ((path === "/api/users" || path === "/api/roles") && actor.panelAccess.includes("organization")) ||
+      (path.startsWith("/api/analytics") && actor.panelAccess.includes("dashboard"));
+    if ((section && actor.panelAccess.includes(section)) || relatedReadAccess) actor.panelAccessOverride = true;
+  }
   if (path === "/api/final-approval/reject" && method === "POST") {
     // رد آنی از فهرست «منتظر تأیید انتشار» (دستور شهرام): یک لمس،
     // بدون پنجره تأیید؛ مورد همان لحظه از فهرست کنار می‌رود.
@@ -817,9 +853,41 @@ async function api(req, env, ctx) {
       ? await env.DB.prepare("SELECT id,display_name,email,username,status,created_at FROM users ORDER BY created_at DESC LIMIT 200").all()
       : await env.DB.prepare("SELECT DISTINCT u.id,u.display_name,u.email,u.username,u.status,u.created_at FROM users u JOIN org_unit_members m ON m.user_id=u.id JOIN org_units o ON o.id=m.org_unit_id WHERE u.status='active' AND o.is_active=1 AND o.unit_type='editorial' AND o.linked_desk_id IN ("+departmentIds.map(()=>"?").join(",")+") ORDER BY u.display_name LIMIT 200").bind(...departmentIds).all();
     const rs = await env.DB.prepare("SELECT ur.user_id,r.code,r.title FROM user_roles ur JOIN roles r ON r.id=ur.role_id").all();
-    const map = new Map();
+    const accessRows = await env.DB.prepare("SELECT user_id,section_code FROM user_panel_access WHERE can_view=1").all();
+    const map = new Map(), accessMap = new Map();
     for (const r of rs.results || []) { if (!map.has(r.user_id)) map.set(r.user_id, []); map.get(r.user_id).push({ code: r.code, title: r.title }); }
-    return json({ users: (us.results || []).map(u => ({ ...u, roles: map.get(u.id) || [] })) });
+    for (const r of accessRows.results || []) { if (!accessMap.has(r.user_id)) accessMap.set(r.user_id, []); accessMap.get(r.user_id).push(r.section_code); }
+    return json({ users: (us.results || []).map(u => ({ ...u, roles: map.get(u.id) || [], panel_access: accessMap.get(u.id) || [] })) });
+  }
+  const assignRolesMatch = path.match(/^\/api\/users\/([^/]+)\/roles\/assign$/);
+  if (assignRolesMatch && method === "POST") {
+    if (!hasRole(actor, ["admin"])) return json({ error: "فقط مدیر سامانه می‌تواند نقش اعضا را تغییر دهد." }, 403);
+    const userId = decodeURIComponent(assignRolesMatch[1]);
+    if (!(await env.DB.prepare("SELECT id FROM users WHERE id=? AND status='active'").bind(userId).first())) return json({ error: "عضو فعال پیدا نشد." }, 404);
+    const b = await bodyOf(req);
+    const codes = Array.isArray(b.roles) ? [...new Set(b.roles.map(x => text(x, 40)))] : [text(b.role_code, 40)].filter(Boolean);
+    if (!codes.length) return json({ error: "نقش موجود را انتخاب کنید." }, 400);
+    const rs = await env.DB.prepare("SELECT id,code FROM roles WHERE code IN (" + codes.map(() => "?").join(",") + ")").bind(...codes).all();
+    if ((rs.results || []).length !== codes.length) return json({ error: "یکی از نقش‌ها معتبر نیست." }, 400);
+    for (const role of rs.results) await env.DB.prepare("INSERT OR IGNORE INTO user_roles (user_id,role_id) VALUES (?,?)").bind(userId, role.id).run();
+    await audit(env.DB, actor, "user_roles_assigned", "user", userId, { roles: codes });
+    const current = await env.DB.prepare("SELECT r.code,r.title FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=? ORDER BY r.title").bind(userId).all();
+    return json({ ok: true, roles: current.results || [] });
+  }
+  const userAccessMatch = path.match(/^\/api\/users\/([^/]+)\/access$/);
+  if (userAccessMatch && method === "PATCH") {
+    if (!hasRole(actor, ["admin"])) return json({ error: "فقط مدیر سامانه می‌تواند دسترسی پنل اعضا را تغییر دهد." }, 403);
+    const userId = decodeURIComponent(userAccessMatch[1]);
+    if (!(await env.DB.prepare("SELECT id FROM users WHERE id=? AND status='active'").bind(userId).first())) return json({ error: "عضو فعال پیدا نشد." }, 404);
+    const b = await bodyOf(req);
+    const allowedSections = ["dashboard","publication","ideas","radar","articles","factcheck","finalapproval","editorialreview","telegram","instagram","assignments","sources","desks","analytics","organization","chat"];
+    const sections = Array.isArray(b.sections) ? [...new Set(b.sections.map(x => text(x, 40)))] : null;
+    if (!sections || sections.some(x => !allowedSections.includes(x))) return json({ error: "فهرست بخش‌های انتخاب‌شده معتبر نیست." }, 400);
+    const now = stamp(), statements = [env.DB.prepare("DELETE FROM user_panel_access WHERE user_id=?").bind(userId)];
+    for (const section of sections) statements.push(env.DB.prepare("INSERT INTO user_panel_access (user_id,section_code,can_view,updated_by,updated_at) VALUES (?,?,1,?,?)").bind(userId, section, actor.id, now));
+    await env.DB.batch(statements);
+    await audit(env.DB, actor, "user_panel_access_changed", "user", userId, { sections });
+    return json({ ok: true, sections });
   }
   if (path === "/api/users" && method === "POST") {
     if (!hasRole(actor, ["admin"])) return json({ error: "فقط مدیر سامانه می‌تواند کاربر ایجاد کند." }, 403);
