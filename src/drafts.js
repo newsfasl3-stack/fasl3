@@ -310,7 +310,7 @@ async function loadRecentAnalyticalReportStructures(env, currentArticleId = "") 
   }
 }
 
-async function geminiJson(env,system,user,{temperature=0.1,maxOutputTokens=4096,model:requestedModel}={}) {
+export async function geminiJson(env,system,user,{temperature=0.1,maxOutputTokens=4096,model:requestedModel}={}) {
   const apiKey=env.GEMINI_API_KEY;
   if(!apiKey)throw new Error("کلید GEMINI_API_KEY در تنظیمات امن Worker ثبت نشده است.");
   const model=line(requestedModel,80)||line(env.GEMINI_MODEL,80)||"gemini-3.8-flash";

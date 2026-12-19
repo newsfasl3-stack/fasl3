@@ -1324,6 +1324,15 @@ async function api(req, env, ctx) {
     }
     return json({error:"روش نامعتبر است."},405);
   }
+  // تفکیک خودکار مطلب چسبانده‌شده به فیلدهای سایت؛ چیزی ذخیره یا منتشر نمی‌کند و فقط فیلدها را برمی‌گرداند.
+  if (path === "/api/articles/split-fields" && method === "POST") {
+    const splitGlobal = hasRole(actor,["admin","development_manager","media_manager","chief_editor","desk_editor"]);
+    if (!splitGlobal && !(actor.departmentDeskIds||[]).length && !hasRole(actor,["reporter","researcher","auditor"])) return json({error:"اجازه ایجاد مطلب ندارید."},403);
+    const b = await bodyOf(req);
+    const { splitPastedArticle } = await import("./article-split.js");
+    const result = await splitPastedArticle(env, typeof b.text === "string" ? b.text : "");
+    return result.ok ? json(result) : json({ error: result.error }, 400);
+  }
   if (path === "/api/articles" && method === "POST") {
     const departmentDeskIds = actor.departmentDeskIds || [];
     const globalArticleEditor = hasRole(actor,["admin","development_manager","media_manager","chief_editor","desk_editor"]);
