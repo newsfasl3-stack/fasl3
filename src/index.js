@@ -411,7 +411,9 @@ export async function publicationReadiness(db, articleId, article, opts = {}) {
   // فراداده منشأ/مجوز مانع انتشار نیست. زنجیره تصویر و بررسی بصری، عکس
   // دارای نوشته انتسابی، شخص، اسکرین‌شات و سند را رد می‌کنند و منشأ
   // شناخته‌شده صادقانه در فراداده ثبت می‌شود.
-  if (!article.image_url) {
+  // تصویر برای انتشار خودکار الزامی است؛ در انتشار دستی با تأیید صریح
+  // تحریریه، ثبت خبر بدون تصویر مجاز است و تصویر می‌تواند بعداً افزوده شود.
+  if (!article.image_url && !editorialApproval) {
     return { ok:false, reason:"تصویر خبر پیوست نشده است." };
   }
   if (!String(normalizeImageUrl(article.image_url)||"").startsWith("https://")) {
@@ -1527,7 +1529,9 @@ async function api(req, env, ctx) {
       workflow:{...workflow,status:["blocked","failed","image_blocked"].includes(workflow.status)&&article.status==="editing"&&risk.classification==="standard"&&article.image_url&&article.image_source_url&&article.image_license&&!["blocked","rejected"].includes(article.editorial_status)?"waiting_user":workflow.status},
       managerReview:{status:article.editorial_status,classification:article.editorial_classification,decision_by:article.manager_approved_by},
       risk:{classification:risk.classification,reason:risk.reason,blocked:risk.classification==="blocked"},
-      publicationReadiness:readiness
+      publicationReadiness:readiness,
+      allowMissingImage:editorialPath,
+      manualEditorialApproval:editorialPath
     });
     const reason=state.blockers.map(item=>item.message).filter(Boolean).join("؛ ")||(!state.canPublish&&state.status==="editing"?"کنترل نهایی انتشار هنوز تکمیل نشده است.":"");
     return json({readiness:{ready:state.canPublish,status:state.status,classification:risk.classification,reason:reason||"کنترل‌های انتشار کامل است؛ انتشار فقط با کلیک صریح کاربر انجام می‌شود.",next_action:state.canPublish?(editorialPath&&!storedEditorialApproval?"انتشار با تأیید تحریریه از انتهای صفحه ویرایش خبر":"انتشار از انتهای صفحه ویرایش خبر"):state.status==="waiting_manager"?"انتظار تأیید سردبیر یا مدیر":state.status==="image_blocked"?"زنجیره تصویر با سقف زمانی مشخص همین حالا اجرا می‌شود و در نبود نامزد معتبر به تصویر تولیدشده یا عمومی می‌رسد؛ برای اقدام فوری دکمه «تلاش دوباره برای پیوست تصویر» را بزنید":"رفع مانع اعلام‌شده و تکمیل مرحله مربوط",blockers:state.blockers,editorial_approval:{eligible:approvalEligibility.eligible,approved_by:article.dept_editor_approved_by||null,approved_at:article.dept_editor_approved_at||null,reason:approvalEligibility.reason}}});
@@ -1671,7 +1675,7 @@ async function api(req, env, ctx) {
         }
       }
     }
-    const directWorkflowPublish=old.status==="editing"&&(hasRole(actor,["admin","chief_editor"])||departmentEditor)&&(currentRisk.classification==="standard"||(currentRisk.classification==="manager_review"&&hasRole(actor,["admin","chief_editor"])&&editorialQueue?.decision_by&&["approved","awaiting_fact_check"].includes(editorialQueue.status)));
+    const directWorkflowPublish=["draft","fact_check","editing","seo_review"].includes(old.status)&&(hasRole(actor,["admin","chief_editor"])||departmentEditor)&&(currentRisk.classification==="standard"||(currentRisk.classification==="manager_review"&&hasRole(actor,["admin","chief_editor"])&&editorialQueue?.decision_by&&["approved","awaiting_fact_check"].includes(editorialQueue.status)));
     if (!publishedEdit && status==="published" && old.status!=="published" && old.status!=="approved" && !directWorkflowPublish) return json({error:"این خبر هنوز از مراحل الزامی تحریریه عبور نکرده یا مجوز انتشار مستقیم ندارد."},409);
     if (["published","corrected"].includes(status) && (!body.trim() || !lead.trim())) return json({error:"برای انتشار، متن و لید مطلب باید تکمیل باشد."},400);
     const publicationBody = stripInternalDraftNotice(body);
@@ -1695,7 +1699,9 @@ async function api(req, env, ctx) {
         workflow:{...workflow,status:["blocked","failed","image_blocked"].includes(workflow.status)&&old.status==="editing"&&currentRisk.classification==="standard"&&imageUrl&&imageSource&&imageLicense&&!["blocked","rejected"].includes(review.status)?"waiting_user":workflow.status},
         managerReview:review,
         risk:{classification:currentRisk.classification,reason:currentRisk.reason,blocked:currentRisk.classification==="blocked"},
-        publicationReadiness:readiness
+        publicationReadiness:readiness,
+        allowMissingImage:implicitEditorialApproval || storedEditorialApproval,
+        manualEditorialApproval:implicitEditorialApproval || storedEditorialApproval
       });
       if(workflowState.status==="waiting_manager"){
         const reason=workflowState.blockers[0]?.message||"تأیید مدیر یا سردبیر الزامی است.";
