@@ -14,14 +14,16 @@ test("member panel access migration stores only known sections and ties grants t
   db.exec(migration);
   db.exec(accessLevelMigration);
   db.prepare("INSERT INTO user_panel_access (user_id,section_code,can_view,access_level) VALUES (?,?,1,?)").run("u1","articles","manager");
-  assert.deepEqual(db.prepare("SELECT section_code,access_level FROM user_panel_access WHERE user_id='u1'").get(),{section_code:"articles",access_level:"manager"});
+  const saved = db.prepare("SELECT section_code,access_level FROM user_panel_access WHERE user_id='u1'").get();
+  assert.equal(saved.section_code,"articles");
+  assert.equal(saved.access_level,"manager");
   assert.throws(() => db.prepare("UPDATE user_panel_access SET access_level='root' WHERE user_id='u1'").run());
   assert.throws(() => db.prepare("INSERT INTO user_panel_access (user_id,section_code,can_view) VALUES (?,?,1)").run("u1","super_admin"));
   assert.throws(() => db.prepare("INSERT INTO user_panel_access (user_id,section_code,can_view) VALUES (?,?,1)").run("missing","articles"));
   db.close();
 });
 
-test("custom section grants apply to GET only and admin-only APIs remain protected", () => {
+test("section access levels stay separate from roles and admin-only APIs remain protected", () => {
   assert.ok(indexSource.includes("panelSectionForPath"));
   assert.ok(indexSource.includes("const hasRole = (a, roles) => Boolean(a && Array.isArray(a.roles) && a.roles.some(r => roles.includes(r)))"));
   assert.ok(!indexSource.includes("panelAccessOverride"));
