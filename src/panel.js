@@ -1130,7 +1130,7 @@ function usersView(box){
    var accessSummary=h("summary",{},["دسترسی به بخش‌های پنل"]);
    var accessDetails=h("details",{class:"user-setting user-access-details"},[accessSummary]);
    var roleDetails=h("details",{class:"user-setting user-role-details"},[h("summary",{},["مدیریت نقش‌ها"]),roleBlock]);
-   if(admin&&u.status==="active"){
+   if(admin){
     var roleSelect=h("select",{class:"user-control"});
     roleSelect.appendChild(h("option",{value:""},["انتخاب نقش موجود"]));
     S.roles.filter(function(r){return !(u.roles||[]).some(function(current){return current.code===r.code})}).forEach(function(r){roleSelect.appendChild(h("option",{value:r.code},[r.title]))});
