@@ -295,9 +295,9 @@ function reportHeadingKey(value) {
 async function loadRecentAnalyticalReportStructures(env, currentArticleId = "") {
   try {
     const result = await env.DB.prepare(
-      "SELECT id,title,kicker,body FROM articles WHERE production_format='analytical_report' AND status IN ('published','corrected') ORDER BY COALESCE(published_at,updated_at) DESC LIMIT 8"
+      "SELECT id,title,kicker,body FROM articles WHERE production_format='analytical_report' AND status NOT IN ('archived','deleted') ORDER BY COALESCE(published_at,updated_at) DESC LIMIT 25"
     ).all();
-    return (result.results || []).filter((row) => row.id !== currentArticleId).slice(0, 6).map((row) => ({
+    return (result.results || []).filter((row) => row.id !== currentArticleId).slice(0, 20).map((row) => ({
       title: line(row.title, 180),
       kicker: line(row.kicker, 100),
       subheadings: extractReportSubheadings(row.body).slice(0, 7)
