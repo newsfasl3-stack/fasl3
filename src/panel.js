@@ -312,6 +312,14 @@ pre,code{max-width:100%;overflow-wrap:anywhere;white-space:pre-wrap}
 .user-access-option{display:flex;align-items:center;gap:9px;min-width:0;padding:9px 10px;border:1px solid var(--line);border-radius:9px;background:var(--surface);cursor:pointer}
 .user-access-option span{overflow-wrap:anywhere}
 .user-access-option input{width:19px;height:19px;min-width:19px;margin:0;accent-color:var(--accent)}
+.user-access-option{display:grid;grid-template-columns:minmax(0,1fr) minmax(110px,.55fr);gap:8px;min-width:0;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+.user-access-main{display:flex;align-items:center;gap:9px;min-width:0;cursor:pointer}
+.user-action-details{grid-column:1/-1;border-top:1px solid var(--line);padding-top:7px;min-width:0}
+.user-action-details>summary{cursor:pointer;font-size:12px;color:var(--accent);font-weight:750;padding:4px 0}
+.user-action-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;padding-top:7px}
+.user-action-option{display:flex;align-items:center;gap:6px;min-width:0;font-size:12px;padding:6px;border-radius:8px;background:var(--surface2)}
+.user-action-option input{width:17px;height:17px;min-width:17px}
+.user-access-level{grid-column:2;grid-row:1;min-height:42px}
 .user-access-footer{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:0 12px 12px}
 .user-status-action{align-self:flex-start}
 .user-readonly-access{font-size:12px;color:var(--mut);overflow-wrap:anywhere}
@@ -1138,27 +1146,31 @@ function usersView(box){
     addRole.addEventListener("click",function(){if(!roleSelect.value){toast("ابتدا یک نقش موجود را انتخاب کنید.",true);return}addRole.disabled=true;api("/api/users/"+encodeURIComponent(u.id)+"/roles/assign","POST",{role_code:roleSelect.value}).then(function(){toast("نقش به عضو اضافه شد؛ نقش‌های قبلی حفظ شدند.");load()}).catch(fail).finally(function(){addRole.disabled=false})});
     roleDetails.appendChild(h("div",{class:"user-control-row"},[roleSelect,addRole]));
     var accessOptions=h("div",{class:"user-access-grid"});
-    var accessLevels={};
+    var accessLevels={},actionDetails={};
     options.forEach(function(option){
      var enabled=(u.panel_access||[]).indexOf(option[0])>=0;
      var level=h("select",{class:"user-control user-access-level"});
-     [["standard","عادی"],["manager","مدیریتی"]].forEach(function(item){level.appendChild(h("option",{value:item[0]},[item[1]]))});
-     level.value=(u.panel_access_levels||{})[option[0]]==="manager"?"manager":"standard";
-     level.disabled=!enabled;
-     var cb=h("input",{type:"checkbox",value:option[0]});cb.checked=enabled;
-     cb.addEventListener("change",function(){level.disabled=!cb.checked});
-     accessLevels[option[0]]=level;
-     accessOptions.appendChild(h("label",{class:"user-access-option"},[cb,h("span",{},[option[1]]),level]));
+      [["standard","عادی"],["manager","مدیریتی"]].forEach(function(item){level.appendChild(h("option",{value:item[0]},[item[1]]))});
+      level.value=(u.panel_access_levels||{})[option[0]]==="manager"?"manager":"standard";
+      level.disabled=!enabled;
+      var cb=h("input",{type:"checkbox",value:option[0]});cb.checked=enabled;
+      cb.addEventListener("change",function(){level.disabled=!cb.checked;actionDetails[option[0]].querySelectorAll("input").forEach(function(x){x.disabled=!cb.checked})});
+      accessLevels[option[0]]=level;
+      var actionNames=[["view","مشاهده"],["create","ثبت"],["edit","ویرایش"],["approve","تأیید"],["publish","انتشار"],["delete","حذف"],["manage","مدیریت تنظیمات"]];
+      var actionChecks=h("div",{class:"user-action-grid"},actionNames.map(function(action){var saved=((u.panel_access_permissions||{})[option[0]]||{});var ac=h("input",{type:"checkbox",value:action[0]});ac.checked=Object.prototype.hasOwnProperty.call(saved,action[0])?saved[action[0]]===true:(level.value==="manager"||["view","create","edit"].includes(action[0]));ac.disabled=!enabled;return h("label",{class:"user-action-option"},[ac,h("span",{},[action[1]])])}));
+      actionDetails[option[0]]=h("details",{class:"user-action-details"},[h("summary",{},["تعیین نوع اقدام"]),actionChecks]);
+      level.addEventListener("change",function(){if(level.value==="manager"){actionChecks.querySelectorAll("input").forEach(function(x){x.checked=true})}else{actionChecks.querySelectorAll("input").forEach(function(x){x.checked=["view","create","edit"].includes(x.value)})}});
+      accessOptions.appendChild(h("div",{class:"user-access-option"},[h("label",{class:"user-access-main"},[cb,h("span",{},[option[1]])]),level,actionDetails[option[0]]]));
     });
     var presetSelect=h("select",{class:"user-control"});presetSelect.appendChild(h("option",{value:""},["انتخاب الگوی آماده"]));
     presets.forEach(function(preset){presetSelect.appendChild(h("option",{value:preset.value},[preset.label]))});
     var applyPreset=h("button",{class:"btn ghost",type:"button"},["اعمال الگو"]);
     applyPreset.addEventListener("click",function(){var preset=presets.find(function(item){return item.value===presetSelect.value});if(!preset){toast("ابتدا یک الگو انتخاب کنید.",true);return}[].slice.call(accessOptions.querySelectorAll("input")).forEach(function(cb){cb.checked=preset.sections.indexOf(cb.value)>=0;accessLevels[cb.value].disabled=!cb.checked});toast("الگوی "+preset.label+" انتخاب شد؛ برای ثبت، ذخیره دسترسی‌ها را بزنید.")});
     var saveAccess=h("button",{class:"btn",type:"button"},["ذخیره دسترسی‌ها"]);
-    saveAccess.addEventListener("click",function(){var access={};[].slice.call(accessOptions.querySelectorAll("input:checked")).forEach(function(input){access[input.value]=accessLevels[input.value].value});saveAccess.disabled=true;api("/api/users/"+encodeURIComponent(u.id)+"/access","PATCH",{access:access}).then(function(){toast("سطح دسترسی‌ها ذخیره شد.");load()}).catch(fail).finally(function(){saveAccess.disabled=false})});
+    saveAccess.addEventListener("click",function(){var access={};options.forEach(function(option){var cb=accessOptions.querySelector('input[type="checkbox"][value="'+option[0]+'"]');if(!cb||!cb.checked)return;var actions={};actionDetails[option[0]].querySelectorAll('input[type="checkbox"]').forEach(function(input){actions[input.value]=input.checked});access[option[0]]={level:accessLevels[option[0]].value,actions:actions}});saveAccess.disabled=true;api("/api/users/"+encodeURIComponent(u.id)+"/access","PATCH",{access:access}).then(function(){toast("سطح دسترسی‌ها ذخیره شد.");load()}).catch(fail).finally(function(){saveAccess.disabled=false})});
     accessDetails.appendChild(h("div",{class:"user-access-tools"},[presetSelect,applyPreset]));
     accessDetails.appendChild(accessOptions);
-    accessDetails.appendChild(h("div",{class:"user-access-footer"},[h("small",{class:"role-picker-help"},["دسترسی عادی: فعالیت‌های معمول؛ دسترسی مدیریتی: فعالیت‌های معمول به‌علاوه تأیید، انتشار و حذف در همان بخش."]),saveAccess]));
+    accessDetails.appendChild(h("div",{class:"user-access-footer"},[h("small",{class:"role-picker-help"},["برای هر بخش، سطح عادی یا مدیریتی را انتخاب کنید و سپس مجوز هر اقدام را جداگانه تنظیم کنید."]),saveAccess]));
     roleDetails.open=false;accessDetails.open=false;
     var statusButton=h("button",{class:"btn ghost user-status-action",type:"button"},[u.status==="active"?"تعلیق حساب":(u.status==="invited"?"فعال‌سازی حساب دعوت‌شده":"فعال‌سازی حساب")]);
     statusButton.addEventListener("click",function(){statusButton.disabled=true;api("/api/users/"+encodeURIComponent(u.id)+"/status","PATCH",{status:u.status==="active"?"suspended":"active"}).then(load).catch(fail).finally(function(){statusButton.disabled=false})});
