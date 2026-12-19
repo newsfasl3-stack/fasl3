@@ -1517,7 +1517,7 @@ async function api(req, env, ctx) {
     if(!article)return json({error:"مطلب پیدا نشد."},404);
     const globalReader=hasRole(actor,["admin","media_manager","chief_editor","desk_editor","seo_editor","fact_checker","auditor"]);
     if(!globalReader&&!(actor.departmentDeskIds||[]).includes(article.desk_id)&&article.author_id!==actor.id)return json({error:"اجازه بررسی این مطلب را ندارید."},403);
-    const risk=classifyEditorialRisk({title:article.title,lead:article.lead,body:article.body,deskTitle:article.desk_title||"",deskCode:article.desk_code||""});
+    const risk=classifyManualUploadRisk({title:article.title,lead:article.lead,body:article.body,deskTitle:article.desk_title||"",deskCode:article.desk_code||""},isSeniorManager(actor)&&article.author_id===actor.id?actor:null);
     const approvalContext=await editorialApprovalContext(env.DB,id);
     const approvalEligibility=editorialApprovalEligibility({classification:risk.classification,status:article.status,sources:approvalContext.sources,claims:approvalContext.claims,manualSubjectLead:approvalContext.manualSubjectLead});
     const storedEditorialApproval=Boolean(article.dept_editor_approved_by)&&risk.classification==="standard";
@@ -1527,11 +1527,11 @@ async function api(req, env, ctx) {
     const actorCanApprove=(actor.departmentDeskIds||[]).includes(article.desk_id)||hasRole(actor,["chief_editor","admin"]);
     const editorialPath=storedEditorialApproval||(actorCanApprove&&risk.classification==="standard");
     const readiness=await publicationReadiness(env.DB,id,article,{editorialApproval:editorialPath,manualSubjectLead:approvalContext.manualSubjectLead});
-    const workflow=await env.DB.prepare("SELECT status,COALESCE(json_extract(input_json,'$.stop_reason'),json_extract(input_json,'$.last_publish_error')) AS stop_reason,json_extract(input_json,'$.image_error') AS image_error,radar_item_id,story_idea_id,article_id,input_json FROM publication_workflows WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(id).first()||{};
+    const workflow=await env.DB.prepare("SELECT status,COALESCE(json_extract(input_json,'$.stop_reason'),json_extract(input_json,'$.last_publish_error')) AS stop_reason,json_extract(input_json,'$.stop_code') AS stop_code,json_extract(input_json,'$.image_error') AS image_error,radar_item_id,story_idea_id,article_id,input_json FROM publication_workflows WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(id).first()||{};
     const state=evaluateArticleWorkflowState({
       article,
-      workflow:{...workflow,status:["blocked","failed","image_blocked"].includes(workflow.status)&&article.status==="editing"&&risk.classification==="standard"&&article.image_url&&article.image_source_url&&article.image_license&&!["blocked","rejected"].includes(article.editorial_status)?"waiting_user":workflow.status},
-      managerReview:{status:article.editorial_status,classification:article.editorial_classification,decision_by:article.manager_approved_by},
+      workflow:{...workflow,status:risk.seniorManagerOverride&&workflow.status==="blocked"&&workflow.stop_code==="EDITORIAL_POLICY_BLOCKED"?"waiting_user":["blocked","failed","image_blocked"].includes(workflow.status)&&article.status==="editing"&&risk.classification==="standard"&&article.image_url&&article.image_source_url&&article.image_license&&!["blocked","rejected"].includes(article.editorial_status)?"waiting_user":workflow.status},
+      managerReview:risk.seniorManagerOverride&&article.editorial_status==="blocked"&&article.editorial_classification==="blocked"?{status:"awaiting_fact_check",classification:"standard",decision_by:null}:{status:article.editorial_status,classification:article.editorial_classification,decision_by:article.manager_approved_by},
       risk:{classification:risk.classification,reason:risk.reason,blocked:risk.classification==="blocked"},
       publicationReadiness:readiness,
       allowMissingImage:editorialPath,
@@ -1550,12 +1550,17 @@ async function api(req, env, ctx) {
     const departmentEditor=(actor.departmentDeskIds||[]).includes(article.desk_id);
     if(!departmentEditor&&!hasRole(actor,["chief_editor","admin"]))return json({error:"تأیید تحریریه فقط در اختیار دبیر دپارتمان همین خبر یا سردبیر و مدیر سایت است."},403);
     const b=await bodyOf(req).catch(()=>({})),note=text(b.note,500);
-    const risk=classifyEditorialRisk({title:article.title,lead:article.lead,body:article.body,deskTitle:article.desk_title||"",deskCode:article.desk_code||""});
+    const risk=classifyManualUploadRisk({title:article.title,lead:article.lead,body:article.body,deskTitle:article.desk_title||"",deskCode:article.desk_code||""},isSeniorManager(actor)&&article.author_id===actor.id?actor:null);
     if(risk.classification==="blocked"){
       await markArticleEditorialBlocked(env,id,risk.reason);
       return json({error:risk.reason,classification:"blocked"},409);
     }
-    const queue=await env.DB.prepare("SELECT id,classification,status FROM editorial_review_queue WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(id).first();
+    let queue=await env.DB.prepare("SELECT id,classification,status FROM editorial_review_queue WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(id).first();
+    if(risk.seniorManagerOverride&&queue?.status==="blocked"&&queue?.classification==="blocked"){
+      await env.DB.prepare("UPDATE editorial_review_queue SET classification='standard',status='awaiting_fact_check',reason=?,decision_by=NULL,decision_at=NULL,decision_note=NULL,updated_at=? WHERE id=?").bind(risk.reason,stamp(),queue.id).run();
+      await audit(env.DB,actor,"senior_manager_banned_topic_override","article",id,{source:"editorial_approval",original_classification:"blocked"});
+      queue={...queue,classification:"standard",status:"awaiting_fact_check"};
+    }
     if(queue&&["rejected","blocked"].includes(queue.status))return json({error:"این پرونده رد یا مسدود شده است و تأیید تحریریه برای آن ممکن نیست."},409);
     const context=await editorialApprovalContext(env.DB,id);
     const eligibility=editorialApprovalEligibility({classification:risk.classification,status:article.status,sources:context.sources,claims:context.claims,manualSubjectLead:context.manualSubjectLead});
