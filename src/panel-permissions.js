@@ -2,8 +2,8 @@
 export async function panelActionForRequest(req, path, section = null) {
   const method = req.method.toUpperCase();
   if (method === "GET" || method === "HEAD") return "view";
-  if (method === "DELETE" || /\\/delete(?:\\/|$)/i.test(path)) return "delete";
-  if (/\\/(?:approve|approval|decision|reject|publish)(?:\\/|$)/i.test(path) || /\\/editorial-approval(?:\\/|$)/i.test(path) || path.startsWith("/api/final-approval")) return "approve";
+  if (method === "DELETE" || path.includes("/delete/") || path.endsWith("/delete")) return "delete";
+  if (["/approve","/approval","/decision","/reject","/publish","/editorial-approval"].some(part => path.includes(part)) || path.startsWith("/api/final-approval")) return "approve";
   if (["organization","desks"].includes(section) && method !== "GET" && method !== "HEAD") return "manage";
   if (method === "PATCH" || method === "PUT") {
     try {
@@ -15,7 +15,7 @@ export async function panelActionForRequest(req, path, section = null) {
     return "edit";
   }
   if (method === "POST") {
-    if (/\\/(?:publish|send)(?:\\/|$)/i.test(path) || path.startsWith("/api/telegram")) return "publish";
+    if (path.includes("/publish/") || path.endsWith("/publish") || path.includes("/send/") || path.endsWith("/send") || path.startsWith("/api/telegram")) return "publish";
     return "create";
   }
   return "view";
