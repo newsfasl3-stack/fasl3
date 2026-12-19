@@ -1,3 +1,4 @@
+import { panelActionForRequest, panelPermissionGranted } from "../src/panel-permissions.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -54,4 +55,29 @@ test("admin user table exposes additive role assignment and per-member panel sec
   assert.ok(panelSource.includes("مشاهده"));
   assert.ok(panelSource.includes("مدیریت تنظیمات"));
   assert.ok(panelSource.includes("user-action-grid"));
+});
+
+test("per-section action permissions enforce standard, manager and explicit overrides", () => {
+  const standard = { panelAccessLevels: { articles: "standard" }, panelAccessPermissions: { articles: {} } };
+  assert.equal(panelPermissionGranted(standard, "articles", "view"), true);
+  assert.equal(panelPermissionGranted(standard, "articles", "create"), true);
+  assert.equal(panelPermissionGranted(standard, "articles", "edit"), true);
+  assert.equal(panelPermissionGranted(standard, "articles", "approve"), false);
+  assert.equal(panelPermissionGranted(standard, "articles", "publish"), false);
+  assert.equal(panelPermissionGranted(standard, "articles", "delete"), false);
+  const manager = { panelAccessLevels: { articles: "manager" }, panelAccessPermissions: { articles: {} } };
+  assert.equal(panelPermissionGranted(manager, "articles", "delete"), true);
+  const customized = { panelAccessLevels: { articles: "manager" }, panelAccessPermissions: { articles: { publish: false, approve: true } } };
+  assert.equal(panelPermissionGranted(customized, "articles", "publish"), false);
+  assert.equal(panelPermissionGranted(customized, "articles", "approve"), true);
+});
+
+test("API method and route map to the intended action permission", async () => {
+  assert.equal(await panelActionForRequest(new Request("https://faslesevom.ir/api/articles"), "/api/articles"), "view");
+  assert.equal(await panelActionForRequest(new Request("https://faslesevom.ir/api/articles", { method: "POST" }), "/api/articles"), "create");
+  assert.equal(await panelActionForRequest(new Request("https://faslesevom.ir/api/articles/1", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ title: "x" }) }), "/api/articles/1"), "edit");
+  assert.equal(await panelActionForRequest(new Request("https://faslesevom.ir/api/articles/1", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ status: "published" }) }), "/api/articles/1"), "publish");
+  assert.equal(await panelActionForRequest(new Request("https://faslesevom.ir/api/articles/1/editorial-approval", { method: "POST" }), "/api/articles/1/editorial-approval"), "approve");
+  assert.equal(await panelActionForRequest(new Request("https://faslesevom.ir/api/articles/delete", { method: "POST" }), "/api/articles/delete"), "delete");
+  assert.equal(await panelActionForRequest(new Request("https://faslesevom.ir/api/radar/organization/units", { method: "POST" }), "/api/radar/organization/units", "organization"), "manage");
 });
