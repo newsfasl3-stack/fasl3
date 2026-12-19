@@ -809,16 +809,28 @@ function ideaForm(done){
   if(!t.value.trim()){status.textContent="عنوان سوژه را بنویسید.";return}
   if(!dk.value){status.textContent="برای شروع تولید، دپارتمان سوژه را انتخاب کنید.";return}
   submit.disabled=true;submit.textContent="در حال جست‌وجوی منابع و شروع تولید…";status.textContent="سوژه ثبت می‌شود و منابع مرتبط در اینترنت جست‌وجو می‌شوند…";
-  api("/api/story-ideas","POST",{title:t.value,summary:sm.value,desk_id:dk.value,priority:Number(pr.value),source_url:src.value,production_format:formatField.value()})
-   .then(function(d){var id=d.story_idea&&d.story_idea.id;if(!id)throw new Error("سوژه ثبت شد اما شناسه آن دریافت نشد.");
+  // مراحل: ۱) ثبت سوژه ۲) پذیرش و ساخت پرونده خبر ۳) شروع تدوین. اگر مرحله‌ای ناموفق بماند،
+  // آنچه ثبت شده گم نمی‌شود: کاربر مستقیم به پرونده سوژه می‌رود و در همان‌جا وضعیت را می‌بیند.
+  var made=f.__made||(f.__made={id:null,articleId:null});
+  var firstStep=made.id?Promise.resolve({story_idea:{id:made.id}}):api("/api/story-ideas","POST",{title:t.value,summary:sm.value,desk_id:dk.value,priority:Number(pr.value),source_url:src.value,production_format:formatField.value()});
+  firstStep
+   .then(function(d){var id=d.story_idea&&d.story_idea.id;if(!id)throw new Error("سوژه ثبت شد اما شناسه آن دریافت نشد.");made.id=id;
+    status.textContent="سوژه ثبت شد؛ پرونده خبر ساخته می‌شود…";
     return api("/api/story-ideas/"+encodeURIComponent(id),"PATCH",{status:"approved",priority:Number(pr.value),desk_id:dk.value,production_format:formatField.value()}).then(function(p){return {id:id,production:p.production}})})
    .then(function(r){
-    var articleId=r.production&&r.production.article_id;
-    if(!articleId){toast("تولید خبر شروع شد؛ پیش‌نویس در حال تدوین است.");done(true,r.id);return}
+    var articleId=r.production&&r.production.article_id;made.articleId=articleId||null;
+    if(!articleId){toast("سوژه ثبت شد و تولید شروع شد. وضعیت آن در پرونده سوژه دیده می‌شود: سوژه‌ها ← همین سوژه.");done(true,r.id);return}
     status.textContent="منابع در حال بررسی و خبر در حال تدوین است…";
-    return api("/api/drafts/run","POST",{article_id:articleId}).then(function(){toast("تولید خبر شروع شد؛ پیش‌نویس در حال تدوین است.");done(true,r.id,articleId)});
+    return api("/api/drafts/run","POST",{article_id:articleId}).then(function(){toast("سوژه ثبت شد و تدوین شروع شد. پیش‌نویس در «خبرها ← پیش‌نویس و در گردش کار» و پرونده سوژه در «سوژه‌ها» (فیلتر «همه وضعیت‌ها») دیده می‌شود.");done(true,r.id,articleId)});
    })
-   .catch(function(err){status.textContent="تولید خبر شروع نشد: "+(err&&err.message?err.message:err);fail(err)})
+   .catch(function(err){
+    var msg=err&&err.message?err.message:String(err);
+    if(made.id){
+     // سوژه ثبت شده است؛ خطا فقط مربوط به مرحله بعدی است. از فرم بیرون می‌رویم تا کاربر سوژه را گم نکند و ثبت دوباره تکراری نسازد.
+     toast("سوژه ثبت شد، اما شروع تدوین کامل نشد: "+msg+" — در پرونده سوژه وضعیت را ببینید و در صورت نیاز دوباره تلاش کنید.",true);
+     done(true,made.id);return;
+    }
+    status.textContent="سوژه ثبت نشد: "+msg+" لطفاً دوباره تلاش کنید.";fail(err)})
    .finally(function(){submit.disabled=false;submit.textContent="ثبت سوژه و شروع تولید خبر"})});
  return f}
 
@@ -861,9 +873,20 @@ function ideasView(box){
   }).catch(fail)}
  st.addEventListener("change",load);dk.addEventListener("change",load);box.appendChild(h("p",{class:"mut"},["این فهرست پرونده سوژه‌هاست: سوژه‌هایی که دستی ثبت یا از رادار تریاژ شده‌اند و پیش از تأیید تولید، منتظر تصمیم تحریریه‌اند. برای شروع تولید یک سوژه، «مشاهده سوژه و اقدامات» را باز کنید و «تأیید سوژه و شروع تولید خبر» را بزنید؛ ویرایش خبر و انتشار پس از آماده‌شدن پیش‌نویس انجام می‌شود."]));box.appendChild(h("div",{class:"bar subject-filter"},[add,field("وضعیت پرونده",st),field("دپارتمان",dk)]));box.appendChild(list);load();
 }
+function recentIdeasBox(){
+ // آخرین سوژه‌های ثبت‌شده با وضعیت واقعی و دکمه ورود، تا کاربر همیشه بداند سوژه‌اش کجاست.
+ var wrap=h("section",{class:"card"},[h("strong",{},["آخرین سوژه‌های ثبت‌شده"])]),body=h("div",{},["در حال دریافت…"]);wrap.appendChild(body);
+ api("/api/story-ideas?limit=6").then(function(d){var rows=(d.story_ideas||[]).slice(0,6);body.textContent="";
+  if(!rows.length){body.appendChild(h("p",{class:"mut"},["هنوز سوژه‌ای ثبت نشده است."]));return}
+  rows.forEach(function(item){var open=h("button",{class:"btn ghost",type:"button"},["ورود به پرونده"]);open.addEventListener("click",function(){openPage("ideas","detail",item.id)});
+   body.appendChild(h("div",{class:"row"},[h("span",{},[item.title]),h("span",{class:"tag"},[ST[item.status]||item.status]),h("span",{class:"mut"},[fdateTime(item.created_at)]),open]))})
+ }).catch(function(){body.textContent="دریافت فهرست انجام نشد؛ از منوی «سوژه‌ها» ادامه دهید."});
+ return wrap}
 function ideaCreateView(box){
  box.appendChild(h("p",{class:"mut"},["ایده را بنویسید و دپارتمان را انتخاب کنید؛ جست‌وجوی منابع و تولید خبر همان لحظه شروع می‌شود."]));
+ box.appendChild(h("ol",{class:"mut"},[h("li",{},["پس از ثبت، پرونده سوژه ساخته می‌شود (سوژه‌ها (فیلتر «همه وضعیت‌ها»))."]),h("li",{},["پیش‌نویس خبر یا گزارش در «خبرها ← پیش‌نویس و در گردش کار» می‌نشیند و منتشر نمی‌شود، مگر پس از تأیید نهایی شما."]),h("li",{},["اگر هر مرحله‌ای متوقف شود، همین‌جا پیام روشن می‌بینید و سوژه گم نمی‌شود."])]));
  box.appendChild(ideaForm(function(ok,id,articleId){if(ok&&articleId)openPage("articles","detail",articleId);else if(ok&&id)openPage("ideas","detail",id);else if(ok)openPage("ideas","list")}));
+ box.appendChild(recentIdeasBox());
  box.appendChild(h("button",{class:"btn ghost",type:"button",onclick:function(){openPage("ideas","list")}},["بازگشت به فهرست سوژه‌ها"]));
 }
 function productionStatusText(item){
