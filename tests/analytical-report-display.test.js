@@ -135,7 +135,7 @@ test("فونت زیرتیتر یک سایز و متن مطلب دو سایز ک�
 });
 
 
-test("میان‌تیترهای بدون نشانه در صفحه عمومی گزارش تحلیلی به h2 آبی تبدیل می‌شوند", async () => {
+test("میان‌تیترهای بدون نشانه در صفحه عمومی گزارش تحلیلی به h2 تبدیل می‌شوند", async () => {
   const { renderArticle } = await import("../src/home.js");
   const article = {
     id: "housing-report", desk_id: "daily-report", title: "زمین هست، متقاضی هست؛ پس چرا خانه‌ای در کار نیست؟",
@@ -153,5 +153,4 @@ test("میان‌تیترهای بدون نشانه در صفحه عمومی گ�
   assert.ok(html.includes("<h2>تأیید نهایی متقاضی، پایان بررسی نیست؛ آغاز تعهد اجرایی است</h2>"));
   assert.ok(html.includes("<h2>قانون چه چیزی را از دولت خواسته است؟</h2>"));
   assert.ok(html.includes("<h2>زمین الحاق‌شده، هنوز خانه نیست</h2>"));
-  assert.match(html, /\.articlebody h2/);
 });
