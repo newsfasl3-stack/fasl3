@@ -88,7 +88,7 @@ test("report quality rejects duplicate headings and headings reused from recent 
 });
 
 test("report heading extraction works for Markdown and rendered HTML", () => {
-  assert.deepEqual(extractReportSubheadings("## مهلت اعتراض تا چه روزی است؟\\n\\n<h2>حق خانواده پس از اصلاح اطلاعات</h2>"), [
+  assert.deepEqual(extractReportSubheadings("## مهلت اعتراض تا چه روزی است؟\n\n<h2>حق خانواده پس از اصلاح اطلاعات</h2>"), [
     "مهلت اعتراض تا چه روزی است؟",
     "حق خانواده پس از اصلاح اطلاعات"
   ]);
