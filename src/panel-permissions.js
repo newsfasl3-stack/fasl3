@@ -3,7 +3,8 @@ export async function panelActionForRequest(req, path, section = null) {
   const method = req.method.toUpperCase();
   if (method === "GET" || method === "HEAD") return "view";
   if (method === "DELETE" || path.includes("/delete/") || path.endsWith("/delete")) return "delete";
-  if (["/approve","/approval","/decision","/reject","/publish","/editorial-approval"].some(part => path.includes(part)) || path.startsWith("/api/final-approval")) return "approve";
+  if (["/publish","/send"].some(part => path.includes(part))) return "publish";
+  if (["/approve","/approval","/decision","/reject","/editorial-approval"].some(part => path.includes(part)) || path.startsWith("/api/final-approval")) return "approve";
   if (["organization","desks"].includes(section) && method !== "GET" && method !== "HEAD") return "manage";
   if (method === "PATCH" || method === "PUT") {
     try {
