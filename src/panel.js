@@ -1290,7 +1290,7 @@ function essaysView(box){
  function deskOptions(sel){S.desks.filter(function(d){return d.is_active}).forEach(function(d){sel.appendChild(h("option",{value:d.id},[d.title]))});sel.appendChild(h("option",{value:"__articles__"},["مقالات"]));return sel}
  // ساخت دستی
  var mTitle=inp("text","عنوان مقاله"),mLead=inp("text","لید مقاله"),mAuthor=inp("text","نام نویسنده (اختیاری)"),mAuthorTitle=inp("text","سمت نویسنده (اختیاری)"),mDesk=deskOptions(h("select",{"aria-label":"دپارتمان مقاله"}));
- var mBody=h("textarea",{rows:"10",placeholder:"متن کامل مقاله؛ بندها با خط خالی جدا شوند"}),mRefs=h("textarea",{rows:"5",placeholder:"منابع و مستندات (اختیاری)؛ هر منبع در یک بند"});
+ var mBody=h("textarea",{rows:"10",placeholder:"متن کامل مقاله؛ بندها با خط خالی جدا شوند"}),mRefs=h("textarea",{rows:"5",placeholder:"منابع و مستندات (اختیاری)؛ هر منبع در یک بند، مانند: خبرگزاری ایلنا؛ https://www.ilna.ir/…"});
  var mPhoto=inp("file");mPhoto.accept="image/*";
  var mFormat=productionFormatField("news");
  var mSave=h("button",{class:"btn",type:"button"},["ذخیره مقاله دستی"]);
@@ -1304,7 +1304,7 @@ function essaysView(box){
  // ساخت خودکار
  var aSubject=inp("text","موضوع مقاله"),aLead=inp("text","لید یا زاویه مقاله (اختیاری)"),aAuthor=inp("text","نام نویسنده (اختیاری)"),aAuthorTitle=inp("text","سمت نویسنده (اختیاری)"),aDesk=deskOptions(h("select",{"aria-label":"دپارتمان مقاله خودکار"}));
  var aFormat=productionFormatField("news");
- var aRefs=h("textarea",{rows:"5",placeholder:"منابع و مستندات (اختیاری)؛ هر منبع در یک بند"});var aSave=h("button",{class:"btn",type:"button"},["ساخت خودکار مقاله از سوژه"]);
+ var aRefs=h("textarea",{rows:"5",placeholder:"منابع و مستندات (اختیاری)؛ هر منبع در یک بند، مانند: خبرگزاری ایلنا؛ https://www.ilna.ir/…"});var aSave=h("button",{class:"btn",type:"button"},["ساخت خودکار مقاله از سوژه"]);
  aSave.addEventListener("click",function(){aSave.disabled=true;status.textContent="تولید خودکار مقاله شروع شد؛ جست‌وجوی منابع و تدوین معمولاً ۱ تا ۳ دقیقه طول می‌کشد و پیش‌نویس در فهرست زیر می‌نشیند.";
   api("/api/essays","POST",{mode:"auto",subject:aSubject.value,lead:aLead.value,author_name:aAuthor.value,author_title:aAuthorTitle.value,references_text:aRefs.value,desk_id:aDesk.value,production_format:aFormat.value()})
   .then(function(d){status.textContent="پیش‌نویس مقاله ساخته شد و در فهرست زیر منتظر تأیید تحریریه است."+(d.needs_source?" منبع اینترنتی پیدا نشد و متن از لید شما ساخته شد؛ پیش از انتشار بررسی کنید.":"");toast("مقاله ساخته شد.");load()})
@@ -1665,7 +1665,7 @@ function articlesView(box){
  box.appendChild(list);box.appendChild(pager);load();
 }
 function articleEditorView(box,id){
- var kicker=inp("text","روتیتر (اختیاری)"),title=inp("text","عنوان خبر"),lead=h("textarea",{rows:"3",placeholder:"لید خبر"}),body=h("textarea",{rows:"12",placeholder:"متن کامل خبر"}),authorName=inp("text","نام نویسنده (اختیاری)"),authorTitle=inp("text","سمت نویسنده (اختیاری)"),seoTitle=inp("text","عنوان سئو (اختیاری)"),metaDescription=h("textarea",{rows:"2",placeholder:"توضیحات متا"}),referencesText=h("textarea",{rows:"5",placeholder:"منابع و مستندات (اختیاری)؛ هر منبع در یک بند"}),desk=deskSel("انتخاب بخش خبری",false,true),image=inp("file","");image.setAttribute("accept","image/jpeg,image/png,image/webp,image/gif,image/avif");
+ var kicker=inp("text","روتیتر (اختیاری)"),title=inp("text","عنوان خبر"),lead=h("textarea",{rows:"3",placeholder:"لید خبر"}),body=h("textarea",{rows:"12",placeholder:"متن کامل خبر"}),authorName=inp("text","نام نویسنده (اختیاری)"),authorTitle=inp("text","سمت نویسنده (اختیاری)"),seoTitle=inp("text","عنوان سئو (اختیاری)"),metaDescription=h("textarea",{rows:"2",placeholder:"توضیحات متا"}),referencesText=h("textarea",{rows:"5",placeholder:"منابع و مستندات (اختیاری)؛ هر منبع در یک بند، مانند: خبرگزاری ایلنا؛ https://www.ilna.ir/…"}),desk=deskSel("انتخاب بخش خبری",false,true),image=inp("file","");image.setAttribute("accept","image/jpeg,image/png,image/webp,image/gif,image/avif");
  var formatField=productionFormatField("news");
  var originalText={kicker:"",title:"",lead:"",body:"",author_name:"",author_title:"",references_text:"",seo_title:"",meta_description:"",desk_id:"",production_format:"news"},deptIds=S.user.departmentDeskIds||[],deptOnly=deptIds.length>0&&!has(["admin","media_manager","chief_editor","desk_editor"]);
  if(deptOnly){desk.textContent="";desk.appendChild(h("option",{value:""},["انتخاب دپارتمان"]));S.desks.filter(function(d){return deptIds.includes(d.id)&&d.is_active}).forEach(function(d){desk.appendChild(h("option",{value:d.id},[d.title]))});if(deptIds.length===1)desk.value=deptIds[0]}
