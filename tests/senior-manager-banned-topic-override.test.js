@@ -9,6 +9,8 @@ test("senior manager exception is limited to manually uploaded articles they aut
   assert.match(api, /isSeniorManager\(actor\)&&old\.author_id===actor\.id\?actor:null/);
   assert.match(api, /isSeniorManager\(actor\)&&article\.author_id===actor\.id\?actor:null/);
   assert.match(api, /senior_manager_banned_topic_override:risk\.seniorManagerOverride/);
+  assert.match(api, /actor\.panelAccess\.includes\(scopedSection\) && !isSeniorManager\(actor\)/);
+  assert.match(api, /development_manager.*media_manager/);
 });
 
 test("senior manager override does not enable automatic or implicit publication", () => {
