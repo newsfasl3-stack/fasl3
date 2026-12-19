@@ -1005,7 +1005,7 @@ async function api(req, env, ctx) {
   if (sm && method === "PATCH") {
     const ids=actor.departmentDeskIds||[],global=hasRole(actor,["admin","media_manager","chief_editor","desk_editor"]);
     if(!global&&!ids.length)return json({error:"اجازه تغییر سوژه را ندارید."},403);
-    const storyId=decodeURIComponent(sm[1]),old=await env.DB.prepare("SELECT id,status,priority,desk_id,target_type,production_format FROM story_ideas WHERE id=?").bind(storyId).first();
+    const storyId=decodeURIComponent(sm[1]),old=await env.DB.prepare("SELECT id,status,priority,desk_id,target_type,production_format,created_by FROM story_ideas WHERE id=?").bind(storyId).first();
     if(!old)return json({error:"سوژه پیدا نشد."},404);
     if(!global&&!ids.includes(old.desk_id))return json({error:"این سوژه خارج از دپارتمان منصوب‌شده شماست."},403);
     const b = await bodyOf(req), allowed = ["new","reviewing","approved","assigned","rejected","published","archived"];
@@ -1058,8 +1058,11 @@ async function api(req, env, ctx) {
         }
       } else {
         // سوژه دستی بدون قلم رادار: پرونده تدوین خبر همان لحظه ساخته می‌شود.
+        // استثنای موضوع ممنوعه فقط برای مدیر سامانه‌ای است که خودِ سوژه را بارگذاری کرده؛
+        // نقش واقعی از allRoles سمت سرور خوانده می‌شود، نه نقش نمایشی فعال در پنل.
         const idea = await env.DB.prepare("SELECT s.title,s.summary,s.desk_id,d.title desk_title,d.code desk_code FROM story_ideas s LEFT JOIN desks d ON d.id=s.desk_id WHERE s.id=?").bind(storyId).first();
-        const risk = classifyEditorialRisk({ title: idea?.title || "", summary: idea?.summary || "", deskTitle: idea?.desk_title || "", deskCode: idea?.desk_code || null, geography: null });
+        const risk = classifyManualUploadRisk({ title: idea?.title || "", summary: idea?.summary || "", deskTitle: idea?.desk_title || "", deskCode: idea?.desk_code || null, geography: null }, isSeniorManager(actor) && old.created_by === actor.id ? actor : null);
+        if (risk.seniorManagerOverride) await audit(env.DB, actor, "senior_manager_banned_topic_override", "story_idea", storyId, { original_classification: risk.originalClassification, source: "manual_story_idea" });
         if (risk.classification === "blocked") {
           await env.DB.prepare("UPDATE story_ideas SET status=?,updated_at=? WHERE id=?").bind(old.status, stamp(), storyId).run();
           return json({ error: risk.reason, production: { started: false, blocked: true } }, 409);
