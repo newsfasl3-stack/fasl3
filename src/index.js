@@ -1342,9 +1342,10 @@ async function api(req, env, ctx) {
     const id=uid();
     await env.DB.prepare("INSERT INTO articles (id,desk_id,story_idea_id,author_id,author_name,author_title,references_text,kicker,title,slug,lead,body,seo_title,meta_description,content_type,production_format,status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'fact_check')").bind(id,deskId || null,storyIdeaId || null,actor.id,authorName || null,authorTitle || null,referencesText || null,kicker || null,title,slug,lead || null,body,seoTitle || null,metaDescription || null,contentType,productionFormat).run();
     await env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,1,?,?,?)").bind(uid(),id,JSON.stringify({kicker:kicker || null,title,slug,lead,body,seo_title:seoTitle || null,meta_description:metaDescription || null,status:"fact_check"}),actor.id,"نسخه نخست").run();
-    await audit(env.DB,actor,"manual_news_created","article",id,{slug,manual:true,senior_manager_banned_topic_override:risk.seniorManagerOverride,original_classification:risk.originalClassification||null});
+    await audit(env.DB,actor,"manual_news_created","article",id,{slug,manual:true});
     const riskDesk=deskId?await env.DB.prepare("SELECT title,code FROM desks WHERE id=?").bind(deskId).first():null;
     const risk=classifyManualUploadRisk({title,lead,body,deskTitle:riskDesk?.title||"",deskCode:riskDesk?.code||""},actor);
+    if(risk.seniorManagerOverride)await audit(env.DB,actor,"senior_manager_banned_topic_override","article",id,{original_classification:risk.originalClassification,source:"manual_upload"});
     const queueStatus=risk.classification==="blocked"?"blocked":risk.classification==="manager_review"?"manager_review":"awaiting_fact_check";
     await env.DB.prepare("INSERT INTO editorial_review_queue (id,article_id,classification,status,reason) VALUES (?,?,?,?,?)")
       .bind(uid(),id,risk.classification,queueStatus,risk.reason||"خبر دستی ثبت شد و در انتظار راستی‌آزمایی است.").run();
