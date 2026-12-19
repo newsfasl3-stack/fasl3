@@ -135,18 +135,23 @@ test("فونت زیرتیتر یک سایز و متن مطلب دو سایز ک�
 });
 
 
-test("میان‌تیتر گزارش در خروجی عمومی با رنگ آبی نفتی و وزن پررنگ رندر می‌شود", async () => {
+test("میان‌تیترهای بدون نشانه در صفحه عمومی گزارش تحلیلی به h2 آبی تبدیل می‌شوند", async () => {
   const { renderArticle } = await import("../src/home.js");
   const article = {
-    id: "report-heading", desk_id: "daily-report", title: "عنوان گزارش", slug: "report-heading",
-    lead: "لید گزارش", body: "<p>## عنوان میان‌تیتر</p><p>متن گزارش</p>", kicker: "روتیتر",
-    production_format: "analytical_report", author_name: "تحریریه فصل سوم",
-    published_at: "2026-12-19T08:00:00Z", desk_code: "daily-report", desk_title: "گزارش روز"
+    id: "housing-report", desk_id: "daily-report", title: "زمین هست، متقاضی هست؛ پس چرا خانه‌ای در کار نیست؟",
+    slug: "housing-report", lead: "لید گزارش",
+    body: "<p>مقدمه گزارش که باید به شکل بند عادی باقی بماند.</p><p>تأیید نهایی متقاضی، پایان بررسی نیست؛ آغاز تعهد اجرایی است</p><p>قانون چه چیزی را از دولت خواسته است؟</p><p>زمین الحاق‌شده، هنوز خانه نیست</p>",
+    kicker: "هشدار سازمان بازرسی", production_format: "analytical_report",
+    author_name: "تحریریه فصل سوم", published_at: "2026-12-19T10:33:58Z",
+    desk_code: "daily-report", desk_title: "گزارش روز"
   };
   const env = { DB: { prepare: (sql) => ({ bind: () => ({
     first: async () => sql.includes("FROM articles a") ? article : sql.includes("view_count") ? { view_count: 1 } : null,
     all: async () => ({ results: [] }), run: async () => ({})
   }) }) } };
-  const html = await (await renderArticle({ url: "https://faslesevom.ir/news/report-heading", method: "GET" }, env, article.slug)).text();
-  assert.match(html, /<h2 style="color:#013765!important;font-weight:900!important">عنوان میان‌تیتر<\\/h2>/);
+  const html = await (await renderArticle({ url: "https://faslesevom.ir/news/housing-report", method: "GET" }, env, article.slug)).text();
+  assert.match(html, /<h2>تأیید نهایی متقاضی، پایان بررسی نیست؛ آغاز تعهد اجرایی است<\\/h2>/);
+  assert.match(html, /<h2>قانون چه چیزی را از دولت خواسته است؟<\\/h2>/);
+  assert.match(html, /<h2>زمین الحاق‌شده، هنوز خانه نیست<\\/h2>/);
+  assert.match(html, /\.articlebody h2/);
 });
