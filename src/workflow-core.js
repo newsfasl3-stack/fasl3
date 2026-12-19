@@ -188,6 +188,8 @@ export function evaluateArticleWorkflowState(input = {}) {
   const published = articleStatus === "published" || Boolean(article.published_at || article.publishedAt);
 
   const image = imageState(article, workflow);
+  const allowMissingImage = data.allowMissingImage === true;
+  const manualEditorialApproval = data.manualEditorialApproval === true;
   const hasDraft = hasText(article.title) || hasText(article.lead) || hasText(article.body);
   const selected = Boolean(
     article.id || article.story_idea_id || article.storyIdeaId ||
@@ -219,7 +221,8 @@ export function evaluateArticleWorkflowState(input = {}) {
     };
   }
 
-  if (image.explicitFailure || (hasText(article.body) && !image.attached)) {
+  if ((image.explicitFailure && !(allowMissingImage && !image.attached)) ||
+      (hasText(article.body) && !image.attached && !allowMissingImage)) {
     const message = clean(first(
       workflow.image_error,
       workflow.imageError,
@@ -256,7 +259,9 @@ export function evaluateArticleWorkflowState(input = {}) {
   const readinessOK = readiness?.ok === true || readiness?.ready === true;
   const readinessReason = clean(first(readiness?.reason, readiness?.message));
 
-  if (readinessOK && ["editing", "approved"].includes(articleStatus)) {
+  const manualPublishStatus = ["draft", "fact_check", "editing", "seo_review", "approved"].includes(lower(article.status));
+  if (readinessOK && (["editing", "approved"].includes(articleStatus) ||
+      (manualEditorialApproval && manualPublishStatus))) {
     return {
       status: ARTICLE_WORKFLOW_STATUS.READY_TO_PUBLISH,
       stage: ARTICLE_WORKFLOW_STAGES.PUBLISH,
