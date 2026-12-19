@@ -340,6 +340,16 @@ pre,code{max-width:100%;overflow-wrap:anywhere;white-space:pre-wrap}
  .user-create-card{grid-template-columns:1fr}
  .user-create-card>*{grid-column:1/-1}
 }
+
+/* جداسازی دو مسیر ثبت دستی خبر */
+.paste-split-box{display:flex;flex-direction:column;gap:11px;margin:12px 0 18px;padding:16px;border:1px solid #c9d8e9;border-right:4px solid #b58b45;border-radius:14px;background:#fbfdff}
+.manual-section-heading{display:flex;align-items:center;gap:8px;color:#173b5b;font-size:15px;font-weight:800}
+.manual-howto{margin:0;padding:0 22px 0 0;color:var(--ink);font-size:12px;line-height:1.9}
+.manual-howto li{padding:2px 0}
+.manual-fields-heading{margin:18px 0 8px;padding:15px 14px 5px;border-top:2px solid #b58b45}
+.manual-fields-heading h3{margin:0 0 5px;color:#173b5b;font-size:15px}
+.manual-fields-heading p{margin:0;color:var(--mut);font-size:12px}
+@media(max-width:600px){.paste-split-box{padding:12px}.manual-howto{font-size:11px}.manual-fields-heading{padding-inline:10px}}
 </style>
 </head>
 <body>
@@ -1850,7 +1860,7 @@ function articleEditorView(box,id){
   var pastedUsed=false;
   var pasteBox=h("textarea",{rows:"8",placeholder:"تیتر و متن کامل مطلب را این‌جا بچسبانید…","aria-label":"متن کامل مطلب برای تفکیک خودکار"});
   var splitBtn=h("button",{class:"btn",type:"button"},["تفکیک خودکار فیلدها"]);
-  var splitNote=h("p",{class:"mut","aria-live":"polite"},["پس از تفکیک، فیلدهای پایین را بازبینی و «ثبت خبر در گردش کار» را بزنید؛ عکس مرتبط پس از ثبت خودکار پیوست می‌شود و انتشار با دکمه «انتشار خبر» و کنترل‌های تحریریه انجام می‌شود."]);
+  var splitNote=h("p",{class:"mut","aria-live":"polite"},["پس از تفکیک، فیلدهای پایین را بازبینی کنید. هیچ مطلبی در این مرحله ذخیره یا منتشر نمی‌شود."]);
   splitBtn.addEventListener("click",function(){
    if(!pasteBox.value.trim()){splitNote.textContent="ابتدا مطلب را در کادر بچسبانید.";return}
    splitBtn.disabled=true;splitBtn.textContent="در حال تفکیک فیلدها…";splitNote.textContent="مطلب به فیلدهای سایت تفکیک می‌شود…";
@@ -1863,7 +1873,22 @@ function articleEditorView(box,id){
     try{title.scrollIntoView({behavior:"smooth",block:"center"})}catch(e){}
    }).catch(function(e){splitNote.textContent="تفکیک انجام نشد: "+(e&&e.message?e.message:e)+" فیلدها را دستی وارد کنید.";fail(e)}).finally(function(){splitBtn.disabled=false;splitBtn.textContent="تفکیک خودکار فیلدها"});
   });
-  form.insertBefore(h("section",{class:"card paste-split-box"},[h("strong",{},["چسباندن مطلب و تفکیک خودکار فیلدها"]),h("p",{class:"mut"},["تیتر و متن کامل را بچسبانید؛ روتیتر، تیتر، لید، متن، عنوان سئو و توضیحات متا خودکار جدا می‌شوند. متن شما بازنویسی نمی‌شود."]),pasteBox,splitBtn,splitNote]),form.children[1]||null);
+  var pasteSection=h("section",{class:"paste-split-box"},[
+   h("div",{class:"manual-section-heading"},[h("strong",{},["۱. چسباندن مطلب و تفکیک خودکار فیلدها"])]),
+   h("p",{class:"mut"},["وقتی متن خبر را از قبل آماده دارید، تیتر و متن کامل را یک‌جا در کادر زیر بچسبانید. سامانه فقط آن را به فیلدهای فرم تقسیم می‌کند و متن را بازنویسی نمی‌کند."]),
+   h("ol",{class:"manual-howto"},[
+    h("li",{},["تیتر و متن کامل مطلب را در کادر بچسبانید."]),
+    h("li",{},["«تفکیک خودکار فیلدها» را بزنید تا روتیتر، تیتر، لید، متن، عنوان سئو و توضیحات متا جدا شوند؛ نویسنده و منابع نیز در صورت وجود استخراج می‌شوند."]),
+    h("li",{},["فیلدهای پرشده را در بخش دوم بازبینی و اصلاح کنید. عنوان سئو حداکثر ۶۰ و توضیحات متا حداکثر ۱۵۵ نویسه خواهد بود."]),
+    h("li",{},["بخش خبری را انتخاب و «ثبت خبر در گردش کار» را بزنید. پس از ثبت، زنجیره موجود پیوست عکس اجرا می‌شود؛ انتشار همچنان تابع کنترل‌ها و تأییدهای تحریریه است."])
+   ]),
+   pasteBox,splitBtn,splitNote
+  ]);
+  form.insertBefore(pasteSection,form.children[1]||null);
+  form.insertBefore(h("section",{class:"manual-fields-heading"},[
+   h("h3",{},["۲. تکمیل و ثبت دستی خبر"]),
+   h("p",{class:"mut"},["اگر متن آماده‌ای برای تفکیک ندارید، اطلاعات را مستقیماً در فیلدهای زیر وارد کنید. اگر از بخش اول استفاده کرده‌اید، همین‌جا فیلدهای استخراج‌شده را بازبینی و تکمیل کنید؛ سپس بخش خبری را انتخاب و خبر را در گردش کار ثبت کنید."])
+  ]),form.children[2]||null);
  }
  box.appendChild(editorBackButton());box.appendChild(form);box.appendChild(editorBackButton());
 }
