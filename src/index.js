@@ -1644,7 +1644,7 @@ async function api(req, env, ctx) {
     if (status==="approved" && departmentEditor && currentRisk.classification === "manager_review" && !editorialQueue?.decision_by) {
       return json({error:"دبیر دپارتمان اختیار تأیید یا انتشار خبرهای امنیتی و حساس را ندارد؛ تصمیم مدیر یا سردبیر الزامی است."},403);
     }
-    if (!publishedEdit && status==="published" && !hasRole(actor,["admin","chief_editor"]) && !departmentEditor) return json({error:"دبیر فقط در دپارتمان منصوب‌شده خود و برای خبرهای عادی مجاز به دستور انتشار است."},403);
+    if (!publishedEdit && status==="published" && !hasRole(actor,["admin","development_manager","chief_editor"]) && !departmentEditor) return json({error:"دبیر فقط در دپارتمان منصوب‌شده خود و برای خبرهای عادی مجاز به دستور انتشار است."},403);
     if (!publishedEdit && (title!==old.title || lead!==old.lead || body!==old.body)) {
       await env.DB.prepare("UPDATE article_claims SET status='unverified',assessment=NULL,checked_by=NULL,checked_at=NULL,updated_at=? WHERE article_id=?").bind(stamp(),id).run();
     }
@@ -1686,7 +1686,7 @@ async function api(req, env, ctx) {
       // دستور انتشار صریح دبیر دپارتمان/سردبیر/مدیر برای خبر عادی، همان
       // تأیید تحریریه است و ثبت می‌شود؛ گیت دو منبع فقط انتشار خودکار/
       // هوشمند را می‌بندد. ادعای ناقض و دسته ممنوعه همچنان مانع مطلق‌اند.
-      const actorCanApprove=(actor.departmentDeskIds||[]).includes(deskId)||hasRole(actor,["chief_editor","admin"]);
+      const actorCanApprove=(actor.departmentDeskIds||[]).includes(deskId)||hasRole(actor,["chief_editor","admin","development_manager"]);
       const approvalContext=await editorialApprovalContext(env.DB,id);
       if(!storedEditorialApproval&&actorCanApprove&&currentRisk.classification==="standard"){
         // بارگذاری دستی موضوع ممنوعه توسط مدیر ارشد، نیازمند تأیید شخص دیگری نیست؛
