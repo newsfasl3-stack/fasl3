@@ -1087,6 +1087,16 @@ function usersView(box){
     var accessDetails=h("details",{class:"role-picker"}),accessOptions=h("div",{class:"role-picker-options"}),saveAccess=h("button",{class:"btn ghost",type:"button"},["ذخیره دسترسی‌ها"]);
     accessDetails.appendChild(h("summary",{},["تنظیم بخش‌های مجاز"]));
     var options=[["dashboard","پیشخوان"],["publication","تولید خبر"],["ideas","سوژه‌ها"],["radar","رادار خبری"],["articles","اخبار و مقالات"],["factcheck","راستی‌آزمایی"],["finalapproval","تأیید انتشار"],["editorialreview","صف مدیر"],["telegram","تلگرام"],["instagram","اینستاگرام"],["assignments","مأموریت‌ها"],["sources","منابع"],["desks","بخش‌های خبری"],["analytics","تحلیل و آمار"],["organization","ساختار سازمانی"],["chat","گفت‌وگو"]];
+    var presets=[
+     {value:"reporter",label:"خبرنگار",sections:["publication","ideas","articles","sources","chat"]},
+     {value:"desk_editor",label:"دبیر دپارتمان",sections:["dashboard","publication","ideas","radar","articles","factcheck","editorialreview","assignments","sources","desks","chat"]},
+     {value:"media_manager",label:"مدیر رسانه",sections:options.map(function(option){return option[0]})}
+    ];
+    var presetSelect=h("select",{});presetSelect.appendChild(h("option",{value:""},["اعمال الگوی آماده…"]));
+    presets.forEach(function(preset){presetSelect.appendChild(h("option",{value:preset.value},[preset.label]))});
+    var applyPreset=h("button",{class:"btn ghost",type:"button"},["اعمال الگو"]);
+    applyPreset.addEventListener("click",function(){var preset=presets.find(function(item){return item.value===presetSelect.value});if(!preset){toast("ابتدا یک الگو انتخاب کنید.",true);return}[].slice.call(accessOptions.querySelectorAll("input")).forEach(function(cb){cb.checked=preset.sections.indexOf(cb.value)>=0});toast("الگوی "+preset.label+" اعمال شد؛ برای ثبت نهایی «ذخیره دسترسی‌ها» را بزنید.")});
+    accessDetails.appendChild(h("div",{class:"row",style:"gap:8px;align-items:center;flex-wrap:wrap"},[presetSelect,applyPreset]));
     options.forEach(function(option){var cb=h("input",{type:"checkbox",value:option[0]});cb.checked=(u.panel_access||[]).indexOf(option[0])>=0;accessOptions.appendChild(h("label",{},[cb,option[1]]))});
     saveAccess.addEventListener("click",function(){var sections=[].slice.call(accessOptions.querySelectorAll("input:checked")).map(function(input){return input.value});saveAccess.disabled=true;api("/api/users/"+encodeURIComponent(u.id)+"/access","PATCH",{sections:sections}).then(function(){toast("دسترسی‌های پنل ذخیره شد.");load()}).catch(fail).finally(function(){saveAccess.disabled=false})});
     accessDetails.appendChild(accessOptions);accessDetails.appendChild(saveAccess);accessCell.appendChild(accessDetails);
