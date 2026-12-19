@@ -834,6 +834,28 @@ async function api(req, env, ctx) {
     await audit(env.DB, actor, "user_created", "user", userId, { roles: codes });
     return json({ ok: true, user: { id: userId, display_name: name, email, status: "active", roles: codes } }, 201);
   }
+  // انتساب افزایشی نقش موجود به عضو فعال؛ نقش‌های قبلی دست‌نخورده می‌مانند.
+  const assignRoleMatch = path.match(/^\/api\/users\/([^/]+)\/roles\/assign$/);
+  if (assignRoleMatch && method === "POST") {
+    if (!hasRole(actor, ["admin"])) return json({ error: "فقط مدیر سامانه می‌تواند نقش کاربران را تغییر دهد." }, 403);
+    const userId = decodeURIComponent(assignRoleMatch[1]);
+    const target = await env.DB.prepare("SELECT id,status FROM users WHERE id=?").bind(userId).first();
+    if (!target) return json({ error: "کاربر پیدا نشد." }, 404);
+    if (target.status !== "active") return json({ error: "انتساب نقش فقط برای اعضای فعال امکان‌پذیر است." }, 409);
+    const b = await bodyOf(req), roleCode = text(b.role_code, 80);
+    if (!roleCode) return json({ error: "نقش موردنظر را انتخاب کنید." }, 400);
+    const role = await env.DB.prepare("SELECT id,code,title FROM roles WHERE code=?").bind(roleCode).first();
+    if (!role) return json({ error: "نقش انتخاب‌شده در فهرست نقش‌های موجود نیست." }, 400);
+    const existing = await env.DB.prepare("SELECT 1 AS assigned FROM user_roles WHERE user_id=? AND role_id=?").bind(userId, role.id).first();
+    if (existing) {
+      const current = await env.DB.prepare("SELECT r.code,r.title FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=? ORDER BY r.title").bind(userId).all();
+      return json({ ok: true, assigned: false, roles: current.results || [], message: "این نقش از قبل به عضو منتسب شده است." });
+    }
+    await env.DB.prepare("INSERT OR IGNORE INTO user_roles (user_id,role_id) VALUES (?,?)").bind(userId, role.id).run();
+    await audit(env.DB, actor, "user_role_assigned", "user", userId, { role_code: role.code, role_title: role.title });
+    const current = await env.DB.prepare("SELECT r.code,r.title FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=? ORDER BY r.title").bind(userId).all();
+    return json({ ok: true, assigned: true, roles: current.results || [], message: "نقش به عضو اضافه شد و نقش‌های قبلی حفظ شدند." });
+  }
   const um = path.match(/^\/api\/users\/([^/]+)\/(roles|status)$/);
   if (um && method === "PATCH") {
     if (!hasRole(actor, ["admin"])) return json({ error: "فقط مدیر سامانه می‌تواند کاربران را تغییر دهد." }, 403);
