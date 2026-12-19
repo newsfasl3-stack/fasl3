@@ -629,7 +629,7 @@ async function api(req, env, ctx) {
   // دسترسی هر بخش، مجوز اقدام را نیز در سمت سرور کنترل می‌کند.
   // مدیر ارشد از این محدودیت‌های بخشی مستثناست؛ نقش‌های دیگر همچنان تابع مجوزهای صریح‌اند.
   const scopedSection = panelSectionForPath(path);
-  if (scopedSection && actor.panelAccess.includes(scopedSection) && !hasRole(actor, ["admin"])) {
+  if (scopedSection && actor.panelAccess.includes(scopedSection) && !isSeniorManager(actor)) {
     const scopedAction = await panelActionForRequest(req, path, scopedSection);
     if (!panelPermissionGranted(actor, scopedSection, scopedAction)) {
       return json({ error: "برای انجام این اقدام در این بخش مجوز ندارید.", section: scopedSection, action: scopedAction }, 403);
