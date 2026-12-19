@@ -68,7 +68,7 @@ test("نوع گزارش، روتیتر، تیتر و نویسنده در چها�
     run: async () => ({})
   }) }) } };
   const html = await (await renderArticle({ url: "https://faslesevom.ir/news/inflation-rate-decline-living-costs", method: "GET" }, env, article.slug)).text();
-  assert.match(html, /<span class="kicker report-type">گزارش تحلیلی فصل سوم<\\/span><p class="report-rotiitr">معیشت و قدرت خرید خانوار<\\/p><h1>/);
+  assert.match(html, /<span class="kicker report-type">گزارش تحلیلی فصل سوم<\/span><p class="report-rotiitr">معیشت و قدرت خرید خانوار<\/p><h1>/);
   assert.match(html, /<h1>[^<]+<\/h1><p class="byline report-byline">تحریریه فصل سوم<\/p>/);
   assert.doesNotMatch(html, /این گزارش تحلیلی توسط تحریریه فصل سوم تهیه شده است/);
 });
