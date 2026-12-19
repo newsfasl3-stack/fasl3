@@ -289,6 +289,49 @@ pre,code{max-width:100%;overflow-wrap:anywhere;white-space:pre-wrap}
  .content-head{flex-wrap:wrap}
  .btn{max-width:100%;white-space:normal;overflow-wrap:anywhere;text-align:center}
 }
+
+/* User administration: compact cards and touch-friendly disclosure controls */
+.user-admin-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start}
+.user-admin-card{min-width:0;display:flex;flex-direction:column;gap:12px;padding:16px}
+.user-card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding-bottom:10px;border-bottom:1px solid var(--line);min-width:0}
+.user-identity{min-width:0;overflow-wrap:anywhere}
+.user-name{font-weight:850;font-size:15px;line-height:1.6}
+.user-email{overflow-wrap:anywhere}
+.user-head-meta{flex:0 0 auto}
+.user-setting{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--surface);min-width:0}
+.user-setting>summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:48px;padding:10px 13px;background:var(--surface2);color:var(--ink);font-weight:750;cursor:pointer}
+.user-setting>summary::-webkit-details-marker{display:none}
+.user-setting>summary:after{content:"＋";color:var(--mut);font-size:16px}
+.user-setting[open]>summary:after{content:"−"}
+.user-setting[open]>summary{border-bottom:1px solid var(--line);color:var(--accent)}
+.user-setting-block{padding:12px;min-width:0}
+.user-block-title{font-size:12px;color:var(--mut);font-weight:750;margin-bottom:7px}
+.user-control-row,.user-access-tools{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;padding:12px}
+.user-control{width:100%;min-width:0;min-height:46px;padding:8px 11px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink)}
+.user-access-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;padding:12px}
+.user-access-option{display:flex;align-items:center;gap:9px;min-width:0;padding:9px 10px;border:1px solid var(--line);border-radius:9px;background:var(--surface);cursor:pointer}
+.user-access-option span{overflow-wrap:anywhere}
+.user-access-option input{width:19px;height:19px;min-width:19px;margin:0;accent-color:var(--accent)}
+.user-access-footer{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:0 12px 12px}
+.user-status-action{align-self:flex-start}
+.user-readonly-access{font-size:12px;color:var(--mut);overflow-wrap:anywhere}
+.user-admin-note{margin:8px 0 14px}
+.user-create-card{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.user-create-card>strong,.user-create-card>.f:last-of-type,.user-create-card>button{grid-column:1/-1}
+@media(max-width:900px){.user-admin-list{grid-template-columns:1fr}}
+@media(max-width:560px){
+ .user-admin-list{grid-template-columns:minmax(0,1fr);gap:11px}
+ .user-admin-card{padding:12px;gap:10px}
+ .user-card-head{align-items:flex-start}
+ .user-name{font-size:14px}
+ .user-control-row,.user-access-tools{grid-template-columns:minmax(0,1fr)}
+ .user-control-row .btn,.user-access-tools .btn,.user-access-footer .btn{width:100%;min-height:46px}
+ .user-access-grid{grid-template-columns:1fr;padding:9px;gap:6px}
+ .user-access-option{min-height:43px;padding:8px 10px}
+ .user-access-footer{align-items:stretch}
+ .user-create-card{grid-template-columns:1fr}
+ .user-create-card>*{grid-column:1/-1}
+}
 </style>
 </head>
 <body>
@@ -1055,7 +1098,13 @@ function invitationsView(box){
 }
 
 function usersView(box){
- var admin=has(["admin"]),list=h("div",{}),formBox=h("div",{});
+ var admin=has(["admin"]),list=h("div",{class:"user-admin-list"}),formBox=h("div",{});
+ var options=[["dashboard","پیشخوان"],["publication","تولید خبر"],["ideas","سوژه‌ها"],["radar","رادار خبری"],["articles","اخبار و مقالات"],["factcheck","راستی‌آزمایی"],["finalapproval","تأیید انتشار"],["editorialreview","صف مدیر"],["telegram","تلگرام"],["instagram","اینستاگرام"],["assignments","مأموریت‌ها"],["sources","منابع"],["desks","بخش‌های خبری"],["analytics","تحلیل و آمار"],["organization","ساختار سازمانی"],["chat","گفت‌وگو"]];
+ var presets=[
+  {value:"reporter",label:"خبرنگار",sections:["publication","ideas","articles","sources","chat"]},
+  {value:"desk_editor",label:"دبیر دپارتمان",sections:["dashboard","publication","ideas","radar","articles","factcheck","editorialreview","assignments","sources","desks","chat"]},
+  {value:"media_manager",label:"مدیر رسانه",sections:options.map(function(option){return option[0]})}
+ ];
  function drawForm(){formBox.textContent="";if(!admin)return;
   var nm=inp("text","نام نمایشی"),em=inp("email","ایمیل"),pw=inp("password","گذرواژه (حداقل ۱۲ نویسه)");
   var chk=h("div",{class:"role-picker-options"},S.roles.map(function(r){var cb=h("input",{type:"checkbox",value:r.code});return h("label",{},[cb,r.title])}));
@@ -1063,57 +1112,60 @@ function usersView(box){
   function syncRolePicker(){var selected=[].slice.call(chk.querySelectorAll("input:checked")).map(function(i){var r=S.roles.find(function(x){return x.code===i.value});return r?r.title:i.value});roleSummary.textContent=selected.length?fa(selected.length)+" نقش انتخاب شد":"انتخاب نقش‌ها";roleTags.textContent="";selected.forEach(function(title){roleTags.appendChild(h("span",{class:"tag"},[title]))})}
   chk.addEventListener("change",syncRolePicker);
   var roleField=h("div",{class:"f"},[h("span",{},["نقش‌ها"]),roleMenu,roleTags,h("small",{class:"role-picker-help"},["می‌توانید بیش از یک نقش انتخاب کنید."])]);
-  var f=h("form",{class:"card"},[h("strong",{},["کاربر جدید"]),field("نام",nm),field("ایمیل",em),field("گذرواژه",pw),roleField,h("button",{class:"btn",type:"submit"},["ایجاد کاربر"])]);
-  f.addEventListener("submit",function(e){e.preventDefault();
-   var codes=[].slice.call(chk.querySelectorAll("input")).filter(function(i){return i.checked}).map(function(i){return i.value});
-   api("/api/users","POST",{display_name:nm.value,email:em.value,password:pw.value,roles:codes}).then(function(){toast("کاربر ایجاد شد.");load()}).catch(fail)});
-  formBox.appendChild(f)}
+  var f=h("form",{class:"card user-create-card"},[h("strong",{},["افزودن کاربر جدید"]),field("نام",nm),field("ایمیل",em),field("گذرواژه",pw),roleField,h("button",{class:"btn",type:"submit"},["ایجاد کاربر"])]);
+  f.addEventListener("submit",function(e){e.preventDefault();var codes=[].slice.call(chk.querySelectorAll("input")).filter(function(i){return i.checked}).map(function(i){return i.value});api("/api/users","POST",{display_name:nm.value,email:em.value,password:pw.value,roles:codes}).then(function(){toast("کاربر ایجاد شد.");load()}).catch(fail)});
+  formBox.appendChild(f)
+ }
  function draw(us){
   list.textContent="";
-  var table=h("table",{style:"width:100%;border-collapse:collapse;min-width:560px"}),head=h("thead",{}),body=h("tbody",{});
-  head.appendChild(h("tr",{},["عضو","نقش‌ها","دسترسی به بخش‌های پنل","وضعیت"].map(function(label){return h("th",{style:"padding:10px;text-align:right;border-bottom:1px solid var(--line)"},[label])})));
+  if(!us.length){list.appendChild(h("div",{class:"card"},["عضوی برای نمایش وجود ندارد."]));return}
   us.forEach(function(u){
-   var roleCell=h("td",{style:"padding:10px;vertical-align:top;border-bottom:1px solid var(--line)"}),accessCell=h("td",{style:"padding:10px;vertical-align:top;border-bottom:1px solid var(--line)"}),nameCell=h("td",{style:"padding:10px;vertical-align:top;border-bottom:1px solid var(--line)"}),statusCell=h("td",{style:"padding:10px;vertical-align:top;border-bottom:1px solid var(--line)"});
-   nameCell.appendChild(h("strong",{},[u.display_name]));nameCell.appendChild(h("div",{class:"meta"},[u.email,u.username?"نام کاربری: "+u.username:""]));
-   statusCell.appendChild(h("span",{class:"tag"},[US[u.status]||u.status]));
+   var roleTags=h("div",{class:"role-selected user-role-tags"});
+   (u.roles||[]).forEach(function(r){roleTags.appendChild(h("span",{class:"tag"},[r.title]))});
+   if(!roleTags.childNodes.length)roleTags.textContent="هنوز نقشی منتسب نشده است.";
+   var status=h("span",{class:"tag user-status"},[US[u.status]||u.status]);
+   var identity=h("div",{class:"user-identity"},[h("div",{class:"user-name"},[u.display_name]),h("div",{class:"meta user-email"},[u.email]),u.username?h("div",{class:"meta"},["نام کاربری: "+u.username]):null]);
+   var header=h("div",{class:"user-card-head"},[identity,h("div",{class:"user-head-meta"},[status])]);
+   var roleBlock=h("section",{class:"user-setting-block"},[h("div",{class:"user-block-title"},["نقش‌های سازمانی"]),roleTags]);
+   var accessSummary=h("summary",{},["دسترسی به بخش‌های پنل"]);
+   var accessDetails=h("details",{class:"user-setting user-access-details"},[accessSummary]);
+   var roleDetails=h("details",{class:"user-setting user-role-details"},[h("summary",{},["مدیریت نقش‌ها"]),roleBlock]);
    if(admin&&u.status==="active"){
-    var roleDetails=h("details",{class:"role-picker"}),roleCurrent=h("div",{class:"role-selected"}),roleSelect=h("select",{}),addRole=h("button",{class:"btn ghost",type:"button"},["افزودن نقش"]);
-    roleDetails.appendChild(h("summary",{},["مدیریت نقش‌ها"]));
-    (u.roles||[]).forEach(function(r){roleCurrent.appendChild(h("span",{class:"tag"},[r.title]))});
+    var roleSelect=h("select",{class:"user-control"});
     roleSelect.appendChild(h("option",{value:""},["انتخاب نقش موجود"]));
     S.roles.filter(function(r){return !(u.roles||[]).some(function(current){return current.code===r.code})}).forEach(function(r){roleSelect.appendChild(h("option",{value:r.code},[r.title]))});
+    var addRole=h("button",{class:"btn",type:"button"},["افزودن نقش انتخاب‌شده"]);
     addRole.addEventListener("click",function(){if(!roleSelect.value){toast("ابتدا یک نقش موجود را انتخاب کنید.",true);return}addRole.disabled=true;api("/api/users/"+encodeURIComponent(u.id)+"/roles/assign","POST",{role_code:roleSelect.value}).then(function(){toast("نقش به عضو اضافه شد؛ نقش‌های قبلی حفظ شدند.");load()}).catch(fail).finally(function(){addRole.disabled=false})});
-    roleDetails.appendChild(roleCurrent);roleDetails.appendChild(field("نقش جدید",roleSelect));roleDetails.appendChild(addRole);roleCell.appendChild(roleDetails);
-    var accessDetails=h("details",{class:"role-picker"}),accessOptions=h("div",{class:"role-picker-options"}),saveAccess=h("button",{class:"btn ghost",type:"button"},["ذخیره دسترسی‌ها"]);
-    accessDetails.appendChild(h("summary",{},["تنظیم بخش‌های مجاز"]));
-    var options=[["dashboard","پیشخوان"],["publication","تولید خبر"],["ideas","سوژه‌ها"],["radar","رادار خبری"],["articles","اخبار و مقالات"],["factcheck","راستی‌آزمایی"],["finalapproval","تأیید انتشار"],["editorialreview","صف مدیر"],["telegram","تلگرام"],["instagram","اینستاگرام"],["assignments","مأموریت‌ها"],["sources","منابع"],["desks","بخش‌های خبری"],["analytics","تحلیل و آمار"],["organization","ساختار سازمانی"],["chat","گفت‌وگو"]];
-    var presets=[
-     {value:"reporter",label:"خبرنگار",sections:["publication","ideas","articles","sources","chat"]},
-     {value:"desk_editor",label:"دبیر دپارتمان",sections:["dashboard","publication","ideas","radar","articles","factcheck","editorialreview","assignments","sources","desks","chat"]},
-     {value:"media_manager",label:"مدیر رسانه",sections:options.map(function(option){return option[0]})}
-    ];
-    var presetSelect=h("select",{});presetSelect.appendChild(h("option",{value:""},["اعمال الگوی آماده…"]));
+    roleDetails.appendChild(h("div",{class:"user-control-row"},[roleSelect,addRole]));
+    var accessOptions=h("div",{class:"user-access-grid"});
+    options.forEach(function(option){var cb=h("input",{type:"checkbox",value:option[0]});cb.checked=(u.panel_access||[]).indexOf(option[0])>=0;accessOptions.appendChild(h("label",{class:"user-access-option"},[cb,h("span",{},[option[1]])]))});
+    var presetSelect=h("select",{class:"user-control"});presetSelect.appendChild(h("option",{value:""},["انتخاب الگوی آماده"]));
     presets.forEach(function(preset){presetSelect.appendChild(h("option",{value:preset.value},[preset.label]))});
     var applyPreset=h("button",{class:"btn ghost",type:"button"},["اعمال الگو"]);
-    applyPreset.addEventListener("click",function(){var preset=presets.find(function(item){return item.value===presetSelect.value});if(!preset){toast("ابتدا یک الگو انتخاب کنید.",true);return}[].slice.call(accessOptions.querySelectorAll("input")).forEach(function(cb){cb.checked=preset.sections.indexOf(cb.value)>=0});toast("الگوی "+preset.label+" اعمال شد؛ برای ثبت نهایی «ذخیره دسترسی‌ها» را بزنید.")});
-    accessDetails.appendChild(h("div",{class:"row",style:"gap:8px;align-items:center;flex-wrap:wrap"},[presetSelect,applyPreset]));
-    options.forEach(function(option){var cb=h("input",{type:"checkbox",value:option[0]});cb.checked=(u.panel_access||[]).indexOf(option[0])>=0;accessOptions.appendChild(h("label",{},[cb,option[1]]))});
+    applyPreset.addEventListener("click",function(){var preset=presets.find(function(item){return item.value===presetSelect.value});if(!preset){toast("ابتدا یک الگو انتخاب کنید.",true);return}[].slice.call(accessOptions.querySelectorAll("input")).forEach(function(cb){cb.checked=preset.sections.indexOf(cb.value)>=0});toast("الگوی "+preset.label+" انتخاب شد؛ برای ثبت، ذخیره دسترسی‌ها را بزنید.")});
+    var saveAccess=h("button",{class:"btn",type:"button"},["ذخیره دسترسی‌ها"]);
     saveAccess.addEventListener("click",function(){var sections=[].slice.call(accessOptions.querySelectorAll("input:checked")).map(function(input){return input.value});saveAccess.disabled=true;api("/api/users/"+encodeURIComponent(u.id)+"/access","PATCH",{sections:sections}).then(function(){toast("دسترسی‌های پنل ذخیره شد.");load()}).catch(fail).finally(function(){saveAccess.disabled=false})});
-    accessDetails.appendChild(accessOptions);accessDetails.appendChild(saveAccess);accessCell.appendChild(accessDetails);
+    accessDetails.appendChild(h("div",{class:"user-access-tools"},[presetSelect,applyPreset]));
+    accessDetails.appendChild(accessOptions);
+    accessDetails.appendChild(h("div",{class:"user-access-footer"},[h("small",{class:"role-picker-help"},["این انتخاب‌ها فقط مجوز مشاهده بخش‌ها را تعیین می‌کنند."]),saveAccess]));
+    roleDetails.open=false;accessDetails.open=false;
+    var statusButton=h("button",{class:"btn ghost user-status-action",type:"button"},[u.status==="active"?"تعلیق حساب":"فعال‌سازی"]);
+    statusButton.addEventListener("click",function(){statusButton.disabled=true;api("/api/users/"+encodeURIComponent(u.id)+"/status","PATCH",{status:u.status==="active"?"suspended":"active"}).then(load).catch(fail).finally(function(){statusButton.disabled=false})});
+    var card=h("article",{class:"card user-admin-card"},[header,roleDetails,accessDetails,statusButton]);
+    list.appendChild(card);
    }else{
-    roleCell.appendChild(h("div",{class:"meta"},[(u.roles||[]).map(function(r){return r.title}).join("، ")||"بدون نقش"]));
-    accessCell.appendChild(h("div",{class:"meta"},[(u.panel_access||[]).length?(u.panel_access||[]).join("، "):"دسترسی افزوده‌ای ثبت نشده است"]));
+    var readOnly=h("article",{class:"card user-admin-card"},[header,roleBlock,h("div",{class:"user-readonly-access"},["دسترسی‌های افزوده: "+((u.panel_access||[]).length?(u.panel_access||[]).map(function(code){var item=options.find(function(x){return x[0]===code});return item?item[1]:code}).join("، "):"ندارد")])]);
+    list.appendChild(readOnly)
    }
-   if(admin&&u.id!==S.user.id)statusCell.appendChild(h("button",{class:"btn ghost",type:"button",onclick:function(){api("/api/users/"+encodeURIComponent(u.id)+"/status","PATCH",{status:u.status==="active"?"suspended":"active"}).then(load).catch(fail)}},[u.status==="active"?"تعلیق حساب":"فعال‌سازی"]));
-   body.appendChild(h("tr",{},[nameCell,roleCell,accessCell,statusCell]));
-  });
-  table.appendChild(head);table.appendChild(body);
-  list.appendChild(h("div",{class:"card",style:"overflow-x:auto"},[table]));
+  })
  }
- function load(){list.textContent="در حال بارگذاری…";
-  Promise.all([api("/api/users"),api("/api/roles")]).then(function(r){S.roles=r[1].roles||[];drawForm();draw(r[0].users||[])}).catch(fail)}
- if(admin)invitationsView(box);box.appendChild(h("h2",{},["کاربران پنل و دسترسی‌ها"]));box.appendChild(formBox);box.appendChild(h("p",{class:"mut"},["انتساب نقش‌های موجود، نقش‌های قبلی عضو را حذف نمی‌کند. دسترسی‌های این جدول برای مشاهده بخش‌هاست؛ ثبت، ویرایش، حذف و انتشار همچنان تابع مجوزهای عملیاتی نقش عضو باقی می‌ماند."]));box.appendChild(list);load()}
-
+ function load(){list.textContent="در حال بارگذاری کاربران…";Promise.all([api("/api/users"),api("/api/roles")]).then(function(r){S.roles=r[1].roles||[];drawForm();draw(r[0].users||[])}).catch(fail)}
+ if(admin)invitationsView(box);
+ box.appendChild(h("h2",{},["کاربران پنل و دسترسی‌ها"]));
+ box.appendChild(formBox);
+ box.appendChild(h("p",{class:"mut user-admin-note"},["برای هر عضو، نقش‌ها و دسترسی‌های پنل را جداگانه تنظیم کنید. انتساب نقش، نقش‌های قبلی را حذف نمی‌کند. دسترسی‌های این صفحه برای مشاهده بخش‌هاست و عملیات ثبت، ویرایش، حذف و انتشار تابع مجوزهای عملیاتی نقش عضو باقی می‌ماند."]));
+ box.appendChild(list);load()
+}
 
 function organizationView(box){
  var units=h("div",{}),members=h("div",{}),groups=h("div",{}),unit=h("select",{}),user=h("select",{}),role=h("select",{}),chat=h("select",{}),unitGroup=h("select",{}),purpose=h("select",{},[["coordination","هماهنگی اجرایی"],["editorial","اتاق خبر و تحریریه"],["announcements","اطلاع‌رسانی"],["publication","کانال رسمی انتشار اخبار همه دپارتمان‌ها"],["finance","امور مالی و پشتیبانی"],["research","پژوهش و ارزیابی"],["provincial","شبکه استانی"],["multimedia","چندرسانه‌ای"],["oversight","نظارت و بازرسی"]].map(function(x){return h("option",{value:x[0]},[x[1]])})),note=inp("text","توضیح انتصاب"),can=has(["admin","media_manager","chief_editor"]);
