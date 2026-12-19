@@ -1,5 +1,5 @@
 import { panelActionForRequest, panelPermissionGranted } from "./panel-permissions.js";
-import { classifyEditorialRisk, countEditorialWords, countPublicationWords, trustedSourceAssessment, editorialApprovalEligibility, hasContradictedClaim, isSeniorManager, SENIOR_APPROVAL_REASON, normalizeProductionFormat, stripInternalDraftNotice } from "./editorial-policy.js";
+import { classifyEditorialRisk, classifyManualUploadRisk, countEditorialWords, countPublicationWords, trustedSourceAssessment, editorialApprovalEligibility, hasContradictedClaim, isSeniorManager, SENIOR_APPROVAL_REASON, normalizeProductionFormat, stripInternalDraftNotice } from "./editorial-policy.js";
 import { bytesToArrayBuffer, mediaStorageKey, articleImageInsertStatements, articleImageDeleteStatements } from "./images.js";
 import { sendPublishedArticleToTelegram, sendPendingPublishedArticlesToTelegram, deleteArticleFromTelegram } from "./telegram-publication.js";
 import { evaluateArticleWorkflowState, evaluateAutomaticPublication } from "./workflow-core.js";
@@ -1260,7 +1260,7 @@ async function api(req, env, ctx) {
       const canApprove = hasRole(actor,["admin","chief_editor"]) || deptIds.includes(essay.desk_id);
       if (!canApprove) return json({error:"انتشار مقاله فقط با تأیید سردبیر، مدیر یا دبیر همان دپارتمان ممکن است."},403);
       const riskDesk = essay.desk_id ? await env.DB.prepare("SELECT title,code FROM desks WHERE id=?").bind(essay.desk_id).first() : null;
-      const risk = classifyEditorialRisk({title:essay.title,lead:essay.lead,body:essay.body,deskTitle:riskDesk?.title || "",deskCode:riskDesk?.code || ""});
+      const risk = classifyManualUploadRisk({title:essay.title,lead:essay.lead,body:essay.body,deskTitle:riskDesk?.title || "",deskCode:riskDesk?.code || ""},isSeniorManager(actor)&&essay.author_id===actor.id?actor:null);
       if (risk.classification === "blocked") return json({error:risk.reason,classification:"blocked"},409);
       if (!isSeniorManager(actor)) {
         const q=await env.DB.prepare("SELECT id FROM editorial_review_queue WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(id).first();
@@ -1342,9 +1342,9 @@ async function api(req, env, ctx) {
     const id=uid();
     await env.DB.prepare("INSERT INTO articles (id,desk_id,story_idea_id,author_id,author_name,author_title,references_text,kicker,title,slug,lead,body,seo_title,meta_description,content_type,production_format,status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'fact_check')").bind(id,deskId || null,storyIdeaId || null,actor.id,authorName || null,authorTitle || null,referencesText || null,kicker || null,title,slug,lead || null,body,seoTitle || null,metaDescription || null,contentType,productionFormat).run();
     await env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,1,?,?,?)").bind(uid(),id,JSON.stringify({kicker:kicker || null,title,slug,lead,body,seo_title:seoTitle || null,meta_description:metaDescription || null,status:"fact_check"}),actor.id,"نسخه نخست").run();
-    await audit(env.DB,actor,"manual_news_created","article",id,{slug,manual:true});
+    await audit(env.DB,actor,"manual_news_created","article",id,{slug,manual:true,senior_manager_banned_topic_override:risk.seniorManagerOverride,original_classification:risk.originalClassification||null});
     const riskDesk=deskId?await env.DB.prepare("SELECT title,code FROM desks WHERE id=?").bind(deskId).first():null;
-    const risk=classifyEditorialRisk({title,lead,body,deskTitle:riskDesk?.title||"",deskCode:riskDesk?.code||""});
+    const risk=classifyManualUploadRisk({title,lead,body,deskTitle:riskDesk?.title||"",deskCode:riskDesk?.code||""},actor);
     const queueStatus=risk.classification==="blocked"?"blocked":risk.classification==="manager_review"?"manager_review":"awaiting_fact_check";
     await env.DB.prepare("INSERT INTO editorial_review_queue (id,article_id,classification,status,reason) VALUES (?,?,?,?,?)")
       .bind(uid(),id,risk.classification,queueStatus,risk.reason||"خبر دستی ثبت شد و در انتظار راستی‌آزمایی است.").run();
@@ -1363,7 +1363,7 @@ async function api(req, env, ctx) {
     if (publishedImageEdit && !hasRole(actor,["admin","chief_editor"]) && !departmentEditor) return json({error:"تغییر عکس خبر منتشرشده فقط برای مدیر، سردبیر یا دبیر همان دپارتمان مجاز است."},403);
     if (article.status==="archived" && !hasRole(actor,["admin","media_manager","chief_editor","desk_editor"])) return json({error:"برای مطلب بایگانی‌شده اجازه تغییر تصویر ندارید."},403);
     const imageDesk=article.desk_id?await env.DB.prepare("SELECT title,code FROM desks WHERE id=?").bind(article.desk_id).first():null;
-    const imageRisk=classifyEditorialRisk({title:article.title,lead:article.lead,deskTitle:imageDesk?.title||"",deskCode:imageDesk?.code||""});
+    const imageRisk=classifyManualUploadRisk({title:article.title,lead:article.lead,deskTitle:imageDesk?.title||"",deskCode:imageDesk?.code||""},isSeniorManager(actor)&&article.author_id===actor.id?actor:null);
     if(imageRisk.classification==="blocked"&&article.status!=="archived"){
       await markArticleEditorialBlocked(env,articleId,imageRisk.reason);
       return json({error:imageRisk.reason,classification:"blocked"},409);
@@ -1629,7 +1629,7 @@ async function api(req, env, ctx) {
     if (departmentEditor && !["draft","fact_check","editing","approved","published","corrected"].includes(status)) return json({error:"این مرحله برای دپارتمان مجاز نیست."},403);
     if (b.status!==undefined && status!==old.status && !editor && !(status==="fact_check" && hasRole(actor,["fact_checker"])) && !(status==="seo_review" && hasRole(actor,["seo_editor"]))) return json({error:"اجازه تغییر مرحله مطلب را ندارید."},403);
     const riskDesk = deskId ? await env.DB.prepare("SELECT title,code FROM desks WHERE id=?").bind(deskId).first() : null;
-    const currentRisk = classifyEditorialRisk({ title: [kicker,title].filter(Boolean).join(" "), lead, body, deskTitle: riskDesk?.title || "", deskCode: riskDesk?.code || "" });
+    const currentRisk = classifyManualUploadRisk({ title: [kicker,title].filter(Boolean).join(" "), lead, body, deskTitle: riskDesk?.title || "", deskCode: riskDesk?.code || "" },isSeniorManager(actor)&&old.author_id===actor.id?actor:null);
     const editorialQueue = await env.DB.prepare("SELECT id,classification,status,decision_by,chief_decision_by,site_manager_decision_by,dept_editor_approved_by FROM editorial_review_queue WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(id).first();
     const editorialTextChanged = contentChanged;
     if (currentRisk.classification === "blocked" && status !== "archived" && (status === "published" || contentChanged || status !== old.status)) {
@@ -1792,7 +1792,7 @@ async function api(req, env, ctx) {
       await markArticleEditorialBlocked(env, id, currentRisk.reason);
     }
     const changedFields=[["kicker",kicker||null,old.kicker||null],["title",title,old.title],["lead",lead,old.lead],["body",publicationBody,old.body],["desk_id",deskId,old.desk_id],["seo_title",seoTitle||null,old.seo_title],["meta_description",meta||null,old.meta_description],["image_url",imageUrl,old.image_url],["author_name",authorName,old.author_name||null],["author_title",authorTitle,old.author_title||null]].filter(([,next,prev])=>next!==prev).map(([field])=>field);
-    await audit(env.DB,actor,publishedEdit?"article_published_edited":"article_updated","article",id,{status,workflow_status:savedWorkflowState?.status||null,published_edit:publishedEdit,changed_fields:changedFields,slug});
+    await audit(env.DB,actor,publishedEdit?"article_published_edited":"article_updated","article",id,{status,workflow_status:savedWorkflowState?.status||null,published_edit:publishedEdit,changed_fields:changedFields,slug,senior_manager_banned_topic_override:currentRisk.seniorManagerOverride===true});
     if(!publishedEdit&&status==="published"&&old.story_idea_id){
       await env.DB.prepare("UPDATE story_ideas SET status='published',updated_at=? WHERE id=?").bind(stamp(),old.story_idea_id).run();
     }
