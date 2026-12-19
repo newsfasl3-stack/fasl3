@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { classifyEditorialRisk, canAutoPublish, countEditorialWords, validateEditorialLength, RADAR_MIN_SCORE } from "../src/editorial-policy.js";
+import { classifyEditorialRisk, classifyManualUploadRisk, isSeniorManager, canAutoPublish, countEditorialWords, validateEditorialLength, RADAR_MIN_SCORE } from "../src/editorial-policy.js";
 
 test("banned categories are really blocked while riots and protests need single approval while dual approval is off", () => {
   // تصمیم ۱ بسته ۲: دسته ممنوعه داخلی blocked واقعی است و با تأیید هم
@@ -170,4 +170,24 @@ test("ordinary government announcements remain under department-editor publicati
 test("radar requires a high public-impact score", () => {
   assert.equal(RADAR_MIN_SCORE, 65);
   assert.ok(RADAR_MIN_SCORE > 0 && RADAR_MIN_SCORE <= 100);
+});
+
+
+test("only an authenticated senior manager can override a banned topic on manual upload", () => {
+  const input = { title: "بازداشت یک فعال مدنی در تهران", geography: "domestic" };
+  assert.equal(classifyEditorialRisk(input).classification, "blocked");
+  for (const actor of [null, { roles: ["reporter"] }, { roles: ["chief_editor"] }, { roles: ["media_manager"] }]) {
+    const result = classifyManualUploadRisk(input, actor);
+    assert.equal(result.classification, "blocked");
+    assert.equal(result.seniorManagerOverride, false);
+  }
+  for (const actor of [{ roles: ["admin"] }, { roles: ["development_manager"] }]) {
+    assert.equal(isSeniorManager(actor), true);
+    const result = classifyManualUploadRisk(input, actor);
+    assert.equal(result.classification, "standard");
+    assert.equal(result.blocked, false);
+    assert.equal(result.seniorManagerOverride, true);
+    assert.equal(result.originalClassification, "blocked");
+    assert.equal(result.publishAllowed, false);
+  }
 });

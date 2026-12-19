@@ -82,7 +82,7 @@ test("sensitive news requires manager approval and immediate publication still p
   assert.match(drafts, /cleanBody = stripInternalDraftNotice\(row\.body\)/);
   assert.match(index, /stripInternalDraftNotice\(body\)/);
   assert.match(index, /publicationBody/);
-  assert.match(index, /!hasRole\(actor,\["admin","chief_editor"\]\) && !departmentEditor/);
+  assert.match(index, /!hasRole\(actor,\["admin","development_manager","chief_editor"\]\) && !departmentEditor/);
   assert.match(index, /status==="approved" && departmentEditor && currentRisk\.classification === "manager_review" && !editorialQueue\?\.decision_by/);
   assert.match(index, /SELECT id,classification,status,decision_by,chief_decision_by,site_manager_decision_by,dept_editor_approved_by FROM editorial_review_queue WHERE article_id=\? ORDER BY updated_at DESC LIMIT 1/);
   assert.match(panel, /تأیید بازبینی دپارتمان/);
