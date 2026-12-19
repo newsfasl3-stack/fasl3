@@ -150,8 +150,8 @@ test("میان‌تیترهای بدون نشانه در صفحه عمومی گ�
     all: async () => ({ results: [] }), run: async () => ({})
   }) }) } };
   const html = await (await renderArticle({ url: "https://faslesevom.ir/news/housing-report", method: "GET" }, env, article.slug)).text();
-  assert.match(html, /<h2>تأیید نهایی متقاضی، پایان بررسی نیست؛ آغاز تعهد اجرایی است<\\/h2>/);
-  assert.match(html, /<h2>قانون چه چیزی را از دولت خواسته است؟<\\/h2>/);
-  assert.match(html, /<h2>زمین الحاق‌شده، هنوز خانه نیست<\\/h2>/);
+  assert.ok(html.includes("<h2>تأیید نهایی متقاضی، پایان بررسی نیست؛ آغاز تعهد اجرایی است</h2>"));
+  assert.ok(html.includes("<h2>قانون چه چیزی را از دولت خواسته است؟</h2>"));
+  assert.ok(html.includes("<h2>زمین الحاق‌شده، هنوز خانه نیست</h2>"));
   assert.match(html, /\.articlebody h2/);
 });
