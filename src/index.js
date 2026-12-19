@@ -847,11 +847,8 @@ async function api(req, env, ctx) {
   }
 
   if (path === "/api/users" && method === "GET") {
-    const globalViewer=hasRole(actor, ["admin", "media_manager", "auditor"]), departmentIds=actor.departmentDeskIds||[];
-    if (!globalViewer && !departmentIds.length) return json({ error: "اجازه دسترسی ندارید." }, 403);
-    const us = globalViewer
-      ? await env.DB.prepare("SELECT id,display_name,email,username,status,created_at FROM users ORDER BY created_at DESC LIMIT 200").all()
-      : await env.DB.prepare("SELECT DISTINCT u.id,u.display_name,u.email,u.username,u.status,u.created_at FROM users u JOIN org_unit_members m ON m.user_id=u.id JOIN org_units o ON o.id=m.org_unit_id WHERE u.status='active' AND o.is_active=1 AND o.unit_type='editorial' AND o.linked_desk_id IN ("+departmentIds.map(()=>"?").join(",")+") ORDER BY u.display_name LIMIT 200").bind(...departmentIds).all();
+    if (!hasRole(actor, ["admin"])) return json({ error: "فقط مدیر ارشد سایت به فهرست اعضا و کاربران دسترسی دارد." }, 403);
+    const us = await env.DB.prepare("SELECT id,display_name,email,username,status,created_at FROM users ORDER BY created_at DESC LIMIT 200").all();
     const rs = await env.DB.prepare("SELECT ur.user_id,r.code,r.title FROM user_roles ur JOIN roles r ON r.id=ur.role_id").all();
     const accessRows = await env.DB.prepare("SELECT user_id,section_code FROM user_panel_access WHERE can_view=1").all();
     const map = new Map(), accessMap = new Map();
@@ -863,7 +860,7 @@ async function api(req, env, ctx) {
   if (assignRolesMatch && method === "POST") {
     if (!hasRole(actor, ["admin"])) return json({ error: "فقط مدیر سامانه می‌تواند نقش اعضا را تغییر دهد." }, 403);
     const userId = decodeURIComponent(assignRolesMatch[1]);
-    if (!(await env.DB.prepare("SELECT id FROM users WHERE id=? AND ").bind(userId).first())) return json({ error: "کاربر پیدا نشد." }, 404);
+    if (!(await env.DB.prepare("SELECT id FROM users WHERE id=?").bind(userId).first())) return json({ error: "کاربر پیدا نشد." }, 404);
     const b = await bodyOf(req);
     const codes = Array.isArray(b.roles) ? [...new Set(b.roles.map(x => text(x, 40)))] : [text(b.role_code, 40)].filter(Boolean);
     if (!codes.length) return json({ error: "نقش موجود را انتخاب کنید." }, 400);
@@ -878,7 +875,7 @@ async function api(req, env, ctx) {
   if (userAccessMatch && method === "PATCH") {
     if (!hasRole(actor, ["admin"])) return json({ error: "فقط مدیر سامانه می‌تواند دسترسی پنل اعضا را تغییر دهد." }, 403);
     const userId = decodeURIComponent(userAccessMatch[1]);
-    if (!(await env.DB.prepare("SELECT id FROM users WHERE id=? AND ").bind(userId).first())) return json({ error: "کاربر پیدا نشد." }, 404);
+    if (!(await env.DB.prepare("SELECT id FROM users WHERE id=?").bind(userId).first())) return json({ error: "کاربر پیدا نشد." }, 404);
     const b = await bodyOf(req);
     const allowedSections = ["dashboard","publication","ideas","radar","articles","factcheck","finalapproval","editorialreview","telegram","instagram","assignments","sources","desks","analytics","organization","chat"];
     const sections = Array.isArray(b.sections) ? [...new Set(b.sections.map(x => text(x, 40)))] : null;
