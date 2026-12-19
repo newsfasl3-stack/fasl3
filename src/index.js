@@ -181,10 +181,11 @@ async function actorOf(req, env) {
   const departments = await env.DB.prepare("SELECT DISTINCT o.linked_desk_id AS desk_id,d.code AS desk_code FROM org_unit_members m JOIN roles r ON r.id=m.role_id JOIN org_units o ON o.id=m.org_unit_id JOIN desks d ON d.id=o.linked_desk_id WHERE m.user_id=? AND o.is_active=1 AND o.unit_type='editorial' AND o.linked_desk_id IS NOT NULL AND ((r.code='dept_citizenship_editor' AND o.code='department-citizenship') OR (r.code='dept_society_editor' AND o.code='department-law-society') OR (r.code='dept_education_editor' AND o.code='department-public-education') OR (r.code='dept_business_editor' AND o.code='department-business-innovation-economy') OR (r.code='dept_multimedia_editor' AND o.code='department-multimedia-social') OR (r.code='dept_international_editor' AND o.code='department-international') OR (r.code='dept_other_editor' AND o.code='department-other'))").bind(user.id).all();
   const roleRows = rs.results || [];
   const deskCodes = (departments.results || []).map(x => x.desk_code);
-  const accessRows = await env.DB.prepare("SELECT section_code FROM user_panel_access WHERE user_id=? AND can_view=1").bind(user.id).all();
-  const panelAccess = (accessRows.results || []).map(x => x.section_code);
+  const accessRows = await env.DB.prepare("SELECT section_code,access_level FROM user_panel_access WHERE user_id=? AND can_view=1").bind(user.id).all();
+  const panelAccessLevels = Object.fromEntries((accessRows.results || []).map(x => [x.section_code, x.access_level === "manager" ? "manager" : "standard"]));
+  const panelAccess = Object.keys(panelAccessLevels);
   const actor = { ...user, roles: roleRows.map(x => x.code), departmentDeskIds: (departments.results || []).map(x => x.desk_id), departmentDeskCodes: deskCodes,
-    panelAccess,
+    panelAccess, panelAccessLevels,
     roleOptions: roleRows.map(x => ({ code: x.code, title: x.title || x.code, desk_code: DEPT_ROLE_DESK[x.code] && deskCodes.includes(DEPT_ROLE_DESK[x.code]) ? DEPT_ROLE_DESK[x.code] : null })) };
   return applyRoleView(actor, requestedActiveRole(req));
 }
@@ -840,11 +841,16 @@ async function api(req, env, ctx) {
     if (!hasRole(actor, ["admin"])) return json({ error: "فقط مدیر ارشد سایت به فهرست اعضا و کاربران دسترسی دارد." }, 403);
     const us = await env.DB.prepare("SELECT id,display_name,email,username,status,created_at FROM users ORDER BY created_at DESC LIMIT 200").all();
     const rs = await env.DB.prepare("SELECT ur.user_id,r.code,r.title FROM user_roles ur JOIN roles r ON r.id=ur.role_id").all();
-    const accessRows = await env.DB.prepare("SELECT user_id,section_code FROM user_panel_access WHERE can_view=1").all();
-    const map = new Map(), accessMap = new Map();
+    const accessRows = await env.DB.prepare("SELECT user_id,section_code,access_level FROM user_panel_access WHERE can_view=1").all();
+    const map = new Map(), accessMap = new Map(), accessLevelMap = new Map();
     for (const r of rs.results || []) { if (!map.has(r.user_id)) map.set(r.user_id, []); map.get(r.user_id).push({ code: r.code, title: r.title }); }
-    for (const r of accessRows.results || []) { if (!accessMap.has(r.user_id)) accessMap.set(r.user_id, []); accessMap.get(r.user_id).push(r.section_code); }
-    return json({ users: (us.results || []).map(u => ({ ...u, roles: map.get(u.id) || [], panel_access: accessMap.get(u.id) || [] })) });
+    for (const r of accessRows.results || []) {
+      if (!accessMap.has(r.user_id)) accessMap.set(r.user_id, []);
+      if (!accessLevelMap.has(r.user_id)) accessLevelMap.set(r.user_id, {});
+      accessMap.get(r.user_id).push(r.section_code);
+      accessLevelMap.get(r.user_id)[r.section_code] = r.access_level === "manager" ? "manager" : "standard";
+    }
+    return json({ users: (us.results || []).map(u => ({ ...u, roles: map.get(u.id) || [], panel_access: accessMap.get(u.id) || [], panel_access_levels: accessLevelMap.get(u.id) || {} })) });
   }
   const assignRolesMatch = path.match(/^\/api\/users\/([^/]+)\/roles\/assign$/);
   if (assignRolesMatch && method === "POST") {
@@ -868,13 +874,18 @@ async function api(req, env, ctx) {
     if (!(await env.DB.prepare("SELECT id FROM users WHERE id=?").bind(userId).first())) return json({ error: "کاربر پیدا نشد." }, 404);
     const b = await bodyOf(req);
     const allowedSections = ["dashboard","publication","ideas","radar","articles","factcheck","finalapproval","editorialreview","telegram","instagram","assignments","sources","desks","analytics","organization","chat"];
-    const sections = Array.isArray(b.sections) ? [...new Set(b.sections.map(x => text(x, 40)))] : null;
-    if (!sections || sections.some(x => !allowedSections.includes(x))) return json({ error: "فهرست بخش‌های انتخاب‌شده معتبر نیست." }, 400);
+    const accessInput = b.access && typeof b.access === "object" && !Array.isArray(b.access)
+      ? b.access
+      : Array.isArray(b.sections) ? Object.fromEntries(b.sections.map(section => [section, "standard"])) : null;
+    if (!accessInput || Object.entries(accessInput).some(([section, level]) => !allowedSections.includes(section) || !["standard", "manager"].includes(level))) {
+      return json({ error: "سطح دسترسی بخش‌های انتخاب‌شده معتبر نیست." }, 400);
+    }
+    const access = Object.fromEntries(Object.entries(accessInput));
     const now = stamp(), statements = [env.DB.prepare("DELETE FROM user_panel_access WHERE user_id=?").bind(userId)];
-    for (const section of sections) statements.push(env.DB.prepare("INSERT INTO user_panel_access (user_id,section_code,can_view,updated_by,updated_at) VALUES (?,?,1,?,?)").bind(userId, section, actor.id, now));
+    for (const [section, level] of Object.entries(access)) statements.push(env.DB.prepare("INSERT INTO user_panel_access (user_id,section_code,can_view,access_level,updated_by,updated_at) VALUES (?,?,1,?,?,?)").bind(userId, section, level, actor.id, now));
     await env.DB.batch(statements);
-    await audit(env.DB, actor, "user_panel_access_changed", "user", userId, { sections });
-    return json({ ok: true, sections });
+    await audit(env.DB, actor, "user_panel_access_changed", "user", userId, { access });
+    return json({ ok: true, access });
   }
   if (path === "/api/users" && method === "POST") {
     if (!hasRole(actor, ["admin"])) return json({ error: "فقط مدیر سامانه می‌تواند کاربر ایجاد کند." }, 403);
