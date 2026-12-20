@@ -1,5 +1,5 @@
 // International radar translation deployment trigger.
-import { classifyEditorialRisk, evaluateDualApproval, DUAL_APPROVAL_SLOTS, normalizeProductionFormat, isSeniorManager, SENIOR_APPROVAL_REASON } from "./editorial-policy.js";
+import { classifyEditorialRisk, evaluateDualApproval, DUAL_APPROVAL_SLOTS, normalizeProductionFormat, isSeniorManager, isApprovalManager, canOverrideProhibited, SENIOR_APPROVAL_REASON } from "./editorial-policy.js";
 import { startRadarSubjectSelection, beginRadarSubjectDrafting } from "./subject-selection.js";
 import { resolveFinalUrl, runDrafts } from "./drafts.js";
 import { publishAutomaticArticle } from "./index.js";
@@ -840,9 +840,9 @@ export async function radarFetch(request,env,ctx){
  }
  const reviewDecision=path.match(/^\/api\/radar\/editorial-review\/([^/]+)\/decision$/);
  if(reviewDecision&&method==="POST"){
-  // تصمیم خبر حساس فقط با تأیید سردبیر یا مدیر (admin) ممکن است؛
-  // media_manager صف را می‌بیند ولی حق تصمیم ندارد.
-  if(!actor.roles.some(x=>["admin","chief_editor"].includes(x)))return json({error:"فقط سردبیر و مدیر سایت می‌توانند درباره خبر حساس تصمیم بگیرند."},403);
+  // تصمیم خبر حساس با تأیید سردبیر، مدیر رسانه یا مدیر سایت ممکن است
+  // (دستور مالک سایت)؛ نقش‌های دیگر صف را می‌بینند ولی حق تصمیم ندارند.
+  if(!actor.roles.some(x=>["admin","development_manager","media_manager","chief_editor"].includes(x)))return json({error:"فقط سردبیر، مدیر رسانه و مدیر سایت می‌توانند درباره خبر حساس تصمیم بگیرند."},403);
   let body;try{body=await request.json()}catch{return json({error:"درخواست معتبر نیست."},400)}
   const decision=clean(body.decision,30),note=clean(body.note,500),requestedSlot=clean(body.slot,40)||null,id=decodeURIComponent(reviewDecision[1]);
   if(!["approve","reject"].includes(decision))return json({error:"تصمیم معتبر نیست."},400);
@@ -883,9 +883,11 @@ export async function radarFetch(request,env,ctx){
   if(item.classification==="blocked"||item.status==="blocked")return json({error:"این مورد مشمول خط قرمز قطعی محتوایی است و قابل تأیید برای انتشار نیست.",classification:"blocked",complete:false,pending_slot:null},409);
   // بازطبقه‌بندی پیش از هر تأیید: ردیف‌های قدیمی manager_review (مهاجرت
   // ۰۰۴۹) که واقعاً در دسته ممنوعه‌اند مسدود می‌شوند و ایده خبر ساخته نمی‌شود.
-  const currentRisk=item.article_id
+  const baseRisk=item.article_id
    ?classifyEditorialRisk({title:item.article_title,lead:item.article_lead,deskTitle:item.article_desk_title||"",deskCode:item.article_desk_code||"",geography:item.ai_geography||null})
    :classifyEditorialRisk({title:item.radar_title,summary:item.radar_summary,deskTitle:item.source_desk_title||"",deskCode:item.ai_desk_code||"",geography:item.ai_geography||null});
+  // مدیر رسانه، سردبیر و مدیر ارشد می‌توانند ممنوعیت دسته ممنوعه را بردارند.
+  const currentRisk=baseRisk.classification==="blocked"&&canOverrideProhibited(actor)?{...baseRisk,classification:"standard",blocked:false,requiresManager:false,seniorManagerOverride:true,originalClassification:"blocked"}:baseRisk;
   if(currentRisk.classification==="blocked"){
    await env.DB.prepare("UPDATE editorial_review_queue SET classification='blocked',status='blocked',reason=?,decision_by=NULL,decision_at=NULL,decision_note=NULL,chief_decision_by=NULL,chief_decision_at=NULL,site_manager_decision_by=NULL,site_manager_decision_at=NULL,dept_editor_approved_by=NULL,dept_editor_approved_at=NULL,dept_editor_approval_note=NULL,updated_at=? WHERE id=?").bind(currentRisk.reason,stamp(),id).run();
    if(item.article_id)await env.DB.prepare("UPDATE publication_workflows SET status='blocked',current_step='مسدود بر اساس سیاست تحریریه',input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason',?,'$.stop_code','EDITORIAL_POLICY_BLOCKED'),updated_at=? WHERE article_id=? AND status NOT IN ('completed','cancelled')").bind(currentRisk.reason,stamp(),item.article_id).run();
@@ -894,7 +896,7 @@ export async function radarFetch(request,env,ctx){
    await env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,?,'editorial_policy_blocked','editorial_review',?,?)").bind(uid(),actor.id,id,JSON.stringify({decision,classification:"blocked",reason:currentRisk.reason})).run();
    return json({error:currentRisk.reason,classification:"blocked",status:"blocked",complete:false,pending_slot:null},409);
   }
-  if(decision==="approve"&&!isSeniorManager(actor))return json({error:SENIOR_APPROVAL_REASON,complete:false,pending_slot:"senior_manager"},403);
+  if(decision==="approve"&&!isApprovalManager(actor))return json({error:SENIOR_APPROVAL_REASON,complete:false,pending_slot:"senior_manager"},403);
   if(currentRisk.classification==="standard"&&item.classification==="manager_review"&&item.status==="manager_review"){
    // مثبت کاذب حساسیت همان لحظه آزاد می‌شود؛ تأیید قبلی یا کلیک فعلی
    // به‌عنوان تأیید تحریریه حفظ می‌شود و خبر به مسیر عادی برمی‌گردد.

@@ -40,7 +40,9 @@ test("classifier has three real outputs with legislative and international scope
 
 test("single approval completes while dual approval is temporarily off", () => {
   const empty = {};
-  assert.equal(evaluateDualApproval({ queue: empty, actorId: "u1", roles: ["media_manager"] }).status, 403);
+  assert.equal(evaluateDualApproval({ queue: empty, actorId: "u1", roles: ["reporter"] }).status, 403);
+  const media = evaluateDualApproval({ queue: empty, actorId: "media-1", roles: ["media_manager"] });
+  assert.deepEqual({ ok: media.ok, slot: media.slot, complete: media.complete }, { ok: true, slot: "site_manager", complete: true });
   const first = evaluateDualApproval({ queue: empty, actorId: "chief-1", roles: ["chief_editor"] });
   assert.deepEqual(
     { ok: first.ok, slot: first.slot, complete: first.complete, pendingSlot: first.pendingSlot },
@@ -73,7 +75,7 @@ test("single approval completes while dual approval is temporarily off", () => {
   const reject = evaluateDualApproval({ queue: afterChief, actorId: "admin-1", roles: ["admin"], decision: "reject" });
   assert.equal(reject.ok, true);
   assert.equal(reject.action, "reject");
-  assert.equal(evaluateDualApproval({ queue: empty, actorId: "u1", roles: ["media_manager"], decision: "reject" }).status, 403);
+  assert.equal(evaluateDualApproval({ queue: empty, actorId: "u1", roles: ["reporter"], decision: "reject" }).status, 403);
 });
 
 test("department-editor approval eligibility requires standard risk, one HTTPS source and no contradiction", () => {
@@ -222,7 +224,7 @@ async function decisionRequest(db, userId, body) {
   }), { DB: db, AUTH_SECRET: SECRET }, {});
 }
 
-test("decision endpoint reclassifies legacy banned rows to blocked without creating a story", async () => {
+test("decision endpoint lets the chief editor lift the banned-category block without creating a story", async () => {
   const db = fakeRadarDb({
     rolesByUser: { "chief-1": ["chief_editor"] },
     item: {
@@ -236,10 +238,10 @@ test("decision endpoint reclassifies legacy banned rows to blocked without creat
     }
   });
   const response = await decisionRequest(db, "chief-1", { decision: "approve" });
-  assert.equal(response.status, 409);
+  assert.equal(response.status, 200);
   const body = await response.json();
-  assert.equal(body.classification, "blocked");
-  assert.ok(db.writes.some((w) => w.sql.includes("classification='blocked'")));
+  assert.equal(body.classification, "standard");
+  assert.ok(!db.writes.some((w) => w.sql.includes("classification='blocked'")));
   assert.ok(!db.writes.some((w) => w.sql.includes("INSERT INTO story_ideas")));
 });
 
@@ -297,11 +299,11 @@ test("decision endpoint: single approval releases sensitive item", async () => {
   };
   const roles = { "chief-1": ["chief_editor"], "admin-1": ["admin"], "media-1": ["media_manager"] };
   const mediaDb = fakeRadarDb({ item: { ...baseItem }, rolesByUser: roles });
-  assert.equal((await decisionRequest(mediaDb, "media-1", { decision: "approve" })).status, 403);
+  assert.equal((await decisionRequest(mediaDb, "media-1", { decision: "approve" })).status, 200);
 
   const firstDb = fakeRadarDb({ item: { ...baseItem }, rolesByUser: roles });
   const chiefDb = fakeRadarDb({ item: { ...baseItem }, rolesByUser: roles });
-  assert.equal((await decisionRequest(chiefDb, "chief-1", { decision: "approve" })).status, 403);
+  assert.equal((await decisionRequest(chiefDb, "chief-1", { decision: "approve" })).status, 200);
   const first = await decisionRequest(firstDb, "admin-1", { decision: "approve" });
   assert.equal(first.status, 200);
   const firstBody = await first.json();

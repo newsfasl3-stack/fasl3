@@ -238,18 +238,28 @@ export const DUAL_APPROVAL_ENABLED = false;
 // دستور شهرام (۲۷ آذر ۱۴۰۵): فعلاً خبر دیگران فقط با تأیید نهایی مدیر
 // ارشد سایت (شهرام؛ نقش admin/development_manager) منتشر می‌شود و خبر
 // خود مدیر ارشد مستقیم منتشر می‌شود.
-export const SENIOR_APPROVAL_REASON = "در انتظار تأیید نهایی مدیر ارشد سایت؛ خبر دیگران فعلاً فقط با تأیید مدیر ارشد منتشر می‌شود.";
+export const SENIOR_APPROVAL_REASON = "در انتظار تأیید نهایی مدیر ارشد سایت، مدیر رسانه یا سردبیر؛ خبر دیگران فعلاً فقط با تأیید یکی از این سه منتشر می‌شود.";
 export function isSeniorManager(actorOrRoles) {
   const roles = Array.isArray(actorOrRoles) ? actorOrRoles : [...(actorOrRoles?.allRoles || []), ...(actorOrRoles?.roles || [])];
   return roles.includes("admin") || roles.includes("development_manager");
 }
+// دستور مالک سایت: مدیر رسانه و سردبیر هم مانند مدیر ارشد می‌توانند ممنوعیت
+// دسته ممنوعه را بردارند و درباره انتشار خبر دیگران تصمیم بگیرند. کاربران دیگر
+// فقط درخواست انتشار می‌دهند و انتشار پس از تأیید یکی از این نقش‌ها انجام می‌شود.
+export const PROHIBITED_OVERRIDE_ROLES = Object.freeze(["admin", "development_manager", "media_manager", "chief_editor"]);
+export function canOverrideProhibited(actorOrRoles) {
+  const roles = Array.isArray(actorOrRoles) ? actorOrRoles : [...(actorOrRoles?.allRoles || []), ...(actorOrRoles?.roles || [])];
+  return PROHIBITED_OVERRIDE_ROLES.some((role) => roles.includes(role));
+}
+export const isApprovalManager = canOverrideProhibited;
+export const PROHIBITED_APPROVAL_REASON = "این خبر در دسته ممنوعه است و فقط با تأیید نهایی مدیر رسانه، سردبیر یا مدیر ارشد سایت منتشر می‌شود؛ پرونده برای تصمیم یکی از آن‌ها ارسال شد.";
 
 // استثنای محدود برای بارگذاری دستی مدیر ارشد: فقط نقش احرازشده سمت سرور
 // می‌تواند موضوع ممنوعه را از مسدودیت اولیه خارج کند. کنترل‌های تحریریه،
 // راستی‌آزمایی و انتشار با کلیک صریح همچنان برقرار می‌مانند.
 export function classifyManualUploadRisk(input = {}, actor = null) {
   const risk = classifyEditorialRisk(input);
-  if (risk.classification !== "blocked" || !isSeniorManager(actor)) {
+  if (risk.classification !== "blocked" || !canOverrideProhibited(actor)) {
     return { ...risk, seniorManagerOverride: false };
   }
   return {
@@ -260,13 +270,13 @@ export function classifyManualUploadRisk(input = {}, actor = null) {
     publishAllowed: false,
     seniorManagerOverride: true,
     originalClassification: "blocked",
-    reason: "موضوع ممنوعه با اختیار مستقیم مدیر ارشد سایت ثبت شده است؛ کنترل‌های عادی تحریریه و انتشار دستی همچنان الزامی است."
+    reason: "موضوع ممنوعه با اختیار مستقیم مدیر ارشد، مدیر رسانه یا سردبیر ثبت شده است؛ کنترل‌های عادی تحریریه و انتشار دستی همچنان الزامی است."
   };
 }
 // تأیید خبر حساس: دو جایگاه مستقل سردبیر (chief_editor) و مدیر
 // سایت/سامانه (admin). نقش site_manager وجود ندارد. یک شخص با هر دو نقش
 // نمی‌تواند هر دو جایگاه را پر کند؛ شناسه کاربر دو جایگاه باید متفاوت باشد.
-// media_manager حق تصمیم ندارد. رد هر جایگاه نهایی است. decision_by فقط
+// media_manager به دستور مالک سایت جایگاه مدیر سایت را دارد. رد هر جایگاه نهایی است. decision_by فقط
 // وقتی هر دو جایگاه کامل شد ثبت می‌شود تا خواننده‌های موجود درست بمانند.
 export const DUAL_APPROVAL_SLOTS = Object.freeze({
   chief_editor: Object.freeze({ role: "chief_editor", by: "chief_decision_by", at: "chief_decision_at", label: "سردبیر" }),
@@ -275,9 +285,10 @@ export const DUAL_APPROVAL_SLOTS = Object.freeze({
 
 export function evaluateDualApproval({ queue = {}, actorId = null, roles = [], decision = "approve", requestedSlot = null } = {}) {
   const roleList = Array.isArray(roles) ? roles : [];
-  const allowedSlots = Object.keys(DUAL_APPROVAL_SLOTS).filter((slot) => roleList.includes(DUAL_APPROVAL_SLOTS[slot].role));
+  // مدیر رسانه و مدیر ارشد توسعه با نقش مدیر سایت هم‌سطح‌اند و جایگاه «مدیر سایت» را پر می‌کنند.
+  const allowedSlots = Object.keys(DUAL_APPROVAL_SLOTS).filter((slot) => roleList.includes(DUAL_APPROVAL_SLOTS[slot].role) || (slot === "site_manager" && (roleList.includes("media_manager") || roleList.includes("development_manager"))));
   if (!allowedSlots.length) {
-    return { ok: false, status: 403, error: "فقط سردبیر و مدیر سایت می‌توانند درباره خبر حساس تصمیم بگیرند." };
+    return { ok: false, status: 403, error: "فقط سردبیر، مدیر رسانه و مدیر سایت می‌توانند درباره خبر حساس تصمیم بگیرند." };
   }
   if (decision === "reject") {
     return { ok: true, action: "reject", slot: allowedSlots[0], complete: true, pendingSlot: null };

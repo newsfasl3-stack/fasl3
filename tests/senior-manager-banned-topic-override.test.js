@@ -4,10 +4,10 @@ import { readFileSync } from "node:fs";
 
 const api = readFileSync(new URL("../src/index.js", import.meta.url), "utf8");
 
-test("senior manager exception is limited to manually uploaded articles they authored", () => {
+test("prohibited-topic override applies to manager roles on any article, not only their own", () => {
   assert.match(api, /classifyManualUploadRisk/);
-  assert.match(api, /isSeniorManager\(actor\)&&old\.author_id===actor\.id\?actor:null/);
-  assert.match(api, /isSeniorManager\(actor\)&&article\.author_id===actor\.id\?actor:null/);
+  assert.match(api, /canOverrideProhibited\(actor\)\?actor:null/);
+  assert.match(api, /canOverrideProhibited\(actor\)\?actor:null/);
   // صفحه آمادگی انتشار و مسیر تأیید تحریریه نیز باید همان استثنای خبر دستی مدیر را اعمال کنند.
   assert.match(api, /risk=classifyManualUploadRisk\(\{title:article\.title,lead:article\.lead,body:article\.body/);
   assert.ok(api.includes('risk.seniorManagerOverride&&workflow.status==="blocked"&&workflow.stop_code==="EDITORIAL_POLICY_BLOCKED"?"waiting_user"'));
@@ -21,5 +21,5 @@ test("senior manager exception is limited to manually uploaded articles they aut
 test("senior manager override does not enable automatic or implicit publication", () => {
   assert.match(api, /انتشار فقط از مسیر نهایی صفحه ویرایش و با تأیید صریح کاربر مجاز است/);
   assert.match(api, /implicitEditorialApproval=currentRisk\.seniorManagerOverride===true\|\|editorialApprovalEligibility/);
-  assert.ok(api.includes('old.status!=="published" && !isSeniorManager(actor)'));
+  assert.ok(api.includes('old.status!=="published" && !isApprovalManager(actor)'));
 });

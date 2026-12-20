@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { classifyEditorialRisk, classifyManualUploadRisk, isSeniorManager, canAutoPublish, countEditorialWords, validateEditorialLength, RADAR_MIN_SCORE } from "../src/editorial-policy.js";
+import { classifyEditorialRisk, classifyManualUploadRisk, isSeniorManager, canOverrideProhibited, canAutoPublish, countEditorialWords, validateEditorialLength, RADAR_MIN_SCORE } from "../src/editorial-policy.js";
 
 test("banned categories are really blocked while riots and protests need single approval while dual approval is off", () => {
   // تصمیم ۱ بسته ۲: دسته ممنوعه داخلی blocked واقعی است و با تأیید هم
@@ -173,16 +173,16 @@ test("radar requires a high public-impact score", () => {
 });
 
 
-test("only an authenticated senior manager can override a banned topic on manual upload", () => {
+test("only admin, development manager, media manager and chief editor can override a banned topic", () => {
   const input = { title: "بازداشت یک فعال مدنی در تهران", geography: "domestic" };
   assert.equal(classifyEditorialRisk(input).classification, "blocked");
-  for (const actor of [null, { roles: ["reporter"] }, { roles: ["chief_editor"] }, { roles: ["media_manager"] }]) {
+  for (const actor of [null, { roles: ["reporter"] }, { roles: ["desk_editor"] }, { roles: ["seo_editor"] }, { roles: ["dept_society_editor"] }]) {
     const result = classifyManualUploadRisk(input, actor);
     assert.equal(result.classification, "blocked");
     assert.equal(result.seniorManagerOverride, false);
   }
-  for (const actor of [{ roles: ["admin"] }, { roles: ["development_manager"] }]) {
-    assert.equal(isSeniorManager(actor), true);
+  for (const actor of [{ roles: ["admin"] }, { roles: ["development_manager"] }, { roles: ["media_manager"] }, { roles: ["chief_editor"] }]) {
+    assert.equal(canOverrideProhibited(actor), true);
     const result = classifyManualUploadRisk(input, actor);
     assert.equal(result.classification, "standard");
     assert.equal(result.blocked, false);

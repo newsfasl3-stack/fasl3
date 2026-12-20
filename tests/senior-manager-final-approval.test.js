@@ -16,10 +16,10 @@ test("publish paths queue others for senior approval", () => {
   const index = readFileSync(new URL("../src/index.js", import.meta.url), "utf8");
   const radar = readFileSync(new URL("../src/radar.js", import.meta.url), "utf8");
   const panel = readFileSync(new URL("../src/panel.js", import.meta.url), "utf8");
-  assert.ok(index.includes('!isSeniorManager(actor)'));
+  assert.ok(index.includes('!isApprovalManager(actor)'));
   assert.ok(index.includes('waiting_for:"senior_manager"'));
   assert.ok(index.includes("senior_manager_approval_requested"));
-  assert.ok(radar.includes('decision==="approve"&&!isSeniorManager(actor)'));
+  assert.ok(radar.includes('decision==="approve"&&!isApprovalManager(actor)'));
   assert.ok(panel.includes("در انتظار تأیید مدیر ارشد"));
-  assert.ok(panel.includes("خبر دیگران فعلاً فقط با تأیید نهایی مدیر ارشد منتشر می‌شود"));
+  assert.ok(panel.includes("خبر دیگران فعلاً فقط با تأیید نهایی مدیر ارشد، مدیر رسانه یا سردبیر منتشر می‌شود"));
 });
