@@ -16,7 +16,7 @@ test("قانون اساسی اولویت دارد ولی تحمیل مکانیک
     assert.match(policy, /قانون اساسی نقطه شروع تحلیل حقوق ملت/);
     assert.match(policy, /تحمیل نکن/);
     assert.match(policy, /حدس نزن/);
-    assert.match(policy, /چه حقی ایجاد می‌کند، چه تکلیفی/);
+    assert.match(policy, /چه حقی را به رسمیت می‌شناسد/);
   }
 });
 
@@ -32,4 +32,14 @@ test("فهرست مرجع اصول شماره‌های تکراری یا خار�
     .map((n) => Number(String(n).replace(/[۰-۹]/g, (d) => "۰۱۲۳۴۵۶۷۸۹".indexOf(d))));
   assert.equal(new Set(numbers).size, numbers.length);
   assert.ok(numbers.every((n) => n >= 19 && n <= 177));
+});
+
+test("نبود سند به هشدار قالبی در متن عمومی یا ساختن تکلیف نظارتی منجر نمی‌شود", () => {
+  for (const policy of [LEGAL_CITATION_POLICY_NEWS, LEGAL_CITATION_POLICY_REPORT]) {
+    assert.match(policy, /یادداشت داخلی بازبینی/);
+    assert.match(policy, /از نسبت‌دادن وظیفه نظارتی/);
+  }
+  assert.doesNotMatch(drafts, /دقیقاً با این جمله بنویسید/);
+  assert.match(drafts, /یادداشت داخلی بازبینی/);
+  assert.match(drafts, /if \(namedLaw && !/);
 });
