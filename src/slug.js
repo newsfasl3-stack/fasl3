@@ -3,6 +3,35 @@ const MAP = {"ا":"a","آ":"a","أ":"a","إ":"e","ب":"b","پ":"p","ت":"t","ث"
 export function isDraftSlug(slug) {
   return /^(editorial-)?draft-/.test(String(slug || ""));
 }
+// لینک کوتاه پایدار هر مطلب: https://faslesevom.ir/n/<code>
+// کد قطعی از اسلاگ ساخته می‌شود (FNV-1a شصت‌وچهاربیتی روی بایت‌های UTF-8
+// اسلاگ، سپس base36) تا بدون ستون یا مهاجرت تازه در D1، هر مطلب منتشرشده
+// همین امروز لینک کوتاه داشته باشد و worker و صفحه خبر و تلگرام و خط لوله
+// اینستاگرام (همان الگوریتم در پایتون) کد یکسانی بسازند. طول پیش‌فرض ۶
+// نویسه است؛ روی ۱۴۵ اسلاگ نقشه سایت در ۲۹ آذر ۱۴۰۵ هیچ برخوردی نبود.
+// برخورد آینده: اگر در مجموعه اسلاگ‌های منتشرشده دو اسلاگ کد ۶نویسه‌ای
+// یکسان بدهند، تولید لینک برای آن‌ها کد ۹نویسه‌ای می‌سازد و مسیر /n/ هر
+// دو طول را می‌پذیرد؛ کد ۶نویسه‌ایِ مبهم هرگز به مطلب اشتباه نمی‌رود
+// (۴۰۴ فارسی می‌دهد) تا لینک کوتاه هیچ‌وقت خواننده را جای غلط نبرد.
+export function shortCode(slug, length = 6) {
+  let hash = 14695981039346656037n;
+  for (const byte of new TextEncoder().encode(String(slug || ""))) {
+    hash ^= BigInt(byte);
+    hash = (hash * 1099511628211n) & ((1n << 64n) - 1n);
+  }
+  const digits = "0123456789abcdefghijklmnopqrstuvwxyz";
+  let out = "";
+  while (hash > 0n) { out = digits[Number(hash % 36n)] + out; hash /= 36n; }
+  return out.padStart(13, "0").slice(0, length);
+}
+export function uniqueShortCode(slug, allSlugs = []) {
+  const code = shortCode(slug);
+  const clash = (allSlugs || []).some((other) => other && other !== slug && shortCode(other) === code);
+  return clash ? shortCode(slug, 9) : code;
+}
+export function shortUrl(slug, allSlugs = [], origin = "https://faslesevom.ir") {
+  return `${origin}/n/${uniqueShortCode(slug, allSlugs)}`;
+}
 export function meaningfulSlug(title, suffix = "") {
   const slug = Array.from(String(title || "").toLowerCase()).map((ch) => MAP[ch] === undefined ? ch : MAP[ch]).join("")
     .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 90).replace(/-+$/g, "");
