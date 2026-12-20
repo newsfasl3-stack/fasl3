@@ -23,7 +23,7 @@ test("Telegram delivery is at-most-once per article and destination",()=>{
 });
 test("published news are sent with image when available and include the website link",()=>{
  assert.ok(delivery.includes('"/sendPhoto"'));assert.ok(delivery.includes('"/sendMessage"'));
- assert.ok(delivery.includes("https://faslesevom.ir/news/"));assert.ok(delivery.includes("article.image_url"));
+ assert.ok(delivery.includes("shortUrl(article.slug,publishedSlugs)")); // لینک کوتاه /n/<code> به دستور شهرام ۲۹ آذر ۱۴۰۵assert.ok(delivery.includes("article.image_url"));
 });
 test("historical backfill remains manager-only and sends only unsent published articles",()=>{
  assert.ok(index.includes('const telegramBackfillPath = "/api/telegram/published-backfill"'));

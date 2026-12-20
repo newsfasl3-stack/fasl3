@@ -5,6 +5,7 @@ import { radarFetch, runRadar, telegramWebhook } from "./radar.js";
 import { runDrafts, draftsFetch } from "./drafts.js";
 import { downloadImageFile, bytesToArrayBuffer, storedImageToBytes, commonsFileUrl, loadStoredImageBytes, articleImageInsertStatements, articleImageDeleteStatements } from "./images.js";
 import { publicationWorkflowFetch } from "./publication-workflows.js";
+import { shortCode } from "./slug.js";
 import { handleImageProxy } from "./image-proxy.js";
 import { handleShareImage, handleShareCardText } from "./share-image.js";
 
@@ -259,6 +260,26 @@ export default {
       } catch {
         return new Response("پیوند معتبر نیست.", { status: 404 });
       }
+    }
+    // لینک کوتاه مطلب: /n/<code> با کد قطعی ساخته‌شده از اسلاگ (src/slug.js).
+    // ریدایرکت ۳۰۱ به نشانی اصلی؛ canonical و سئو روی همان نشانی اصلی می‌ماند.
+    if (pathname.startsWith("/n/") && (request.method === "GET" || request.method === "HEAD")) {
+      const code = pathname.slice("/n/".length).replace(/\/$/, "");
+      const notFound = () => new Response("پیوند کوتاه پیدا نشد.", { status: 404, headers: { "content-type": "text/plain; charset=utf-8", "x-content-type-options": "nosniff" } });
+      if (!/^[0-9a-z]{6,12}$/.test(code)) return notFound();
+      let rows;
+      try {
+        rows = await env.DB.prepare("SELECT slug,content_type FROM articles WHERE status='published' LIMIT 5000").all();
+      } catch (error) {
+        console.error("Short link lookup failed", error);
+        return new Response("سرویس موقتاً در دسترس نیست.", { status: 503, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
+      }
+      const matches = (rows.results || []).filter((a) => shortCode(a.slug, code.length) === code);
+      // کد مبهم (برخورد هش در آن طول) به هیچ مطلبی نمی‌رود؛ لینک‌های
+      // تولیدشده برای موارد برخوردی ۹نویسه‌ای و یکتا هستند.
+      if (matches.length !== 1) return notFound();
+      const target = matches[0];
+      return Response.redirect(new URL((target.content_type === "article" ? "/articles/" : "/news/") + encodeURIComponent(target.slug), url).toString(), 301);
     }
     if (pathname === "/articles" && (request.method === "GET" || request.method === "HEAD")) {
       const response = await renderArticles(request, env);
