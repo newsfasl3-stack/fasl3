@@ -119,8 +119,8 @@ async function createRoyaltyFromArticle(req, db, actor) {
   const articleId = clean(body.article_id, 100);
   const rateItemId = clean(body.rate_card_item_id, 100);
   const units = Number(body.units ?? 1);
-  const multiplierPpm = Number(body.multiplier_ppm ?? 1000000);
-  if (!articleId || !rateItemId || !Number.isSafeInteger(units) || units < 1 || !Number.isSafeInteger(multiplierPpm) || multiplierPpm < 0) {
+  const multiplierPpm = 1000000;
+  if (!articleId || !rateItemId || !Number.isSafeInteger(units) || units < 1) {
     return json({ error: "شناسه خبر، ردیف نرخ و تعداد معتبر لازم است." }, 400);
   }
   const article = await db.prepare("SELECT id,desk_id,author_id,status,published_at,title FROM articles WHERE id=?").bind(articleId).first();
@@ -129,7 +129,7 @@ async function createRoyaltyFromArticle(req, db, actor) {
     return json({ error: "فقط خبر منتشرشده با نویسنده متصل به حساب کاربری وارد بررسی حق‌التحریر می‌شود." }, 409);
   }
   const rate = await db.prepare(
-    `SELECT i.id,i.rate_card_version_id,i.content_type,i.billing_unit,i.selection_basis,i.amount_rial,
+    `SELECT i.id,i.rate_card_version_id,i.content_type,i.billing_unit,i.selection_basis,i.amount_rial,i.min_units,i.max_units,i.multiplier_ppm,
             v.effective_from,v.effective_to,v.status version_status
      FROM fin_rate_card_items i JOIN fin_rate_card_versions v ON v.id=i.rate_card_version_id
      JOIN fin_rate_cards c ON c.id=v.rate_card_id
@@ -138,7 +138,9 @@ async function createRoyaltyFromArticle(req, db, actor) {
        AND v.effective_from<=? AND (v.effective_to IS NULL OR v.effective_to>?)`
   ).bind(rateItemId, article.desk_id || "", article.published_at, article.published_at).first();
   if (!rate) return json({ error: "برای این خبر، نرخ‌نامه مصوب و معتبر پیدا نشد؛ نرخ ساختگی یا پیش‌فرض اعمال نمی‌شود." }, 409);
-  const gross = Math.round(Number(rate.amount_rial) * units * multiplierPpm / 1000000);
+  if(units<Number(rate.min_units||1)||(rate.max_units!==null&&rate.max_units!==undefined&&units>Number(rate.max_units)))return json({error:"تعداد واحد خارج از دامنه مصوب ردیف نرخ است."},400);
+  const approvedMultiplier=Number(rate.multiplier_ppm||1000000);
+  const gross = Math.round(Number(rate.amount_rial) * units * approvedMultiplier / 1000000);
   if (!Number.isSafeInteger(gross) || gross <= 0) return json({ error: "مبلغ محاسبه‌شده خارج از محدوده امن است." }, 400);
   const ruleRows = await db.prepare("SELECT id,code,title,rule_type,value_integer,legal_basis FROM fin_deduction_rules WHERE status='approved' AND effective_from<=? AND (effective_to IS NULL OR effective_to>?) ORDER BY code")
     .bind(article.published_at,article.published_at).all();
@@ -157,7 +159,7 @@ async function createRoyaltyFromArticle(req, db, actor) {
   const snapshot = {
     article_id: article.id, article_title: article.title, published_at: article.published_at,
     rate_card_item_id: rate.id, rate_card_version_id: Number(rate.rate_card_version_id),
-    unit_rate_rial: Number(rate.amount_rial), units, multiplier_ppm: multiplierPpm,
+    unit_rate_rial: Number(rate.amount_rial), units, multiplier_ppm: approvedMultiplier,
     gross_amount_rial: gross, deductions: deductionSnapshot, deductions_amount_rial:deductionsAmount,
     net_amount_rial:netAmount, calculated_at: at
   };
@@ -170,7 +172,7 @@ async function createRoyaltyFromArticle(req, db, actor) {
     ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
   ).bind(
     id, article.id, article.author_id, article.desk_id, rate.content_type, rate.billing_unit, units, rate.selection_basis,
-    Number(rate.rate_card_version_id), rate.id, Number(rate.amount_rial), multiplierPpm, gross,
+    Number(rate.rate_card_version_id), rate.id, Number(rate.amount_rial), approvedMultiplier, gross,
     JSON.stringify(deductionSnapshot), deductionsAmount, netAmount, "IRR", JSON.stringify(snapshot), article.published_at, article.published_at,
     "pending_review", actor.id, at
   ).run();
@@ -640,15 +642,15 @@ async function createRateVersion(req,db,actor,cardId){
 
 async function createRateItem(req,db,actor,versionId){
   const body=await req.json(),contentType=clean(body.content_type,80),unit=clean(body.billing_unit,60),basis=clean(body.selection_basis,80);
-  const amountRial=Number(body.amount_rial),minUnits=Number(body.min_units||1),maxUnits=body.max_units===""||body.max_units==null?null:Number(body.max_units);
+  const amountRial=Number(body.amount_rial),multiplierPpm=Number(body.multiplier_ppm||1000000),minUnits=Number(body.min_units||1),maxUnits=body.max_units===""||body.max_units==null?null:Number(body.max_units);
   const version=await db.prepare("SELECT v.id,v.status,c.scope_desk_id FROM fin_rate_card_versions v JOIN fin_rate_cards c ON c.id=v.rate_card_id WHERE v.id=?").bind(versionId).first();
   if(!version)return json({error:"نسخه نرخ‌نامه پیدا نشد."},404);
   const denied=await requirePermission(db,actor,"fin.rates.manage",version.scope_desk_id,amountRial);if(denied)return denied;
   if(version.status!=="draft")return json({error:"فقط نسخه پیش‌نویس قابل ویرایش است."},409);
-  if(!contentType||!unit||!basis||!isSafeAmount(amountRial)||amountRial<=0||!Number.isInteger(minUnits)||minUnits<1||(maxUnits!==null&&(!Number.isInteger(maxUnits)||maxUnits<minUnits)))return json({error:"نوع محتوا، واحد، مبنا و نرخ مثبت معتبر لازم است."},400);
+  if(!contentType||!unit||!basis||!isSafeAmount(amountRial)||amountRial<=0||!Number.isSafeInteger(multiplierPpm)||multiplierPpm<=0||!Number.isInteger(minUnits)||minUnits<1||(maxUnits!==null&&(!Number.isInteger(maxUnits)||maxUnits<minUnits)))return json({error:"نوع محتوا، واحد، مبنا و نرخ مثبت معتبر لازم است."},400);
   const id=uid();
-  await db.prepare("INSERT INTO fin_rate_card_items(id,rate_card_version_id,content_type,billing_unit,selection_basis,amount_rial,min_units,max_units,multiplier_basis,is_enabled) VALUES(?,?,?,?,?,?,?,?,?,0)")
-    .bind(id,Number(versionId),contentType,unit,basis,amountRial,minUnits,maxUnits,clean(body.multiplier_basis,80)||"none").run();
+  await db.prepare("INSERT INTO fin_rate_card_items(id,rate_card_version_id,content_type,billing_unit,selection_basis,amount_rial,multiplier_ppm,min_units,max_units,multiplier_basis,is_enabled) VALUES(?,?,?,?,?,?,?,?,?,?,0)")
+    .bind(id,Number(versionId),contentType,unit,basis,amountRial,multiplierPpm,minUnits,maxUnits,clean(body.multiplier_basis,80)||"none").run();
   await audit(db,actor,"rate_item_created","rate_item",id,{rate_card_version_id:Number(versionId),amount_rial:amountRial});
   return json({ok:true,id,is_enabled:false},201);
 }
@@ -1008,7 +1010,7 @@ export async function financeFetch(req, env, actor) {
       if (!await permissionGranted(db,actor,"fin.view.summary") && !await permissionGranted(db,actor,"fin.rates.manage")) return json({error:"برای مشاهده نرخ‌نامه‌ها مجوز مالی لازم است."},403);
       const result = await db.prepare(
         `SELECT c.id,c.code,c.title,c.scope_type,c.scope_desk_id,c.status,v.id version_id,v.version_no,v.effective_from,v.effective_to,v.status version_status,
-                i.id item_id,i.content_type,i.billing_unit,i.selection_basis,i.amount_rial,i.is_enabled
+                i.id item_id,i.content_type,i.billing_unit,i.selection_basis,i.amount_rial,i.multiplier_ppm,i.is_enabled
          FROM fin_rate_cards c LEFT JOIN fin_rate_card_versions v ON v.rate_card_id=c.id
          LEFT JOIN fin_rate_card_items i ON i.rate_card_version_id=v.id
          ORDER BY c.created_at DESC,v.version_no DESC,i.content_type LIMIT 200`
