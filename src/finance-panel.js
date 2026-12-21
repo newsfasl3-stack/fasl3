@@ -128,6 +128,10 @@ if(!selected.length){showError(new Error("حداقل یک مجوز انتخاب 
 body={initial_grants:selected.map(function(code){return {role_id:roleId,permission_code:code,scope_type:"global",max_amount_rial:maxText===""?null:Number(maxText)}})};
 api("/api/finance/bootstrap","POST",body,{"X-Finance-Bootstrap-Token":bootstrapToken}).then(function(){notice.textContent="مجوزهای اولیه ثبت شد.";return load()}).catch(showError);return
 }
+if(f.id==="rate-card-form"){route="/api/finance/rates"}
+else if(f.id==="rate-version-form"){var cardId=body.rate_card_id;delete body.rate_card_id;route="/api/finance/rates/"+encodeURIComponent(cardId)+"/versions"}
+else if(f.id==="rate-item-form"){var versionId=Number(body.version_id);delete body.version_id;body.amount_rial=Number(body.amount_rial);body.min_units=Number(body.min_units);route="/api/finance/rates/versions/"+encodeURIComponent(versionId)+"/items"}
+if(route){api(route,"POST",body).then(function(){notice.textContent="اطلاعات نرخ‌نامه ثبت شد.";f.reset();return loadTab(active)}).catch(showError);return}
 if(f.id==="grant-form"){
 body.max_amount_rial=body.max_amount_rial===""?null:Number(body.max_amount_rial);
 body.scope_id=body.scope_type==="desk"?body.scope_id:null;
