@@ -878,8 +878,7 @@ export async function financeFetch(req, env, actor) {
     const deductionApprove=path.match(/^\/api\/finance\/deductions\/([^/]+)\/approve$/);
     if(deductionApprove&&method==="POST")return approveDeductionRule(db,actor,decodeURIComponent(deductionApprove[1]),await req.json());
     if (path === "/api/finance/rates" && method === "GET") {
-      const denied = await requirePermission(db, actor, "fin.view.summary");
-      if (denied) return denied;
+      if (!await permissionGranted(db,actor,"fin.view.summary") && !await permissionGranted(db,actor,"fin.rates.manage")) return json({error:"برای مشاهده نرخ‌نامه‌ها مجوز مالی لازم است."},403);
       const result = await db.prepare(
         `SELECT c.id,c.code,c.title,c.scope_type,c.scope_desk_id,c.status,v.id version_id,v.version_no,v.effective_from,v.effective_to,v.status version_status,
                 i.id item_id,i.content_type,i.billing_unit,i.selection_basis,i.amount_rial,i.is_enabled
