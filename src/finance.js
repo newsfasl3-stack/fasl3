@@ -384,9 +384,9 @@ async function budgetRemaining(db, budgetId) {
   const budget = await db.prepare("SELECT id,approved_amount_rial,status FROM fin_budgets WHERE id=?").bind(budgetId).first();
   if (!budget || budget.status !== "approved") return { ok:false, remaining:0, budget };
   const used = await db.prepare(
-    "SELECT COALESCE((SELECT SUM(amount_rial) FROM fin_commitments WHERE budget_id=? AND status IN ('approved','settled')),0) commitments_rial, COALESCE((SELECT SUM(amount_rial) FROM fin_expenses WHERE budget_id=? AND status IN ('approved','paid')),0) expenses_rial, COALESCE((SELECT SUM(allocated_amount_rial) FROM fin_petty_cash WHERE budget_id=? AND status IN ('active','reconciliation')),0) petty_cash_rial"
-  ).bind(budgetId,budgetId,budgetId).first();
-  const remaining = Number(budget.approved_amount_rial)-Number(used?.commitments_rial||0)-Number(used?.expenses_rial||0)-Number(used?.petty_cash_rial||0);
+    "SELECT COALESCE((SELECT SUM(amount_rial) FROM fin_commitments WHERE budget_id=? AND status IN ('approved','settled')),0) commitments_rial, COALESCE((SELECT SUM(amount_rial) FROM fin_expenses WHERE budget_id=? AND status IN ('approved','paid')),0) expenses_rial, COALESCE((SELECT SUM(allocated_amount_rial) FROM fin_petty_cash WHERE budget_id=? AND status IN ('active','reconciliation')),0) petty_cash_rial, COALESCE((SELECT SUM(e.amount_rial) FROM fin_petty_cash_expenses e JOIN fin_petty_cash p ON p.id=e.petty_cash_id WHERE p.budget_id=? AND p.status='closed' AND e.status='accepted'),0) petty_cash_spent_rial"
+  ).bind(budgetId,budgetId,budgetId,budgetId).first();
+  const remaining = Number(budget.approved_amount_rial)-Number(used?.commitments_rial||0)-Number(used?.expenses_rial||0)-Number(used?.petty_cash_rial||0)-Number(used?.petty_cash_spent_rial||0);
   return { ok:remaining>=0, remaining, budget };
 }
 
