@@ -142,7 +142,8 @@ export async function recordFinancePublishEvent(db,articleId,eventType=null,occu
     const eventId=uid();
     await db.prepare("INSERT OR IGNORE INTO fin_publish_events(id,article_id,event_type,event_key,occurred_at,payload_hash,processing_status,created_at) VALUES(?,?,?,?,?,?,'needs_review',?)")
       .bind(eventId,article.id,type,eventKey,at,payloadHash,nowIso()).run();
-    return {event_id:eventId,event_key:eventKey,payload_hash:payloadHash};
+    const saved=await db.prepare("SELECT id,event_key,payload_hash,processing_status FROM fin_publish_events WHERE event_key=?").bind(eventKey).first();
+    return saved||null;
   }catch{return null}
 }
 
@@ -228,11 +229,12 @@ async function createRoyaltyFromArticle(req, db, actor) {
   }
   const article = await db.prepare("SELECT id,desk_id,author_id,status,published_at,title,content_type FROM articles WHERE id=?").bind(articleId).first();
   if (!article) return json({ error: "خبر پیدا نشد." }, 404);
+  if(!publishEventId)return json({error:"ابتدا رویداد انتشار خبر را در صف بررسی مالی ثبت یا انتخاب کنید."},409);
   if(publishEventId){
     const event=await db.prepare("SELECT id,article_id,processing_status FROM fin_publish_events WHERE id=?").bind(publishEventId).first();
     if(!event||event.article_id!==article.id||event.processing_status!=="needs_review")return json({error:"رویداد انتشار برای این خبر وجود ندارد یا قبلاً تعیین تکلیف شده است."},409);
   }
-  if (article.status !== "published" || !article.published_at || !article.author_id) {
+  if (!["published","corrected"].includes(article.status) || !article.published_at || !article.author_id) {
     return json({ error: "فقط خبر منتشرشده با نویسنده متصل به حساب کاربری وارد بررسی حق‌التحریر می‌شود." }, 409);
   }
   const rate = await db.prepare(
@@ -1128,6 +1130,14 @@ export async function financeFetch(req, env, actor) {
     if (path === "/api/finance/permissions/grants" && method === "POST") {
       const denied = await requirePermission(db, actor, "fin.permissions.manage");
       return denied || await grantRolePermission(req, db, actor);
+    }
+    if(path==="/api/finance/publish-events/refresh"&&method==="POST"){
+      const denied=await requirePermission(db,actor,"fin.royalty.create");if(denied)return denied;
+      const body=await req.json(),articleId=clean(body.article_id,100);
+      if(!articleId)return json({error:"شناسه خبر لازم است."},400);
+      const event=await recordFinancePublishEvent(db,articleId);
+      if(!event)return json({error:"خبر منتشرشده یا رویداد قابل ثبت پیدا نشد."},409);
+      return json({ok:true,event},201);
     }
     if(path==="/api/finance/publish-events"&&method==="GET"){
       const denied=await requirePermission(db,actor,"fin.view.summary");if(denied)return denied;
