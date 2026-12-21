@@ -120,6 +120,7 @@ def main():
       transaction_reference='bank-ref' WHERE id='p1'""", expected="FIN_PAYMENT_SOD_RECORD")
     conn.execute("""UPDATE fin_payments SET status='paid',recorded_by='u3',recorded_at='2026-12-06',
       transaction_reference='bank-ref' WHERE id='p1'""")
+    assert conn.execute("SELECT status FROM fin_royalty_items WHERE id='roy1'").fetchone()[0] == "paid"
     must_fail(conn, "UPDATE fin_payments SET amount_rial=1 WHERE id='p1'", expected="FIN_PAID_PAYMENT_IMMUTABLE")
     must_fail(conn, "DELETE FROM fin_payments WHERE id='p1'", expected="FIN_PAID_PAYMENT_IMMUTABLE")
 
