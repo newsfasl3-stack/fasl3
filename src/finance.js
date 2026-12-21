@@ -45,6 +45,85 @@ async function schemaReady(db) {
   }
 }
 
+async function hmacHex(secret,message){
+  const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(secret),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+  const signature=await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(message));
+  return Array.from(new Uint8Array(signature)).map(x=>x.toString(16).padStart(2,"0")).join("");
+}
+function constantTimeEqual(a,b){
+  if(typeof a!=="string"||typeof b!=="string"||a.length!==b.length)return false;
+  let diff=0;for(let i=0;i<a.length;i++)diff|=a.charCodeAt(i)^b.charCodeAt(i);return diff===0;
+}
+async function sha256Hex(value){
+  const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest)).map(x=>x.toString(16).padStart(2,"0")).join("");
+}
+
+export async function financeWebhookFetch(req,env){
+  const url=new URL(req.url),match=url.pathname.match(/^\/api\/finance\/webhooks\/([a-z0-9-]{1,40})$/);
+  if(!match)return null;
+  const db=env?.DB;
+  if(!db||!await schemaReady(db))return json({error:"ساختار ماژول مالی در این محیط نصب نشده است."},503);
+  if(req.method!=="POST")return json({error:"روش درخواست پشتیبانی نمی‌شود."},405);
+  const provider=match[1],keyId=clean(req.headers.get("X-Key-Id"),80),eventId=clean(req.headers.get("X-Event-Id"),120);
+  const timestamp=clean(req.headers.get("X-Timestamp"),20),signature=(req.headers.get("X-Signature")||"").replace(/^sha256=/i,"").toLowerCase();
+  if(!keyId||!eventId||!/^\d{10}$/.test(timestamp)||!/^[a-f0-9]{64}$/.test(signature))return json({error:"سرآیندهای امضای Webhook ناقص یا نامعتبر است."},400);
+  const seconds=Number(timestamp),now=Math.floor(Date.now()/1000);
+  if(!Number.isSafeInteger(seconds)||Math.abs(now-seconds)>300)return json({error:"درخواست Webhook خارج از پنجره زمانی مجاز است."},401);
+  const secretRow=await db.prepare("SELECT key_id,secret_reference FROM fin_webhook_secrets WHERE key_id=? AND provider=? AND retired_at IS NULL AND active_from<=?")
+    .bind(keyId,provider,nowIso()).first();
+  if(!secretRow)return json({error:"کلید امضای Webhook فعال نیست."},401);
+  if(!/^FINANCE_WEBHOOK_SECRET_[A-Z0-9_]{1,60}$/.test(secretRow.secret_reference))return json({error:"ارجاع Secret برای این کلید معتبر نیست."},503);
+  const secret=env[secretRow.secret_reference];
+  if(typeof secret!=="string"||secret.length<32)return json({error:"Secret امضای Webhook در محیط Worker تنظیم نشده است."},503);
+  const rawBody=await req.text();
+  if(rawBody.length>1024*1024)return json({error:"حجم Webhook از حد مجاز بیشتر است."},413);
+  const expected=await hmacHex(secret,rawBody+"\n"+timestamp+"\n"+keyId);
+  if(!constantTimeEqual(expected,signature))return json({error:"امضای Webhook معتبر نیست."},401);
+  let payload;try{payload=JSON.parse(rawBody)}catch{return json({error:"بدنه Webhook JSON معتبر نیست."},400)}
+  const payloadHash=await sha256Hex(rawBody),eventType=clean(payload.event_type||payload.type,100),at=nowIso(),eventRowId=uid();
+  const paymentId=clean(payload.payment_id,100),transactionReference=clean(payload.transaction_reference,120);
+  const statements=[
+    db.prepare("INSERT INTO fin_webhook_events(id,provider,event_id,key_id,timestamp,payload_hash,signature_valid,processing_status,created_at) VALUES(?,?,?,?,?,?,1,'received',?)")
+      .bind(eventRowId,provider,eventId,keyId,new Date(seconds*1000).toISOString(),payloadHash,at)
+  ];
+  let processPayment=false,systemUserId=null,payment=null;
+  if(eventType==="payment.succeeded"&&paymentId&&transactionReference){
+    systemUserId=clean(env.FINANCE_SYSTEM_USER_ID,100);
+    if(systemUserId){
+      payment=await db.prepare("SELECT id,status,approved_by,batch_id FROM fin_payments WHERE id=?").bind(paymentId).first();
+      const systemUser=await db.prepare("SELECT id FROM users WHERE id=? AND status='active'").bind(systemUserId).first();
+      if(payment&&payment.status==="approved"&&systemUser&&payment.approved_by!==systemUserId){
+        processPayment=true;
+        statements.push(db.prepare("UPDATE fin_payments SET status='paid',recorded_by=?,recorded_at=?,transaction_reference=?,bank_reference_masked=? WHERE id=? AND status='approved'")
+          .bind(systemUserId,at,transactionReference,clean(payload.bank_reference_masked,80)||null,paymentId));
+      }
+    }
+  }
+  statements.push(db.prepare("UPDATE fin_webhook_events SET processing_status=CASE WHEN changes()=1 THEN 'processed' ELSE 'needs_review' END,processed_at=? WHERE id=?")
+    .bind(at,eventRowId));
+  statements.push(db.prepare("INSERT INTO fin_audit_logs(id,actor_user_id,action,entity_type,entity_id,after_json,created_at) VALUES(?,NULL,'webhook_received','webhook_event',?,?,?)")
+    .bind(uid(),eventRowId,JSON.stringify({provider,event_id:eventId,event_type:eventType,payload_hash:payloadHash}),at));
+  try{await db.batch(statements)}catch(error){
+    if(String(error?.message||error).includes("UNIQUE constraint failed"))return json({error:"این شناسه رویداد قبلاً دریافت شده است."},409);
+    if(String(error?.message||error).includes("FIN_PAYMENT_SOD_RECORD"))return json({error:"تأییدکننده و عامل ثبت تراکنش یکی هستند؛ رویداد برای بررسی دستی نگه داشته شد."},409);
+    throw error;
+  }
+  if(processPayment&&payment?.batch_id)await syncPaymentBatch(db,payment.batch_id);
+  const status=processPayment?"processed":"needs_review";
+  return json({ok:true,event_id:eventId,status});
+}
+
+async function registerWebhookSecret(req,db,actor){
+  const body=await req.json(),keyId=clean(body.key_id,80),provider=clean(body.provider,40),secretRef=clean(body.secret_reference,80),activeFrom=clean(body.active_from,40)||nowIso();
+  if(!keyId||!/^[a-z0-9-]{1,40}$/.test(provider)||!/^FINANCE_WEBHOOK_SECRET_[A-Z0-9_]{1,60}$/.test(secretRef)||!Number.isFinite(Date.parse(activeFrom)))return json({error:"مشخصات کلید Webhook معتبر نیست."},400);
+  const denied=await requirePermission(db,actor,"fin.permissions.manage");if(denied)return denied;
+  await db.prepare("INSERT INTO fin_webhook_secrets(key_id,provider,secret_reference,active_from,created_by,created_at) VALUES(?,?,?,?,?,?)")
+    .bind(keyId,provider,secretRef,activeFrom,actor.id,nowIso()).run();
+  await audit(db,actor,"webhook_secret_registered","webhook_secret",keyId,{provider,secret_reference:secretRef});
+  return json({ok:true,key_id:keyId,provider,secret_reference:secretRef,secret_value_stored_in_d1:false},201);
+}
+
 async function permissionGranted(db, actor, permissionCode, scopeDeskId = null, amountRial = null) {
   const roles = Array.isArray(actor?.roles) ? actor.roles.filter(Boolean) : [];
   const now = nowIso();
