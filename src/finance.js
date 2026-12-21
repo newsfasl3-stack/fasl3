@@ -1142,6 +1142,7 @@ export async function financeFetch(req, env, actor) {
       if(!articleId)return json({error:"شناسه خبر لازم است."},400);
       const event=await recordFinancePublishEvent(db,articleId);
       if(!event)return json({error:"خبر منتشرشده یا رویداد قابل ثبت پیدا نشد."},409);
+      if(event.processing_status!=="needs_review")return json({error:"رویداد انتشار قبلاً تعیین تکلیف شده است."},409);
       return json({ok:true,event},201);
     }
     if(path==="/api/finance/publish-events"&&method==="GET"){
