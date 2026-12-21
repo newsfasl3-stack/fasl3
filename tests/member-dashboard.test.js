@@ -169,3 +169,66 @@ test("member dashboard: profile, sensitive approval, national masking, photo, ib
   assert.match(r.text, /Sample Member/);
   assert.equal(db.prepare("SELECT card_issued_at FROM member_profiles WHERE user_id='u-member'").get().card_issued_at, null);
 });
+
+test("member edit: senior manager edits any member fully, self edits own, others cannot", async () => {
+  const { db, actor, call } = setup();
+  const admin = actor("49041eae-6a2f-4a83-96e4-97320c1a9e4a", ["admin"]);
+  const member = actor("u-member", ["desk_editor"]);
+  const other = actor("u-other", ["reporter"]);
+  const finmgr = actor("u-finmgr", ["finance_manager"]);
+  assert.match(MEMBER_PANEL_HTML, /ویرایش مشخصات/);
+  assert.match(MEMBER_PANEL_HTML, /ویرایش مشخصات من/);
+  assert.match(MEMBER_PANEL_HTML, /member-edit-form/);
+  assert.match(MEMBER_PANEL_HTML, /edit-birth-input/);
+
+  // مدیر ارشد مشخصات کامل عضو را مستقیم ویرایش می‌کند، بدون صف تأیید
+  let r = await call("/api/members/u-member", "PUT", {
+    display_name: "عضو ویرایش‌شده", first_name_en: "Edited", last_name_en: "Member",
+    father_name: "پدر ویرایش‌شده", national_code: "0499370899", birth_date_jalali: "۱۳۷۰/۰۱/۰۱",
+    mobile: "09120000000", phone: "02100000000", address: "نشانی تازه",
+    email: "edited@example.ir", position_title: "دبیر نمونه", desk_id: "desk-education-public",
+    employment_status: "honorary"
+  }, admin);
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.data.pending_approval, false);
+  assert.match(r.data.message, /مشخصات عضو ذخیره شد/);
+  assert.equal(r.data.member.display_name, "عضو ویرایش‌شده");
+  assert.equal(r.data.member.full_name_en, "Edited Member");
+  assert.equal(r.data.member.father_name, "پدر ویرایش‌شده");
+  assert.equal(r.data.member.national_code_masked, "049****899");
+  assert.equal(r.data.member.birth_date_jalali, "۱۳۷۰/۰۱/۰۱");
+  assert.equal(r.data.member.email, "edited@example.ir");
+  assert.equal(r.data.member.desk_id, "desk-education-public");
+  assert.ok(db.prepare("SELECT id FROM audit_logs WHERE action='member:profile_edited_by_senior_manager' AND entity_id='u-member'").get());
+
+  // مشمول‌کردن بدون مصوبه رد می‌شود، با مصوبه ثبت می‌شود
+  r = await call("/api/members/u-member", "PUT", { display_name: "عضو ویرایش‌شده", employment_status: "paid" }, admin);
+  assert.equal(r.status, 400);
+  r = await call("/api/members/u-member", "PUT",
+    { display_name: "عضو ویرایش‌شده", employment_status: "paid", employment_approval_ref: "مصوبه نمونه ۱" }, admin);
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.data.member.employment_label, "خبرنگار مشمول حق‌الزحمه");
+
+  // عکس و شبای عضو توسط مدیر ارشد؛ شبا ماسک‌شده و نیازمند تأیید مستقل
+  const photo = Buffer.from([0xff, 0xd8, 0xff, 0xd9]).toString("base64");
+  r = await call("/api/members/u-member/photo", "POST", { mime_type: "image/jpeg", content_base64: photo }, admin);
+  assert.equal(r.status, 200, r.text);
+  r = await call("/api/members/u-member/iban", "POST", { iban: "IR062960000000100324200001" }, admin);
+  assert.equal(r.status, 200, r.text);
+  assert.match(r.data.iban_masked, /\*\*/);
+  assert.equal(r.data.verification_required, true);
+
+  // دیگران و مدیر مالی مشخصات، عکس و شبای عضو را ویرایش نمی‌کنند
+  for (const who of [other, finmgr]) {
+    r = await call("/api/members/u-member", "PUT", { display_name: "دستکاری" }, who);
+    assert.equal(r.status, 403);
+    r = await call("/api/members/u-member/photo", "POST", { mime_type: "image/jpeg", content_base64: photo }, who);
+    assert.equal(r.status, 403);
+    r = await call("/api/members/u-member/iban", "POST", { iban: "IR062960000000100324200001" }, who);
+    assert.equal(r.status, 403);
+  }
+  // خود عضو مشخصات خودش را ویرایش می‌کند
+  r = await call("/api/members/u-member", "PUT", { display_name: "عضو ویرایش‌شده", mobile: "09121111111" }, member);
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.data.member.mobile, "09121111111");
+});

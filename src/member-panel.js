@@ -1,6 +1,6 @@
 // پیشخوان اعضای فصل سوم: مشخصات کامل هر عضو با سمت و عکس و شبا
 // شماره ملی و شبا رمزنگاری‌شده و ماسک‌شده‌اند؛ فیلدهای حساس با تأیید مدیر اعمال می‌شوند.
-import { validNationalCode, buildXlsx } from "./finance-ops.js";
+import { validNationalCode, validIban, buildXlsx } from "./finance-ops.js";
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" }
@@ -250,6 +250,109 @@ thead th{background:#013765;color:#fff}tbody tr:nth-child(even){background:#f2f6
 </body></html>`;
 }
 
+async function deskList(db) {
+  try { const r = await db.prepare("SELECT id,title FROM desks ORDER BY title").all(); return r.results || []; }
+  catch { return []; }
+}
+// ویرایش مشخصات عضو: خود عضو فیلدهای حساس را در صف تأیید می‌گذارد؛ مدیر ارشد مستقیم اعمال می‌کند.
+async function updateMemberProfile(env, db, actor, targetId, b) {
+  const direct = isManager(actor);
+  await db.prepare("INSERT OR IGNORE INTO member_profiles(user_id,updated_at) VALUES(?,?)").bind(targetId, nowIso()).run();
+  const current = await memberRow(db, targetId);
+  if (!current) return { status: 404, body: { error: "عضو پیدا نشد." } };
+  const mobile = clean(b.mobile, 20).replace(/[\s-]/g, "");
+  if (mobile && !/^09\d{9}$/.test(mobile)) return { status: 400, body: { error: "شماره تلفن همراه معتبر نیست." } };
+  const phone = clean(b.phone, 30), address = clean(b.address, 1000);
+  await db.prepare("UPDATE member_profiles SET mobile=?,phone=?,address=?,updated_by=?,updated_at=? WHERE user_id=?")
+    .bind(mobile || null, phone || null, address || null, actor.id, nowIso(), targetId).run();
+  const changed = ["mobile", "phone", "address"];
+  if (direct) {
+    const email = clean(b.email, 200).toLowerCase();
+    if (email && email !== current.email) {
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return { status: 400, body: { error: "ایمیل معتبر نیست." } };
+      const taken = await db.prepare("SELECT id FROM users WHERE email=? AND id<>?").bind(email, targetId).first();
+      if (taken) return { status: 409, body: { error: "این ایمیل برای عضو دیگری ثبت شده است." } };
+      await db.prepare("UPDATE users SET email=?,updated_at=? WHERE id=?").bind(email, nowIso(), targetId).run();
+      changed.push("email");
+    }
+    if (b.position_title !== undefined || b.desk_id !== undefined) {
+      const pos = clean(b.position_title, 180) || null, deskId = clean(b.desk_id, 100) || null;
+      if (deskId && !(await db.prepare("SELECT id FROM desks WHERE id=?").bind(deskId).first()))
+        return { status: 400, body: { error: "بخش انتخاب‌شده معتبر نیست." } };
+      await db.prepare("UPDATE member_profiles SET position_title=?,desk_id=?,updated_by=?,updated_at=? WHERE user_id=?")
+        .bind(pos, deskId, actor.id, nowIso(), targetId).run();
+      try { await db.prepare("UPDATE fin_contributor_profiles SET job_title=?,desk_id=?,updated_at=? WHERE user_id=?")
+        .bind(pos, deskId, nowIso(), targetId).run(); } catch {}
+      changed.push("position_title", "desk_id");
+    }
+    const employment = clean(b.employment_status, 20);
+    if (employment && ["honorary", "paid", "employee"].includes(employment)) {
+      const currentEmployment = current.is_employee ? "employee" : (current.employment_status || "honorary");
+      if (employment !== currentEmployment) {
+        const approvalRef = clean(b.employment_approval_ref, 200);
+        if (employment !== "honorary" && !approvalRef)
+          return { status: 400, body: { error: "مشمول‌کردن حق‌الزحمه یا حقوق فقط با ثبت مستند مصوبه ممکن است." } };
+        await db.prepare(`INSERT INTO fin_contributor_profiles(user_id,employment_status,employment_basis,employment_approval_ref,is_employee,employee_status,updated_by,updated_at)
+          VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET employment_status=excluded.employment_status,
+          employment_basis=excluded.employment_basis,employment_approval_ref=excluded.employment_approval_ref,
+          is_employee=excluded.is_employee,employee_status=excluded.employee_status,updated_by=excluded.updated_by,updated_at=excluded.updated_at`)
+          .bind(targetId, employment === "honorary" ? "honorary" : "paid",
+            employment === "employee" ? "staff" : employment === "paid" ? "per_work" : "honorary",
+            approvalRef || null, employment === "employee" ? 1 : 0,
+            employment === "employee" ? "active" : "inactive", actor.id, nowIso()).run();
+        changed.push("employment_status");
+      }
+    }
+  }
+  const pending = {};
+  const displayName = clean(b.display_name, 180);
+  if (displayName && displayName !== current.display_name) pending.display_name = displayName;
+  for (const key of ["first_name_en", "last_name_en"]) {
+    const value = clean(b[key], 120);
+    if (value && !/^[A-Za-z][A-Za-z .'-]*$/.test(value))
+      return { status: 400, body: { error: "نام و نام خانوادگی انگلیسی باید با حروف لاتین نوشته شود." } };
+    if (value && value !== (current[key] || "")) pending[key] = value;
+  }
+  const fatherName = clean(b.father_name, 180);
+  if (fatherName && fatherName !== (current.father_name || "")) pending.father_name = fatherName;
+  const birthRaw = clean(b.birth_date_jalali || b.birth_date, 20);
+  if (birthRaw) {
+    const birthDate = parseJalaliBirthDate(birthRaw);
+    if (!birthDate) return { status: 400, body: { error: "تاریخ تولد شمسی معتبر نیست؛ از تقویم انتخاب کنید." } };
+    if (birthDate !== (current.birth_date || "")) pending.birth_date = birthDate;
+  }
+  const nationalRaw = clean(b.national_code, 20);
+  if (nationalRaw) {
+    const national = validNationalCode(nationalRaw);
+    if (!national) return { status: 400, body: { error: "شماره ملی معتبر نیست." } };
+    const currentNational = current.national_code_ciphertext
+      ? await decryptText(env, current.national_code_ciphertext, current.national_code_iv) : null;
+    if (national !== currentNational) {
+      const encrypted = await encryptText(env, national);
+      if (!encrypted) return { status: 503, body: { error: "کلید خزانه در Worker تنظیم نشده است." } };
+      pending.national_code_masked = national.slice(0, 3) + "****" + national.slice(-3);
+      pending.national_code_hash = await sha256Hex("national:" + national);
+      pending.national_code_ciphertext = encrypted.ciphertext;
+      pending.national_code_iv = encrypted.iv;
+    }
+  }
+  let pendingApplied = false;
+  if (Object.keys(pending).length) {
+    if (direct) { await applyPending(db, actor, targetId, pending); pendingApplied = true; }
+    else await db.prepare("UPDATE member_profiles SET pending_changes_json=?,pending_submitted_at=?,updated_by=?,updated_at=? WHERE user_id=?")
+      .bind(JSON.stringify(pending), nowIso(), actor.id, nowIso(), targetId).run();
+  }
+  await auditMember(db, actor, direct && actor.id !== targetId ? "profile_edited_by_senior_manager" : "profile_updated", targetId,
+    { fields: [...changed, ...Object.keys(pending).filter(k => SENSITIVE_FIELDS.includes(k) || k.startsWith("national_code"))],
+      pending_approval: Object.keys(pending).length > 0 && !pendingApplied });
+  const row = await memberRow(db, targetId);
+  return { status: 200, body: { ok: true, member: await presentMember(env, actor, row, { includePending: true }),
+    pending_approval: Object.keys(pending).length > 0 && !pendingApplied,
+    message: Object.keys(pending).length && !pendingApplied
+      ? "مشخصات عمومی ذخیره شد؛ تغییر فیلدهای حساس پس از تأیید مدیر ارشد اعمال می‌شود."
+      : (actor.id === targetId ? "مشخصات شما ذخیره شد." : "مشخصات عضو ذخیره شد.") } };
+}
+
 export async function memberFetch(req, env, actor) {
   const url = new URL(req.url), path = url.pathname, method = req.method;
   if (!path.startsWith("/api/members")) return null;
@@ -261,85 +364,29 @@ export async function memberFetch(req, env, actor) {
       await db.prepare("INSERT OR IGNORE INTO member_profiles(user_id,updated_at) VALUES(?,?)").bind(actor.id, nowIso()).run();
       const row = await memberRow(db, actor.id);
       return json({ ok: true, member: await presentMember(env, actor, row, { includePending: true }),
-        is_manager: isManager(actor), can_manage_members: canExportMembers(actor),
+        is_manager: isManager(actor), can_manage_members: canExportMembers(actor), desks: await deskList(db),
         sensitive_fields_note: "نام فارسی و انگلیسی، نام پدر، شماره ملی و تاریخ تولد فیلد حساس‌اند و تغییرشان پس از تأیید مدیر اعمال می‌شود." });
     }
     if (path === "/api/members/me" && method === "PUT") {
-      const b = await body();
-      await db.prepare("INSERT OR IGNORE INTO member_profiles(user_id,updated_at) VALUES(?,?)").bind(actor.id, nowIso()).run();
-      const current = await memberRow(db, actor.id);
-      const mobile = clean(b.mobile, 20).replace(/[\s-]/g, "");
-      if (mobile && !/^09\d{9}$/.test(mobile)) return json({ error: "شماره تلفن همراه معتبر نیست." }, 400);
-      const phone = clean(b.phone, 30);
-      const address = clean(b.address, 1000);
-      // فیلدهای غیرحساس بی‌درنگ اعمال می‌شوند
-      await db.prepare("UPDATE member_profiles SET mobile=?,phone=?,address=?,updated_by=?,updated_at=? WHERE user_id=?")
-        .bind(mobile || null, phone || null, address || null, actor.id, nowIso(), actor.id).run();
-      // فیلدهای حساس در صف تأیید مدیر می‌نشینند
-      const pending = {};
-      const displayName = clean(b.display_name, 180);
-      if (displayName && displayName !== current.display_name) pending.display_name = displayName;
-      for (const key of ["first_name_en", "last_name_en"]) {
-        const value = clean(b[key], 120);
-        if (value && !/^[A-Za-z][A-Za-z .'-]*$/.test(value))
-          return json({ error: "نام و نام خانوادگی انگلیسی باید با حروف لاتین نوشته شود." }, 400);
-        if (value && value !== (current[key] || "")) pending[key] = value;
-      }
-      const fatherName = clean(b.father_name, 180);
-      if (fatherName && fatherName !== (current.father_name || "")) pending.father_name = fatherName;
-      const birthRaw = clean(b.birth_date_jalali || b.birth_date, 20);
-      if (birthRaw) {
-        const birthDate = parseJalaliBirthDate(birthRaw);
-        if (!birthDate) return json({ error: "تاریخ تولد شمسی معتبر نیست؛ به شکل ۱۳۷۰/۰۱/۰۱ وارد کنید." }, 400);
-        if (birthDate !== (current.birth_date || "")) pending.birth_date = birthDate;
-      }
-      const nationalRaw = clean(b.national_code, 20);
-      if (nationalRaw) {
-        const national = validNationalCode(nationalRaw);
-        if (!national) return json({ error: "شماره ملی معتبر نیست." }, 400);
-        const currentNational = current.national_code_ciphertext
-          ? await decryptText(env, current.national_code_ciphertext, current.national_code_iv) : null;
-        if (national !== currentNational) {
-          const encrypted = await encryptText(env, national);
-          if (!encrypted) return json({ error: "کلید خزانه در Worker تنظیم نشده است." }, 503);
-          pending.national_code_masked = national.slice(0, 3) + "****" + national.slice(-3);
-          pending.national_code_hash = await sha256Hex("national:" + national);
-          pending.national_code_ciphertext = encrypted.ciphertext;
-          pending.national_code_iv = encrypted.iv;
-        }
-      }
-      let pendingApplied = false;
-      if (Object.keys(pending).length) {
-        if (isManager(actor)) {
-          await applyPending(db, actor, actor.id, pending);
-          pendingApplied = true;
-        } else {
-          await db.prepare("UPDATE member_profiles SET pending_changes_json=?,pending_submitted_at=?,updated_by=?,updated_at=? WHERE user_id=?")
-            .bind(JSON.stringify(pending), nowIso(), actor.id, nowIso(), actor.id).run();
-        }
-      }
-      await auditMember(db, actor, "profile_updated", actor.id,
-        { sensitive_fields: Object.keys(pending).filter(k => SENSITIVE_FIELDS.includes(k) || k.startsWith("national_code")),
-          pending_approval: Object.keys(pending).length > 0 && !pendingApplied });
-      const row = await memberRow(db, actor.id);
-      return json({ ok: true, member: await presentMember(env, actor, row, { includePending: true }),
-        pending_approval: Object.keys(pending).length > 0 && !pendingApplied,
-        message: Object.keys(pending).length && !pendingApplied
-          ? "مشخصات عمومی ذخیره شد؛ تغییر فیلدهای حساس پس از تأیید مدیر اعمال می‌شود."
-          : "مشخصات شما ذخیره شد." });
+      const r = await updateMemberProfile(env, db, actor, actor.id, await body());
+      return json(r.body, r.status);
     }
-    if (path === "/api/members/me/photo" && method === "POST") {
+    const photoPost = path.match(/^\/api\/members\/([^/]+)\/photo$/);
+    if (photoPost && method === "POST") {
+      const targetId = decodeURIComponent(photoPost[1]) === "me" ? actor.id : decodeURIComponent(photoPost[1]);
+      if (targetId !== actor.id && !isManager(actor)) return json({ error: "عکس عضو دیگری را فقط مدیر ارشد می‌تواند ویرایش کند." }, 403);
       const b = await body();
       const mime = clean(b.mime_type, 60), content = clean(b.content_base64, 3000000);
       if (!/^image\/(jpeg|png|webp)$/.test(mime) || !content)
         return json({ error: "عکس باید تصویر JPG یا PNG یا WebP باشد." }, 400);
       let bytes; try { bytes = unb64(content); } catch { return json({ error: "محتوای عکس معتبر نیست." }, 400); }
       if (bytes.length > 1500 * 1024) return json({ error: "حجم عکس حداکثر ۱٫۵ مگابایت است." }, 413);
-      await db.prepare("INSERT OR IGNORE INTO member_profiles(user_id,updated_at) VALUES(?,?)").bind(actor.id, nowIso()).run();
+      await db.prepare("INSERT OR IGNORE INTO member_profiles(user_id,updated_at) VALUES(?,?)").bind(targetId, nowIso()).run();
       await db.prepare("UPDATE member_profiles SET photo_mime=?,photo_base64=?,updated_by=?,updated_at=? WHERE user_id=?")
-        .bind(mime, content, actor.id, nowIso(), actor.id).run();
-      await auditMember(db, actor, "photo_updated", actor.id, { mime_type: mime, size_bytes: bytes.length });
-      return json({ ok: true, has_photo: true, photo_path: "/api/members/" + actor.id + "/photo" });
+        .bind(mime, content, actor.id, nowIso(), targetId).run();
+      await auditMember(db, actor, "photo_updated", targetId, { mime_type: mime, size_bytes: bytes.length });
+      return json({ ok: true, has_photo: true, photo_path: "/api/members/" + targetId + "/photo",
+        message: targetId === actor.id ? "عکس شما ذخیره شد." : "عکس عضو ذخیره شد." });
     }
     const photoMatch = path.match(/^\/api\/members\/([^/]+)\/photo$/);
     if (photoMatch && method === "GET") {
@@ -374,7 +421,7 @@ export async function memberFetch(req, env, actor) {
       const q = clean(url.searchParams.get("q"), 120);
       const items = await memberList(env, actor, db, q);
       return json({ ok: true, items, count: items.length,
-        export_columns: Object.entries(MEMBER_EXPORT_COLUMNS).map(([key, [label]]) => ({ key, label })) });
+        desks: await deskList(db), export_columns: Object.entries(MEMBER_EXPORT_COLUMNS).map(([key, [label]]) => ({ key, label })) });
     }
     const approveMatch = path.match(/^\/api\/members\/([^/]+)\/approve-changes$/);
     if (approveMatch && method === "POST") {
@@ -465,6 +512,33 @@ if(img&&t)fetch("${m.photo_path || ""}",{headers:{Authorization:"Bearer "+t}}).t
 </body></html>`;
       return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
     }
+
+    const ibanMatch = path.match(/^\/api\/members\/([^/]+)\/iban$/);
+    if (ibanMatch && method === "POST") {
+      const targetId = decodeURIComponent(ibanMatch[1]) === "me" ? actor.id : decodeURIComponent(ibanMatch[1]);
+      if (targetId !== actor.id && !isManager(actor))
+        return json({ error: "شبای عضو دیگری را فقط مدیر ارشد می‌تواند ثبت یا ویرایش کند." }, 403);
+      const iban = validIban((await body()).iban);
+      if (!iban) return json({ error: "شماره شبا معتبر نیست؛ شبای ۲۶ نویسه‌ای با پیشوند IR وارد کنید." }, 400);
+      const encrypted = await encryptText(env, iban);
+      if (!encrypted) return json({ error: "کلید خزانه در Worker تنظیم نشده است." }, 503);
+      const masked = "IR** **** **** **** **** " + iban.slice(-4);
+      await db.prepare(`INSERT INTO fin_bank_vault(user_id,iban_ciphertext,iban_iv,iban_masked,iban_last4,bank_code,updated_at)
+        VALUES(?,?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET iban_ciphertext=excluded.iban_ciphertext,iban_iv=excluded.iban_iv,
+        iban_masked=excluded.iban_masked,iban_last4=excluded.iban_last4,bank_code=excluded.bank_code,verified_at=NULL,verified_by=NULL,updated_at=excluded.updated_at`)
+        .bind(targetId, encrypted.ciphertext, encrypted.iv, masked, iban.slice(-4), iban.slice(4, 7), nowIso()).run();
+      await auditMember(db, actor, "iban_updated", targetId, { iban_masked: masked });
+      return json({ ok: true, iban_masked: masked, verification_required: true,
+        message: "شبا به‌صورت امن ثبت شد و در انتظار تأیید مستقل مدیر مالی است." });
+    }
+    const editMatch = path.match(/^\/api\/members\/([^/]+)$/);
+    if (editMatch && method === "PUT") {
+      const targetId = decodeURIComponent(editMatch[1]);
+      if (targetId !== actor.id && !isManager(actor))
+        return json({ error: "مشخصات عضو دیگری را فقط مدیر ارشد می‌تواند ویرایش کند." }, 403);
+      const r = await updateMemberProfile(env, db, actor, targetId, await body());
+      return json(r.body, r.status);
+    }
     const memberMatch = path.match(/^\/api\/members\/([^/]+)$/);
     if (memberMatch && method === "GET") {
       const userId = decodeURIComponent(memberMatch[1]);
@@ -516,7 +590,7 @@ main{max-width:1120px;margin:18px auto;padding:0 14px 44px}
 .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
 form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px}
 label{display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:var(--muted);font-weight:600}
-input,textarea{width:100%;border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px;font:inherit;background:#fff;color:var(--ink)}
+input,textarea,select{width:100%;border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px;font:inherit;background:#fff;color:var(--ink)}
 textarea{min-height:76px}.span2{grid-column:1/-1}
 button,.btn{border:1px solid var(--line);border-radius:11px;padding:9px 15px;min-height:42px;background:#fff;color:var(--blue);font:inherit;font-weight:700;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
 button.primary{background:var(--gold);border-color:var(--gold);color:#2c2100}
@@ -587,7 +661,7 @@ function render(){
  var photo=m.has_photo?'<img class="photo" id="my-photo" alt="عکس عضو">':'<div class="photo-empty">عکس ثبت نشده است</div>';
  var pending=m.pending_changes?'<p><span class="badge warn">تغییر فیلدهای حساس در انتظار تأیید مدیر است</span></p>':"";
  root.innerHTML=
- card("مشخصات من",'<div class="member-head">'+photo+'<div><strong style="font-size:18px">'+esc(m.display_name)+'</strong>'+(m.full_name_en?'<div class="muted" dir="ltr" style="text-align:right">'+esc(m.full_name_en)+'</div>':'')+'<div class="muted">'+esc(m.display_title||"سمت ثبت نشده")+(m.desk_title?" ـ "+esc(m.desk_title):"")+'</div><span class="badge gold">'+esc(m.employment_label)+'</span> <span class="badge">'+esc(m.user_status)+'</span>'+pending+'<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button type="button" data-action="goto-photo">بارگذاری عکس</button><button type="button" data-action="goto-iban">ثبت یا ویرایش شبا</button></div></div></div>'+
+ card("مشخصات من",'<div class="member-head">'+photo+'<div><strong style="font-size:18px">'+esc(m.display_name)+'</strong>'+(m.full_name_en?'<div class="muted" dir="ltr" style="text-align:right">'+esc(m.full_name_en)+'</div>':'')+'<div class="muted">'+esc(m.display_title||"سمت ثبت نشده")+(m.desk_title?" ـ "+esc(m.desk_title):"")+'</div><span class="badge gold">'+esc(m.employment_label)+'</span> <span class="badge">'+esc(m.user_status)+'</span>'+pending+'<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button type="button" class="primary" data-action="edit-my-profile">ویرایش مشخصات من</button><button type="button" data-action="goto-photo">بارگذاری عکس</button><button type="button" data-action="goto-iban">ثبت یا ویرایش شبا</button></div></div></div>'+
  '<form id="profile-form" style="margin-top:16px">'+
  '<label>نام و نام خانوادگی<input name="display_name" value="'+esc(m.display_name)+'" required></label>'+
  '<label>نام (انگلیسی)<input name="first_name_en" dir="ltr" value="'+esc(m.first_name_en||"")+'" placeholder="First name"></label>'+
@@ -597,8 +671,11 @@ function render(){
  '<label>تاریخ تولد (شمسی)<span class="cal-wrap"><input name="birth_date_jalali" id="birth-input" dir="ltr" readonly placeholder="از تقویم انتخاب کنید" value="'+esc(m.birth_date_jalali||"")+'"><button type="button" data-cal="toggle" style="width:100%;margin-top:6px">انتخاب از تقویم شمسی</button><span id="birth-cal"></span></span></label>'+
  '<label>تلفن همراه<input name="mobile" dir="ltr" inputmode="tel" value="'+esc(m.mobile||"")+'" placeholder="09xxxxxxxxx"></label>'+
  '<label>تلفن ثابت<input name="phone" dir="ltr" inputmode="tel" value="'+esc(m.phone||"")+'"></label>'+
- '<label>ایمیل<input value="'+esc(m.email)+'" readonly></label>'+
- '<label>سمت<input value="'+esc(m.display_title||"")+'" readonly></label>'+
+ '<label>ایمیل<input name="email" dir="ltr" value="'+esc(m.email)+'"'+(me.is_manager?'':' readonly')+'></label>'+
+ '<label>سمت<input name="position_title" value="'+esc(m.position_title||"")+'"'+(me.is_manager?'':' readonly')+'></label>'+
+ '<label>بخش<select name="desk_id"'+(me.is_manager?'':' disabled')+'><option value="">بدون بخش</option>'+(me.desks||[]).map(function(d){return '<option value="'+esc(d.id)+'"'+(d.id===m.desk_id?' selected':'')+'>'+esc(d.title)+'</option>'}).join("")+'</select></label>'+
+ '<label>وضعیت همکاری<select name="employment_status"'+(me.is_manager?'':' disabled')+'>'+[["honorary","همکار افتخاری و رایگان"],["paid","خبرنگار مشمول حق‌الزحمه"],["employee","کارکنان فصل سوم"]].map(function(o){return '<option value="'+o[0]+'"'+(o[0]===m.employment_status?' selected':'')+'>'+o[1]+'</option>'}).join("")+'</select></label>'+
+ (me.is_manager?'<label class="span2">مستند مصوبه مشمول حق‌الزحمه یا حقوق (در صورت تغییر وضعیت)<input name="employment_approval_ref" placeholder="شماره یا تاریخ مصوبه"></label>':'')+
  '<label class="span2">نشانی<textarea name="address">'+esc(m.address||"")+'</textarea></label>'+
  '<button class="primary span2" type="submit">ذخیره مشخصات</button></form>'+
  '<p class="muted">نام فارسی و انگلیسی، نام پدر، شماره ملی و تاریخ تولد فیلد حساس‌اند و تغییرشان پس از تأیید مدیر اعمال می‌شود. شماره ملی رمزنگاری‌شده و ماسک‌شده نگه داشته می‌شود و فقط برای خودتان، مدیر ارشد و مدیر مالی قابل مشاهده است.</p>')+
@@ -612,7 +689,7 @@ function render(){
  '<h3 style="margin:16px 0 4px;color:var(--blue);font-size:14px">خروجی مشخصات اعضا</h3><p class="muted">ستون‌های خروجی را انتخاب کنید؛ شماره ملی و شبا فقط ماسک‌شده در خروجی می‌آیند و خروجی فقط برای مدیر ارشد و مدیر مالی است.</p>'+
  '<div class="export-cols" id="export-cols"></div>'+
  '<div class="export-actions"><button class="primary" data-action="export-members-xlsx">خروجی اکسل</button><button data-action="export-members-pdf">خروجی PDF و چاپ</button></div>'+
- '<div id="members-list" style="margin-top:12px"></div>'):"");
+ '<div id="member-editor"></div><div id="members-list" style="margin-top:12px"></div>'):"");
  loadPhoto(document.getElementById("my-photo"),m.photo_path);loadPhoto(document.getElementById("photo-preview"),m.photo_path);
  if(me.can_manage_members){renderExportColumns();loadMembers("");}
 }
@@ -632,16 +709,18 @@ function exportMembers(format){
   else{var w=window.open("","_blank");w.document.write(out);w.document.close();
    notice.textContent="خروجی PDF مشخصات اعضا باز شد؛ از دکمه چاپ یا ذخیره PDF استفاده کنید.";}
  }).catch(showError);}
+var membersById={};
 function loadMembers(q){
  api("/api/members"+(q?"?q="+encodeURIComponent(q):"")).then(function(d){
   var el=document.getElementById("members-list");if(!el)return;
+  membersById={};d.items.forEach(function(m){membersById[m.user_id]=m});
   if(!d.items.length){el.innerHTML='<p class="muted">عضوی پیدا نشد.</p>';return}
   function row(k,v,cls){return '<div class="member-row"><span class="k">'+k+'</span><span class="v'+(cls?' '+cls:'')+'">'+v+'</span></div>'}
   el.innerHTML='<div class="member-list">'+
   d.items.map(function(m){
    var acts="";
    if(me.is_manager&&m.pending_changes)acts+='<button data-action="approve-changes" data-id="'+esc(m.user_id)+'">تأیید تغییرات حساس</button><button data-action="reject-changes" data-id="'+esc(m.user_id)+'">رد تغییرات</button>';
-   if(me.is_manager)acts+='<button data-action="set-position" data-id="'+esc(m.user_id)+'">ثبت سمت</button><button data-action="prepare-card" data-id="'+esc(m.user_id)+'">آماده‌سازی کارت</button><button data-action="preview-card" data-id="'+esc(m.user_id)+'">پیش‌نمایش کارت</button>';
+   if(me.is_manager)acts+='<button class="primary wide" data-action="edit-member" data-id="'+esc(m.user_id)+'">ویرایش مشخصات</button><button data-action="set-position" data-id="'+esc(m.user_id)+'">ثبت سمت</button><button data-action="prepare-card" data-id="'+esc(m.user_id)+'">آماده‌سازی کارت</button><button data-action="preview-card" data-id="'+esc(m.user_id)+'">پیش‌نمایش کارت</button>';
    var title=(m.display_title||"سمت ثبت نشده")+(m.desk_title?" ـ "+m.desk_title:"");
    return '<article class="member-item"><div class="member-item-head">'+
    (m.has_photo?'<img class="thumb" data-photo="'+esc(m.photo_path)+'" alt="">':'<div class="thumb" aria-hidden="true"></div>')+
@@ -695,23 +774,56 @@ var CAL_MONTHS=["فروردین","اردیبهشت","خرداد","تیر","مر�
 function calLeap(y){return [1,5,9,13,17,22,26,30].indexOf(((y%33)+33)%33)>=0}
 function calDays(y,m){return m<=6?31:m<=11?30:(calLeap(y)?30:29)}
 function calCurrentYear(){try{return Number(new Intl.DateTimeFormat("en-u-ca-persian",{year:"numeric"}).format(new Date()).replace(/[^0-9]/g,""))||1405}catch(e){return 1405}}
-function renderBirthCal(y,m,sel){
- var el=document.getElementById("birth-cal");if(!el)return;
+function renderBirthCal(y,m,sel,prefix){
+ prefix=prefix||"";var el=document.getElementById(prefix+"birth-cal");if(!el)return;
  var cy=calCurrentYear(),years="",months="",days="",i;
  for(i=cy;i>=1280;i--)years+='<option value="'+i+'"'+(i===y?' selected':'')+'>'+fa(i)+'</option>';
  for(i=1;i<=12;i++)months+='<option value="'+i+'"'+(i===m?' selected':'')+'>'+CAL_MONTHS[i-1]+'</option>';
- for(i=1;i<=calDays(y,m);i++)days+='<button type="button" data-cal-day="'+i+'" class="'+(sel&&sel[0]===y&&sel[1]===m&&sel[2]===i?'sel':'')+'">'+fa(i)+'</button>';
- el.innerHTML='<span class="cal-pop"><span class="cal-head"><select id="cal-year" aria-label="سال">'+years+'</select><select id="cal-month" aria-label="ماه">'+months+'</select></span>'+
+ for(i=1;i<=calDays(y,m);i++)days+='<button type="button" data-cal-prefix="'+prefix+'" data-cal-day="'+i+'" class="'+(sel&&sel[0]===y&&sel[1]===m&&sel[2]===i?'sel':'')+'">'+fa(i)+'</button>';
+ el.innerHTML='<span class="cal-pop"><span class="cal-head"><select id="'+prefix+'cal-year" data-cal-prefix="'+prefix+'" aria-label="سال">'+years+'</select><select id="'+prefix+'cal-month" data-cal-prefix="'+prefix+'" aria-label="ماه">'+months+'</select></span>'+
  '<span class="cal-week"><span>ش</span><span>ی</span><span>د</span><span>س</span><span>چ</span><span>پ</span><span>ج</span></span>'+
  '<span class="cal-days">'+days+'</span>'+
- '<span style="display:flex;gap:8px;margin-top:10px"><button type="button" data-cal="clear" style="flex:1">پاک‌کردن</button><button type="button" data-cal="close" style="flex:1">بستن</button></span></span>';
+ '<span style="display:flex;gap:8px;margin-top:10px"><button type="button" data-cal="clear" data-cal-prefix="'+prefix+'" style="flex:1">پاک‌کردن</button><button type="button" data-cal="close" data-cal-prefix="'+prefix+'" style="flex:1">بستن</button></span></span>';
 }
-function birthSel(){var v=(document.getElementById("birth-input")||{}).value||"";
+function birthSel(prefix){var v=(document.getElementById((prefix||"")+"birth-input")||{}).value||"";
  v=v.replace(/[۰-۹]/g,function(d){return "۰۱۲۳۴۵۶۷۸۹".indexOf(d)});
  var m=v.match(/^(\d{4})\/(\d{1,2})\/(\d{1,2})$/);return m?[Number(m[1]),Number(m[2]),Number(m[3])]:null}
 
+function renderMemberEditor(m){
+ var el=document.getElementById("member-editor");if(!el||!m)return;
+ el.innerHTML='<section class="card" style="border:2px solid var(--gold)"><h2>ویرایش مشخصات: '+esc(m.display_name)+'</h2>'+
+ '<form id="member-edit-form" data-id="'+esc(m.user_id)+'">'+
+ '<label>نام و نام خانوادگی<input name="display_name" value="'+esc(m.display_name)+'" required></label>'+
+ '<label>نام (انگلیسی)<input name="first_name_en" dir="ltr" value="'+esc(m.first_name_en||"")+'"></label>'+
+ '<label>نام خانوادگی (انگلیسی)<input name="last_name_en" dir="ltr" value="'+esc(m.last_name_en||"")+'"></label>'+
+ '<label>نام پدر<input name="father_name" value="'+esc(m.father_name||"")+'"></label>'+
+ '<label>شماره ملی<input name="national_code" dir="ltr" inputmode="numeric" value="'+esc(m.national_code||"")+'" placeholder="'+esc(m.national_code_masked||"")+'"></label>'+
+ '<label>تاریخ تولد (شمسی)<span class="cal-wrap"><input name="birth_date_jalali" id="edit-birth-input" dir="ltr" readonly placeholder="از تقویم انتخاب کنید" value="'+esc(m.birth_date_jalali||"")+'"><button type="button" data-cal="toggle" data-cal-prefix="edit-" style="width:100%;margin-top:6px">انتخاب از تقویم شمسی</button><span id="edit-birth-cal"></span></span></label>'+
+ '<label>تلفن همراه<input name="mobile" dir="ltr" inputmode="tel" value="'+esc(m.mobile||"")+'"></label>'+
+ '<label>تلفن ثابت<input name="phone" dir="ltr" inputmode="tel" value="'+esc(m.phone||"")+'"></label>'+
+ '<label>ایمیل<input name="email" dir="ltr" value="'+esc(m.email)+'"></label>'+
+ '<label>سمت<input name="position_title" value="'+esc(m.position_title||"")+'"></label>'+
+ '<label>بخش<select name="desk_id"><option value="">بدون بخش</option>'+(me.desks||[]).map(function(d){return '<option value="'+esc(d.id)+'"'+(d.id===m.desk_id?' selected':'')+'>'+esc(d.title)+'</option>'}).join("")+'</select></label>'+
+ '<label>وضعیت همکاری<select name="employment_status">'+[["honorary","همکار افتخاری و رایگان"],["paid","خبرنگار مشمول حق‌الزحمه"],["employee","کارکنان فصل سوم"]].map(function(o){return '<option value="'+o[0]+'"'+(o[0]===m.employment_status?' selected':'')+'>'+o[1]+'</option>'}).join("")+'</select></label>'+
+ '<label class="span2">مستند مصوبه مشمول حق‌الزحمه یا حقوق (در صورت تغییر وضعیت)<input name="employment_approval_ref" placeholder="شماره یا تاریخ مصوبه"></label>'+
+ '<label class="span2">نشانی<textarea name="address">'+esc(m.address||"")+'</textarea></label>'+
+ '<button class="primary" type="submit">ذخیره مشخصات عضو</button>'+
+ '<button type="button" data-action="close-editor">بستن فرم ویرایش</button></form>'+
+ '<form id="member-photo-form" data-id="'+esc(m.user_id)+'" style="margin-top:14px">'+
+ '<label class="btn span2" style="cursor:pointer">انتخاب عکس عضو از گوشی<input id="member-photo-file" type="file" accept="image/*,.heic,.heif" style="display:none"></label>'+
+ '<div id="member-photo-status" class="muted span2" style="text-align:center"></div>'+
+ '<button class="span2" type="submit">ذخیره عکس عضو</button></form>'+
+ '<form id="member-iban-form" data-id="'+esc(m.user_id)+'" style="margin-top:14px">'+
+ '<label class="span2">شماره شبا'+(m.iban_masked?' (ثبت‌شده: '+esc(m.iban_masked)+')':'')+'<input name="iban" dir="ltr" autocomplete="off" placeholder="IR00 0000 0000 0000 0000 0000 00" required></label>'+
+ '<button class="span2" type="submit">ثبت یا ویرایش شبای عضو</button></form>'+
+ '<p class="muted">ویرایش مشخصات هر عضو فقط برای مدیر ارشد است و در سابقه ممیزی ثبت می‌شود؛ شبا ماسک‌شده می‌ماند و تأیید مستقل مدیر مالی می‌خواهد.</p></section>';
+ el.scrollIntoView({behavior:"smooth",block:"start"});
+}
+
 root.addEventListener("change",function(e){
- if(e.target.id==="cal-year"||e.target.id==="cal-month"){renderBirthCal(Number(document.getElementById("cal-year").value),Number(document.getElementById("cal-month").value),birthSel());return}
+ if(/cal-(year|month)$/.test(e.target.id)){var pf=e.target.dataset.calPrefix||"";renderBirthCal(Number(document.getElementById(pf+"cal-year").value),Number(document.getElementById(pf+"cal-month").value),birthSel(pf),pf);return}
+ if(e.target.id==="member-photo-file"){var st=document.getElementById("member-photo-status");
+  if(st&&e.target.files[0])st.textContent="عکس انتخاب شد؛ «ذخیره عکس عضو» را بزنید.";return}
  if(e.target.id!=="photo-file")return;
  var file=e.target.files[0],status=document.getElementById("photo-status");
  if(!file)return;
@@ -738,15 +850,31 @@ root.addEventListener("submit",function(e){
    return api("/api/members/me/photo","POST",prepared)}).then(function(){
    notice.textContent="عکس شما ذخیره شد و در پیشخوان و کارت شناسایی دیده می‌شود.";load()})
   .catch(function(err){status.textContent=err.message;showError(err)});return}
+ if(f.id==="member-edit-form"){e.preventDefault();
+  api("/api/members/"+encodeURIComponent(f.dataset.id),"PUT",Object.fromEntries(new FormData(f).entries()))
+  .then(function(d){notice.textContent=d.message;openCard="فهرست همه اعضای فصل سوم";load()}).catch(showError);return}
+ if(f.id==="member-iban-form"){e.preventDefault();
+  api("/api/members/"+encodeURIComponent(f.dataset.id)+"/iban","POST",{iban:new FormData(f).get("iban")})
+  .then(function(d){notice.textContent=d.message;openCard="فهرست همه اعضای فصل سوم";load()}).catch(showError);return}
+ if(f.id==="member-photo-form"){e.preventDefault();
+  var mfile=document.getElementById("member-photo-file").files[0];
+  var mstatus=document.getElementById("member-photo-status");
+  if(!mfile){mstatus.textContent="اول عکس عضو را انتخاب کنید.";return}
+  mstatus.textContent="در حال آماده‌سازی و ذخیره عکس…";
+  preparePhoto(mfile).then(function(prepared){
+   return api("/api/members/"+encodeURIComponent(f.dataset.id)+"/photo","POST",prepared)}).then(function(d){
+   notice.textContent=d.message;openCard="فهرست همه اعضای فصل سوم";load()})
+  .catch(function(err){mstatus.textContent=err.message;showError(err)});return}
  if(f.id==="search-form"){e.preventDefault();loadMembers(new FormData(f).get("q")||"");return}
 });
 root.addEventListener("click",function(e){
  var calBtn=e.target.closest("button[data-cal],button[data-cal-day]");
  if(calBtn){
-  var input=document.getElementById("birth-input"),calEl=document.getElementById("birth-cal");
-  if(calBtn.dataset.calDay){var y=Number(document.getElementById("cal-year").value),mo=Number(document.getElementById("cal-month").value),d=Number(calBtn.dataset.calDay);
+  var pf=calBtn.dataset.calPrefix||"";
+  var input=document.getElementById(pf+"birth-input"),calEl=document.getElementById(pf+"birth-cal");
+  if(calBtn.dataset.calDay){var y=Number(document.getElementById(pf+"cal-year").value),mo=Number(document.getElementById(pf+"cal-month").value),d=Number(calBtn.dataset.calDay);
    input.value=fa(y+"/"+String(mo).padStart(2,"0")+"/"+String(d).padStart(2,"0"));calEl.innerHTML="";return}
-  if(calBtn.dataset.cal==="toggle"){if(calEl.innerHTML){calEl.innerHTML=""}else{var sel=birthSel();renderBirthCal(sel?sel[0]:1370,sel?sel[1]:1,sel)}return}
+  if(calBtn.dataset.cal==="toggle"){if(calEl.innerHTML){calEl.innerHTML=""}else{var sel=birthSel(pf);renderBirthCal(sel?sel[0]:1370,sel?sel[1]:1,sel,pf)}return}
   if(calBtn.dataset.cal==="clear"){input.value="";calEl.innerHTML="";return}
   if(calBtn.dataset.cal==="close"){calEl.innerHTML="";return}
  }
@@ -760,6 +888,10 @@ root.addEventListener("click",function(e){
   openCard=b.dataset.action==="goto-photo"?"عکس من":"شبای بانکی من";render();
   var target=document.getElementById(b.dataset.action==="goto-photo"?"photo-card":"iban-card");
   if(target)target.scrollIntoView({behavior:"smooth",block:"start"});return}
+ if(b.dataset.action==="edit-my-profile"){openCard="مشخصات من";render();
+  var pf2=document.getElementById("profile-form");if(pf2)pf2.scrollIntoView({behavior:"smooth",block:"start"});return}
+ if(b.dataset.action==="edit-member"){renderMemberEditor(membersById[b.dataset.id]);return}
+ if(b.dataset.action==="close-editor"){var ed=document.getElementById("member-editor");if(ed)ed.innerHTML="";return}
  if(b.dataset.action==="export-members-xlsx"){exportMembers("xlsx");return}
  if(b.dataset.action==="export-members-pdf"){exportMembers("pdf");return}
  if(b.dataset.action==="approve-changes"||b.dataset.action==="reject-changes"){
