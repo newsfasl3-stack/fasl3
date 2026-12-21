@@ -1015,6 +1015,23 @@ export async function financeFetch(req, env, actor) {
     const contractApprove=path.match(/^\/api\/finance\/contracts\/([^/]+)\/approve$/);
     if(contractApprove&&method==="POST")return approveContract(db,actor,decodeURIComponent(contractApprove[1]));
 
+    if(path==="/api/finance/petty-cash"&&method==="GET"){
+      if(!await permissionGranted(db,actor,"fin.view.summary")&&!await permissionGranted(db,actor,"fin.petty_cash.manage"))return json({error:"مجوز مشاهده تنخواه لازم است."},403);
+      const rows=await listRows(db,"fin_petty_cash","id,custodian_user_id,budget_id,allocated_amount_rial,balance_amount_rial,status,approved_by,created_at",url.searchParams.get("status"),Number(url.searchParams.get("limit")||50));
+      return json({ok:true,items:rows.results||[]});
+    }
+    if(path==="/api/finance/petty-cash"&&method==="POST")return createPettyCash(req,db,actor);
+    if(path==="/api/finance/petty-cash/expenses"&&method==="POST")return submitPettyCashExpense(req,db,actor);
+    if(path==="/api/finance/petty-cash/expenses"&&method==="GET"){
+      const rows=await db.prepare("SELECT e.id,e.petty_cash_id,e.description,e.amount_rial,e.spent_on,e.receipt_ref,e.status,e.submitted_by,e.reviewed_by,e.created_at FROM fin_petty_cash_expenses e JOIN fin_petty_cash p ON p.id=e.petty_cash_id WHERE p.custodian_user_id=? OR ?=1 ORDER BY e.created_at DESC LIMIT 100")
+        .bind(actor.id,await permissionGranted(db,actor,"fin.petty_cash.manage")?1:0).all();
+      return json({ok:true,items:rows.results||[]});
+    }
+    const pettyExpenseReview=path.match(/^\/api\/finance\/petty-cash\/expenses\/([^/]+)\/review$/);
+    if(pettyExpenseReview&&method==="POST")return reviewPettyCashExpense(db,actor,decodeURIComponent(pettyExpenseReview[1]),await req.json());
+    const pettyCashAction=path.match(/^\/api\/finance\/petty-cash\/([^/]+)\/(reconcile|close)$/);
+    if(pettyCashAction&&method==="POST")return reconcilePettyCash(db,actor,decodeURIComponent(pettyCashAction[1]),pettyCashAction[2]);
+
     if (path === "/api/finance/commitments" && method === "GET") {
       const denied=await requirePermission(db,actor,"fin.view.summary");if(denied)return denied;
       const result=await listRows(db,"fin_commitments","id,budget_id,contract_id,desk_id,document_type,document_id,amount_rial,status,requested_by,approved_by,created_at",url.searchParams.get("status"),Number(url.searchParams.get("limit")||50));
@@ -1083,6 +1100,11 @@ export async function financeFetch(req, env, actor) {
     if (message.includes("FIN_PAYMENT_SOD_APPROVAL")) return json({ error: "درخواست‌کننده نمی‌تواند پرداخت را تأیید کند." }, 409);
     if (message.includes("FIN_PAYMENT_SOD_RECORD")) return json({ error: "تأییدکننده نمی‌تواند تراکنش را ثبت کند." }, 409);
     if (message.includes("FIN_PAID_PAYMENT_IMMUTABLE")) return json({ error: "پرداخت قطعی قابل بازنویسی یا حذف نیست؛ سند اصلاحی ثبت کنید." }, 409);
+    if (message.includes("FIN_BUDGET_LIMIT_EXCEEDED")) return json({ error: "اعتبار بودجه برای این عملیات کافی نیست." }, 409);
+    if (message.includes("FIN_PETTY_CASH_INSUFFICIENT_BALANCE")) return json({ error: "مانده تنخواه برای پذیرش این هزینه کافی نیست." }, 409);
+    if (message.includes("FIN_PAYMENT_SOURCE_NOT_APPROVED")) return json({ error: "سند مبدأ پرداخت تأییدشده نیست یا مبلغ با سند تطبیق ندارد." }, 409);
+    if (message.includes("FIN_RATE_VERSION_OVERLAP")) return json({ error: "بازه اعتبار نسخه نرخ‌نامه هم‌پوشانی دارد." }, 409);
+    if (message.includes("FIN_RATE_VERSION_REQUIRES_ITEMS")) return json({ error: "نسخه نرخ‌نامه بدون ردیف نرخ قابل تصویب نیست." }, 409);
     if (message.includes("UNIQUE constraint failed")) return json({ error: "این عملیات قبلاً ثبت شده است." }, 409);
     if (message.includes("FOREIGN KEY constraint failed")) return json({ error: "ارتباط سند مالی با اطلاعات پایه معتبر نیست." }, 400);
     return json({ error: "خطای داخلی در ماژول مالی رخ داد." }, 500);
