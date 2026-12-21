@@ -1131,7 +1131,7 @@ export async function financeFetch(req, env, actor) {
     }
     if(path==="/api/finance/publish-events"&&method==="GET"){
       const denied=await requirePermission(db,actor,"fin.view.summary");if(denied)return denied;
-      const rows=await db.prepare("SELECT e.id,e.article_id,e.event_type,e.event_key,e.occurred_at,e.processing_status,e.created_at,a.title,a.author_id,u.display_name author_name,d.title desk_title FROM fin_publish_events e JOIN articles a ON a.id=e.article_id LEFT JOIN users u ON u.id=a.author_id LEFT JOIN desks d ON d.id=a.desk_id ORDER BY e.occurred_at DESC LIMIT 200").all();
+      const rows=await db.prepare("SELECT e.id,e.article_id,e.event_type,e.event_key,e.occurred_at,e.processing_status,e.created_at,a.title,a.content_type,a.author_id,u.display_name author_name,d.title desk_title FROM fin_publish_events e JOIN articles a ON a.id=e.article_id LEFT JOIN users u ON u.id=a.author_id LEFT JOIN desks d ON d.id=a.desk_id ORDER BY e.occurred_at DESC LIMIT 200").all();
       return json({ok:true,items:rows.results||[]});
     }
     if(path==="/api/finance/contributor-profile"&&method==="GET"){
