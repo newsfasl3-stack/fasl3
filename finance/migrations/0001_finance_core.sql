@@ -499,6 +499,26 @@ WHEN NEW.approved_amount_rial < (
 )
 BEGIN SELECT RAISE(ABORT,'FIN_BUDGET_ALREADY_COMMITTED'); END;
 
+CREATE TRIGGER IF NOT EXISTS trg_fin_payment_source_guard
+BEFORE INSERT ON fin_payments
+WHEN (NEW.source_document_type='royalty' AND NOT EXISTS (
+  SELECT 1 FROM fin_royalty_items r WHERE r.id=NEW.source_document_id
+    AND r.status IN ('approved','in_batch') AND r.net_amount_rial=NEW.amount_rial
+))
+OR (NEW.source_document_type='expense' AND NOT EXISTS (
+  SELECT 1 FROM fin_expenses e WHERE e.id=NEW.source_document_id
+    AND e.status='approved' AND e.amount_rial=NEW.amount_rial
+))
+BEGIN SELECT RAISE(ABORT,'FIN_PAYMENT_SOURCE_NOT_APPROVED'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_fin_payment_paid_updates_royalty
+AFTER UPDATE OF status ON fin_payments
+WHEN NEW.status='paid' AND NEW.source_document_type='royalty'
+BEGIN
+  UPDATE fin_royalty_items SET status='paid'
+  WHERE id=NEW.source_document_id AND status IN ('approved','in_batch');
+END;
+
 CREATE TRIGGER IF NOT EXISTS trg_fin_payment_sod_insert
 BEFORE INSERT ON fin_payments
 WHEN NEW.status IN ('approved','processing','paid')
