@@ -10,7 +10,7 @@ import { emailConfigured, inviteEmailSendingEnabled, sendInviteEmail } from "./e
 import { applyRoleView, requestedActiveRole, DEPT_ROLE_DESK } from "./role-view.js";
 import { syncSourceBank, sourceDomain, homepageUrl, sourceCategory, SOURCE_CATEGORIES, SOURCE_CATEGORY_KEYS } from "./source-bank.js";
 import { ensureMeaningfulSlug } from "./slug.js";
-import { financeFetch, financeWebhookFetch } from "./finance.js";
+import { financeFetch, financeWebhookFetch, recordFinancePublishEvent } from "./finance.js";
 import { normalizeBodyHtml } from "./paragraphs.js";
 const HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" };
 const json = (data, status = 200, extra = {}) => new Response(JSON.stringify(data), { status, headers: { ...HEADERS, ...extra } });
@@ -1282,6 +1282,7 @@ async function api(req, env, ctx) {
       await ensureMeaningfulSlug(env.DB, essay);
       const publishedAt = essay.published_at || stamp();
       await env.DB.prepare("UPDATE articles SET status='published',published_at=?,editor_id=?,updated_at=? WHERE id=?").bind(publishedAt,actor.id,stamp(),id).run();
+      await recordFinancePublishEvent(env.DB,id,"published",publishedAt);
       await env.DB.prepare("UPDATE editorial_review_queue SET dept_editor_approved_by=?,dept_editor_approved_at=?,dept_editor_approval_note=?,status='approved',updated_at=? WHERE article_id=?")
         .bind(actor.id,stamp(),"تأیید تحریریه انتشار مقاله",stamp(),id).run();
       await audit(env.DB,actor,"essay_published","article",id,{slug:essay.slug});
@@ -1833,6 +1834,7 @@ async function api(req, env, ctx) {
     }
     const changedFields=[["kicker",kicker||null,old.kicker||null],["title",title,old.title],["lead",lead,old.lead],["body",publicationBody,old.body],["desk_id",deskId,old.desk_id],["seo_title",seoTitle||null,old.seo_title],["meta_description",meta||null,old.meta_description],["image_url",imageUrl,old.image_url],["author_name",authorName,old.author_name||null],["author_title",authorTitle,old.author_title||null]].filter(([,next,prev])=>next!==prev).map(([field])=>field);
     await audit(env.DB,actor,publishedEdit?"article_published_edited":"article_updated","article",id,{status,workflow_status:savedWorkflowState?.status||null,published_edit:publishedEdit,changed_fields:changedFields,slug,senior_manager_banned_topic_override:currentRisk.seniorManagerOverride===true});
+    if(status==="published"||status==="corrected")await recordFinancePublishEvent(env.DB,id,status==="corrected"?"corrected":"published",publishedAt);
     if(!publishedEdit&&status==="published"&&old.story_idea_id){
       await env.DB.prepare("UPDATE story_ideas SET status='published',updated_at=? WHERE id=?").bind(stamp(),old.story_idea_id).run();
     }
@@ -1994,6 +1996,7 @@ export async function publishAutomaticArticle(env, { articleId, workflowId = nul
   await ensureMeaningfulSlug(env.DB, article);
   const publishedAt = stamp();
   const saved = await env.DB.prepare("UPDATE articles SET status='published',published_at=COALESCE(published_at,?),updated_at=? WHERE id=? AND status IN ('editing','approved')").bind(publishedAt,publishedAt,articleId).run();
+  if(Number(saved.meta?.changes||0))await recordFinancePublishEvent(env.DB,articleId,"published",publishedAt);
   if (!Number(saved.meta?.changes || 0)) {
     const current = await env.DB.prepare("SELECT status,published_at FROM articles WHERE id=?").bind(articleId).first();
     if (current?.status === "published" && current.published_at) {
