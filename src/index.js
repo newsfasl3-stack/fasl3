@@ -434,6 +434,8 @@ function cors(req) {
     "access-control-allow-methods": "GET,POST,PUT,PATCH,OPTIONS",
     "access-control-allow-headers": "Authorization,Content-Type,X-Bootstrap-Token",
     "access-control-max-age": "86400",
+    "cache-control": "no-store",
+    "pragma": "no-cache",
     "vary": "Origin"
   };
   if (allowed.has(origin)) headers["access-control-allow-origin"] = origin;
