@@ -284,6 +284,16 @@ CREATE TABLE IF NOT EXISTS fin_petty_cash_expenses (
   CHECK (submitted_by <> reviewed_by OR reviewed_by IS NULL)
 );
 
+CREATE TABLE IF NOT EXISTS fin_petty_cash_returns (
+  id TEXT PRIMARY KEY,
+  petty_cash_id TEXT NOT NULL REFERENCES fin_petty_cash(id) ON DELETE RESTRICT,
+  amount_rial INTEGER NOT NULL CHECK (amount_rial > 0),
+  receipt_ref TEXT NOT NULL,
+  returned_at TEXT NOT NULL,
+  recorded_by TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+
 CREATE TABLE IF NOT EXISTS fin_payment_batches (
   id TEXT PRIMARY KEY,
   batch_no TEXT NOT NULL UNIQUE,
@@ -476,7 +486,7 @@ WHEN NEW.status IN ('approved','settled')
    AND (b.status<>'approved' OR
      COALESCE((SELECT SUM(c.amount_rial) FROM fin_commitments c WHERE c.budget_id=NEW.budget_id AND c.status IN ('approved','settled') AND c.id<>NEW.id),0)
      + COALESCE((SELECT SUM(e.amount_rial) FROM fin_expenses e WHERE e.budget_id=NEW.budget_id AND e.status IN ('approved','paid')),0)
-     + COALESCE((SELECT SUM(p.allocated_amount_rial) FROM fin_petty_cash p WHERE p.budget_id=NEW.budget_id AND p.status IN ('active','reconciliation')),0)
+     + COALESCE((SELECT SUM(p.allocated_amount_rial) FROM fin_petty_cash p WHERE p.budget_id=NEW.budget_id AND p.status IN ('active','reconciliation')),0)\n     + COALESCE((SELECT SUM(e.amount_rial) FROM fin_petty_cash_expenses e JOIN fin_petty_cash p ON p.id=e.petty_cash_id WHERE p.budget_id=NEW.budget_id AND p.status='closed' AND e.status='accepted'),0)
      + NEW.amount_rial > b.approved_amount_rial)
  )
 BEGIN SELECT RAISE(ABORT,'FIN_BUDGET_LIMIT_EXCEEDED'); END;
@@ -499,7 +509,7 @@ BEFORE UPDATE OF approved_amount_rial ON fin_budgets
 WHEN NEW.approved_amount_rial < (
   COALESCE((SELECT SUM(amount_rial) FROM fin_commitments WHERE budget_id=OLD.id AND status IN ('approved','settled')),0)
   + COALESCE((SELECT SUM(amount_rial) FROM fin_expenses WHERE budget_id=OLD.id AND status IN ('approved','paid')),0)
-  + COALESCE((SELECT SUM(allocated_amount_rial) FROM fin_petty_cash WHERE budget_id=OLD.id AND status IN ('active','reconciliation')),0)
+  + COALESCE((SELECT SUM(allocated_amount_rial) FROM fin_petty_cash WHERE budget_id=OLD.id AND status IN ('active','reconciliation')),0)\n  + COALESCE((SELECT SUM(e.amount_rial) FROM fin_petty_cash_expenses e JOIN fin_petty_cash p ON p.id=e.petty_cash_id WHERE p.budget_id=OLD.id AND p.status='closed' AND e.status='accepted'),0)
 )
 BEGIN SELECT RAISE(ABORT,'FIN_BUDGET_ALREADY_COMMITTED'); END;
 
@@ -595,6 +605,17 @@ WHEN NOT EXISTS (
     + NEW.allocated_amount_rial <= b.approved_amount_rial
 )
 BEGIN SELECT RAISE(ABORT,'FIN_BUDGET_LIMIT_EXCEEDED'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_fin_petty_cash_return_guard
+BEFORE INSERT ON fin_petty_cash_returns
+WHEN NOT EXISTS (SELECT 1 FROM fin_petty_cash p WHERE p.id=NEW.petty_cash_id AND p.status='reconciliation' AND p.balance_amount_rial>=NEW.amount_rial)
+BEGIN SELECT RAISE(ABORT,'FIN_PETTY_CASH_RETURN_INVALID'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_fin_petty_cash_return_apply
+AFTER INSERT ON fin_petty_cash_returns
+BEGIN
+  UPDATE fin_petty_cash SET balance_amount_rial=balance_amount_rial-NEW.amount_rial WHERE id=NEW.petty_cash_id AND status='reconciliation';
+END;
 
 CREATE TRIGGER IF NOT EXISTS trg_fin_petty_cash_expense_balance_guard
 BEFORE UPDATE OF status ON fin_petty_cash_expenses
