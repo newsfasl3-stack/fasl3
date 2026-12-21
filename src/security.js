@@ -41,7 +41,7 @@ export function withSecurityHeaders(response, request) {
   if (type.includes("text/html")) {
     const csp=headers.get("content-security-policy");
     if (!csp) headers.set("content-security-policy", PUBLIC_CSP);
-    else if (!/frame-ancestors\\s/i.test(csp)) headers.set("content-security-policy", csp+"; frame-ancestors 'self'");
+    else if (!/frame-ancestors\s/i.test(csp) && headers.get("x-frame-options") !== "DENY") headers.set("content-security-policy", csp+"; frame-ancestors 'self'");
     if (!headers.has("x-frame-options")) headers.set("x-frame-options", "SAMEORIGIN");
   }
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
