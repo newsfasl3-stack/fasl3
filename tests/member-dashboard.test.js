@@ -240,6 +240,11 @@ test("welcome card greets member with photo, title, missing items and guide link
   assert.match(MEMBER_PANEL_HTML, /مطالب و مبالغ و فیش‌های من/);
   assert.match(MEMBER_PANEL_HTML, /ثبت هزینه و درخواست/);
   assert.match(MEMBER_PANEL_HTML, /\/panel\/finance#my/);
+  // بخش‌های مشخصات و عکس و شبا فقط داخل کارت خوش‌آمدند و کارت تکراری جدا ندارند
+  assert.doesNotMatch(MEMBER_PANEL_HTML, /card\("مشخصات من"/);
+  assert.doesNotMatch(MEMBER_PANEL_HTML, /card\("عکس من"/);
+  assert.doesNotMatch(MEMBER_PANEL_HTML, /card\("شبای بانکی من"/);
+  assert.match(MEMBER_PANEL_HTML, /فهرست همه اعضای فصل سوم/);
 });
 
 test("display title is reporter plus a single position, never the role list", async () => {

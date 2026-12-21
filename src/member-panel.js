@@ -641,7 +641,7 @@ button.primary{background:var(--gold);border-color:var(--gold);color:#2c2100}
 .welcome .photo-empty{width:84px;height:84px;border-radius:50%;background:#ffffff22;border-color:#ffffff55;color:#fff}
 .welcome-steps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:14px}
 .welcome-steps a,.welcome-steps button{min-height:50px;text-align:center;line-height:1.7}
-.welcome-missing{margin-top:12px;background:#ffffff1a;border:1px solid #ffffff33;border-radius:12px;padding:10px 13px;font-size:13px}
+.welcome-panel{background:#fff;color:#17324f;border-radius:14px;padding:16px;margin-top:14px;text-align:right}.welcome-panel h3{margin:0 0 10px;color:var(--blue);font-size:16px}.welcome-missing{margin-top:12px;background:#ffffff1a;border:1px solid #ffffff33;border-radius:12px;padding:10px 13px;font-size:13px}
 @media(max-width:700px){.welcome-steps{grid-template-columns:1fr}.welcome .member-head{flex-direction:column;text-align:center;justify-content:center}}
 .thumb{width:44px;height:44px;border-radius:10px;object-fit:cover;background:#e7edf5}
 @media(max-width:700px){.grid,form,.member-list{grid-template-columns:1fr}.span2{grid-column:auto}main{padding:0 10px 40px}.card{padding:14px}.member-row{grid-template-columns:88px minmax(0,1fr)}.export-cols{grid-template-columns:1fr 1fr}#search-form{grid-template-columns:1fr}#search-form button{width:100%}}
@@ -661,7 +661,7 @@ function api(path,method,body){var headers={"Content-Type":"application/json"};i
  return fetch(path,{method:method||"GET",headers:headers,body:body?JSON.stringify(body):undefined}).then(function(r){
   return r.json().catch(function(){return {}}).then(function(d){if(!r.ok)throw new Error(d.error||"خطا در دریافت اطلاعات");return d})})}
 function showError(e){notice.textContent=e.message||"خطای نامشخص"}
-var openCard=null;
+var openCard=null,openPanel=null;
 function card(title,body){var isOpen=openCard===title;return '<section class="card acc'+(isOpen?' open':'')+'"><h2><button type="button" class="acc-head" data-acc="'+esc(title)+'" aria-expanded="'+isOpen+'"><span>'+esc(title)+'</span><span class="chev" aria-hidden="true">▾</span></button></h2><div class="acc-body"'+(isOpen?'':' hidden')+'>'+body+'</div></section>'}
 function loadPhoto(img,path){if(!path)return;fetch(path,{headers:{Authorization:"Bearer "+token}}).then(function(r){return r.blob()}).then(function(b){img.src=URL.createObjectURL(b)}).catch(function(){})}
 function render(){
@@ -677,24 +677,9 @@ function render(){
  if(!m.father_name)missing.push("نام پدر");
  if(!m.birth_date_jalali)missing.push("تاریخ تولد");
  if(!m.address)missing.push("نشانی");
- var welcome='<section class="card welcome"><div class="member-head">'+photo+'<div>'+
- '<h2>خوش آمدید، '+esc(m.display_name)+'</h2>'+
- '<div class="muted">'+esc(m.display_title||"عضو فصل سوم")+(m.desk_title?" ـ "+esc(m.desk_title):"")+' ـ '+esc(m.employment_label)+'</div>'+
- '<div class="muted">به پیشخوان اعضای فصل سوم خوش آمدید. از اینجا مشخصاتتان را کامل کنید، مطالب و مبالغ و فیش‌هایتان را ببینید و درخواست هزینه ثبت کنید.</div>'+
- '</div></div>'+
- (missing.length?'<div class="welcome-missing"><strong>اقلام ناقص شما:</strong> '+esc(missing.join("، "))+' ـ برای تکمیل، از پیوندهای زیر شروع کنید.</div>'
-  :'<div class="welcome-missing">مشخصات اصلی شما کامل است؛ سپاس از همراهی‌تان با فصل سوم.</div>')+
- '<nav class="welcome-steps" aria-label="راهنمای قدم‌های بعدی">'+
- '<button type="button" class="primary" data-action="edit-my-profile">۱. تکمیل مشخصات من</button>'+
- '<button type="button" data-action="goto-photo">۲. بارگذاری عکس</button>'+
- '<button type="button" data-action="goto-iban">۳. ثبت یا ویرایش شبا</button>'+
- '<a class="btn" href="/panel/finance#my">۴. مطالب و مبالغ و فیش‌های من</a>'+
- '<a class="btn" href="/panel/finance#my">۵. ثبت هزینه و درخواست</a>'+
- '<a class="btn" href="/panel">بازگشت به پنل تحریریه</a>'+
- '</nav></section>';
- root.innerHTML=welcome+
- card("مشخصات من",'<div class="member-head">'+photo+'<div><strong style="font-size:18px">'+esc(m.display_name)+'</strong>'+(m.full_name_en?'<div class="muted" dir="ltr" style="text-align:right">'+esc(m.full_name_en)+'</div>':'')+'<div class="muted">'+esc(m.display_title||"سمت ثبت نشده")+(m.desk_title?" ـ "+esc(m.desk_title):"")+'</div><span class="badge gold">'+esc(m.employment_label)+'</span> <span class="badge">'+esc(m.user_status)+'</span>'+pending+'<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button type="button" class="primary" data-action="edit-my-profile">ویرایش مشخصات من</button><button type="button" data-action="goto-photo">بارگذاری عکس</button><button type="button" data-action="goto-iban">ثبت یا ویرایش شبا</button></div></div></div>'+
- '<form id="profile-form" style="margin-top:16px">'+
+
+ var profilePanel='<div class="welcome-panel" id="profile-panel"'+(openPanel==="profile"?'':' hidden')+'><h3>مشخصات من</h3>'+pending+
+ '<form id="profile-form">'+
  '<label>نام و نام خانوادگی<input name="display_name" value="'+esc(m.display_name)+'" required></label>'+
  '<label>نام (انگلیسی)<input name="first_name_en" dir="ltr" value="'+esc(m.first_name_en||"")+'" placeholder="First name"></label>'+
  '<label>نام خانوادگی (انگلیسی)<input name="last_name_en" dir="ltr" value="'+esc(m.last_name_en||"")+'" placeholder="Last name"></label>'+
@@ -710,13 +695,27 @@ function render(){
  (me.is_manager?'<label class="span2">مستند مصوبه مشمول حق‌الزحمه یا حقوق (در صورت تغییر وضعیت)<input name="employment_approval_ref" placeholder="شماره یا تاریخ مصوبه"></label>':'')+
  '<label class="span2">نشانی<textarea name="address">'+esc(m.address||"")+'</textarea></label>'+
  '<button class="primary span2" type="submit">ذخیره مشخصات</button></form>'+
- '<p class="muted">نام فارسی و انگلیسی، نام پدر، شماره ملی و تاریخ تولد فیلد حساس‌اند و تغییرشان پس از تأیید مدیر اعمال می‌شود. شماره ملی رمزنگاری‌شده و ماسک‌شده نگه داشته می‌شود و فقط برای خودتان، مدیر ارشد و مدیر مالی قابل مشاهده است.</p>')+
- '<div class="grid">'+
- '<div id="photo-card">'+card("عکس من",'<form id="photo-form"><div id="photo-preview-wrap" style="text-align:center;margin-bottom:10px">'+(m.has_photo?'<img class="photo" id="photo-preview" alt="پیش‌نمایش عکس">':'<div class="photo-empty" id="photo-preview-empty" style="margin:auto">هنوز عکسی انتخاب نشده است</div>')+'</div><label class="btn primary span2" style="cursor:pointer">انتخاب عکس از گوشی<input name="file" id="photo-file" type="file" accept="image/*,.heic,.heif" style="display:none"></label><div id="photo-status" class="muted" style="text-align:center"></div><button class="primary span2" type="submit" id="photo-save">ذخیره عکس</button></form><p class="muted">از گوشی عکس انتخاب کنید؛ پیش‌نمایش نشان داده می‌شود و عکس پیش از ذخیره خودکار کوچک و به JPG تبدیل می‌شود. فقط برای خودتان و مدیران مجاز قابل مشاهده است.</p>')+'</div>'+
- '<div id="iban-card">'+card("شبای بانکی من",'<p>'+(m.iban_masked?'شبای ثبت‌شده: <span dir="ltr">'+esc(m.iban_masked)+'</span> ـ '+(m.iban_verified?'<span class="badge gold">تأییدشده</span>':'<span class="badge warn">در انتظار تأیید مستقل مدیر مالی</span>'):"شبایی ثبت نشده است.")+'</p>'+
+ '<p class="muted">نام فارسی و انگلیسی، نام پدر، شماره ملی و تاریخ تولد فیلد حساس‌اند و تغییرشان پس از تأیید مدیر اعمال می‌شود. شماره ملی رمزنگاری‌شده و ماسک‌شده نگه داشته می‌شود و فقط برای خودتان، مدیر ارشد و مدیر مالی قابل مشاهده است.</p></div>';
+ var photoPanel='<div class="welcome-panel" id="photo-card"'+(openPanel==="photo"?'':' hidden')+'><h3>عکس من</h3><form id="photo-form"><div id="photo-preview-wrap" style="text-align:center;margin-bottom:10px">'+(m.has_photo?'<img class="photo" id="photo-preview" alt="پیش‌نمایش عکس">':'<div class="photo-empty" id="photo-preview-empty" style="margin:auto">هنوز عکسی انتخاب نشده است</div>')+'</div><label class="btn primary span2" style="cursor:pointer">انتخاب عکس از گوشی<input name="file" id="photo-file" type="file" accept="image/*,.heic,.heif" style="display:none"></label><div id="photo-status" class="muted" style="text-align:center"></div><button class="primary span2" type="submit" id="photo-save">ذخیره عکس</button></form><p class="muted">از گوشی عکس انتخاب کنید؛ پیش‌نمایش نشان داده می‌شود و عکس پیش از ذخیره خودکار کوچک و به JPG تبدیل می‌شود. فقط برای خودتان و مدیران مجاز قابل مشاهده است.</p></div>';
+ var ibanPanel='<div class="welcome-panel" id="iban-card"'+(openPanel==="iban"?'':' hidden')+'><h3>شبای بانکی من</h3><p>'+(m.iban_masked?'شبای ثبت‌شده: <span dir="ltr">'+esc(m.iban_masked)+'</span> ـ '+(m.iban_verified?'<span class="badge gold">تأییدشده</span>':'<span class="badge warn">در انتظار تأیید مستقل مدیر مالی</span>'):"شبایی ثبت نشده است.")+'</p>'+
  '<form id="iban-form"><label class="span2">شماره شبا (با IR شروع می‌شود)<input name="iban" dir="ltr" inputmode="text" autocomplete="off" placeholder="IR00 0000 0000 0000 0000 0000 00" required></label><button class="primary span2" type="submit">ثبت یا ویرایش شبا</button></form>'+
- '<p class="muted">'+esc(m.iban_note)+' شبا با اعتبارسنجی و به‌صورت رمزنگاری‌شده در خزانه نگه داشته و فقط ماسک‌شده نمایش داده می‌شود؛ ویرایش شبا تأیید قبلی را باطل می‌کند و تأیید مستقل تازه می‌خواهد.</p>')+'</div>'+
- '</div>'+
+ '<p class="muted">'+esc(m.iban_note)+' شبا با اعتبارسنجی و به‌صورت رمزنگاری‌شده در خزانه نگه داشته و فقط ماسک‌شده نمایش داده می‌شود؛ ویرایش شبا تأیید قبلی را باطل می‌کند و تأیید مستقل تازه می‌خواهد.</p></div>';
+ var welcome='<section class="card welcome"><div class="member-head">'+photo+'<div>'+
+ '<h2>خوش آمدید، '+esc(m.display_name)+'</h2>'+
+ '<div class="muted">'+esc(m.display_title||"عضو فصل سوم")+(m.desk_title?" ـ "+esc(m.desk_title):"")+' ـ '+esc(m.employment_label)+'</div>'+
+ '<div class="muted">به پیشخوان اعضای فصل سوم خوش آمدید. از اینجا مشخصاتتان را کامل کنید، مطالب و مبالغ و فیش‌هایتان را ببینید و درخواست هزینه ثبت کنید.</div>'+
+ '</div></div>'+
+ (missing.length?'<div class="welcome-missing"><strong>اقلام ناقص شما:</strong> '+esc(missing.join("، "))+' ـ برای تکمیل، از پیوندهای زیر شروع کنید.</div>'
+  :'<div class="welcome-missing">مشخصات اصلی شما کامل است؛ سپاس از همراهی‌تان با فصل سوم.</div>')+
+ '<nav class="welcome-steps" aria-label="راهنمای قدم‌های بعدی">'+
+ '<button type="button" class="primary" data-action="edit-my-profile">۱. ویرایش مشخصات من</button>'+
+ '<button type="button" data-action="goto-photo">۲. بارگذاری عکس</button>'+
+ '<button type="button" data-action="goto-iban">۳. ثبت یا ویرایش شبا</button>'+
+ '<a class="btn" href="/panel/finance#my">۴. مطالب و مبالغ و فیش‌های من</a>'+
+ '<a class="btn" href="/panel/finance#my">۵. ثبت هزینه و درخواست</a>'+
+ '<a class="btn" href="/panel">بازگشت به پنل تحریریه</a>'+
+ '</nav>'+profilePanel+photoPanel+ibanPanel+'</section>';
+ root.innerHTML=welcome+
  (me.can_manage_members?card("فهرست همه اعضای فصل سوم",'<form id="search-form"><label class="span2">جست‌وجو با نام، سمت، بخش یا کد پرسنلی<input name="q" id="members-q"></label><button class="primary" type="submit">جست‌وجو</button></form>'+
  '<h3 style="margin:16px 0 4px;color:var(--blue);font-size:14px">خروجی مشخصات اعضا</h3><p class="muted">ستون‌های خروجی را انتخاب کنید؛ شماره ملی و شبا فقط ماسک‌شده در خروجی می‌آیند و خروجی فقط برای مدیر ارشد و مدیر مالی است.</p>'+
  '<div class="export-cols" id="export-cols"></div>'+
@@ -916,12 +915,11 @@ root.addEventListener("click",function(e){
    if(openCard==="فهرست همه اعضای فصل سوم")loadMembers((document.getElementById("members-q")||{}).value||"");}
   else openCard=null;return}
  var b=e.target.closest("button[data-action]");if(!b)return;
- if(b.dataset.action==="goto-photo"||b.dataset.action==="goto-iban"){
-  openCard=b.dataset.action==="goto-photo"?"عکس من":"شبای بانکی من";render();
-  var target=document.getElementById(b.dataset.action==="goto-photo"?"photo-card":"iban-card");
-  if(target)target.scrollIntoView({behavior:"smooth",block:"start"});return}
- if(b.dataset.action==="edit-my-profile"){openCard="مشخصات من";render();
-  var pf2=document.getElementById("profile-form");if(pf2)pf2.scrollIntoView({behavior:"smooth",block:"start"});return}
+ if(b.dataset.action==="goto-photo"||b.dataset.action==="goto-iban"||b.dataset.action==="edit-my-profile"){
+  var panelName=b.dataset.action==="goto-photo"?"photo":b.dataset.action==="goto-iban"?"iban":"profile";
+  openPanel=openPanel===panelName?null:panelName;render();
+  var target=document.getElementById(panelName==="photo"?"photo-card":panelName==="iban"?"iban-card":"profile-panel");
+  if(target&&openPanel)target.scrollIntoView({behavior:"smooth",block:"start"});return}
  if(b.dataset.action==="edit-member"){renderMemberEditor(membersById[b.dataset.id]);return}
  if(b.dataset.action==="close-editor"){var ed=document.getElementById("member-editor");if(ed)ed.innerHTML="";return}
  if(b.dataset.action==="export-members-xlsx"){exportMembers("xlsx");return}
