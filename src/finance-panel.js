@@ -102,7 +102,13 @@ var route=action==="review-royalty"?"/api/finance/royalties/"+encodeURIComponent
 b.disabled=true;api(route,"POST",body).then(function(){notice.textContent="عملیات ثبت شد.";return loadTab(active)}).catch(function(err){showError(err);b.disabled=false})
 });
 root.addEventListener("submit",function(e){
-e.preventDefault();var f=e.target,body=Object.fromEntries(new FormData(f).entries()),route="";
+e.preventDefault();var f=e.target,fd=new FormData(f),body=Object.fromEntries(fd.entries()),route="";
+if(f.id==="bootstrap-form"){
+var bootstrapToken=String(fd.get("bootstrap_token")||""),roleId=String(fd.get("role_id")||""),selected=fd.getAll("permission_code"),maxText=String(fd.get("max_amount_rial")||"");
+if(!selected.length){showError(new Error("حداقل یک مجوز انتخاب کنید."));return}
+body={initial_grants:selected.map(function(code){return {role_id:roleId,permission_code:code,scope_type:"global",max_amount_rial:maxText===""?null:Number(maxText)}})};
+api("/api/finance/bootstrap","POST",body,{"X-Finance-Bootstrap-Token":bootstrapToken}).then(function(){notice.textContent="مجوزهای اولیه ثبت شد.";return load()}).catch(showError);return
+}
 if(f.id==="royalty-form"){body.units=Number(body.units);body.multiplier_ppm=Number(body.multiplier_ppm);route="/api/finance/royalties/from-article"}
 else if(f.id==="payment-form")route="/api/finance/payments/request";
 else if(f.id==="dispute-form")route="/api/finance/disputes";
