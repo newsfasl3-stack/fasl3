@@ -67,3 +67,27 @@ test("finance workflows cover budgets, petty cash, batch settlement and revision
   assert.match(schema, /FIN_PETTY_CASH_INSUFFICIENT_BALANCE/);
   assert.match(schema, /FIN_PAYMENT_SOURCE_NOT_APPROVED/);
 });
+
+test("publication events create reviewable royalty cases without automatic payment", () => {
+  const finance = read("../src/finance.js");
+  const index = read("../src/index.js");
+  const ui = read("../src/finance-panel.js");
+  assert.match(finance, /export async function recordFinancePublishEvent/);
+  assert.match(finance, /publish_event_id/);
+  assert.match(finance, /i\.content_type=\?/);
+  assert.match(finance, /processing_status='processed'/);
+  assert.match(index, /recordFinancePublishEvent\(env\.DB/);
+  assert.match(ui, /create-royalty-from-event/);
+  assert.match(ui, /هیچ پرداختی انجام نشده است/);
+});
+
+test("finance panel exposes masked contributor details, deduction approval and immutable revision records", () => {
+  const finance = read("../src/finance.js");
+  const ui = read("../src/finance-panel.js");
+  assert.match(finance, /bank_account_last4/);
+  assert.match(finance, /bank_account_secret_ref/);
+  assert.match(finance, /original_document_unchanged:true/);
+  assert.match(ui, /profile-form/);
+  assert.match(ui, /deduction-form/);
+  assert.match(ui, /revision-form/);
+});
