@@ -145,6 +145,11 @@ if(!selected.length){showError(new Error("حداقل یک مجوز انتخاب 
 body={initial_grants:selected.map(function(code){return {role_id:roleId,permission_code:code,scope_type:"global",max_amount_rial:maxText===""?null:Number(maxText)}})};
 api("/api/finance/bootstrap","POST",body,{"X-Finance-Bootstrap-Token":bootstrapToken}).then(function(){notice.textContent="مجوزهای اولیه ثبت شد.";return load()}).catch(showError);return
 }
+if(f.id==="budget-form"){body.fiscal_year=Number(body.fiscal_year);body.approved_amount_rial=Number(body.approved_amount_rial);route="/api/finance/budgets"}
+else if(f.id==="expense-form"){body.amount_rial=Number(body.amount_rial);route="/api/finance/expenses"}
+else if(f.id==="revenue-form"){body.amount_rial=Number(body.amount_rial);route="/api/finance/revenues"}
+else if(f.id==="contract-form"){body.amount_rial=Number(body.amount_rial);route="/api/finance/contracts"}
+else if(f.id==="commitment-form"){body.amount_rial=Number(body.amount_rial);route="/api/finance/commitments"}
 if(f.id==="rate-card-form"){route="/api/finance/rates"}
 else if(f.id==="rate-version-form"){var cardId=body.rate_card_id;delete body.rate_card_id;route="/api/finance/rates/"+encodeURIComponent(cardId)+"/versions"}
 else if(f.id==="rate-item-form"){var versionId=Number(body.version_id);delete body.version_id;body.amount_rial=Number(body.amount_rial);body.min_units=Number(body.min_units);route="/api/finance/rates/versions/"+encodeURIComponent(versionId)+"/items"}
