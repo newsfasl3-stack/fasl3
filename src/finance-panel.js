@@ -29,7 +29,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin:24px 0}
 <main>
 <div id="notice" class="notice">در حال بررسی دسترسی مالی…</div>
 <nav id="tabs" class="tabs" hidden>
-<button data-tab="summary" aria-current="page">نمای کلی</button><button data-tab="royalties">حق‌التحریر</button><button data-tab="payments">پرداخت‌ها</button><button data-tab="rates">نرخ‌نامه</button><button data-tab="disputes">اعتراض‌ها</button>
+<button data-tab="summary" aria-current="page">نمای کلی</button><button data-tab="royalties">حق‌التحریر</button><button data-tab="payments">پرداخت‌ها</button><button data-tab="rates">نرخ‌نامه</button><button data-tab="disputes">اعتراض‌ها</button><button data-tab="permissions" hidden>مجوزها</button>
 </nav>
 <section id="content"><div class="card empty">در حال بارگذاری…</div></section>
 <footer>فصل سوم ـ مدیریت مالی | مبالغ بر حسب ریال ثبت می‌شوند؛ تبدیل تومان فقط برای نمایش است.</footer>
