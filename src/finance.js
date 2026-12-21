@@ -299,7 +299,7 @@ async function createRoyaltyFromArticle(req, db, actor) {
 }
 
 async function transitionRoyalty(db, actor, id, action) {
-  const item = await db.prepare("SELECT id,status,desk_id,net_amount_rial,created_by FROM fin_royalty_items WHERE id=?").bind(id).first();
+  const item = await db.prepare("SELECT id,status,desk_id,net_amount_rial,created_by,reviewed_by FROM fin_royalty_items WHERE id=?").bind(id).first();
   if (!item) return json({ error: "پرونده حق‌التحریر پیدا نشد." }, 404);
   const at = nowIso();
   if (action === "review") {
@@ -314,7 +314,7 @@ async function transitionRoyalty(db, actor, id, action) {
   const denied = await requirePermission(db, actor, "fin.commitment.approve", item.desk_id, Number(item.net_amount_rial));
   if (denied) return denied;
   if (item.status !== "reviewed") return json({ error: "ابتدا پرونده باید توسط بررسی‌کننده مستقل بررسی شود." }, 409);
-  if (item.created_by === actor.id) return json({ error: "ایجادکننده پرونده نمی‌تواند همان پرونده را تأیید کند." }, 403);
+  if (item.created_by === actor.id || item.reviewed_by === actor.id) return json({ error: "ایجادکننده یا بررسی‌کننده پرونده نمی‌تواند همان پرونده را تأیید کند." }, 403);
   const result = await db.prepare("UPDATE fin_royalty_items SET status='approved',approved_by=?,approved_at=? WHERE id=? AND status='reviewed'").bind(actor.id, at, id).run();
   if (!Number(result.meta?.changes || 0)) return json({ error: "وضعیت پرونده تغییر کرده است؛ فهرست را تازه کنید." }, 409);
   await audit(db, actor, "royalty_approved", "royalty", id, { amount_rial: Number(item.net_amount_rial) });
@@ -1358,6 +1358,7 @@ export async function financeFetch(req, env, actor) {
     if (message.includes("FIN_RATE_VERSION_OVERLAP")) return json({ error: "بازه اعتبار نسخه نرخ‌نامه هم‌پوشانی دارد." }, 409);
     if (message.includes("FIN_RATE_VERSION_REQUIRES_ITEMS")) return json({ error: "نسخه نرخ‌نامه بدون ردیف نرخ قابل تصویب نیست." }, 409);
     if (message.includes("FIN_RATE_APPROVAL_SOD") || message.includes("FIN_BUDGET_APPROVAL_SOD") || message.includes("FIN_CONTRACT_APPROVAL_SOD") || message.includes("FIN_DEDUCTION_APPROVAL_SOD") || message.includes("FIN_PETTY_CASH_APPROVAL_SOD")) return json({ error: "تفکیک وظایف رعایت نشده است؛ ثبت‌کننده یا متصدی نمی‌تواند همان سند را تصویب کند." }, 403);
+    if (message.includes("FIN_ROYALTY_APPROVAL_SOD") || message.includes("FIN_EXPENSE_APPROVAL_SOD") || message.includes("FIN_REVENUE_VERIFICATION_SOD") || message.includes("FIN_CONTRIBUTOR_BANK_VERIFICATION_SOD")) return json({ error: "تفکیک وظایف رعایت نشده است؛ تأیید باید توسط فردی مستقل انجام شود." }, 403);
     if (message.includes("FIN_DEDUCTION_RULE_OVERLAP")) return json({ error: "قاعده کسور با بازه قاعده مصوب دیگری هم‌پوشانی دارد." }, 409);
     if (message.includes("FIN_RATE_VERSION_NOT_DRAFT")) return json({ error: "فقط ردیف‌های نسخه پیش‌نویس قابل تغییر هستند." }, 409);
     if (message.includes("UNIQUE constraint failed")) return json({ error: "این عملیات قبلاً ثبت شده است." }, 409);
