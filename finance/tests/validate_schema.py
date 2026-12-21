@@ -117,6 +117,20 @@ def main():
     conn.execute("""UPDATE fin_payments SET status='paid',recorded_by='u1',recorded_at='2026-12-06',
       transaction_reference='bank-ref-2' WHERE id='p2'""")
 
+    # Budget ceiling is enforced by SQLite triggers, including cross-table concurrent reservations.
+    conn.execute("""INSERT INTO fin_budgets(id,code,title,fiscal_year,period_start,period_end,approved_amount_rial,status,approved_by,approved_at,created_by)
+      VALUES ('b1','B-2026','Budget',2026,'2026-01-01','2026-12-31',1000,'approved','u2','2026-01-01','u1')""")
+    conn.execute("""INSERT INTO fin_commitments(id,budget_id,document_type,document_id,amount_rial,status,requested_by,reason)
+      VALUES ('c1','b1','contract','c-1',800,'requested','u1','Test commitment')""")
+    conn.execute("UPDATE fin_commitments SET status='approved',approved_by='u2',approved_at='2026-12-01' WHERE id='c1'")
+    conn.execute("""INSERT INTO fin_expenses(id,budget_id,expense_type,description,amount_rial,incurred_on,receipt_ref,status,requested_by,reviewed_by)
+      VALUES ('e1','b1','travel','Travel expense',400,'2026-12-01','receipt-1','reviewed','u1','u3')""")
+    must_fail(conn, "UPDATE fin_expenses SET status='approved',approved_by='u2',approved_at='2026-12-02' WHERE id='e1'", expected="FIN_BUDGET_LIMIT_EXCEEDED")
+    must_fail(conn, "UPDATE fin_budgets SET approved_amount_rial=700 WHERE id='b1'", expected="FIN_BUDGET_ALREADY_COMMITTED")
+    conn.execute("""INSERT INTO fin_expenses(id,budget_id,expense_type,description,amount_rial,incurred_on,receipt_ref,status,requested_by,reviewed_by)
+      VALUES ('e2','b1','travel','Small expense',200,'2026-12-01','receipt-2','reviewed','u1','u3')""")
+    conn.execute("UPDATE fin_expenses SET status='approved',approved_by='u2',approved_at='2026-12-02' WHERE id='e2'")
+
     # Disputes cannot be closed without a documented resolution.
     conn.execute("""INSERT INTO fin_disputes(id,dispute_type,document_type,document_id,opened_by,subject,description)
       VALUES ('dis1','royalty','royalty','roy1','u1','Amount','Dispute')""")
