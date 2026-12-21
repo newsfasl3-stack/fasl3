@@ -92,7 +92,7 @@ test("روتیتر گزارش تحلیلی تکراری نمی‌شود و نو�
     }) }) } };
     const html = await (await renderArticle({ url: "https://faslesevom.ir/news/tashil-law-bar-admissions-crisis", method: "GET" }, env, article.slug)).text();
     assert.doesNotMatch(html, /گزارش تحلیلی فصل سوم \| گزارش تحلیلی فصل سوم/);
-    assert.equal((html.match(/<span class="kicker report-kicker">[^<]*گزارش تحلیلی فصل سوم/g) || []).length, 1);
+    assert.equal((html.match(/<span class="kicker report-type">[^<]*گزارش تحلیلی فصل سوم/g) || []).length, 1);
     assert.match(html, /نویسنده: شهرام مختاری، وکیل دادگستری/);
   }
 });

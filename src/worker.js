@@ -1,5 +1,6 @@
 import app from "./index.js";
 import { PANEL_HTML } from "./panel.js";
+import { FINANCE_PANEL_HTML } from "./finance-panel.js";
 import { renderHome, renderArticle, renderArticles, renderDesk, renderAbout, renderChapterThree, renderPopular } from "./home.js";
 import { radarFetch, runRadar, telegramWebhook } from "./radar.js";
 import { runDrafts, draftsFetch } from "./drafts.js";
@@ -233,6 +234,9 @@ export default {
       const response = await renderPopular(request, env);
       if(request.method==="GET")ctx.waitUntil(recordPageView(request,env,pathname).catch(error=>console.error("Site analytics write failed",error)));
       return request.method === "HEAD" ? new Response(null, response) : response;
+    }
+    if (pathname === "/panel/finance" && (request.method === "GET" || request.method === "HEAD")) {
+      return new Response(request.method === "HEAD" ? null : FINANCE_PANEL_HTML, { headers: PANEL_HEADERS });
     }
     if ((pathname === "/panel" || pathname.startsWith("/panel/")) && (request.method === "GET" || request.method === "HEAD")) {
       return new Response(request.method === "HEAD" ? null : PANEL_HTML, { headers: PANEL_HEADERS });

@@ -4,6 +4,13 @@
 -- Apply only to an isolated local/staging SQLite/D1 database after review.
 PRAGMA foreign_keys = ON;
 
+INSERT OR IGNORE INTO roles(id,code,title) VALUES
+  ('role_finance_manager','finance_manager','مدیر مالی'),
+  ('role_finance_officer','finance_officer','کارشناس مالی'),
+  ('role_finance_approver','finance_approver','مقام تصویب مالی'),
+  ('role_finance_auditor','finance_auditor','ناظر مالی'),
+  ('role_finance_custodian','finance_custodian','متصدی تنخواه‌گردان');
+
 CREATE TABLE IF NOT EXISTS fin_permissions (
   code TEXT PRIMARY KEY,
   title TEXT NOT NULL,
@@ -86,6 +93,7 @@ CREATE TABLE IF NOT EXISTS fin_rate_card_items (
   billing_unit TEXT NOT NULL,
   selection_basis TEXT NOT NULL,
   amount_rial INTEGER NOT NULL CHECK (amount_rial >= 0),
+  multiplier_ppm INTEGER NOT NULL DEFAULT 1000000 CHECK (multiplier_ppm > 0),
   min_units INTEGER NOT NULL DEFAULT 1 CHECK (min_units > 0),
   max_units INTEGER CHECK (max_units IS NULL OR max_units >= min_units),
   multiplier_basis TEXT NOT NULL DEFAULT 'none',
@@ -99,7 +107,7 @@ CREATE TABLE IF NOT EXISTS fin_deduction_rules (
   id TEXT PRIMARY KEY,
   code TEXT NOT NULL,
   title TEXT NOT NULL,
-  rule_type TEXT NOT NULL CHECK (rule_type IN ('fixed_rial','percentage','formula')),
+  rule_type TEXT NOT NULL CHECK (rule_type IN ('fixed_rial','percentage')),
   value_integer INTEGER NOT NULL CHECK (value_integer >= 0),
   effective_from TEXT NOT NULL,
   effective_to TEXT,
@@ -107,6 +115,7 @@ CREATE TABLE IF NOT EXISTS fin_deduction_rules (
   status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','approved','inactive')),
   approved_by TEXT REFERENCES users(id) ON DELETE RESTRICT,
   approved_at TEXT,
+  created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   CHECK (effective_to IS NULL OR effective_to > effective_from),
   CHECK ((status='approved' AND approved_by IS NOT NULL AND approved_at IS NOT NULL) OR status<>'approved')
@@ -282,6 +291,16 @@ CREATE TABLE IF NOT EXISTS fin_petty_cash_expenses (
   CHECK (submitted_by <> reviewed_by OR reviewed_by IS NULL)
 );
 
+CREATE TABLE IF NOT EXISTS fin_petty_cash_returns (
+  id TEXT PRIMARY KEY,
+  petty_cash_id TEXT NOT NULL REFERENCES fin_petty_cash(id) ON DELETE RESTRICT,
+  amount_rial INTEGER NOT NULL CHECK (amount_rial > 0),
+  receipt_ref TEXT NOT NULL,
+  returned_at TEXT NOT NULL,
+  recorded_by TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+
 CREATE TABLE IF NOT EXISTS fin_payment_batches (
   id TEXT PRIMARY KEY,
   batch_no TEXT NOT NULL UNIQUE,
@@ -318,8 +337,8 @@ CREATE TABLE IF NOT EXISTS fin_payments (
   currency_input TEXT NOT NULL DEFAULT 'IRR' CHECK (currency_input IN ('IRR','TOMAN')),
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   UNIQUE(source_document_type,source_document_id),
-  CHECK (requested_by <> approved_by OR approved_by IS NULL),
-  CHECK (approved_by <> recorded_by OR recorded_by IS NULL),
+  CHECK (requested_by <> approved_by OR approved_by IS NULL OR sod_override_by IS NOT NULL),
+  CHECK (approved_by <> recorded_by OR recorded_by IS NULL OR sod_override_by IS NOT NULL),
   CHECK ((sod_override_by IS NULL AND sod_override_reason IS NULL) OR (sod_override_by IS NOT NULL AND length(trim(sod_override_reason)) >= 12)),
   CHECK ((status IN ('approved','processing','paid') AND approved_by IS NOT NULL AND approved_at IS NOT NULL) OR status NOT IN ('approved','processing','paid')),
   CHECK ((status='paid' AND recorded_by IS NOT NULL AND recorded_at IS NOT NULL AND transaction_reference IS NOT NULL) OR status<>'paid')
@@ -464,6 +483,260 @@ CREATE TABLE IF NOT EXISTS fin_audit_logs (
 );
 CREATE INDEX IF NOT EXISTS idx_fin_audit_entity ON fin_audit_logs(entity_type,entity_id,created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_fin_audit_actor ON fin_audit_logs(actor_user_id,created_at DESC);
+
+-- Budget approvals are serialized at the database layer to prevent concurrent over-commitment.
+CREATE TRIGGER IF NOT EXISTS trg_fin_commitment_budget_limit
+BEFORE UPDATE OF status ON fin_commitments
+WHEN NEW.status IN ('approved','settled')
+ AND EXISTS (
+   SELECT 1 FROM fin_budgets b WHERE b.id=NEW.budget_id
+   AND (b.status<>'approved' OR
+     COALESCE((SELECT SUM(c.amount_rial) FROM fin_commitments c WHERE c.budget_id=NEW.budget_id AND c.status IN ('approved','settled') AND c.id<>NEW.id),0)
+     + COALESCE((SELECT SUM(e.amount_rial) FROM fin_expenses e WHERE e.budget_id=NEW.budget_id AND e.status IN ('approved','paid')),0)
+     + COALESCE((SELECT SUM(p.allocated_amount_rial) FROM fin_petty_cash p WHERE p.budget_id=NEW.budget_id AND p.status IN ('active','reconciliation')),0)
+     + COALESCE((SELECT SUM(e.amount_rial) FROM fin_petty_cash_expenses e JOIN fin_petty_cash p ON p.id=e.petty_cash_id WHERE p.budget_id=NEW.budget_id AND p.status='closed' AND e.status='accepted'),0)
+     + NEW.amount_rial > b.approved_amount_rial)
+ )
+BEGIN SELECT RAISE(ABORT,'FIN_BUDGET_LIMIT_EXCEEDED'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_fin_expense_budget_limit
+BEFORE UPDATE OF status ON fin_expenses
+WHEN NEW.status IN ('approved','paid')
+ AND EXISTS (
+   SELECT 1 FROM fin_budgets b WHERE b.id=NEW.budget_id
+   AND (b.status<>'approved' OR
+     COALESCE((SELECT SUM(c.amount_rial) FROM fin_commitments c WHERE c.budget_id=NEW.budget_id AND c.status IN ('approved','settled')),0)
+     + COALESCE((SELECT SUM(e.amount_rial) FROM fin_expenses e WHERE e.budget_id=NEW.budget_id AND e.status IN ('approved','paid') AND e.id<>NEW.id),0)
+     + COALESCE((SELECT SUM(p.allocated_amount_rial) FROM fin_petty_cash p WHERE p.budget_id=NEW.budget_id AND p.status IN ('active','reconciliation')),0)
+     + NEW.amount_rial > b.approved_amount_rial)
+ )
+BEGIN SELECT RAISE(ABORT,'FIN_BUDGET_LIMIT_EXCEEDED'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_fin_budget_cannot_shrink_below_used
+BEFORE UPDATE OF approved_amount_rial ON fin_budgets
+WHEN NEW.approved_amount_rial < (
+  COALESCE((SELECT SUM(amount_rial) FROM fin_commitments WHERE budget_id=OLD.id AND status IN ('approved','settled')),0)
+  + COALESCE((SELECT SUM(amount_rial) FROM fin_expenses WHERE budget_id=OLD.id AND status IN ('approved','paid')),0)
+  + COALESCE((SELECT SUM(allocated_amount_rial) FROM fin_petty_cash WHERE budget_id=OLD.id AND status IN ('active','reconciliation')),0)
+  + COALESCE((SELECT SUM(e.amount_rial) FROM fin_petty_cash_expenses e JOIN fin_petty_cash p ON p.id=e.petty_cash_id WHERE p.budget_id=OLD.id AND p.status='closed' AND e.status='accepted'),0)
+)
+BEGIN SELECT RAISE(ABORT,'FIN_BUDGET_ALREADY_COMMITTED'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_fin_payment_source_guard
+BEFORE INSERT ON fin_payments
+WHEN (NEW.source_document_type='royalty' AND NOT EXISTS (
+  SELECT 1 FROM fin_royalty_items r WHERE r.id=NEW.source_document_id
+    AND r.status IN ('approved','in_batch') AND r.net_amount_rial=NEW.amount_rial
+))
+OR (NEW.source_document_type='expense' AND NOT EXISTS (
+  SELECT 1 FROM fin_expenses e WHERE e.id=NEW.source_document_id
+    AND e.status='approved' AND e.amount_rial=NEW.amount_rial
+))
+BEGIN SELECT RAISE(ABORT,'FIN_PAYMENT_SOURCE_NOT_APPROVED'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_fin_payment_paid_updates_royalty
+AFTER UPDATE OF status ON fin_payments
+WHEN NEW.status='paid' AND NEW.source_document_type='royalty'
+BEGIN
+  UPDATE fin_royalty_items SET status='paid'
+  WHERE id=NEW.source_document_id AND status IN ('approved','in_batch');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_fin_payment_sod_insert
+BEFORE INSERT ON fin_payments
+WHEN NEW.status IN ('approved','processing','paid')
+ AND (NEW.requested_by=NEW.approved_by OR (NEW.status='paid' AND NEW.approved_by=NEW.recorded_by))
+ AND NEW.sod_override_by IS NULL
+BEGIN SELECT RAISE(ABORT,'FIN_PAYMENT_SOD_APPROVAL'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_fin_royalty_paid_immutable_update
+BEFORE UPDATE OF article_id,contributor_user_id,units,rate_card_version_id,rate_card_item_id,unit_rate_rial,multiplier_ppm,gross_amount_rial,deduction_snapshot_json,deductions_amount_rial,net_amount_rial,calculation_snapshot_json
+ON fin_royalty_items
+WHEN OLD.status IN ('in_batch','paid')
+BEGIN SELECT RAISE(ABORT,'FIN_ROYALTY_SNAPSHOT_IMMUTABLE'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_fin_royalty_paid_no_delete
+BEFORE DELETE ON fin_royalty_items
+WHEN OLD.status IN ('in_batch','paid')
+BEGIN SELECT RAISE(ABORT,'FIN_ROYALTY_SNAPSHOT_IMMUTABLE'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_fin_audit_append_only_update
+BEFORE UPDATE ON fin_audit_logs
+BEGIN SELECT RAISE(ABORT,'FIN_AUDIT_APPEND_ONLY'); END;
+CREATE TRIGGER IF NOT EXISTS trg_fin_audit_append_only_delete
+BEFORE DELETE ON fin_audit_logs
+BEGIN SELECT RAISE(ABORT,'FIN_AUDIT_APPEND_ONLY'); END;
+CREATE TRIGGER IF NOT EXISTS trg_fin_workflow_append_only_update
+BEFORE UPDATE ON fin_workflow_events
+BEGIN SELECT RAISE(ABORT,'FIN_WORKFLOW_APPEND_ONLY'); END;
+CREATE TRIGGER IF NOT EXISTS trg_fin_workflow_append_only_delete
+BEFORE DELETE ON fin_workflow_events
+BEGIN SELECT RAISE(ABORT,'FIN_WORKFLOW_APPEND_ONLY'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_fin_royalty_approval_sod
+BEFORE UPDATE OF status ON fin_royalty_items
+WHEN NEW.status='approved' AND (NEW.approved_by=OLD.created_by OR NEW.approved_by=OLD.reviewed_by)
+BEGIN SELECT RAISE(ABORT,'FIN_ROYALTY_APPROVAL_SOD'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_fin_expense_approval_sod
+BEFORE UPDATE OF status ON fin_expenses
+WHEN NEW.status='approved' AND NEW.approved_by=OLD.reviewed_by
+BEGIN SELECT RAISE(ABORT,'FIN_EXPENSE_APPROVAL_SOD'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_fin_revenue_verification_sod
+BEFORE UPDATE OF status ON fin_revenues
+WHEN NEW.status='verified' AND NEW.verified_by=OLD.created_by
+BEGIN SELECT RAISE(ABORT,'FIN_REVENUE_VERIFICATION_SOD'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_fin_contributor_bank_verification_sod
+BEFORE UPDATE OF bank_account_verified_by ON fin_contributor_profiles
+WHEN NEW.bank_account_verified_by=OLD.user_id
+BEGIN SELECT RAISE(ABORT,'FIN_CONTRIBUTOR_BANK_VERIFICATION_SOD'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_fin_budget_approval_sod
+BEFORE UPDATE OF status ON fin_budgets
+WHEN NEW.status='approved' AND OLD.status<>'approved' AND NEW.approved_by=OLD.created_by
+BEGIN SELECT RAISE(ABORT,'FIN_BUDGET_APPROVAL_SOD'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_fin_contract_approval_sod
+BEFORE UPDATE OF status ON fin_contracts
+WHEN NEW.status IN ('approved','active','completed') AND NEW.approved_by=OLD.created_by
+BEGIN SELECT RAISE(ABORT,'FIN_CONTRACT_APPROVAL_SOD'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_fin_rate_version_approval_sod
+BEFORE UPDATE OF status ON fin_rate_card_versions
+WHEN NEW.status='approved' AND OLD.status<>'approved' AND NEW.approved_by=OLD.created_by
+BEGIN SELECT RAISE(ABORT,'FIN_RATE_APPROVAL_SOD'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_fin_deduction_rule_approval_guard
+BEFORE UPDATE OF status ON fin_deduction_rules
+WHEN NEW.status='approved' AND OLD.status<>'approved'
+BEGIN
+  SELECT CASE WHEN NEW.approved_by=OLD.created_by THEN RAISE(ABORT,'FIN_DEDUCTION_APPROVAL_SOD') END;
+  SELECT CASE WHEN EXISTS (
+    SELECT 1 FROM fin_deduction_rules d WHERE d.code=OLD.code AND d.id<>OLD.id AND d.status='approved'
+      AND (NEW.effective_to IS NULL OR d.effective_from<NEW.effective_to)
+      AND (d.effective_to IS NULL OR d.effective_to>NEW.effective_from)
+  ) THEN RAISE(ABORT,'FIN_DEDUCTION_RULE_OVERLAP') END;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_fin_petty_cash_approval_sod
+BEFORE INSERT ON fin_petty_cash
+WHEN NEW.custodian_user_id=NEW.approved_by
+BEGIN SELECT RAISE(ABORT,'FIN_PETTY_CASH_APPROVAL_SOD'); END;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_fin_deduction_rule_code_start
+ON fin_deduction_rules(code,effective_from);
+
+CREATE TRIGGER IF NOT EXISTS trg_fin_rate_version_approve_guard
+BEFORE UPDATE OF status ON fin_rate_card_versions
+WHEN NEW.status='approved' AND OLD.status<>'approved'
+BEGIN
+  SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM fin_rate_card_items WHERE rate_card_version_id=OLD.id AND amount_rial>0)
+    THEN RAISE(ABORT,'FIN_RATE_VERSION_REQUIRES_ITEMS') END;
+  SELECT CASE WHEN EXISTS (
+    SELECT 1 FROM fin_rate_card_versions v
+    WHERE v.rate_card_id=OLD.rate_card_id AND v.id<>OLD.id AND v.status='approved'
+      AND (NEW.effective_to IS NULL OR v.effective_from<NEW.effective_to)
+      AND (v.effective_to IS NULL OR v.effective_to>NEW.effective_from)
+  ) THEN RAISE(ABORT,'FIN_RATE_VERSION_OVERLAP') END;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_fin_rate_version_approved_fields_immutable
+BEFORE UPDATE OF rate_card_id,version_no,effective_from,effective_to,approved_by,approved_at,approved_document_ref,notes,created_by
+ON fin_rate_card_versions
+WHEN OLD.status='approved'
+BEGIN SELECT RAISE(ABORT,'FIN_APPROVED_RATE_VERSION_IMMUTABLE'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_fin_rate_item_requires_draft_insert
+BEFORE INSERT ON fin_rate_card_items
+WHEN (SELECT status FROM fin_rate_card_versions WHERE id=NEW.rate_card_version_id)<>'draft'
+BEGIN SELECT RAISE(ABORT,'FIN_RATE_VERSION_NOT_DRAFT'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_fin_rate_item_requires_draft_update
+BEFORE UPDATE ON fin_rate_card_items
+WHEN (SELECT status FROM fin_rate_card_versions WHERE id=OLD.rate_card_version_id)<>'draft'
+ AND NOT EXISTS (SELECT 1 FROM fin_royalty_items WHERE rate_card_item_id=OLD.id)
+BEGIN SELECT RAISE(ABORT,'FIN_RATE_VERSION_NOT_DRAFT'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_fin_petty_cash_budget_limit
+BEFORE INSERT ON fin_petty_cash
+WHEN NOT EXISTS (
+  SELECT 1 FROM fin_budgets b WHERE b.id=NEW.budget_id AND b.status='approved'
+  AND COALESCE((SELECT SUM(c.amount_rial) FROM fin_commitments c WHERE c.budget_id=NEW.budget_id AND c.status IN ('approved','settled')),0)
+    + COALESCE((SELECT SUM(e.amount_rial) FROM fin_expenses e WHERE e.budget_id=NEW.budget_id AND e.status IN ('approved','paid')),0)
+    + COALESCE((SELECT SUM(p.allocated_amount_rial) FROM fin_petty_cash p WHERE p.budget_id=NEW.budget_id AND p.status IN ('active','reconciliation')),0)
+    + NEW.allocated_amount_rial <= b.approved_amount_rial
+)
+BEGIN SELECT RAISE(ABORT,'FIN_BUDGET_LIMIT_EXCEEDED'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_fin_petty_cash_return_guard
+BEFORE INSERT ON fin_petty_cash_returns
+WHEN NOT EXISTS (SELECT 1 FROM fin_petty_cash p WHERE p.id=NEW.petty_cash_id AND p.status='reconciliation' AND p.balance_amount_rial>=NEW.amount_rial)
+BEGIN SELECT RAISE(ABORT,'FIN_PETTY_CASH_RETURN_INVALID'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_fin_petty_cash_return_apply
+AFTER INSERT ON fin_petty_cash_returns
+BEGIN
+  UPDATE fin_petty_cash SET balance_amount_rial=balance_amount_rial-NEW.amount_rial WHERE id=NEW.petty_cash_id AND status='reconciliation';
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_fin_petty_cash_expense_balance_guard
+BEFORE UPDATE OF status ON fin_petty_cash_expenses
+WHEN NEW.status='accepted' AND OLD.status<>'accepted'
+ AND NOT EXISTS (SELECT 1 FROM fin_petty_cash p WHERE p.id=NEW.petty_cash_id AND p.status='active' AND p.balance_amount_rial>=NEW.amount_rial)
+BEGIN SELECT RAISE(ABORT,'FIN_PETTY_CASH_INSUFFICIENT_BALANCE'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_fin_petty_cash_expense_balance_apply
+AFTER UPDATE OF status ON fin_petty_cash_expenses
+WHEN NEW.status='accepted' AND OLD.status<>'accepted'
+BEGIN
+  UPDATE fin_petty_cash SET balance_amount_rial=balance_amount_rial-NEW.amount_rial WHERE id=NEW.petty_cash_id AND status='active';
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_fin_document_revision_append_only_update
+BEFORE UPDATE ON fin_document_revisions
+BEGIN SELECT RAISE(ABORT,'FIN_DOCUMENT_REVISION_APPEND_ONLY'); END;
+CREATE TRIGGER IF NOT EXISTS trg_fin_document_revision_append_only_delete
+BEFORE DELETE ON fin_document_revisions
+BEGIN SELECT RAISE(ABORT,'FIN_DOCUMENT_REVISION_APPEND_ONLY'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_fin_publish_event_payload_immutable
+BEFORE UPDATE OF article_id,event_type,event_key,occurred_at,payload_hash ON fin_publish_events
+BEGIN SELECT RAISE(ABORT,'FIN_PUBLISH_EVENT_IMMUTABLE'); END;
+CREATE TRIGGER IF NOT EXISTS trg_fin_publish_event_no_delete
+BEFORE DELETE ON fin_publish_events
+BEGIN SELECT RAISE(ABORT,'FIN_PUBLISH_EVENT_IMMUTABLE'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_fin_webhook_event_payload_immutable
+BEFORE UPDATE OF provider,event_id,key_id,timestamp,payload_hash,signature_valid ON fin_webhook_events
+BEGIN SELECT RAISE(ABORT,'FIN_WEBHOOK_EVENT_IMMUTABLE'); END;
+CREATE TRIGGER IF NOT EXISTS trg_fin_webhook_event_no_delete
+BEFORE DELETE ON fin_webhook_events
+BEGIN SELECT RAISE(ABORT,'FIN_WEBHOOK_EVENT_IMMUTABLE'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_fin_deduction_approved_immutable
+BEFORE UPDATE OF code,title,rule_type,value_integer,effective_from,effective_to,legal_basis,created_by ON fin_deduction_rules
+WHEN OLD.status='approved'
+BEGIN SELECT RAISE(ABORT,'FIN_APPROVED_DEDUCTION_IMMUTABLE'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_fin_delegation_immutable
+BEFORE UPDATE OF grantor_id,grantee_id,permission_code,scope_desk_id,max_amount_rial,starts_at,expires_at,grantor_can_delegate,created_at ON fin_permission_delegations
+BEGIN SELECT RAISE(ABORT,'FIN_PERMISSION_DELEGATION_IMMUTABLE'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_fin_payment_batch_item_immutable_update
+BEFORE UPDATE ON fin_payment_batch_items
+BEGIN SELECT RAISE(ABORT,'FIN_PAYMENT_BATCH_ITEM_IMMUTABLE'); END;
+CREATE TRIGGER IF NOT EXISTS trg_fin_payment_batch_item_immutable_delete
+BEFORE DELETE ON fin_payment_batch_items
+BEGIN SELECT RAISE(ABORT,'FIN_PAYMENT_BATCH_ITEM_IMMUTABLE'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_fin_payment_batch_core_immutable
+BEFORE UPDATE OF batch_no,period_start,period_end,total_amount_rial,item_count,created_by,created_at ON fin_payment_batches
+BEGIN SELECT RAISE(ABORT,'FIN_PAYMENT_BATCH_CORE_IMMUTABLE'); END;
+CREATE TRIGGER IF NOT EXISTS trg_fin_payment_batch_no_delete
+BEFORE DELETE ON fin_payment_batches
+BEGIN SELECT RAISE(ABORT,'FIN_PAYMENT_BATCH_CORE_IMMUTABLE'); END;
 
 -- Once a royalty calculation references a rate version, that version is immutable.
 CREATE TRIGGER IF NOT EXISTS trg_fin_rate_version_immutable_update
