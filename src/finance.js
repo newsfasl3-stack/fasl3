@@ -528,12 +528,28 @@ async function reviewPettyCashExpense(db,actor,id,body){
   return json({ok:true,status:decision});
 }
 
+async function recordPettyCashReturn(req,db,actor,id){
+  const body=await req.json(),amountRial=Number(body.amount_rial),receipt=clean(body.receipt_ref,500);
+  if(!isSafeAmount(amountRial)||amountRial<=0||!receipt)return json({error:"مبلغ برگشت وجه و رسید معتبر لازم است."},400);
+  const denied=await requirePermission(db,actor,"fin.petty_cash.manage",null,amountRial);if(denied)return denied;
+  const cash=await db.prepare("SELECT id,status,balance_amount_rial FROM fin_petty_cash WHERE id=?").bind(id).first();
+  if(!cash)return json({error:"تنخواه پیدا نشد."},404);
+  if(cash.status!=="reconciliation"||amountRial>Number(cash.balance_amount_rial))return json({error:"تنخواه در مرحله تسویه نیست یا مبلغ از مانده بیشتر است."},409);
+  const returnId=uid(),at=nowIso();
+  await db.prepare("INSERT INTO fin_petty_cash_returns(id,petty_cash_id,amount_rial,receipt_ref,returned_at,recorded_by,created_at) VALUES(?,?,?,?,?,?,?)")
+    .bind(returnId,id,amountRial,receipt,at,actor.id,at).run();
+  await audit(db,actor,"petty_cash_return_recorded","petty_cash_return",returnId,{petty_cash_id:id,amount_rial:amountRial});
+  return json({ok:true,id:returnId,amount_rial:amountRial});
+}
+
 async function reconcilePettyCash(db,actor,id,action){
   const cash=await db.prepare("SELECT id,status,balance_amount_rial,custodian_user_id FROM fin_petty_cash WHERE id=?").bind(id).first();
   if(!cash)return json({error:"تنخواه پیدا نشد."},404);
   const denied=await requirePermission(db,actor,"fin.petty_cash.manage");if(denied)return denied;
   if(action==="reconcile"){
     if(cash.status!=="active")return json({error:"فقط تنخواه فعال وارد مرحله تسویه می‌شود."},409);
+    const pending=await db.prepare("SELECT COUNT(*) count FROM fin_petty_cash_expenses WHERE petty_cash_id=? AND status='submitted'").bind(id).first();
+    if(Number(pending?.count||0)>0)return json({error:"ابتدا همه هزینه‌های در انتظار بررسی را تعیین تکلیف کنید."},409);
     await db.prepare("UPDATE fin_petty_cash SET status='reconciliation' WHERE id=? AND status='active'").bind(id).run();
     await audit(db,actor,"petty_cash_reconciliation_started","petty_cash",id);
     return json({ok:true,status:"reconciliation"});
@@ -1022,6 +1038,8 @@ export async function financeFetch(req, env, actor) {
     }
     if(path==="/api/finance/petty-cash"&&method==="POST")return createPettyCash(req,db,actor);
     if(path==="/api/finance/petty-cash/expenses"&&method==="POST")return submitPettyCashExpense(req,db,actor);
+    const pettyReturn=path.match(/^\/api\/finance\/petty-cash\/([^/]+)\/returns$/);
+    if(pettyReturn&&method==="POST")return recordPettyCashReturn(req,db,actor,decodeURIComponent(pettyReturn[1]));
     if(path==="/api/finance/petty-cash/expenses"&&method==="GET"){
       const rows=await db.prepare("SELECT e.id,e.petty_cash_id,e.description,e.amount_rial,e.spent_on,e.receipt_ref,e.status,e.submitted_by,e.reviewed_by,e.created_at FROM fin_petty_cash_expenses e JOIN fin_petty_cash p ON p.id=e.petty_cash_id WHERE p.custodian_user_id=? OR ?=1 ORDER BY e.created_at DESC LIMIT 100")
         .bind(actor.id,await permissionGranted(db,actor,"fin.petty_cash.manage")?1:0).all();
