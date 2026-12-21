@@ -384,9 +384,9 @@ async function budgetRemaining(db, budgetId) {
   const budget = await db.prepare("SELECT id,approved_amount_rial,status FROM fin_budgets WHERE id=?").bind(budgetId).first();
   if (!budget || budget.status !== "approved") return { ok:false, remaining:0, budget };
   const used = await db.prepare(
-    "SELECT COALESCE((SELECT SUM(amount_rial) FROM fin_commitments WHERE budget_id=? AND status IN ('approved','settled')),0) commitments_rial, COALESCE((SELECT SUM(amount_rial) FROM fin_expenses WHERE budget_id=? AND status IN ('approved','paid')),0) expenses_rial"
-  ).bind(budgetId,budgetId).first();
-  const remaining = Number(budget.approved_amount_rial)-Number(used?.commitments_rial||0)-Number(used?.expenses_rial||0);
+    "SELECT COALESCE((SELECT SUM(amount_rial) FROM fin_commitments WHERE budget_id=? AND status IN ('approved','settled')),0) commitments_rial, COALESCE((SELECT SUM(amount_rial) FROM fin_expenses WHERE budget_id=? AND status IN ('approved','paid')),0) expenses_rial, COALESCE((SELECT SUM(allocated_amount_rial) FROM fin_petty_cash WHERE budget_id=? AND status IN ('active','reconciliation')),0) petty_cash_rial"
+  ).bind(budgetId,budgetId,budgetId).first();
+  const remaining = Number(budget.approved_amount_rial)-Number(used?.commitments_rial||0)-Number(used?.expenses_rial||0)-Number(used?.petty_cash_rial||0);
   return { ok:remaining>=0, remaining, budget };
 }
 
@@ -482,6 +482,66 @@ async function verifyRevenue(db, actor, id) {
   if(!Number(result.meta?.changes||0))return json({error:"وضعیت درآمد تغییر کرده است."},409);
   await audit(db,actor,"revenue_verified","revenue",id);
   return json({ok:true,status:"verified"});
+}
+
+async function createPettyCash(req,db,actor){
+  const body=await req.json(),custodian=clean(body.custodian_user_id,100),budgetId=clean(body.budget_id,100),allocated=Number(body.allocated_amount_rial);
+  if(!custodian||!budgetId||!isSafeAmount(allocated)||allocated<=0)return json({error:"متصدی تنخواه، بودجه و مبلغ مثبت لازم است."},400);
+  const denied=await requirePermission(db,actor,"fin.petty_cash.manage",null,allocated);if(denied)return denied;
+  if(custodian===actor.id)return json({error:"تخصیص‌دهنده نمی‌تواند متصدی و تأییدکننده تنخواه خود باشد."},403);
+  const user=await db.prepare("SELECT id FROM users WHERE id=? AND status='active'").bind(custodian).first();
+  if(!user)return json({error:"متصدی فعال پیدا نشد."},404);
+  const budget=await budgetRemaining(db,budgetId);
+  if(!budget.budget||budget.budget.status!=="approved"||allocated>budget.remaining)return json({error:"بودجه مصوب یا اعتبار کافی برای تخصیص تنخواه وجود ندارد."},409);
+  const id=uid(),at=nowIso();
+  await db.prepare("INSERT INTO fin_petty_cash(id,custodian_user_id,budget_id,allocated_amount_rial,balance_amount_rial,status,approved_by,approved_at,created_at) VALUES(?,?,?,?,?,'active',?,?,?)")
+    .bind(id,custodian,budgetId,allocated,allocated,actor.id,at,at).run();
+  await audit(db,actor,"petty_cash_allocated","petty_cash",id,{custodian_user_id:custodian,budget_id:budgetId,amount_rial:allocated});
+  return json({ok:true,id,status:"active",balance_amount_rial:allocated},201);
+}
+
+async function submitPettyCashExpense(req,db,actor){
+  const body=await req.json(),cashId=clean(body.petty_cash_id,100),description=clean(body.description,1200),amountRial=Number(body.amount_rial);
+  const spentOn=clean(body.spent_on,10),receipt=clean(body.receipt_ref,500);
+  if(!cashId||description.length<5||!isSafeAmount(amountRial)||amountRial<=0||!/^\d{4}-\d{2}-\d{2}$/.test(spentOn)||!receipt)return json({error:"تنخواه، شرح، مبلغ، تاریخ و رسید معتبر لازم است."},400);
+  const cash=await db.prepare("SELECT id,custodian_user_id,balance_amount_rial,status FROM fin_petty_cash WHERE id=?").bind(cashId).first();
+  if(!cash)return json({error:"پرونده تنخواه پیدا نشد."},404);
+  if(cash.custodian_user_id!==actor.id)return json({error:"فقط متصدی تنخواه می‌تواند هزینه آن را ثبت کند."},403);
+  if(cash.status!=="active"||amountRial>Number(cash.balance_amount_rial))return json({error:"تنخواه فعال یا موجودی کافی نیست."},409);
+  const id=uid(),at=nowIso();
+  await db.prepare("INSERT INTO fin_petty_cash_expenses(id,petty_cash_id,description,amount_rial,spent_on,receipt_ref,status,submitted_by,created_at) VALUES(?,?,?,?,?,?,'submitted',?,?)")
+    .bind(id,cashId,description,amountRial,spentOn,receipt,actor.id,at).run();
+  await audit(db,actor,"petty_cash_expense_submitted","petty_cash_expense",id,{petty_cash_id:cashId,amount_rial:amountRial});
+  return json({ok:true,id,status:"submitted"},201);
+}
+
+async function reviewPettyCashExpense(db,actor,id,body){
+  const item=await db.prepare("SELECT e.*,p.custodian_user_id,p.status cash_status FROM fin_petty_cash_expenses e JOIN fin_petty_cash p ON p.id=e.petty_cash_id WHERE e.id=?").bind(id).first();
+  if(!item)return json({error:"هزینه تنخواه پیدا نشد."},404);
+  const denied=await requirePermission(db,actor,"fin.petty_cash.manage",null,Number(item.amount_rial));if(denied)return denied;
+  if(item.status!=="submitted"||item.submitted_by===actor.id)return json({error:"هزینه باید توسط فردی مستقل از ثبت‌کننده بررسی شود."},409);
+  const decision=body.decision==="accepted"?"accepted":"rejected";
+  if(decision==="accepted"&&item.cash_status!=="active")return json({error:"تنخواه فعال نیست."},409);
+  const result=await db.prepare("UPDATE fin_petty_cash_expenses SET status=?,reviewed_by=? WHERE id=? AND status='submitted'").bind(decision,actor.id,id).run();
+  if(!Number(result.meta?.changes||0))return json({error:"وضعیت هزینه تنخواه تغییر کرده است."},409);
+  await audit(db,actor,"petty_cash_expense_"+decision,"petty_cash_expense",id,{amount_rial:Number(item.amount_rial)});
+  return json({ok:true,status:decision});
+}
+
+async function reconcilePettyCash(db,actor,id,action){
+  const cash=await db.prepare("SELECT id,status,balance_amount_rial,custodian_user_id FROM fin_petty_cash WHERE id=?").bind(id).first();
+  if(!cash)return json({error:"تنخواه پیدا نشد."},404);
+  const denied=await requirePermission(db,actor,"fin.petty_cash.manage");if(denied)return denied;
+  if(action==="reconcile"){
+    if(cash.status!=="active")return json({error:"فقط تنخواه فعال وارد مرحله تسویه می‌شود."},409);
+    await db.prepare("UPDATE fin_petty_cash SET status='reconciliation' WHERE id=? AND status='active'").bind(id).run();
+    await audit(db,actor,"petty_cash_reconciliation_started","petty_cash",id);
+    return json({ok:true,status:"reconciliation"});
+  }
+  if(cash.status!=="reconciliation"||Number(cash.balance_amount_rial)!==0)return json({error:"بستن تنخواه مستلزم ورود به تسویه و صفر شدن مانده است."},409);
+  await db.prepare("UPDATE fin_petty_cash SET status='closed' WHERE id=? AND status='reconciliation' AND balance_amount_rial=0").bind(id).run();
+  await audit(db,actor,"petty_cash_closed","petty_cash",id);
+  return json({ok:true,status:"closed"});
 }
 
 async function createContract(req, db, actor) {
