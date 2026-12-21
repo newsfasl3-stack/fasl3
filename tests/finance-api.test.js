@@ -136,3 +136,9 @@ test("payment batch idempotency uses an atomic expiring lock and tracks partial 
   const allApproved = finance.indexOf("if(Number(counts.approved)===Number(counts.total))");
   assert.ok(partial >= 0 && allApproved > partial);
 });
+
+test("finance bootstrap requires its dedicated secret and never falls back to the general site bootstrap token", () => {
+  const finance = read("../src/finance.js");
+  assert.match(finance, /const expected = typeof env\.FINANCE_BOOTSTRAP_TOKEN === "string" && env\.FINANCE_BOOTSTRAP_TOKEN\.length >= 32 \? env\.FINANCE_BOOTSTRAP_TOKEN : "";/);
+  assert.doesNotMatch(finance, /env\.BOOTSTRAP_TOKEN/);
+});
