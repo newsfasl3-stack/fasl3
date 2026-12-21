@@ -318,8 +318,8 @@ CREATE TABLE IF NOT EXISTS fin_payments (
   currency_input TEXT NOT NULL DEFAULT 'IRR' CHECK (currency_input IN ('IRR','TOMAN')),
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   UNIQUE(source_document_type,source_document_id),
-  CHECK (requested_by <> approved_by OR approved_by IS NULL),
-  CHECK (approved_by <> recorded_by OR recorded_by IS NULL),
+  CHECK (requested_by <> approved_by OR approved_by IS NULL OR sod_override_by IS NOT NULL),
+  CHECK (approved_by <> recorded_by OR recorded_by IS NULL OR sod_override_by IS NOT NULL),
   CHECK ((sod_override_by IS NULL AND sod_override_reason IS NULL) OR (sod_override_by IS NOT NULL AND length(trim(sod_override_reason)) >= 12)),
   CHECK ((status IN ('approved','processing','paid') AND approved_by IS NOT NULL AND approved_at IS NOT NULL) OR status NOT IN ('approved','processing','paid')),
   CHECK ((status='paid' AND recorded_by IS NOT NULL AND recorded_at IS NOT NULL AND transaction_reference IS NOT NULL) OR status<>'paid')
