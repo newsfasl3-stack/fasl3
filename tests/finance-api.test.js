@@ -101,3 +101,21 @@ test("article publication creates a reviewable finance event, never an automatic
   assert.match(finance, /publish_event_id/);
   assert.match(finance, /ابتدا رویداد انتشار خبر/);
 });
+
+test("confidential reports use a dedicated permission and a bounded period", () => {
+  const finance = read("../src/finance.js");
+  const ui = read("../src/finance-panel.js");
+  assert.match(finance, /\/api\/finance\/reports\/period/);
+  assert.match(finance, /fin\.reports\.confidential/);
+  assert.match(finance, /span>366/);
+  assert.match(ui, /report-form/);
+  assert.match(ui, /گزارش محرمانه/);
+});
+
+test("bank profile never stores a raw account number and webhook secrets stay outside D1", () => {
+  const finance = read("../src/finance.js");
+  assert.match(finance, /bank_account_last4/);
+  assert.match(finance, /bank_account_secret_ref/);
+  assert.match(finance, /registerWebhookSecret\(req,db,actor,env\)/);
+  assert.match(finance, /secret_value_stored_in_d1:false/);
+});
