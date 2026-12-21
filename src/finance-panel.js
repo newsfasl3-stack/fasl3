@@ -133,7 +133,7 @@ if(tab==="records")p.push(Promise.all([api("/api/finance/budgets"),api("/api/fin
 if(tab==="royalties")p.push(api("/api/finance/royalties").then(function(d){cache.royalties=d.items||[]}));
 if(tab==="payments")p.push(Promise.all([api("/api/finance/payments"),api("/api/finance/payment-batches")]).then(function(d){cache.payments=d[0].items||[];cache.paymentBatches=d[1].items||[]}));
 if(tab==="rates")p.push(api("/api/finance/rates").then(function(d){cache.rates=d.items||[]}));
-if(tab==="permissions"&&requirePermission("fin.permissions.manage"))p.push(Promise.all([api("/api/finance/permissions/options"),api("/api/finance/permissions/grants")]).then(function(d){cache.permissionOptions=d[0];cache.grants=d[1].grants||[]}));
+if(tab==="permissions"&&requirePermission("fin.permissions.manage"))p.push(Promise.all([api("/api/finance/permissions/options"),api("/api/finance/permissions/grants"),api("/api/finance/permissions/delegations")]).then(function(d){cache.permissionOptions=d[0];cache.grants=d[1].grants||[];cache.delegations=d[2].items||[]}));
 if(tab==="disputes"&&requirePermission("fin.dispute.manage"))p.push(api("/api/finance/disputes").then(function(d){cache.disputes=d.items||[]}));
 if(tab==="disputes"&&requirePermission("fin.calendar.manage"))p.push(api("/api/finance/calendar").then(function(d){cache.calendar=d}));
 return Promise.all(p).then(render).catch(function(e){showError(e);root.innerHTML='<div class="card error">'+esc(e.message)+'</div>'})
