@@ -713,6 +713,7 @@ async function grantRolePermission(req, db, actor) {
   const expiresAt = clean(body.expires_at, 40) || null;
   if (!roleId || !permissionCode || (scopeType === "desk" && !scopeId)) return json({ error: "نقش، مجوز و دامنه معتبر لازم است." }, 400);
   if (maxAmount !== null && (!Number.isSafeInteger(maxAmount) || maxAmount < 0)) return json({ error: "سقف اختیار باید عدد صحیح و غیرمنفی بر حسب ریال باشد." }, 400);
+  if (!Number.isFinite(Date.parse(startsAt)) || (expiresAt && (!Number.isFinite(Date.parse(expiresAt)) || Date.parse(expiresAt) <= Date.parse(startsAt)))) return json({ error: "بازه زمانی واگذاری معتبر نیست." }, 400);
   const role = await db.prepare("SELECT id,code FROM roles WHERE id=?").bind(roleId).first();
   if (!role) return json({ error: "نقش پیدا نشد." }, 404);
   if ((actor.roles || []).includes(role.code)) return json({ error: "مدیر مجوزها نمی‌تواند مجوز نقش فعال خودش را تغییر دهد." }, 403);
