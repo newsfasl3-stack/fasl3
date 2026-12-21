@@ -4,32 +4,78 @@ export const FINANCE_PANEL_HTML = String.raw`<!doctype html>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>مدیریت مالی | فصل سوم</title>
 <style>
-:root{color-scheme:light;--bg:#f4f7fb;--card:#fff;--ink:#17263d;--muted:#66758b;--line:#dce4ef;--blue:#174e73;--gold:#b78a3b;--red:#a93232}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.9 Vazirmatn,system-ui,-apple-system,sans-serif}
-header{background:var(--blue);color:#fff;padding:18px max(16px,calc((100vw - 1120px)/2));display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
-h1{font-size:20px;margin:0}header p{margin:2px 0 0;color:#d9e7f2;font-size:12px}
+@font-face{font-family:"Vazirmatn";src:url("/fonts/Vazirmatn.ttf") format("truetype");font-weight:100 900;font-display:swap}
+:root{color-scheme:light;--bg:#eef2f7;--card:#fff;--ink:#16283f;--muted:#64748c;--line:#dbe4ef;--blue:#013765;--blue2:#0b4d86;--gold:#daa521;--gold-soft:#fbf3dd;--red:#a93232;--green:#1e7a4c}
+*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}body{margin:0;background:linear-gradient(180deg,#e7edf5,#f4f7fb 220px);color:var(--ink);font:14px/1.9 Vazirmatn,Tahoma,system-ui,sans-serif;overflow-x:hidden}
+header{background:linear-gradient(135deg,#01294e,var(--blue) 55%,var(--blue2));color:#fff;padding:20px max(16px,calc((100vw - 1120px)/2));display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;border-bottom:3px solid var(--gold)}
+h1{font-size:21px;margin:0;line-height:1.6}header p{margin:2px 0 0;color:#cfe0ef;font-size:12.5px}
 a{color:inherit}.header-actions{display:flex;gap:8px;flex-wrap:wrap}
-button,.btn{border:1px solid var(--line);border-radius:10px;padding:9px 14px;background:#fff;color:var(--blue);font:inherit;font-weight:700;cursor:pointer;text-decoration:none}
-button.primary{background:var(--gold);border-color:var(--gold);color:#fff}button:disabled{opacity:.5;cursor:not-allowed}
-main{max-width:1120px;margin:20px auto;padding:0 14px 40px}
-.notice{padding:12px 14px;border:1px solid #e8d8b7;background:#fffaf0;border-radius:12px;margin-bottom:14px;color:#614a22}
-.tabs{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}.tabs button[aria-current="page"]{background:var(--blue);border-color:var(--blue);color:#fff}
-.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;min-width:0;box-shadow:0 4px 16px #173a5610}
-.card h2{font-size:16px;margin:0 0 10px}.muted{color:var(--muted);font-size:12px}.stat{font-size:24px;font-weight:800;color:var(--blue);font-variant-numeric:tabular-nums}
-.table-wrap{overflow:auto}table{width:100%;border-collapse:collapse;min-width:640px}th,td{text-align:right;padding:9px;border-bottom:1px solid var(--line);vertical-align:middle}th{font-size:12px;color:var(--muted);white-space:nowrap}
-.actions{display:flex;gap:6px;flex-wrap:wrap}.actions button{padding:5px 9px;font-size:12px}
-.badge{display:inline-block;border-radius:999px;background:#eef3f8;color:#31506b;padding:2px 9px;font-size:11px;white-space:nowrap}.badge.gold{background:#fbf2df;color:#76551c}.badge.red{background:#fceaea;color:#922c2c}
-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted)}input,select,textarea{width:100%;border:1px solid var(--line);border-radius:9px;padding:10px;background:#fff;color:var(--ink);font:inherit;min-width:0}textarea{min-height:84px;resize:vertical}.span2{grid-column:1/-1}
-.empty{padding:24px;text-align:center;color:var(--muted)}.error{color:var(--red);font-size:12px;white-space:pre-wrap}.success{color:#246644;font-size:12px}.section-title{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:12px 0}
-footer{color:var(--muted);font-size:11px;text-align:center;margin:24px 0}
-@media(max-width:700px){.grid{grid-template-columns:1fr}form{grid-template-columns:1fr}.span2{grid-column:auto}header{padding:14px}h1{font-size:18px}.stat{font-size:21px}}
+button,.btn{border:1px solid var(--line);border-radius:11px;padding:9px 15px;min-height:42px;background:#fff;color:var(--blue);font:inherit;font-weight:700;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;}
+button:hover,.btn:hover{border-color:var(--gold)}button.primary{background:var(--gold);border-color:var(--gold);color:#2c2100}button.primary:hover{background:#c9971c}button:disabled{opacity:.5;cursor:not-allowed}
+main{max-width:1120px;margin:18px auto;padding:0 14px 44px}
+.notice{padding:11px 15px;border:1px solid #ecd9a8;background:var(--gold-soft);border-radius:13px;margin-bottom:14px;color:#5c4714;font-size:13px}
+.tabs{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px 14px;margin:0 0 16px;box-shadow:0 4px 18px #01376512;display:grid;gap:10px}
+.tab-group{display:grid;grid-template-columns:86px 1fr;align-items:start;gap:10px}
+.tab-group+.tab-group{border-top:1px dashed var(--line);padding-top:10px}
+.tab-label{font-size:11.5px;font-weight:800;color:var(--muted);padding-top:11px;white-space:nowrap}
+.tab-items{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,190px));gap:8px;justify-content:start}
+.tabs button{width:100%;background:#f2f6fb;border-color:#d7e2ee;color:var(--blue);font-size:13px;padding:9px 8px}
+.tabs button:hover{background:#e8eff7}
+.tabs button[aria-current="page"]{background:var(--blue);border-color:var(--blue);color:#fff;box-shadow:inset 0 -3px 0 var(--gold)}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+#content>.card,#content>.grid{margin-bottom:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;min-width:0;box-shadow:0 4px 18px #0137650f}
+.card h2{font-size:16px;margin:0 0 12px;color:var(--blue);display:flex;align-items:center;gap:8px}
+.card h2::before{content:"";width:4px;height:18px;border-radius:3px;background:var(--gold);flex:0 0 auto}
+.muted{color:var(--muted);font-size:12.5px}.stat{font-size:26px;font-weight:800;color:var(--blue);font-variant-numeric:tabular-nums;line-height:1.5}
+.table-wrap{overflow:auto;border:1px solid var(--line);border-radius:13px}table{width:100%;border-collapse:collapse;min-width:640px}th,td{text-align:right;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:middle;overflow-wrap:anywhere}thead th{background:#f2f6fb;font-size:12px;color:var(--muted);white-space:nowrap}tbody tr:last-child td{border-bottom:0}tbody tr:hover{background:#f8fbfe}
+.actions{display:flex;gap:6px;flex-wrap:wrap}.actions button{padding:6px 11px;min-height:38px;font-size:12.5px}
+.badge{display:inline-block;border-radius:999px;background:#eef3f8;color:#31506b;padding:2px 10px;font-size:11.5px;font-weight:700;white-space:nowrap}.badge.gold{background:#e7f4ec;color:var(--green)}.badge.red{background:#fceaea;color:#922c2c}.badge.warn{background:var(--gold-soft);color:#76551c}
+form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px}label{display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:var(--muted);font-weight:600}input,select,textarea{width:100%;border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px;background:#fff;color:var(--ink);font:inherit;min-width:0}input:focus,select:focus,textarea:focus{outline:2px solid #daa52166;border-color:var(--gold)}textarea{min-height:84px;resize:vertical}.span2{grid-column:1/-1}
+.empty{padding:26px 16px;text-align:center;color:var(--muted);background:#f7fafd;border:1px dashed var(--line);border-radius:13px}.error{color:var(--red);font-size:12.5px;white-space:pre-wrap}.success{color:var(--green);font-size:12.5px}.section-title{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:12px 0}
+.summary-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px;margin-bottom:14px}
+.stat-card{background:var(--card);border:1px solid var(--line);border-top:3px solid var(--gold);border-radius:16px;padding:16px 18px;box-shadow:0 4px 18px #0137650f;min-width:0}
+.stat-card h3{margin:0;font-size:14px;color:var(--blue)}
+.stat-card .desc{color:var(--muted);font-size:12px;margin:2px 0 8px}
+.stat-card .total{font-size:15px;font-weight:800;color:var(--ink)}
+.chips{display:grid;gap:7px;margin-top:11px}.chip-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.stat .unit{font-size:13px;font-weight:700;color:var(--muted)}
+.hero{background:linear-gradient(135deg,var(--blue),var(--blue2));color:#fff;border-radius:16px;padding:18px 20px;margin-bottom:14px;border-bottom:3px solid var(--gold)}
+.hero h2{margin:0 0 4px;font-size:17px}.hero p{margin:0;color:#cfe0ef;font-size:12.5px}
+footer{color:var(--muted);font-size:11.5px;text-align:center;margin:26px 0}
+@media(max-width:700px){
+ main{padding:0 10px 40px;margin-top:12px}
+ header{padding:16px 14px}h1{font-size:18px}.header-actions{width:100%}.header-actions .btn,.header-actions button{flex:1}
+ .grid{grid-template-columns:1fr}form{grid-template-columns:1fr}.span2{grid-column:auto}
+ .tab-group{grid-template-columns:1fr;gap:6px}.tab-label{padding-top:0}
+ .tab-items{grid-template-columns:repeat(2,minmax(0,1fr))}.tab-group:first-child .tab-items{grid-template-columns:1fr}
+ .tabs button{min-height:46px}
+ .card{padding:15px 13px;border-radius:14px}
+ .summary-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+ .stat{font-size:22px}.stat-card{padding:13px}
+ .table-wrap{overflow:visible;border:0;border-radius:0}
+ table{min-width:0;display:block}thead{display:none}tbody{display:grid;gap:10px}
+ tbody tr{display:block;background:#fbfcfe;border:1px solid var(--line);border-radius:13px;padding:8px 13px}
+ tbody td{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;padding:7px 0;border-bottom:1px dashed #e6edf5;text-align:left}
+ tbody td:last-child{border-bottom:0}
+ tbody td::before{content:attr(data-label);flex:0 0 auto;color:var(--muted);font-size:11.5px;font-weight:700;padding-top:2px;text-align:right}
+ tbody td:first-child{display:block;text-align:right;font-weight:700;font-size:14px;line-height:1.9;padding-top:9px}
+ tbody td:first-child::before{display:block;margin-bottom:2px}
+ tbody td:has(form),tbody td:has(.actions){display:block;text-align:right}
+ tbody td:has(form)::before,tbody td:has(.actions)::before{display:block;margin-bottom:6px}
+ tbody td:empty{display:none}
+ .actions button{flex:1;min-height:44px}
+ .my-request-form{display:grid;gap:8px}
+}
+@media(max-width:380px){.summary-grid{grid-template-columns:1fr}.tab-items{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style></head>
 <body>
 <header><div><h1>مدیریت مالی فصل سوم</h1><p>حق‌التحریر، هزینه‌ها، بودجه و پرداخت‌ها</p></div><div class="header-actions"><a class="btn" href="/panel">بازگشت به پنل</a><button id="refresh" class="primary">به‌روزرسانی</button></div></header>
 <main>
 <div id="notice" class="notice">در حال بررسی دسترسی مالی…</div>
-<nav id="tabs" class="tabs" hidden>
-<button data-tab="my">مطالب و مبالغ من</button><button data-tab="summary" aria-current="page">نمای کلی</button><button data-tab="reports" hidden>گزارش محرمانه</button><button data-tab="royalties">حق‌التحریر</button><button data-tab="records">بودجه و اسناد</button><button data-tab="payments">پرداخت‌ها</button><button data-tab="rates">نرخ‌نامه</button><button data-tab="disputes">اعتراض‌ها</button><button data-tab="permissions" hidden>مجوزها</button><button data-tab="admin">پروفایل و اسناد</button>
+<nav id="tabs" class="tabs" hidden aria-label="بخش‌های مدیریت مالی">
+<div class="tab-group"><span class="tab-label">حساب من</span><div class="tab-items"><button data-tab="my">مطالب و مبالغ من</button></div></div>
+<div class="tab-group"><span class="tab-label">مدیریت مالی</span><div class="tab-items"><button data-tab="summary" aria-current="page">نمای کلی</button><button data-tab="royalties">حق‌التحریر</button><button data-tab="payments">پرداخت‌ها</button><button data-tab="records">بودجه و اسناد</button></div></div>
+<div class="tab-group"><span class="tab-label">تنظیمات و گزارش</span><div class="tab-items"><button data-tab="rates">نرخ‌نامه</button><button data-tab="disputes">اعتراض‌ها</button><button data-tab="admin">پروفایل و اسناد</button><button data-tab="reports" hidden>گزارش محرمانه</button><button data-tab="permissions" hidden>مجوزها</button></div></div>
 </nav>
 <section id="content"><div class="card empty">در حال بارگذاری…</div></section>
 <footer>فصل سوم ـ مدیریت مالی | مبالغ در پنل بر حسب تومان و با ارقام فارسی نمایش داده می‌شوند.</footer>
@@ -46,9 +92,10 @@ function money(v){var n=Math.round(Number(v||0)/10);return fa(new Intl.NumberFor
 function api(path,method,body,extra){var headers=Object.assign({},extra||{});if(token)headers.Authorization="Bearer "+token;headers["Content-Type"]="application/json";return fetch(path,{method:method||"GET",headers:headers,body:body?JSON.stringify(body):undefined}).then(function(r){return r.json().catch(function(){return {}}).then(function(d){if(!r.ok){var e=new Error(d.error||"خطا در دریافت اطلاعات");e.status=r.status;throw e}return d})})}
 function showError(e){notice.textContent=e.message||"خطای نامشخص";notice.className="notice error"}
 function card(title,body){return '<div class="card"><h2>'+esc(title)+'</h2>'+body+'</div>'}
-function table(headers,rows){if(!rows.length)return '<div class="empty">موردی برای نمایش وجود ندارد.</div>';return '<div class="table-wrap"><table><thead><tr>'+headers.map(function(x){return "<th>"+esc(x)+"</th>"}).join("")+'</tr></thead><tbody>'+rows.join("")+'</tbody></table></div>'}
+function table(headers,rows){if(!rows.length)return '<div class="empty">هنوز موردی در این بخش ثبت نشده است.</div>';var labelled=rows.map(function(r){var i=0;return r.replace(/<td>/g,function(){var h=headers[i++]||"";return '<td data-label="'+esc(h)+'">'})});return '<div class="table-wrap"><table><thead><tr>'+headers.map(function(x){return "<th>"+esc(x)+"</th>"}).join("")+'</tr></thead><tbody>'+labelled.join("")+'</tbody></table></div>'}
 function row(cells){return "<tr>"+cells.map(function(x){return "<td>"+x+"</td>"}).join("")+"</tr>"}
-function status(s){var gold=["approved","paid","reviewed","verified","active","resolved"].indexOf(s)>=0;var red=["rejected","failed","cancelled","disputed","closed"].indexOf(s)>=0;return '<span class="badge '+(gold?"gold":red?"red":"")+'">'+esc(s)+'</span>'}
+var STATUS_FA={approved:"تأییدشده",paid:"پرداخت‌شده",reviewed:"بررسی‌شده",verified:"تأییدشده",active:"فعال",resolved:"تعیین‌تکلیف‌شده",rejected:"ردشده",failed:"ناموفق",cancelled:"لغوشده",disputed:"مورد اعتراض",closed:"بسته‌شده",pending:"در انتظار",pending_review:"در انتظار بررسی",requested:"درخواست‌شده",draft:"پیش‌نویس",recorded:"ثبت‌شده",open:"باز",assigned:"ارجاع‌شده",investigating:"در حال بررسی",extended:"تمدیدشده",needs_review:"نیازمند بررسی",processed:"پردازش‌شده",submitted:"ثبت‌شده",accepted:"پذیرفته‌شده",reconciliation:"در حال تسویه",issued:"صادرشده",prepared:"آماده پرداخت"};
+function status(s){var gold=["approved","paid","reviewed","verified","active","resolved","accepted"].indexOf(s)>=0;var red=["rejected","failed","cancelled","disputed","closed"].indexOf(s)>=0;var warn=["pending","pending_review","requested","needs_review","open","investigating"].indexOf(s)>=0;return '<span class="badge '+(gold?"gold":red?"red":warn?"warn":"")+'">'+esc(STATUS_FA[s]||s)+'</span>'}
 function requirePermission(code){return !!(me&&me.permissions&&me.permissions[code])}
 function renderBootstrap(){
 var opts=cache.bootstrapOptions||{},roles=(opts.roles||[]).filter(function(r){return (me.roles||[]).indexOf(r.code)<0}),catalog=opts.catalog||[];
@@ -57,8 +104,8 @@ var checks=catalog.map(function(p){return '<label class="card" style="display:fl
 root.innerHTML=card("راه‌اندازی اولیه مجوزهای مالی",'<p class="muted">این مرحله فقط یک بار انجام می‌شود. نقش مدیر سامانه به‌طور خودکار مجوز مالی نمی‌گیرد. یک نقش مالی جداگانه انتخاب کنید و مجوزهای لازم را صریحاً به آن بدهید.</p><form id="bootstrap-form"><label>نقش مقصد<select name="role_id" required>'+roleOptions+'</select></label><label>سقف مبلغ برای مجوزهای انتخاب‌شده (ریال)<input name="max_amount_rial" type="number" min="0" placeholder="خالی = بدون سقف"></label><label class="span2">کلید راه‌اندازی مستقل مالی<input name="bootstrap_token" type="password" minlength="32" autocomplete="off" required></label><div class="span2"><strong>مجوزهای نقش انتخاب‌شده</strong><div class="grid">'+checks+'</div></div><button class="primary span2" type="submit">ثبت فهرست مجوزها و واگذاری اولیه</button></form>');
 }
 function renderSummary(){
-var s=cache.summary||{},groups=[["حق‌التحریر",s.royalties||[]],["هزینه‌ها",s.expenses||[]],["پرداخت‌ها",s.payments||[]],["بودجه‌ها",s.budgets||[]],["اعتراض‌ها",s.disputes||[]]];
-root.innerHTML='<div class="grid">'+groups.map(function(g){var count=g[1].reduce(function(a,x){return a+Number(x.count||0)},0);var total=g[1].reduce(function(a,x){return a+Number(x.amount_rial||0)},0);return card(g[0],'<div class="stat">'+fa(count)+'</div><div class="muted">مجموع مبالغ: '+money(total)+'</div>'+g[1].map(function(x){return '<p class="muted">'+esc(x.status)+' · '+fa(x.count)+' مورد · '+money(x.amount_rial)+'</p>'}).join(""))}).join("")+'</div>';
+var s=cache.summary||{},groups=[["حق‌التحریر","پرونده‌های مطالب و مبالغ آن‌ها",s.royalties||[]],["هزینه‌ها","درخواست‌های هزینه ثبت‌شده",s.expenses||[]],["پرداخت‌ها","درخواست و تراکنش‌های پرداخت",s.payments||[]],["بودجه‌ها","بودجه‌های مصوب و پیش‌نویس",s.budgets||[]],["اعتراض‌ها","اعتراض‌های مالی و وضعیت رسیدگی",s.disputes||[]]];
+root.innerHTML='<div class="hero"><h2>نمای کلی مالی</h2><p>خلاصه وضعیت حق‌التحریر، هزینه‌ها، پرداخت‌ها، بودجه و اعتراض‌ها در یک نگاه.</p></div><div class="summary-grid">'+groups.map(function(g){var count=g[2].reduce(function(a,x){return a+Number(x.count||0)},0);var total=g[2].reduce(function(a,x){return a+Number(x.amount_rial||0)},0);var chips=g[2].length?'<div class="chips">'+g[2].map(function(x){return '<div class="chip-row">'+status(x.status)+'<span class="muted">'+fa(x.count)+' مورد · '+money(x.amount_rial)+'</span></div>'}).join("")+'</div>':'<p class="muted">هنوز موردی ثبت نشده است.</p>';return '<div class="stat-card"><h3>'+esc(g[0])+'</h3><p class="desc">'+esc(g[1])+'</p><div class="stat">'+fa(count)+' <span class="unit">مورد</span></div><div class="total">مجموع: '+money(total)+'</div>'+chips+'</div>'}).join("")+'</div>';
 }
 function renderRoyalties(){
 var rows=cache.royalties||[],events=(cache.publishEvents||[]).filter(function(e){return e.processing_status==="needs_review"}),rates=(cache.rates||[]).filter(function(r){return r.item_id&&r.version_status==="approved"&&r.is_enabled===1}),canReview=requirePermission("fin.doc.review"),canApprove=requirePermission("fin.commitment.approve");
@@ -195,7 +242,7 @@ root.innerHTML=
 }
 
 function render(){if(!me){root.innerHTML='<div class="card empty">برای مشاهده این بخش، ابتدا در پنل فصل سوم وارد شوید. <a href="/panel">ورود به پنل</a></div>';return}if(me.bootstrap_required&&me.is_admin){tabs.hidden=true;renderBootstrap();return}
-tabs.hidden=false;var permissionsTab=tabs.querySelector('button[data-tab="permissions"]');if(permissionsTab)permissionsTab.hidden=!requirePermission("fin.permissions.manage");var reportsTab=tabs.querySelector('button[data-tab="reports"]');if(reportsTab)reportsTab.hidden=!requirePermission("fin.reports.confidential");if(active==="reports"&&!requirePermission("fin.reports.confidential"))active="summary";if(active==="permissions"&&!requirePermission("fin.permissions.manage"))active="summary";Array.prototype.forEach.call(tabs.querySelectorAll("button"),function(b){b.setAttribute("aria-current",b.dataset.tab===active?"page":"false")});
+tabs.hidden=false;var permissionsTab=tabs.querySelector('button[data-tab="permissions"]');if(permissionsTab)permissionsTab.hidden=!requirePermission("fin.permissions.manage");var reportsTab=tabs.querySelector('button[data-tab="reports"]');if(reportsTab)reportsTab.hidden=!requirePermission("fin.reports.confidential");if(active==="reports"&&!requirePermission("fin.reports.confidential"))active="summary";if(active==="permissions"&&!requirePermission("fin.permissions.manage"))active="summary";Array.prototype.forEach.call(tabs.querySelectorAll(".tab-group"),function(g){var any=Array.prototype.some.call(g.querySelectorAll("button[data-tab]"),function(b){return !b.hidden});g.style.display=any?"":"none"});Array.prototype.forEach.call(tabs.querySelectorAll("button"),function(b){b.setAttribute("aria-current",b.dataset.tab===active?"page":"false")});
 if(active==="my")renderMy();else if(active==="summary")renderSummary();else if(active==="reports")renderReports();else if(active==="royalties")renderRoyalties();else if(active==="records")renderRecords();else if(active==="payments")renderPayments();else if(active==="rates")renderRates();else if(active==="permissions")renderPermissions();else if(active==="admin")renderAdmin();else renderDisputes();
 }
 function load(){
