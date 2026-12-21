@@ -211,10 +211,22 @@ async function requestPayment(req, db, actor) {
   return json({ ok: true, id, status: "requested" }, 201);
 }
 
+async function paymentDesk(db, payment) {
+  if (payment.source_document_type === "royalty") {
+    const row = await db.prepare("SELECT desk_id FROM fin_royalty_items WHERE id=?").bind(payment.source_document_id).first();
+    return row?.desk_id || null;
+  }
+  if (payment.source_document_type === "expense") {
+    const row = await db.prepare("SELECT desk_id FROM fin_expenses WHERE id=?").bind(payment.source_document_id).first();
+    return row?.desk_id || null;
+  }
+  return null;
+}
+
 async function approvePayment(db, actor, id, body) {
   const payment = await db.prepare("SELECT * FROM fin_payments WHERE id=?").bind(id).first();
   if (!payment) return json({ error: "درخواست پرداخت پیدا نشد." }, 404);
-  const denied = await requirePermission(db, actor, "fin.payment.approve", null, Number(payment.amount_rial));
+  const deskId = await paymentDesk(db, payment);\n  const denied = await requirePermission(db, actor, "fin.payment.approve", deskId, Number(payment.amount_rial));
   if (denied) return denied;
   if (payment.status !== "requested") return json({ error: "درخواست در وضعیت قابل تأیید نیست." }, 409);
   let overrideBy = null, overrideReason = null;
@@ -237,7 +249,7 @@ async function approvePayment(db, actor, id, body) {
 async function recordPayment(db, actor, id, body) {
   const payment = await db.prepare("SELECT * FROM fin_payments WHERE id=?").bind(id).first();
   if (!payment) return json({ error: "درخواست پرداخت پیدا نشد." }, 404);
-  const denied = await requirePermission(db, actor, "fin.payment.record_tx", null, Number(payment.amount_rial));
+  const deskId = await paymentDesk(db, payment);\n  const denied = await requirePermission(db, actor, "fin.payment.record_tx", deskId, Number(payment.amount_rial));
   if (denied) return denied;
   if (payment.status !== "approved") return json({ error: "فقط پرداخت تأییدشده قابل ثبت تراکنش است." }, 409);
   let overrideBy = payment.sod_override_by || null;
