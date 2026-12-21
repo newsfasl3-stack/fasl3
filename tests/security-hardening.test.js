@@ -14,7 +14,7 @@ test("HTTP دامنه اصلی و www به HTTPS دامنه اصلی ریدای�
 test("HTTPS ریدایرکت نمی‌شود و cf-visitor حلقه نمی‌سازد", () => {
   assert.equal(httpsRedirect(new Request("https://faslesevom.ir/")), null);
   assert.equal(httpsRedirect(new Request("https://www.faslesevom.ir/")), null);
-  assert.equal(httpsRedirect(new Request("http://faslesevom.ir/", { headers: { "cf-visitor": '{"scheme":"https"}' } })).status, 301);
+  assert.equal(httpsRedirect(new Request("http://faslesevom.ir/", { headers: { "cf-visitor": '{"scheme":"https"}' } })), null);
 });
 
 test("هدرهای امنیتی روی صفحه عمومی می‌نشیند و CSP پنل دست نمی‌خورد", () => {
