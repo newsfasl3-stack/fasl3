@@ -226,7 +226,8 @@ async function paymentDesk(db, payment) {
 async function approvePayment(db, actor, id, body) {
   const payment = await db.prepare("SELECT * FROM fin_payments WHERE id=?").bind(id).first();
   if (!payment) return json({ error: "درخواست پرداخت پیدا نشد." }, 404);
-  const deskId = await paymentDesk(db, payment);\n  const denied = await requirePermission(db, actor, "fin.payment.approve", deskId, Number(payment.amount_rial));
+  const deskId = await paymentDesk(db, payment);
+  const denied = await requirePermission(db, actor, "fin.payment.approve", deskId, Number(payment.amount_rial));
   if (denied) return denied;
   if (payment.status !== "requested") return json({ error: "درخواست در وضعیت قابل تأیید نیست." }, 409);
   let overrideBy = null, overrideReason = null;
@@ -249,7 +250,8 @@ async function approvePayment(db, actor, id, body) {
 async function recordPayment(db, actor, id, body) {
   const payment = await db.prepare("SELECT * FROM fin_payments WHERE id=?").bind(id).first();
   if (!payment) return json({ error: "درخواست پرداخت پیدا نشد." }, 404);
-  const deskId = await paymentDesk(db, payment);\n  const denied = await requirePermission(db, actor, "fin.payment.record_tx", deskId, Number(payment.amount_rial));
+  const deskId = await paymentDesk(db, payment);
+  const denied = await requirePermission(db, actor, "fin.payment.record_tx", deskId, Number(payment.amount_rial));
   if (denied) return denied;
   if (payment.status !== "approved") return json({ error: "فقط پرداخت تأییدشده قابل ثبت تراکنش است." }, 409);
   let overrideBy = payment.sod_override_by || null;
