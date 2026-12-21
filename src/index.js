@@ -773,14 +773,14 @@ async function api(req, env, ctx) {
     const rows = await env.DB.prepare("SELECT id,code,title FROM roles ORDER BY title").all();
     return json({ roles: rows.results || [] });
   }
-  // مدیریت دعوت‌نامه دبیران و مدیران: فقط مدیر سامانه.
+  // مدیریت دعوت‌نامه دبیران و مدیران: فقط مدیر ارشد.
   // دستور مدیر سایت (۲۳ آذر ۱۴۰۵): تا دستور صریح او هیچ ایمیلی ارسال
   // نمی‌شود. ساخت دعوت و ساخت پیوند تازه هرگز ایمیل نمی‌فرستد و فقط
   // پیوند قابل‌کپی می‌دهد. ارسال ایمیل اقدام جداگانه «send-email» است و
   // تا وقتی پرچم INVITE_EMAIL_SENDING_ENABLED روی Worker دقیقاً "true"
   // نشده، در سرور هم قفل است (نه فقط در رابط پنل).
   if (path === "/api/invitations" && (method === "GET" || method === "POST")) {
-    if (!hasRole(actor, ["admin"])) return json({ error: "فقط مدیر سامانه می‌تواند دعوت‌نامه را مدیریت کند." }, 403);
+    if (!hasRole(actor, ["admin"])) return json({ error: "فقط مدیر ارشد می‌تواند دعوت‌نامه را مدیریت کند." }, 403);
     if (method === "GET") {
       return json({
         ok: true, invitations: await listInvitations(env.DB),
@@ -810,7 +810,7 @@ async function api(req, env, ctx) {
   }
   const inviteAction = path.match(/^\/api\/invitations\/([^/]+)\/(resend|revoke|send-email)$/);
   if (inviteAction && method === "POST") {
-    if (!hasRole(actor, ["admin"])) return json({ error: "فقط مدیر سامانه می‌تواند دعوت‌نامه را مدیریت کند." }, 403);
+    if (!hasRole(actor, ["admin"])) return json({ error: "فقط مدیر ارشد می‌تواند دعوت‌نامه را مدیریت کند." }, 403);
     const inviteId = decodeURIComponent(inviteAction[1]);
     if (inviteAction[2] === "revoke") {
       const revoked = await revokeInvitation(env.DB, inviteId);
@@ -882,7 +882,7 @@ async function api(req, env, ctx) {
   }
   const assignRolesMatch = path.match(/^\/api\/users\/([^/]+)\/roles\/assign$/);
   if (assignRolesMatch && method === "POST") {
-    if (!hasRole(actor, ["admin"])) return json({ error: "فقط مدیر سامانه می‌تواند نقش اعضا را تغییر دهد." }, 403);
+    if (!hasRole(actor, ["admin"])) return json({ error: "فقط مدیر ارشد می‌تواند نقش اعضا را تغییر دهد." }, 403);
     const userId = decodeURIComponent(assignRolesMatch[1]);
     if (!(await env.DB.prepare("SELECT id FROM users WHERE id=?").bind(userId).first())) return json({ error: "کاربر پیدا نشد." }, 404);
     const b = await bodyOf(req);
@@ -897,7 +897,7 @@ async function api(req, env, ctx) {
   }
   const userAccessMatch = path.match(/^\/api\/users\/([^/]+)\/access$/);
   if (userAccessMatch && method === "PATCH") {
-    if (!hasRole(actor, ["admin"])) return json({ error: "فقط مدیر سامانه می‌تواند دسترسی پنل اعضا را تغییر دهد." }, 403);
+    if (!hasRole(actor, ["admin"])) return json({ error: "فقط مدیر ارشد می‌تواند دسترسی پنل اعضا را تغییر دهد." }, 403);
     const userId = decodeURIComponent(userAccessMatch[1]);
     if (!(await env.DB.prepare("SELECT id FROM users WHERE id=?").bind(userId).first())) return json({ error: "کاربر پیدا نشد." }, 404);
     const b = await bodyOf(req);
@@ -917,7 +917,7 @@ async function api(req, env, ctx) {
     return json({ ok: true, access });
   }
   if (path === "/api/users" && method === "POST") {
-    if (!hasRole(actor, ["admin"])) return json({ error: "فقط مدیر سامانه می‌تواند کاربر ایجاد کند." }, 403);
+    if (!hasRole(actor, ["admin"])) return json({ error: "فقط مدیر ارشد می‌تواند کاربر ایجاد کند." }, 403);
     const b = await bodyOf(req), name = text(b.display_name, 120), email = text(b.email, 254).toLowerCase(), password = typeof b.password === "string" ? b.password : "";
     const codes = Array.isArray(b.roles) ? [...new Set(b.roles.map(x => text(x, 40)))] : [];
     if (!name || !emailOK(email) || password.length < 12 || !codes.length) return json({ error: "نام، ایمیل، گذرواژه حداقل ۱۲ نویسه‌ای و دست‌کم یک نقش لازم است." }, 400);
@@ -931,7 +931,7 @@ async function api(req, env, ctx) {
   }
   const um = path.match(/^\/api\/users\/([^/]+)\/(roles|status)$/);
   if (um && method === "PATCH") {
-    if (!hasRole(actor, ["admin"])) return json({ error: "فقط مدیر سامانه می‌تواند کاربران را تغییر دهد." }, 403);
+    if (!hasRole(actor, ["admin"])) return json({ error: "فقط مدیر ارشد می‌تواند کاربران را تغییر دهد." }, 403);
     const userId = decodeURIComponent(um[1]), kind = um[2];
     const exists = await env.DB.prepare("SELECT id FROM users WHERE id=?").bind(userId).first();
     if (!exists) return json({ error: "کاربر پیدا نشد." }, 404);
@@ -1073,7 +1073,7 @@ async function api(req, env, ctx) {
         }
       } else {
         // سوژه دستی بدون قلم رادار: پرونده تدوین خبر همان لحظه ساخته می‌شود.
-        // استثنای موضوع ممنوعه فقط برای مدیر سامانه‌ای است که خودِ سوژه را بارگذاری کرده؛
+        // استثنای موضوع ممنوعه فقط برای مدیر ارشد‌ای است که خودِ سوژه را بارگذاری کرده؛
         // نقش واقعی از allRoles سمت سرور خوانده می‌شود، نه نقش نمایشی فعال در پنل.
         const idea = await env.DB.prepare("SELECT s.title,s.summary,s.desk_id,d.title desk_title,d.code desk_code FROM story_ideas s LEFT JOIN desks d ON d.id=s.desk_id WHERE s.id=?").bind(storyId).first();
         const risk = classifyManualUploadRisk({ title: idea?.title || "", summary: idea?.summary || "", deskTitle: idea?.desk_title || "", deskCode: idea?.desk_code || null, geography: null }, isSeniorManager(actor) && old.created_by === actor.id ? actor : null);

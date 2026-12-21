@@ -32,7 +32,7 @@ function makeDb() {
       ('org-dept-citizenship','department-citizenship','دپارتمان حقوق شهروندی','editorial','desk-rights',1),
       ('org-dept-society','department-law-society','دپارتمان حقوق و جامعه','editorial','desk-society',1);
     INSERT INTO roles VALUES
-      ('role-admin','admin','مدیر سامانه'),
+      ('role-admin','admin','مدیر ارشد'),
       ('role-managing-director','managing_director','مدیرمسئول'),
       ('role-research-evaluation-manager','research_evaluation_manager','مدیر پژوهش و ارزیابی'),
       ('role-dept-citizenship-editor','dept_citizenship_editor','دبیر دپارتمان حقوق شهروندی'),
@@ -290,7 +290,7 @@ test("panel and API wiring: admin invite UI, invite landing, username login", ()
   assert.match(panel, /enter\(d,"dashboard"\)/);
   assert.match(index, /\/api\/invitations\/preview/);
   assert.match(index, /\/api\/invitations\/accept/);
-  assert.match(index, /فقط مدیر سامانه می‌تواند دعوت‌نامه را مدیریت کند/);
+  assert.match(index, /فقط مدیر ارشد می‌تواند دعوت‌نامه را مدیریت کند/);
   assert.match(index, /lower\(username\) = \?/);
   assert.match(index, /RESEND_API_KEY|sendInviteEmail/);
   assert.match(index, /send-email/);

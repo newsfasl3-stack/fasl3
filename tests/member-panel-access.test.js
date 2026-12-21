@@ -36,10 +36,10 @@ test("section access levels stay separate from roles and admin-only APIs remain 
   assert.ok(indexSource.includes("panelPermissionGranted"));
   assert.ok(indexSource.includes("scopedSection"));
   assert.ok(indexSource.includes("actions_json"));
-  assert.ok(indexSource.includes("فقط مدیر سامانه می‌تواند دسترسی پنل اعضا را تغییر دهد"));
+  assert.ok(indexSource.includes("فقط مدیر ارشد می‌تواند دسترسی پنل اعضا را تغییر دهد"));
   assert.ok(indexSource.includes("panelAccessLevels"));
   assert.ok(indexSource.includes("access_level"));
-  assert.ok(indexSource.includes("فقط مدیر سامانه می‌تواند دسترسی پنل اعضا را تغییر دهد"));
+  assert.ok(indexSource.includes("فقط مدیر ارشد می‌تواند دسترسی پنل اعضا را تغییر دهد"));
   assert.ok(indexSource.includes("INSERT OR IGNORE INTO user_roles"));
   assert.ok(indexSource.includes("user_panel_access_changed"));
 });

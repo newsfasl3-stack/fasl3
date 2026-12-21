@@ -1094,7 +1094,7 @@ async function revokeDelegation(db,actor,id){
 }
 
 async function bootstrapPermissions(req, db, actor, env) {
-  if (!(actor.roles || []).includes("admin")) return json({ error: "فقط مدیر سامانه می‌تواند راه‌اندازی اولیه مجوزهای مالی را آغاز کند." }, 403);
+  if (!(actor.roles || []).includes("admin")) return json({ error: "فقط مدیر ارشد می‌تواند راه‌اندازی اولیه مجوزهای مالی را آغاز کند." }, 403);
   const expected = typeof env.FINANCE_BOOTSTRAP_TOKEN === "string" && env.FINANCE_BOOTSTRAP_TOKEN.length >= 32 ? env.FINANCE_BOOTSTRAP_TOKEN : "";
   const supplied = req.headers.get("X-Finance-Bootstrap-Token") || "";
   if (expected.length < 32 || supplied.length !== expected.length) return json({ error: "کلید راه‌اندازی اولیه مالی در Worker تنظیم نشده یا معتبر نیست." }, 503);
@@ -1125,7 +1125,7 @@ async function bootstrapPermissions(req, db, actor, env) {
     // دستور مالک سایت: مدیر ارشد، مدیر رسانه، مدیر مالی و مدیرمسئول دسترسی کامل مدیریت مالی دارند؛
     // پس راه‌اندازی با کلید مستقل می‌تواند به همین نقش‌های مدیر، از جمله نقش خود مدیر ارشد، واگذار کند.
     const FULL_ACCESS_ROLES = ["admin", "development_manager", "media_manager", "finance_manager", "managing_director"];
-    if (!role || ((actor.roles || []).includes(role.code) && !FULL_ACCESS_ROLES.includes(role.code))) return json({ error: "نقش مقصد باید موجود باشد و واگذاری به نقش فعال مدیر سامانه فقط برای نقش‌های مدیر مجاز است." }, 400);
+    if (!role || ((actor.roles || []).includes(role.code) && !FULL_ACCESS_ROLES.includes(role.code))) return json({ error: "نقش مقصد باید موجود باشد و واگذاری به نقش فعال مدیر ارشد فقط برای نقش‌های مدیر مجاز است." }, 400);
     const key = [roleId,permissionCode,scopeType,scopeId || "*"].join("|");
     if (seen.has(key)) return json({ error: "واگذاری تکراری در فهرست اولیه وجود دارد." }, 400);
     seen.add(key);
@@ -1135,7 +1135,7 @@ async function bootstrapPermissions(req, db, actor, env) {
   }
   await db.batch(statements);
   await audit(db, actor, "permission_catalog_bootstrapped", "finance", "permission-catalog", { count: PERMISSION_CATALOG.length, initial_grants: initialGrants.length });
-  return json({ ok: true, permissions_created: PERMISSION_CATALOG.length, initial_grants: initialGrants.length, message: "فهرست مجوزها و واگذاری‌های اولیه ثبت شد؛ هیچ نقشی بیرون از واگذاری صریح، از جمله نقش مدیر سامانه به‌طور خودکار، مجوز مالی نگرفت." });
+  return json({ ok: true, permissions_created: PERMISSION_CATALOG.length, initial_grants: initialGrants.length, message: "فهرست مجوزها و واگذاری‌های اولیه ثبت شد؛ هیچ نقشی بیرون از واگذاری صریح، از جمله نقش مدیر ارشد به‌طور خودکار، مجوز مالی نگرفت." });
 }
 
 export async function financeFetch(req, env, actor) {
@@ -1154,7 +1154,7 @@ export async function financeFetch(req, env, actor) {
         catalog: PERMISSION_CATALOG.map(([code,title]) => ({ code,title })) });
     }
     if (path === "/api/finance/bootstrap/options" && method === "GET") {
-      if (!(actor.roles || []).includes("admin")) return json({ error: "فقط مدیر سامانه به تنظیم اولیه دسترسی دارد." }, 403);
+      if (!(actor.roles || []).includes("admin")) return json({ error: "فقط مدیر ارشد به تنظیم اولیه دسترسی دارد." }, 403);
       const roles = await db.prepare("SELECT id,code,title FROM roles ORDER BY title").all();
       return json({ ok: true, roles: roles.results || [], catalog: PERMISSION_CATALOG.map(([code,title]) => ({ code,title })) });
     }

@@ -55,7 +55,7 @@ function makeDb({ conflictingSocietyEditor = false } = {}) {
       ('org-dept-other','department-other','دپارتمان سایر','editorial','desk-other'),
       ('org-auditor','auditor-office','بازرس','oversight',NULL);
     INSERT INTO roles (id,code,title) VALUES
-      ('role-admin','admin','مدیر سامانه'),
+      ('role-admin','admin','مدیر ارشد'),
       ('role-development-manager','development_manager','مدیر توسعه و برنامه‌ریزی'),
       ('role-dept-citizenship-editor','dept_citizenship_editor','دبیر حقوق شهروندی'),
       ('role-dept-society-editor','dept_society_editor','دبیر حقوق و جامعه'),

@@ -1,6 +1,6 @@
 // دعوت‌نامه دبیران دپارتمان فصل سوم.
 //
-// مدیر سامانه برای نام + ایمیل + دپارتمان دعوت می‌سازد؛ توکن خام فقط یک‌بار
+// مدیر ارشد برای نام + ایمیل + دپارتمان دعوت می‌سازد؛ توکن خام فقط یک‌بار
 // (در پیوند ایمیل/پیوند قابل‌کپی پنل) دیده می‌شود و در پایگاه داده فقط هش
 // SHA-256 آن می‌نشیند. پیوند یک‌بارمصرف و زمان‌دار است؛ در نخستین ورود،
 // دبیر نام کاربری و گذرواژه خودش را تعیین می‌کند، حسابش فعال می‌شود، نقش
@@ -9,7 +9,7 @@
 export const INVITE_TTL_DAYS = 7;
 
 // نگاشت قطعی واحد سازمانی به نقش دعوت؛ دعوت نمی‌تواند نقش دیگری
-// (مثل مدیر سامانه) اعطا کند. علاوه بر دبیران دپارتمان، مدیرمسئول و
+// (مثل مدیر ارشد) اعطا کند. علاوه بر دبیران دپارتمان، مدیرمسئول و
 // مدیر پژوهش و ارزیابی هم با همین جریان دعوت می‌شوند.
 export const INVITE_TARGETS = Object.freeze({
   "managing-director": "managing_director",
@@ -96,11 +96,11 @@ async function inviteByToken(db, token) {
 }
 
 function inviteStateError(row, now) {
-  if (!row) return fail(404, "این پیوند دعوت معتبر نیست. از مدیر سامانه بخواهید دعوت تازه‌ای برایتان بفرستد.");
+  if (!row) return fail(404, "این پیوند دعوت معتبر نیست. از مدیر ارشد بخواهید دعوت تازه‌ای برایتان بفرستد.");
   const status = effectiveInviteStatus(row, now);
   if (status === "accepted") return fail(409, "این دعوت قبلاً پذیرفته شده و پیوند آن دیگر قابل استفاده نیست. با نام کاربری و گذرواژه خودتان وارد پنل شوید.");
-  if (status === "revoked") return fail(409, "این دعوت توسط مدیر سامانه لغو شده است. برای ورود، دعوت تازه‌ای درخواست کنید.");
-  if (status === "expired") return fail(410, "مهلت این پیوند دعوت به پایان رسیده است. از مدیر سامانه بخواهید دعوت را دوباره ارسال کند.");
+  if (status === "revoked") return fail(409, "این دعوت توسط مدیر ارشد لغو شده است. برای ورود، دعوت تازه‌ای درخواست کنید.");
+  if (status === "expired") return fail(410, "مهلت این پیوند دعوت به پایان رسیده است. از مدیر ارشد بخواهید دعوت را دوباره ارسال کند.");
   return null;
 }
 
@@ -220,7 +220,7 @@ export async function acceptInvitation(db, { token, username, passwordHash }, no
   const preRegistered = emailOwner && emailOwner.status === "invited" && !emailOwner.password_hash
     ? emailOwner : null;
   if (emailOwner && !preRegistered) {
-    return fail(409, "برای ایمیل این دعوت از قبل حساب کاربری وجود دارد؛ با همان حساب وارد شوید یا با مدیر سامانه هماهنگ کنید.");
+    return fail(409, "برای ایمیل این دعوت از قبل حساب کاربری وجود دارد؛ با همان حساب وارد شوید یا با مدیر ارشد هماهنگ کنید.");
   }
   const usernameOwner = await db.prepare("SELECT id FROM users WHERE lower(username)=?").bind(cleanUsername).first();
   if (usernameOwner && (!preRegistered || usernameOwner.id !== preRegistered.id)) {

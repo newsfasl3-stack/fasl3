@@ -14,7 +14,7 @@ test("migration grants every finance permission to the four manager roles only",
     CREATE TABLE user_roles(user_id TEXT, role_id TEXT);
     CREATE TABLE desks(id TEXT PRIMARY KEY);
     INSERT INTO roles VALUES
-      ('role-admin','admin','مدیر سامانه'),
+      ('role-admin','admin','مدیر ارشد'),
       ('role-media-manager','media_manager','مدیر رسانه'),
       ('role_finance_manager','finance_manager','مدیر مالی'),
       ('role-managing-director','managing_director','مدیر مسئول'),
@@ -51,7 +51,7 @@ test("development manager role also gets every finance permission, nobody else",
     CREATE TABLE user_roles(user_id TEXT, role_id TEXT);
     CREATE TABLE desks(id TEXT PRIMARY KEY);
     INSERT INTO roles VALUES
-      ('role-admin','admin','مدیر سامانه'),
+      ('role-admin','admin','مدیر ارشد'),
       ('role-development-manager','development_manager','مدیر توسعه و برنامه‌ریزی'),
       ('role-chief-editor','chief_editor','سردبیر');
     INSERT INTO users VALUES('u-admin','active','2026-01-01');
@@ -81,5 +81,5 @@ test("development manager role also gets every finance permission, nobody else",
 
 test("bootstrap may grant the manager roles, including the senior manager's own role", () => {
   assert.match(finance, /FULL_ACCESS_ROLES = \["admin", "development_manager", "media_manager", "finance_manager", "managing_director"\]/);
-  assert.doesNotMatch(finance, /نقش مقصد باید موجود و جدا از نقش فعال مدیر سامانه باشد/);
+  assert.doesNotMatch(finance, /نقش مقصد باید موجود و جدا از نقش فعال مدیر ارشد باشد/);
 });
