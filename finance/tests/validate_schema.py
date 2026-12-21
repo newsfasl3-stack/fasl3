@@ -107,6 +107,16 @@ def main():
     must_fail(conn, "UPDATE fin_payments SET amount_rial=1 WHERE id='p1'", expected="FIN_PAID_PAYMENT_IMMUTABLE")
     must_fail(conn, "DELETE FROM fin_payments WHERE id='p1'", expected="FIN_PAID_PAYMENT_IMMUTABLE")
 
+    # A narrowly documented SoD override is accepted; an empty reason is not.
+    conn.execute("""INSERT INTO fin_payments(id,payee_user_id,source_document_type,source_document_id,amount_rial,requested_by)
+      VALUES ('p2','u1','expense','expense-1',500000,'u1')""")
+    must_fail(conn, """UPDATE fin_payments SET status='approved',approved_by='u1',approved_at='2026-12-05',
+      sod_override_by='u1',sod_override_reason='short' WHERE id='p2'""")
+    conn.execute("""UPDATE fin_payments SET status='approved',approved_by='u1',approved_at='2026-12-05',
+      sod_override_by='u1',sod_override_reason='Approved exception documented' WHERE id='p2'""")
+    conn.execute("""UPDATE fin_payments SET status='paid',recorded_by='u1',recorded_at='2026-12-06',
+      transaction_reference='bank-ref-2' WHERE id='p2'""")
+
     # Disputes cannot be closed without a documented resolution.
     conn.execute("""INSERT INTO fin_disputes(id,dispute_type,document_type,document_id,opened_by,subject,description)
       VALUES ('dis1','royalty','royalty','roy1','u1','Amount','Dispute')""")
