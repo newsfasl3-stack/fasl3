@@ -220,12 +220,17 @@ async function listRows(db, table, columns, status, limit) {
 
 async function createRoyaltyFromArticle(req, db, actor) {
   const body = await req.json();
-  const articleId = clean(body.article_id, 100);
+  let articleId = clean(body.article_id, 100);
   const rateItemId = clean(body.rate_card_item_id, 100);
   const units = Number(body.units ?? 1);
   const publishEventId=clean(body.publish_event_id,100);
+  if(!publishEventId)return json({error:"رویداد انتشار برای محاسبه حق‌التحریر لازم است."},400);
+  if(!articleId){
+    const event=await db.prepare("SELECT article_id FROM fin_publish_events WHERE id=? AND processing_status='needs_review'").bind(publishEventId).first();
+    articleId=event?.article_id||"";
+  }
   if (!articleId || !rateItemId || !Number.isSafeInteger(units) || units < 1) {
-    return json({ error: "شناسه خبر، ردیف نرخ و تعداد معتبر لازم است." }, 400);
+    return json({ error: "رویداد انتشار، ردیف نرخ و تعداد معتبر لازم است." }, 400);
   }
   const article = await db.prepare("SELECT id,desk_id,author_id,status,published_at,title,content_type FROM articles WHERE id=?").bind(articleId).first();
   if (!article) return json({ error: "خبر پیدا نشد." }, 404);
