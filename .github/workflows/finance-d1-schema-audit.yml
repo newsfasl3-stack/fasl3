@@ -118,6 +118,54 @@ jobs:
           EOF
           printf '\nGenerated at (UTC): %s\n' "$(date -u +%FT%TZ)" >> finance-d1-schema-audit/README.txt
 
+      - name: Publish audit results in Actions run summary
+        if: success()
+        shell: bash
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const path = 'finance-d1-schema-audit';
+          const summaryFile = process.env.GITHUB_STEP_SUMMARY;
+          const files = fs.readdirSync(path)
+            .filter(name => name.endsWith('.json'))
+            .sort((a, b) => a.localeCompare(b));
+          const chunks = [
+            '# گزارش ممیزی فقط‌خواندنی D1 فصل سوم',
+            '',
+            'این گزارش از همان خروجی‌های JSON ساخته شده که در Artifact ذخیره می‌شوند.',
+            'تمام داده‌ها از اجرای کوئری‌های SELECT و PRAGMA آمده‌اند؛ این مرحله هیچ دستوری روی پایگاه داده اجرا نمی‌کند.',
+            '',
+            `تعداد خروجی‌ها: **${files.length}**`,
+            ''
+          ];
+          let total = chunks.join('\n').length;
+          const maxSummaryChars = 850000;
+          for (const name of files) {
+            const raw = fs.readFileSync(`${path}/${name}`, 'utf8');
+            let rendered;
+            try {
+              rendered = JSON.stringify(JSON.parse(raw), null, 2);
+            } catch {
+              rendered = raw;
+            }
+            const section = [
+              `## ${name.replace(/\.json$/, '')}`,
+              '',
+              '```json',
+              rendered,
+              '```',
+              ''
+            ].join('\n');
+            if (total + section.length > maxSummaryChars) {
+              chunks.push(`## ${name.replace(/\.json$/, '')}`, '', '_به‌دلیل محدودیت حجم Summary، ادامه خروجی در Artifact موجود است._', '');
+              break;
+            }
+            chunks.push(section);
+            total += section.length;
+          }
+          fs.appendFileSync(summaryFile, chunks.join('\n'));
+          NODE
+
       - name: Upload read-only audit results
         uses: actions/upload-artifact@v4
         with:
