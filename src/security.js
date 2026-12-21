@@ -23,7 +23,8 @@ export function httpsRedirect(request) {
   if (host !== "faslesevom.ir" && host !== "www.faslesevom.ir") return null;
   // www روی HTTPS را خود Worker مدیریت می‌کند (ربات پیش‌نمایش پیوند نباید
   // ریدایرکت خالی بگیرد)؛ اینجا فقط HTTP اجبار می‌شود.
-  if (requestScheme(request) === "https") return null;
+  const scheme = url.protocol === "http:" ? "http" : requestScheme(request);
+  if (scheme === "https") return null;
   url.protocol = "https:";
   url.hostname = "faslesevom.ir";
   url.port = "";
@@ -38,7 +39,9 @@ export function withSecurityHeaders(response, request) {
   if (!headers.has("permissions-policy")) headers.set("permissions-policy", PERMISSIONS_POLICY);
   const type = headers.get("content-type") || "";
   if (type.includes("text/html")) {
-    if (!headers.has("content-security-policy")) headers.set("content-security-policy", PUBLIC_CSP);
+    const csp=headers.get("content-security-policy");
+    if (!csp) headers.set("content-security-policy", PUBLIC_CSP);
+    else if (!/frame-ancestors\\s/i.test(csp)) headers.set("content-security-policy", csp+"; frame-ancestors 'self'");
     if (!headers.has("x-frame-options")) headers.set("x-frame-options", "SAMEORIGIN");
   }
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
