@@ -23,8 +23,7 @@ export function httpsRedirect(request) {
   if (host !== "faslesevom.ir" && host !== "www.faslesevom.ir") return null;
   // www روی HTTPS را خود Worker مدیریت می‌کند (ربات پیش‌نمایش پیوند نباید
   // ریدایرکت خالی بگیرد)؛ اینجا فقط HTTP اجبار می‌شود.
-  const scheme = url.protocol === "http:" ? "http" : requestScheme(request);
-  if (scheme === "https") return null;
+  if (requestScheme(request) === "https") return null;
   url.protocol = "https:";
   url.hostname = "faslesevom.ir";
   url.port = "";
