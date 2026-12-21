@@ -1,4 +1,5 @@
 import { RATE_CARD_1405_DRAFT, calculateContentFee } from "./finance-rates.js";
+import { financeOpsFetch, notifyFinance } from "./finance-ops.js";
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" };
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: JSON_HEADERS });
 const nowIso = () => new Date().toISOString();
@@ -27,7 +28,11 @@ const PERMISSION_CATALOG = [
   ["fin.dispute.manage","رسیدگی به اعتراض","ارجاع، تمدید و تعیین تکلیف اعتراض مالی",1],
   ["fin.commitment.request","درخواست تعهد","ثبت درخواست تعهد در چارچوب بودجه مصوب",0],
   ["fin.petty_cash.manage","مدیریت تنخواه","تخصیص، بررسی و تسویه تنخواه‌گردان",1],
-  ["fin.calendar.manage","مدیریت تقویم مالی","ثبت تعطیلات و روزهای کاری برای محاسبه مهلت اعتراض",1]
+  ["fin.calendar.manage","مدیریت تقویم مالی","ثبت تعطیلات و روزهای کاری برای محاسبه مهلت اعتراض",1],
+  ["fin.self.request","ثبت درخواست حق‌التحریر خود","ثبت درخواست برای مطلب منتشرشده خود و اعتراض به سند خود",0],
+  ["fin.self.view","مشاهده مطالب و مبالغ خود","مشاهده پرونده‌ها، پرداخت‌ها، فیش و اعلان‌های خود",0],
+  ["fin.documents.archive","بایگانی مستندات مالی","بارگذاری و مشاهده مستندات بایگانی مالی",1],
+  ["fin.backup.manage","پشتیبان و بازیابی مالی","ساخت پشتیبان و آزمون بازیابی",1]
 ];
 
 function amount(value, field) {
@@ -262,7 +267,10 @@ async function createRoyaltyFromArticle(req, db, actor) {
   const approvedToman=body.approved_amount_toman==null?null:Number(body.approved_amount_toman);
   for(const v of [proposedToman,approvedToman]) if(v!==null&&(!Number.isSafeInteger(v)||v<baseToman||(capToman&&v>capToman)))return json({error:"مبلغ پیشنهادی و مصوب باید در محدوده نرخ پایه تا سقف قطعی باشد."},400);
   const increaseReason=clean(body.increase_reason,800), increaseApprovedBy=clean(body.increase_approved_by,200);
-  if([proposedToman,approvedToman].some(v=>v!==null&&v>baseToman)&&(!increaseReason||!increaseApprovedBy))return json({error:"مبلغ بیشتر از نرخ پایه ثبت دلیل و تأیید مقام مجاز می‌خواهد."},400);
+  const selfRequest = article.author_id===actor.id && await permissionGranted(db,actor,"fin.self.request");
+  if([proposedToman,approvedToman].some(v=>v!==null&&v>baseToman)&&!increaseReason)return json({error:"مبلغ بیشتر از نرخ پایه ثبت دلیل می‌خواهد."},400);
+  if(approvedToman!==null&&approvedToman>baseToman&&!increaseApprovedBy)return json({error:"مبلغ مصوب بیشتر از نرخ پایه تأیید مقام مجاز می‌خواهد."},400);
+  if(selfRequest&&approvedToman!==null)return json({error:"مبلغ مصوب را مقام مجاز تعیین می‌کند؛ شما مبلغ پیشنهادی و علت افزایش را ثبت کنید."},403);
   const approvedMultiplier=Math.round(specialty*urgency*1000000);
   const computedToman=Math.min(Math.round(baseToman*specialty*urgency),capToman||Infinity);
   const gross = (approvedToman??computedToman)*10*units;
@@ -277,8 +285,10 @@ async function createRoyaltyFromArticle(req, db, actor) {
   const deductionsAmount = deductionSnapshot.reduce((sum,item)=>sum+item.amount_rial,0);
   if (!Number.isSafeInteger(deductionsAmount) || deductionsAmount > gross) return json({ error: "مجموع کسورات مصوب از مبلغ ناخالص بیشتر است؛ نرخ‌ها باید بازبینی شوند." }, 409);
   const netAmount = gross - deductionsAmount;
-  const denied = await requirePermission(db, actor, "fin.royalty.create", article.desk_id, netAmount);
-  if (denied) return denied;
+  if (!selfRequest) {
+    const denied = await requirePermission(db, actor, "fin.royalty.create", article.desk_id, netAmount);
+    if (denied) return denied;
+  }
   const existing = await db.prepare("SELECT id,status FROM fin_royalty_items WHERE article_id=? AND contributor_user_id=? AND rate_card_item_id=?").bind(article.id, article.author_id, rate.id).first();
   if (existing) {
     if(publishEventId)await db.prepare("UPDATE fin_publish_events SET processing_status='processed',processed_at=? WHERE id=? AND processing_status='needs_review'").bind(nowIso(),publishEventId).run();
@@ -306,12 +316,13 @@ async function createRoyaltyFromArticle(req, db, actor) {
     "pending_review", actor.id, at
   ).run();
   if(publishEventId)await db.prepare("UPDATE fin_publish_events SET processing_status='processed',processed_at=? WHERE id=? AND processing_status='needs_review'").bind(at,publishEventId).run();
+  await notifyFinance(db, article.author_id, "royalty_requested", "درخواست حق‌التحریر ثبت شد", article.title || "", "royalty", id);
   await audit(db, actor, "royalty_item_created", "royalty", id, { article_id: article.id, gross_amount_rial: gross, deductions_amount_rial: deductionsAmount, net_amount_rial: netAmount, rate_card_version_id: Number(rate.rate_card_version_id), base_rate_toman:baseToman, proposed_amount_toman:proposedToman, approved_amount_toman:approvedToman, increase_reason:increaseReason||null, increase_approved_by:increaseApprovedBy||null });
   return json({ ok: true, id, status: "pending_review", gross_amount_rial: gross, deductions_amount_rial: deductionsAmount, net_amount_rial: netAmount }, 201);
 }
 
 async function transitionRoyalty(db, actor, id, action) {
-  const item = await db.prepare("SELECT id,status,desk_id,net_amount_rial,created_by,reviewed_by FROM fin_royalty_items WHERE id=?").bind(id).first();
+  const item = await db.prepare("SELECT id,status,desk_id,net_amount_rial,created_by,reviewed_by,contributor_user_id FROM fin_royalty_items WHERE id=?").bind(id).first();
   if (!item) return json({ error: "پرونده حق‌التحریر پیدا نشد." }, 404);
   const at = nowIso();
   if (action === "review") {
@@ -320,6 +331,7 @@ async function transitionRoyalty(db, actor, id, action) {
     if (item.status !== "pending_review") return json({ error: "این پرونده در وضعیت قابل بررسی نیست." }, 409);
     const result = await db.prepare("UPDATE fin_royalty_items SET status='reviewed',reviewed_by=?,reviewed_at=? WHERE id=? AND status='pending_review'").bind(actor.id, at, id).run();
     if (!Number(result.meta?.changes || 0)) return json({ error: "وضعیت پرونده تغییر کرده است؛ فهرست را تازه کنید." }, 409);
+    await notifyFinance(db, item.contributor_user_id, "royalty_reviewed", "پرونده حق‌التحریر بررسی شد", "", "royalty", id);
     await audit(db, actor, "royalty_reviewed", "royalty", id);
     return json({ ok: true, status: "reviewed" });
   }
@@ -329,6 +341,7 @@ async function transitionRoyalty(db, actor, id, action) {
   if (item.created_by === actor.id || item.reviewed_by === actor.id) return json({ error: "ایجادکننده یا بررسی‌کننده پرونده نمی‌تواند همان پرونده را تأیید کند." }, 403);
   const result = await db.prepare("UPDATE fin_royalty_items SET status='approved',approved_by=?,approved_at=? WHERE id=? AND status='reviewed'").bind(actor.id, at, id).run();
   if (!Number(result.meta?.changes || 0)) return json({ error: "وضعیت پرونده تغییر کرده است؛ فهرست را تازه کنید." }, 409);
+  await notifyFinance(db, item.contributor_user_id, "royalty_approved", "حق‌التحریر تأیید شد", "", "royalty", id);
   await audit(db, actor, "royalty_approved", "royalty", id, { amount_rial: Number(item.net_amount_rial) });
   return json({ ok: true, status: "approved" });
 }
@@ -459,6 +472,7 @@ async function approvePayment(db, actor, id, body) {
     "UPDATE fin_payments SET status='approved',approved_by=?,approved_at=?,sod_override_by=?,sod_override_reason=? WHERE id=? AND status='requested'"
   ).bind(actor.id, at, overrideBy, overrideReason, id).run();
   if (!Number(result.meta?.changes || 0)) return json({ error: "درخواست هم‌زمان تغییر کرده است." }, 409);
+  await notifyFinance(db, payment.payee_user_id, "payment_approved", "پرداخت حق‌التحریر تأیید شد", "", "payment", id);
   await audit(db, actor, "payment_approved", "payment", id, { amount_rial: Number(payment.amount_rial), sod_override: Boolean(overrideBy), reason: overrideReason });
   await syncPaymentBatch(db,payment.batch_id);
   return json({ ok: true, status: "approved" });
@@ -487,6 +501,7 @@ async function recordPayment(db, actor, id, body) {
     "UPDATE fin_payments SET status='paid',recorded_by=?,recorded_at=?,transaction_reference=?,bank_reference_masked=?,sod_override_by=?,sod_override_reason=? WHERE id=? AND status='approved'"
   ).bind(actor.id, at, reference, clean(body.bank_reference_masked, 80) || null, overrideBy, overrideReason, id).run();
   if (!Number(result.meta?.changes || 0)) return json({ error: "وضعیت پرداخت هم‌زمان تغییر کرده است." }, 409);
+  await notifyFinance(db, payment.payee_user_id, "payment_paid", "تسویه حق‌التحریر انجام شد", "شماره پیگیری: " + reference, "payment", id);
   await audit(db, actor, "payment_recorded", "payment", id, { amount_rial: Number(payment.amount_rial), transaction_reference: reference, sod_override: Boolean(overrideBy) });
   await syncPaymentBatch(db,payment.batch_id);
   return json({ ok: true, status: "paid" });
@@ -805,6 +820,8 @@ async function resolveDispute(db, actor, id, body) {
   const at=nowIso();
   const result=await db.prepare("UPDATE fin_disputes SET status='resolved',resolution_note=?,resolved_by=?,resolved_at=? WHERE id=? AND status IN ('open','assigned','investigating','extended')").bind(note,actor.id,at,id).run();
   if(!Number(result.meta?.changes||0))return json({error:"اعتراض پیدا نشد یا قبلاً تعیین تکلیف شده است."},409);
+  const disputeRow=await db.prepare("SELECT opened_by FROM fin_disputes WHERE id=?").bind(id).first();
+  await notifyFinance(db,disputeRow?.opened_by,"dispute_resolved","اعتراض مالی تعیین تکلیف شد",note,"dispute",id);
   await audit(db,actor,"dispute_resolved","dispute",id,{resolution_note:note});
   return json({ok:true,status:"resolved"});
 }
@@ -1397,6 +1414,8 @@ export async function financeFetch(req, env, actor) {
       ).all();
       return json({ ok: true, items: result.results || [] });
     }
+    const ops = await financeOpsFetch(req, env, actor, { db, json, permissionGranted, requirePermission, audit });
+    if (ops) return ops;
     return json({ error: "مسیر مالی پیدا نشد." }, 404);
   } catch (error) {
     const message = String(error?.message || error);

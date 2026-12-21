@@ -1,6 +1,7 @@
 import app from "./index.js";
 import { PANEL_HTML } from "./panel.js";
 import { FINANCE_PANEL_HTML } from "./finance-panel.js";
+import { runScheduledFinanceBackup } from "./finance-ops.js";
 import { renderHome, renderArticle, renderArticles, renderDesk, renderAbout, renderChapterThree, renderPopular } from "./home.js";
 import { radarFetch, runRadar, telegramWebhook } from "./radar.js";
 import { runDrafts, draftsFetch } from "./drafts.js";
@@ -358,6 +359,7 @@ export async function runScheduledEditorialCycle(controller, env) {
   }
 
   if (new Date(controller.scheduledTime).getUTCHours() === 0) {
+    try { await runScheduledFinanceBackup(env); } catch (error) { console.error("Finance backup failed", error); }
     try {
       const cleaned = await env.DB.prepare("DELETE FROM site_analytics_events WHERE occurred_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-90 days')").run();
       console.log("پاکسازی داده‌های تحلیل قدیمی:", JSON.stringify(cleaned.meta || {}));
