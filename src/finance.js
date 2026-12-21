@@ -119,7 +119,6 @@ async function createRoyaltyFromArticle(req, db, actor) {
   const articleId = clean(body.article_id, 100);
   const rateItemId = clean(body.rate_card_item_id, 100);
   const units = Number(body.units ?? 1);
-  const multiplierPpm = 1000000;
   if (!articleId || !rateItemId || !Number.isSafeInteger(units) || units < 1) {
     return json({ error: "شناسه خبر، ردیف نرخ و تعداد معتبر لازم است." }, 400);
   }
@@ -176,8 +175,8 @@ async function createRoyaltyFromArticle(req, db, actor) {
     JSON.stringify(deductionSnapshot), deductionsAmount, netAmount, "IRR", JSON.stringify(snapshot), article.published_at, article.published_at,
     "pending_review", actor.id, at
   ).run();
-  await audit(db, actor, "royalty_item_created", "royalty", id, { article_id: article.id, amount_rial: gross, rate_card_version_id: Number(rate.rate_card_version_id) });
-  return json({ ok: true, id, status: "pending_review", amount_rial: gross }, 201);
+  await audit(db, actor, "royalty_item_created", "royalty", id, { article_id: article.id, gross_amount_rial: gross, deductions_amount_rial: deductionsAmount, net_amount_rial: netAmount, rate_card_version_id: Number(rate.rate_card_version_id) });
+  return json({ ok: true, id, status: "pending_review", gross_amount_rial: gross, deductions_amount_rial: deductionsAmount, net_amount_rial: netAmount }, 201);
 }
 
 async function transitionRoyalty(db, actor, id, action) {
