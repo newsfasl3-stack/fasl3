@@ -515,8 +515,8 @@ async function saveWorkweek(req, db, actor) {
   return json({ok:true,non_working_weekdays:days});
 }
 
-async function assignDispute(req, db, actor, id) {
-  const body=await req.json(), assignedTo=clean(body.assigned_to,100);
+async function assignDispute(db, actor, id, body) {
+  const assignedTo=clean(body.assigned_to,100);
   if(!assignedTo)return json({error:"شناسه مسئول رسیدگی لازم است."},400);
   const denied=await requirePermission(db,actor,"fin.dispute.manage");if(denied)return denied;
   const user=await db.prepare("SELECT id FROM users WHERE id=? AND status='active'").bind(assignedTo).first();
@@ -759,7 +759,7 @@ export async function financeFetch(req, env, actor) {
     const disputeAction=path.match(/^\/api\/finance\/disputes\/([^/]+)\/(assign|extend|resolve)$/);
     if(disputeAction&&method==="POST"){
       const id=decodeURIComponent(disputeAction[1]),body=await req.json();
-      if(disputeAction[2]==="assign")return assignDispute(new Request(req.url,{method:"POST",headers:req.headers,body:JSON.stringify(body)}),db,actor,id);
+      if(disputeAction[2]==="assign")return assignDispute(db,actor,id,body);
       if(disputeAction[2]==="extend")return extendDispute(db,actor,id,body);
       return resolveDispute(db,actor,id,body);
     }
