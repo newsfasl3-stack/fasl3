@@ -1169,6 +1169,23 @@ export async function financeFetch(req, env, actor) {
       const rows=await listRows(db,"fin_document_revisions","id,document_type,document_id,revision_no,reason,revised_by,created_at",null,Number(url.searchParams.get("limit")||50));
       return json({ok:true,items:rows.results||[]});
     }
+    if(path==="/api/finance/reports/period"&&method==="GET"){
+      const denied=await requirePermission(db,actor,"fin.reports.confidential");if(denied)return denied;
+      const from=clean(url.searchParams.get("from"),10),to=clean(url.searchParams.get("to"),10);
+      if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(from)||!/^\\d{4}-\\d{2}-\\d{2}$/.test(to)||to<from)return json({error:"بازه گزارش باید تاریخ شروع و پایان معتبر داشته باشد."},400);
+      const span=(Date.parse(to+"T00:00:00Z")-Date.parse(from+"T00:00:00Z"))/86400000;
+      if(!Number.isFinite(span)||span>366)return json({error:"حداکثر بازه گزارش ۳۶۶ روز است."},400);
+      const [revenues,expenses,payments,royalties,commitments,pettyCash,byDesk]=await Promise.all([
+        db.prepare("SELECT COUNT(*) count,COALESCE(SUM(amount_rial),0) amount_rial FROM fin_revenues WHERE status='verified' AND substr(COALESCE(received_at,created_at),1,10) BETWEEN ? AND ?").bind(from,to).first(),
+        db.prepare("SELECT COUNT(*) count,COALESCE(SUM(amount_rial),0) amount_rial FROM fin_expenses WHERE status IN ('approved','paid') AND incurred_on BETWEEN ? AND ?").bind(from,to).first(),
+        db.prepare("SELECT COUNT(*) count,COALESCE(SUM(amount_rial),0) amount_rial FROM fin_payments WHERE status='paid' AND substr(recorded_at,1,10) BETWEEN ? AND ?").bind(from,to).first(),
+        db.prepare("SELECT status,COUNT(*) count,COALESCE(SUM(net_amount_rial),0) amount_rial FROM fin_royalty_items WHERE substr(published_at,1,10) BETWEEN ? AND ? GROUP BY status ORDER BY status").bind(from,to).all(),
+        db.prepare("SELECT COUNT(*) count,COALESCE(SUM(amount_rial),0) amount_rial FROM fin_commitments WHERE status='approved' AND substr(created_at,1,10) BETWEEN ? AND ?").bind(from,to).first(),
+        db.prepare("SELECT COUNT(*) count,COALESCE(SUM(balance_amount_rial),0) balance_amount_rial FROM fin_petty_cash WHERE status IN ('active','reconciliation')").first(),
+        db.prepare("SELECT desk_id,desk_title,kind,SUM(amount_rial) amount_rial,COUNT(*) count FROM (SELECT e.desk_id,d.title desk_title,'expense' kind,e.amount_rial FROM fin_expenses e LEFT JOIN desks d ON d.id=e.desk_id WHERE e.status IN ('approved','paid') AND e.incurred_on BETWEEN ? AND ? UNION ALL SELECT r.desk_id,d.title desk_title,'royalty' kind,r.net_amount_rial FROM fin_royalty_items r LEFT JOIN desks d ON d.id=r.desk_id WHERE r.status IN ('approved','in_batch','paid') AND substr(r.published_at,1,10) BETWEEN ? AND ?) GROUP BY desk_id,desk_title,kind ORDER BY desk_title,kind").bind(from,to,from,to).all()
+      ]);
+      return json({ok:true,period:{from,to},totals:{verified_revenue_count:Number(revenues?.count||0),verified_revenue_rial:Number(revenues?.amount_rial||0),approved_expense_count:Number(expenses?.count||0),approved_expense_rial:Number(expenses?.amount_rial||0),paid_payment_count:Number(payments?.count||0),paid_payment_rial:Number(payments?.amount_rial||0),approved_commitment_count:Number(commitments?.count||0),approved_commitment_rial:Number(commitments?.amount_rial||0),open_petty_cash_count:Number(pettyCash?.count||0),open_petty_cash_balance_rial:Number(pettyCash?.balance_amount_rial||0)},royalties:royalties.results||[],by_desk:byDesk.results||[]});
+    }
     if (path === "/api/finance/summary" && method === "GET") {
       const denied = await requirePermission(db, actor, "fin.view.summary");
       return denied || json({ ok: true, summary: await summary(db) });
