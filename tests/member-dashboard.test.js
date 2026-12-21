@@ -76,11 +76,14 @@ test("member dashboard: profile, sensitive approval, national masking, photo, ib
   assert.match(r.data.member.reporter_title_note, /مشمول حق‌الزحمه نمی‌کند/);
   assert.match(MEMBER_PANEL_HTML, /پیشخوان اعضای فصل سوم/);
   assert.match(MEMBER_PANEL_HTML, /شبای بانکی من/);
+  assert.match(MEMBER_PANEL_HTML, /انتخاب عکس از گوشی/);
+  assert.match(MEMBER_PANEL_HTML, /ثبت یا ویرایش شبا/);
+  assert.match(MEMBER_PANEL_HTML, /تاریخ تولد \(شمسی\)/);
 
   // ویرایش عمومی بی‌درنگ و فیلد حساس در انتظار تأیید مدیر
   r = await call("/api/members/me", "PUT",
     { display_name: "عضو نمونه", first_name_en: "Sample", last_name_en: "Member", father_name: "پدر نمونه", national_code: "0499370899",
-      birth_date: "1990-01-01", mobile: "09123456789", phone: "02112345678", address: "نشانی نمونه" }, member);
+      birth_date_jalali: "۱۳۶۸/۱۰/۱۱", mobile: "09123456789", phone: "02112345678", address: "نشانی نمونه" }, member);
   assert.equal(r.status, 200, r.text);
   assert.equal(r.data.pending_approval, true);
   assert.equal(r.data.member.mobile, "09123456789");
@@ -107,6 +110,8 @@ test("member dashboard: profile, sensitive approval, national masking, photo, ib
   assert.equal(r.status, 200, r.text);
   assert.equal(r.data.member.father_name, "پدر نمونه");
   assert.equal(r.data.member.full_name_en, "Sample Member");
+  assert.equal(r.data.member.birth_date, "1990-01-01");
+  assert.equal(r.data.member.birth_date_jalali, "۱۳۶۸/۱۰/۱۱");
   assert.equal(r.data.member.national_code, "0499370899");
   assert.equal(r.data.member.national_code_masked, "049****899");
   // مدیر مالی هم شماره ملی را می‌بیند

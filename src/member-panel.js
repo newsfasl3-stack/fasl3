@@ -10,6 +10,65 @@ const clean = (v, max = 500) => typeof v === "string" ? v.trim().slice(0, max) :
 const b64 = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes)));
 const unb64 = (s) => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+// تبدیل تاریخ میلادی ذخیره‌شده به شمسی برای نمایش و برعکس برای ثبت
+const div = (a, b) => Math.trunc(a / b);
+function jalaliCal(jy) {
+  const breaks = [-61,9,38,199,426,686,756,818,1111,1181,1210,1635,2060,2097,2192,2262,2324,2394,2456,3178];
+  const bl = breaks.length, gy = jy + 621;
+  let leapJ = -14, jp = breaks[0], jump = 0;
+  for (let i = 1; i < bl; i++) { const jm = breaks[i]; jump = jm - jp; if (jy < jm) break; leapJ += div(jump, 33) * 8 + div(jump % 33, 4); jp = jm; }
+  let n = jy - jp;
+  leapJ += div(n, 33) * 8 + div((n % 33) + 3, 4);
+  if (jump % 33 === 4 && jump - n === 4) leapJ += 1;
+  const leapG = div(gy, 4) - div((div(gy, 100) + 1) * 3, 4) - 150;
+  const march = 20 + leapJ - leapG;
+  if (jump - n < 6) n = n - jump + div(jump + 4, 33) * 33;
+  let leap = (((n + 1) % 33) - 1) % 4;
+  if (leap === -1) leap = 4;
+  return { leap, gy, march };
+}
+function gregorianToJalali(gy, gm, gd) {
+  const gdm = [0,31,59,90,120,151,181,212,243,273,304,334];
+  let jy = gy - 621;
+  const cal = jalaliCal(jy);
+  let jdn = Date.UTC(gy, gm - 1, gd) / 86400000;
+  let marchJdn = Date.UTC(cal.gy, 2, cal.march) / 86400000;
+  let k = jdn - marchJdn;
+  if (k >= 0) {
+    if (k <= 185) return { jy, jm: 1 + div(k, 31), jd: (k % 31) + 1 };
+    k -= 186;
+  } else {
+    jy -= 1; k += 179;
+    if (jalaliCal(jy).leap === 1) k += 1;
+  }
+  return { jy, jm: 7 + div(k, 30), jd: (k % 30) + 1 };
+}
+export function jalaliToGregorian(jy, jm, jd) {
+  const cal = jalaliCal(jy);
+  const days = jm <= 6 ? (jm - 1) * 31 + jd - 1 : 186 + (jm - 7) * 30 + jd - 1;
+  const d = new Date(Date.UTC(cal.gy, 2, cal.march) + days * 86400000);
+  return { gy: d.getUTCFullYear(), gm: d.getUTCMonth() + 1, gd: d.getUTCDate() };
+}
+const faDigits = (v) => String(v ?? "").replace(/[0-9]/g, d => "۰۱۲۳۴۵۶۷۸۹"[Number(d)]);
+export function birthDateJalali(iso) {
+  const m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return null;
+  const j = gregorianToJalali(Number(m[1]), Number(m[2]), Number(m[3]));
+  return faDigits(j.jy + "/" + String(j.jm).padStart(2, "0") + "/" + String(j.jd).padStart(2, "0"));
+}
+export function parseJalaliBirthDate(raw) {
+  const digits = String(raw || "").replace(/[۰-۹]/g, d => "۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/[٠-٩]/g, d => "٠١٢٣٤٥٦٧٨٩".indexOf(d));
+  const m = digits.trim().match(/^(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})$/);
+  if (!m) return null;
+  const jy = Number(m[1]), jm = Number(m[2]), jd = Number(m[3]);
+  if (jy < 1200 || jy > 1500 || jm < 1 || jm > 12 || jd < 1) return null;
+  const maxDay = jm <= 6 ? 31 : jm <= 11 ? 30 : (jalaliCal(jy).leap === 0 ? 30 : 29);
+  if (jd > maxDay) return null;
+  const g = jalaliToGregorian(jy, jm, jd);
+  const iso = g.gy + "-" + String(g.gm).padStart(2, "0") + "-" + String(g.gd).padStart(2, "0");
+  if (iso > new Date().toISOString().slice(0, 10)) return null;
+  return iso;
+}
 const SENSITIVE_FIELDS = ["display_name", "first_name_en", "last_name_en", "father_name", "national_code", "birth_date"];
 
 async function vaultKey(env) {
@@ -79,7 +138,7 @@ async function presentMember(env, actor, row, { includePending = false } = {}) {
     first_name_en: row.first_name_en || null, last_name_en: row.last_name_en || null,
     full_name_en: [row.first_name_en, row.last_name_en].filter(Boolean).join(" ") || null,
     national_code: national, national_code_masked: row.national_code_masked || null,
-    birth_date: row.birth_date || null, mobile: row.mobile || null, phone: row.phone || null,
+    birth_date: row.birth_date || null, birth_date_jalali: birthDateJalali(row.birth_date), mobile: row.mobile || null, phone: row.phone || null,
     address: row.address || null, position_title: row.position_title || row.job_title || null,
     display_title: displayTitle, has_reporter_title: hasReporterTitle,
     reporter_title_note: hasReporterTitle && row.employment_status !== "paid" && !row.is_employee
@@ -132,7 +191,7 @@ export const MEMBER_EXPORT_COLUMNS = {
   full_name_en: ["نام و نام خانوادگی (انگلیسی)", m => m.full_name_en || ""],
   father_name: ["نام پدر", m => m.father_name || ""],
   national_code_masked: ["شماره ملی (ماسک‌شده)", m => m.national_code_masked || ""],
-  birth_date: ["تاریخ تولد", m => m.birth_date || ""],
+  birth_date: ["تاریخ تولد (شمسی)", m => m.birth_date_jalali || ""],
   mobile: ["تلفن همراه", m => m.mobile || ""],
   phone: ["تلفن ثابت", m => m.phone || ""],
   email: ["ایمیل", m => m.email || ""],
@@ -228,9 +287,10 @@ export async function memberFetch(req, env, actor) {
       }
       const fatherName = clean(b.father_name, 180);
       if (fatherName && fatherName !== (current.father_name || "")) pending.father_name = fatherName;
-      const birthDate = clean(b.birth_date, 10);
-      if (birthDate) {
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(birthDate)) return json({ error: "تاریخ تولد معتبر نیست." }, 400);
+      const birthRaw = clean(b.birth_date_jalali || b.birth_date, 20);
+      if (birthRaw) {
+        const birthDate = parseJalaliBirthDate(birthRaw);
+        if (!birthDate) return json({ error: "تاریخ تولد شمسی معتبر نیست؛ به شکل ۱۳۷۰/۰۱/۰۱ وارد کنید." }, 400);
         if (birthDate !== (current.birth_date || "")) pending.birth_date = birthDate;
       }
       const nationalRaw = clean(b.national_code, 20);
@@ -395,6 +455,7 @@ table{margin-top:14px;border-collapse:collapse}td{padding:3px 0 3px 14px}</style
 <div><strong style="font-size:18px">${esc(m.display_name)}</strong>${m.full_name_en ? `<div dir="ltr" style="text-align:right">${esc(m.full_name_en)}</div>` : ""}<div>${esc(m.display_title || "سمت ثبت نشده")}</div>
 <div class="muted">شماره عضویت: ${m.membership_number || "هنوز اختصاص نیافته"}</div></div></div>
 <table><tr><td>شماره ملی</td><td>${m.national_code_masked || "ثبت نشده"}</td></tr>
+<tr><td>تاریخ تولد</td><td>${m.birth_date_jalali || "ثبت نشده"}</td></tr>
 <tr><td>تلفن همراه</td><td>${m.mobile || "ثبت نشده"}</td></tr>
 <tr><td>وضعیت همکاری</td><td>${esc(m.employment_label)}</td></tr>
 <tr><td>وضعیت کارت</td><td>${esc(m.card_status_label)}</td></tr></table></div>
@@ -492,14 +553,14 @@ function render(){
  var photo=m.has_photo?'<img class="photo" id="my-photo" alt="عکس عضو">':'<div class="photo-empty">عکس ثبت نشده است</div>';
  var pending=m.pending_changes?'<p><span class="badge warn">تغییر فیلدهای حساس در انتظار تأیید مدیر است</span></p>':"";
  root.innerHTML=
- card("مشخصات من",'<div class="member-head">'+photo+'<div><strong style="font-size:18px">'+esc(m.display_name)+'</strong>'+(m.full_name_en?'<div class="muted" dir="ltr" style="text-align:right">'+esc(m.full_name_en)+'</div>':'')+'<div class="muted">'+esc(m.display_title||"سمت ثبت نشده")+(m.desk_title?" ـ "+esc(m.desk_title):"")+'</div><span class="badge gold">'+esc(m.employment_label)+'</span> <span class="badge">'+esc(m.user_status)+'</span>'+pending+'</div></div>'+
+ card("مشخصات من",'<div class="member-head">'+photo+'<div><strong style="font-size:18px">'+esc(m.display_name)+'</strong>'+(m.full_name_en?'<div class="muted" dir="ltr" style="text-align:right">'+esc(m.full_name_en)+'</div>':'')+'<div class="muted">'+esc(m.display_title||"سمت ثبت نشده")+(m.desk_title?" ـ "+esc(m.desk_title):"")+'</div><span class="badge gold">'+esc(m.employment_label)+'</span> <span class="badge">'+esc(m.user_status)+'</span>'+pending+'<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button type="button" data-action="goto-photo">بارگذاری عکس</button><button type="button" data-action="goto-iban">ثبت یا ویرایش شبا</button></div></div></div>'+
  '<form id="profile-form" style="margin-top:16px">'+
  '<label>نام و نام خانوادگی<input name="display_name" value="'+esc(m.display_name)+'" required></label>'+
  '<label>نام (انگلیسی)<input name="first_name_en" dir="ltr" value="'+esc(m.first_name_en||"")+'" placeholder="First name"></label>'+
  '<label>نام خانوادگی (انگلیسی)<input name="last_name_en" dir="ltr" value="'+esc(m.last_name_en||"")+'" placeholder="Last name"></label>'+
  '<label>نام پدر<input name="father_name" value="'+esc(m.father_name||"")+'"></label>'+
  '<label>شماره ملی<input name="national_code" dir="ltr" inputmode="numeric" value="'+esc(m.national_code||"")+'" placeholder="'+esc(m.national_code_masked||"")+'"></label>'+
- '<label>تاریخ تولد<input name="birth_date" type="date" value="'+esc(m.birth_date||"")+'"></label>'+
+ '<label>تاریخ تولد (شمسی)<input name="birth_date_jalali" dir="ltr" inputmode="numeric" placeholder="۱۳۷۰/۰۱/۰۱" value="'+esc(m.birth_date_jalali||"")+'"></label>'+
  '<label>تلفن همراه<input name="mobile" dir="ltr" inputmode="tel" value="'+esc(m.mobile||"")+'" placeholder="09xxxxxxxxx"></label>'+
  '<label>تلفن ثابت<input name="phone" dir="ltr" inputmode="tel" value="'+esc(m.phone||"")+'"></label>'+
  '<label>ایمیل<input value="'+esc(m.email)+'" readonly></label>'+
@@ -508,20 +569,20 @@ function render(){
  '<button class="primary span2" type="submit">ذخیره مشخصات</button></form>'+
  '<p class="muted">نام فارسی و انگلیسی، نام پدر، شماره ملی و تاریخ تولد فیلد حساس‌اند و تغییرشان پس از تأیید مدیر اعمال می‌شود. شماره ملی رمزنگاری‌شده و ماسک‌شده نگه داشته می‌شود و فقط برای خودتان، مدیر ارشد و مدیر مالی قابل مشاهده است.</p>')+
  '<div class="grid">'+
- card("عکس من",'<form id="photo-form"><label>بارگذاری عکس<input name="file" type="file" accept="image/jpeg,image/png,image/webp" required></label><button class="primary span2" type="submit">ثبت عکس</button></form><p class="muted">عکس JPG یا PNG یا WebP، حداکثر ۱٫۵ مگابایت؛ فقط برای خودتان و مدیران مجاز قابل مشاهده است.</p>')+
- card("شبای بانکی من",'<p>'+(m.iban_masked?'شبای ثبت‌شده: <span dir="ltr">'+esc(m.iban_masked)+'</span> ـ '+(m.iban_verified?'<span class="badge gold">تأییدشده</span>':'<span class="badge warn">در انتظار تأیید مستقل مدیر مالی</span>'):"شبایی ثبت نشده است.")+'</p>'+
- '<form id="iban-form"><label class="span2">شماره شبا<input name="iban" dir="ltr" placeholder="IR..." required></label><button class="primary span2" type="submit">ثبت یا ویرایش شبا</button></form>'+
- '<p class="muted">'+esc(m.iban_note)+' شبا با اعتبارسنجی و به‌صورت رمزنگاری‌شده در خزانه نگه داشته و فقط ماسک‌شده نمایش داده می‌شود؛ ویرایش شبا تأیید قبلی را باطل می‌کند و تأیید مستقل تازه می‌خواهد.</p>')+
+ '<div id="photo-card">'+card("عکس من",'<form id="photo-form"><div id="photo-preview-wrap" style="text-align:center;margin-bottom:10px">'+(m.has_photo?'<img class="photo" id="photo-preview" alt="پیش‌نمایش عکس">':'<div class="photo-empty" id="photo-preview-empty" style="margin:auto">هنوز عکسی انتخاب نشده است</div>')+'</div><label class="btn primary span2" style="cursor:pointer">انتخاب عکس از گوشی<input name="file" id="photo-file" type="file" accept="image/*,.heic,.heif" style="display:none"></label><div id="photo-status" class="muted" style="text-align:center"></div><button class="primary span2" type="submit" id="photo-save">ذخیره عکس</button></form><p class="muted">از گوشی عکس انتخاب کنید؛ پیش‌نمایش نشان داده می‌شود و عکس پیش از ذخیره خودکار کوچک و به JPG تبدیل می‌شود. فقط برای خودتان و مدیران مجاز قابل مشاهده است.</p>')+'</div>'+
+ '<div id="iban-card">'+card("شبای بانکی من",'<p>'+(m.iban_masked?'شبای ثبت‌شده: <span dir="ltr">'+esc(m.iban_masked)+'</span> ـ '+(m.iban_verified?'<span class="badge gold">تأییدشده</span>':'<span class="badge warn">در انتظار تأیید مستقل مدیر مالی</span>'):"شبایی ثبت نشده است.")+'</p>'+
+ '<form id="iban-form"><label class="span2">شماره شبا (با IR شروع می‌شود)<input name="iban" dir="ltr" inputmode="text" autocomplete="off" placeholder="IR00 0000 0000 0000 0000 0000 00" required></label><button class="primary span2" type="submit">ثبت یا ویرایش شبا</button></form>'+
+ '<p class="muted">'+esc(m.iban_note)+' شبا با اعتبارسنجی و به‌صورت رمزنگاری‌شده در خزانه نگه داشته و فقط ماسک‌شده نمایش داده می‌شود؛ ویرایش شبا تأیید قبلی را باطل می‌کند و تأیید مستقل تازه می‌خواهد.</p>')+'</div>'+
  '</div>'+
  (me.can_manage_members?card("فهرست همه اعضای فصل سوم",'<form id="search-form"><label class="span2">جست‌وجو با نام، سمت، بخش یا کد پرسنلی<input name="q" id="members-q"></label><button class="primary" type="submit">جست‌وجو</button></form>'+
  '<h3 style="margin:16px 0 4px;color:var(--blue);font-size:14px">خروجی مشخصات اعضا</h3><p class="muted">ستون‌های خروجی را انتخاب کنید؛ شماره ملی و شبا فقط ماسک‌شده در خروجی می‌آیند و خروجی فقط برای مدیر ارشد و مدیر مالی است.</p>'+
  '<div class="export-cols" id="export-cols"></div>'+
  '<div style="display:flex;gap:10px;flex-wrap:wrap"><button class="primary" data-action="export-members-xlsx">خروجی اکسل</button><button data-action="export-members-pdf">خروجی PDF و چاپ</button></div>'+
  '<div id="members-list" style="margin-top:12px"></div>'):"");
- loadPhoto(document.getElementById("my-photo"),m.photo_path);
+ loadPhoto(document.getElementById("my-photo"),m.photo_path);loadPhoto(document.getElementById("photo-preview"),m.photo_path);
  if(me.can_manage_members){renderExportColumns();loadMembers("");}
 }
-var EXPORT_COLUMNS=[["membership_number","شماره عضویت"],["display_name","نام و نام خانوادگی"],["full_name_en","نام انگلیسی"],["father_name","نام پدر"],["national_code_masked","شماره ملی (ماسک‌شده)"],["birth_date","تاریخ تولد"],["mobile","تلفن همراه"],["phone","تلفن ثابت"],["email","ایمیل"],["address","نشانی"],["display_title","سمت"],["desk_title","بخش"],["role_titles","نقش‌ها"],["employment_label","وضعیت همکاری"],["personnel_code","کد پرسنلی"],["iban_masked","شبا (ماسک‌شده)"],["iban_verified","وضعیت تأیید شبا"],["card_status_label","وضعیت کارت"],["user_status","وضعیت حساب"]];
+var EXPORT_COLUMNS=[["membership_number","شماره عضویت"],["display_name","نام و نام خانوادگی"],["full_name_en","نام انگلیسی"],["father_name","نام پدر"],["national_code_masked","شماره ملی (ماسک‌شده)"],["birth_date","تاریخ تولد (شمسی)"],["mobile","تلفن همراه"],["phone","تلفن ثابت"],["email","ایمیل"],["address","نشانی"],["display_title","سمت"],["desk_title","بخش"],["role_titles","نقش‌ها"],["employment_label","وضعیت همکاری"],["personnel_code","کد پرسنلی"],["iban_masked","شبا (ماسک‌شده)"],["iban_verified","وضعیت تأیید شبا"],["card_status_label","وضعیت کارت"],["user_status","وضعیت حساب"]];
 function renderExportColumns(){var el=document.getElementById("export-cols");if(!el)return;
  el.innerHTML=EXPORT_COLUMNS.map(function(c){return '<label><input type="checkbox" value="'+c[0]+'" checked> '+esc(c[1])+'</label>'}).join("");}
 function exportMembers(format){
@@ -559,19 +620,62 @@ function load(){
  if(!token){notice.textContent="نشست ورود پیدا نشد؛ از پنل اصلی وارد شوید.";root.innerHTML='<div class="card"><a class="btn" href="/panel">ورود به پنل</a></div>';return}
  api("/api/members/me").then(function(d){me=d;notice.textContent=d.sensitive_fields_note;render()}).catch(showError);
 }
+function preparePhoto(file){
+ return new Promise(function(resolve,reject){
+  if(!file||!(/^image\//.test(file.type)||/\.(heic|heif|jpg|jpeg|png|webp)$/i.test(file.name||"")))
+   return reject(new Error("فایل انتخاب‌شده عکس نیست؛ یک عکس از گوشی انتخاب کنید."));
+  var url=URL.createObjectURL(file),img=new Image();
+  img.onload=function(){
+   try{
+    var max=900,scale=Math.min(1,max/Math.max(img.naturalWidth,img.naturalHeight));
+    var canvas=document.createElement("canvas");
+    canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));
+    canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
+    canvas.getContext("2d").drawImage(img,0,0,canvas.width,canvas.height);
+    var data=canvas.toDataURL("image/jpeg",0.85);
+    URL.revokeObjectURL(url);
+    resolve({mime_type:"image/jpeg",content_base64:data.split(",")[1]||""});
+   }catch(e){reject(new Error("عکس خوانده نشد؛ عکس دیگری انتخاب کنید یا آن را به JPG تبدیل کنید."))}
+  };
+  img.onerror=function(){URL.revokeObjectURL(url);
+   reject(new Error("این عکس در گوشی خوانده نشد؛ اگر HEIC است، از تنظیمات دوربین قالب JPG را انتخاب یا عکس دیگری بفرستید."))};
+  img.src=url;
+ });
+}
+root.addEventListener("change",function(e){
+ if(e.target.id!=="photo-file")return;
+ var file=e.target.files[0],status=document.getElementById("photo-status");
+ if(!file)return;
+ var wrap=document.getElementById("photo-preview-wrap");
+ var url=URL.createObjectURL(file);
+ wrap.innerHTML='<img class="photo" id="photo-preview" alt="پیش‌نمایش عکس انتخاب‌شده">';
+ var img=document.getElementById("photo-preview");
+ img.onload=function(){status.textContent="عکس انتخاب شد؛ برای ثبت، «ذخیره عکس» را بزنید."};
+ img.onerror=function(){status.textContent="پیش‌نمایش این عکس ممکن نشد؛ باز هم «ذخیره عکس» را بزنید یا عکس JPG انتخاب کنید."};
+ img.src=url;
+});
 root.addEventListener("submit",function(e){
  var f=e.target;
  if(f.id==="profile-form"){e.preventDefault();api("/api/members/me","PUT",Object.fromEntries(new FormData(f).entries()))
   .then(function(d){notice.textContent=d.message;load()}).catch(showError);return}
  if(f.id==="iban-form"){e.preventDefault();api("/api/finance/my/bank-iban","POST",{iban:new FormData(f).get("iban")})
   .then(function(){notice.textContent="شبا به‌صورت امن ثبت شد و در انتظار تأیید مستقل مدیر مالی است.";load()}).catch(showError);return}
- if(f.id==="photo-form"){e.preventDefault();var file=new FormData(f).get("file");var reader=new FileReader();
-  reader.onload=function(){api("/api/members/me/photo","POST",{mime_type:file.type,content_base64:String(reader.result).split(",")[1]||""})
-   .then(function(){notice.textContent="عکس شما ثبت شد.";load()}).catch(showError)};reader.readAsDataURL(file);return}
+ if(f.id==="photo-form"){e.preventDefault();
+  var file=document.getElementById("photo-file").files[0];
+  var status=document.getElementById("photo-status");
+  if(!file){status.textContent="اول با دکمه «انتخاب عکس از گوشی» یک عکس انتخاب کنید.";notice.textContent=status.textContent;return}
+  status.textContent="در حال آماده‌سازی و ذخیره عکس…";
+  preparePhoto(file).then(function(prepared){
+   return api("/api/members/me/photo","POST",prepared)}).then(function(){
+   notice.textContent="عکس شما ذخیره شد و در پیشخوان و کارت شناسایی دیده می‌شود.";load()})
+  .catch(function(err){status.textContent=err.message;showError(err)});return}
  if(f.id==="search-form"){e.preventDefault();loadMembers(new FormData(f).get("q")||"");return}
 });
 root.addEventListener("click",function(e){
  var b=e.target.closest("button[data-action]");if(!b)return;
+ if(b.dataset.action==="goto-photo"||b.dataset.action==="goto-iban"){
+  var target=document.getElementById(b.dataset.action==="goto-photo"?"photo-card":"iban-card");
+  if(target)target.scrollIntoView({behavior:"smooth",block:"start"});return}
  if(b.dataset.action==="export-members-xlsx"){exportMembers("xlsx");return}
  if(b.dataset.action==="export-members-pdf"){exportMembers("pdf");return}
  if(b.dataset.action==="approve-changes"||b.dataset.action==="reject-changes"){

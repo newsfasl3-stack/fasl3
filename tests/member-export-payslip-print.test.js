@@ -67,7 +67,7 @@ test("members export: xlsx and pdf with column selection, masked only, managers 
 
   // مشخصات و شبا و شماره ملی عضو نمونه
   let r = await call("/api/members/me", "PUT",
-    { display_name: "عضو نمونه", father_name: "پدر نمونه", national_code: "0499370899", mobile: "09123456789" }, member);
+    { display_name: "عضو نمونه", father_name: "پدر نمونه", national_code: "0499370899", mobile: "09123456789", birth_date_jalali: "۱۳۷۰/۰۱/۰۱" }, member);
   assert.equal(r.status, 200, r.text);
   r = await call("/api/members/u-member/approve-changes", "POST", { decision: "approve" }, admin);
   assert.equal(r.status, 200, r.text);
@@ -93,11 +93,12 @@ test("members export: xlsx and pdf with column selection, masked only, managers 
   assert.ok(!r.text.includes("2960000000100324200001"), "شبای کامل در خروجی نیست");
 
   // PDF چاپی مدیر ارشد با سربرگ و دکمه چاپ و ذخیره و فقط ماسک‌شده
-  r = await call("/api/members/export.pdf?columns=display_name,national_code_masked,iban_masked", "GET", undefined, admin);
+  r = await call("/api/members/export.pdf?columns=display_name,birth_date,national_code_masked,iban_masked", "GET", undefined, admin);
   assert.equal(r.status, 200, r.text);
   assert.match(r.text, /پایگاه خبری فصل سوم/);
   assert.match(r.text, /ذخیره PDF/);
   assert.match(r.text, /۰۴۹\*\*\*\*۸۹۹/);
+  assert.match(r.text, /۱۳۷۰\/۰۱\/۰۱/);
   assert.ok(!r.text.includes("0499370899"));
   assert.ok(!r.text.includes("2960000000100324200001"));
   assert.ok(!r.text.includes("تلفن همراه"), "ستون انتخاب‌نشده در خروجی نیست");
