@@ -109,9 +109,7 @@ export function storedImageToBytes(value) {
   return null;
 }
 
-// کلید ذخیره‌سازی تصویر را از نشانی /media/ استخراج می‌کند؛ هم دامنه تازه
-// (faslesevom.ir) و هم دامنه پیشین (dlf.ir) پذیرفته می‌شوند تا تصویرهای
-// ذخیره‌شده با نشانی قدیمی هنگام جایگزینی عکس، درست پاک شوند.
+// کلید ذخیره‌سازی تصویر را از نشانی /media/ دامنه رسمی استخراج می‌کند.
 
 // D1 هر ردیف را حداکثر حدود ۱ مگابایت می‌پذیرد و جدول article_images هم
 // byte_size را به ۱ مگابایت محدود کرده بود، درحالی‌که بارگذاری دستی تا
@@ -155,7 +153,7 @@ export async function loadStoredImageBytes(db, key, stored) {
 
 export function mediaStorageKey(imageUrl) {
   const value = String(imageUrl || "").trim();
-  for (const prefix of ["https://faslesevom.ir/media/", "https://dlf.ir/media/"]) {
+  for (const prefix of ["https://faslesevom.ir/media/"]) {
     if (value.startsWith(prefix)) return value.slice(prefix.length) || null;
   }
   return null;

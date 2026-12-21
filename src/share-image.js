@@ -46,14 +46,12 @@ export function shareImagePath(article) {
     shareImageVersion(imageUrl + "|" + (article.title || "") + "|" + SHARE_CARD_VERSION, article.updated_at || article.published_at || "");
 }
 
-// نشانی مطلق عکس جلد برای دریافت در ورکر؛ نشانی نسبی و دامنه قدیمی
+// نشانی مطلق عکس جلد برای دریافت در ورکر؛ نشانی نسبی
 // به دامنه رسمی برگردانده می‌شوند و فقط HTTPS پذیرفته است.
 export function coverSourceUrl(imageUrl) {
   const value = String(imageUrl || "").trim();
   if (!value) return null;
   if (value.startsWith("/")) return SITE + value;
-  if (value.startsWith("https://dlf.ir/")) return SITE + value.slice("https://dlf.ir".length);
-  if (value.startsWith("https://www.dlf.ir/")) return SITE + value.slice("https://www.dlf.ir".length);
   if (value.startsWith("https://www.faslesevom.ir/")) return SITE + value.slice("https://www.faslesevom.ir".length);
   if (/^https:\/\//i.test(value)) return value;
   return null;

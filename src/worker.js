@@ -48,7 +48,7 @@ async function recordPageView(request, env, pathname) {
   const campaign=String(params.get("utm_source")||"").trim().slice(0,80);
   const searchHosts=["google.","bing.com","search.yahoo.","duckduckgo.com","yandex."];
   const socialHosts=["t.me","telegram.me","instagram.com","facebook.com","x.com","twitter.com","linkedin.com","whatsapp.com"];
-  const traffic=campaign?"campaign":!host?"direct":["dlf.ir","www.dlf.ir","faslesevom.ir","www.faslesevom.ir"].includes(host)?"internal":searchHosts.some(x=>host.includes(x))?"search":socialHosts.some(x=>host===x||host.endsWith("."+x))?"social":"referral";
+  const traffic=campaign?"campaign":!host?"direct":["faslesevom.ir","www.faslesevom.ir"].includes(host)?"internal":searchHosts.some(x=>host.includes(x))?"search":socialHosts.some(x=>host===x||host.endsWith("."+x))?"social":"referral";
   const device=/tablet|ipad/i.test(ua)?"tablet":/mobile|android|iphone/i.test(ua)?"mobile":"desktop";
   const country=String(request.cf?.country||"").toUpperCase();
   const validCountry=/^[A-Z]{2}$/.test(country)?country:null;
@@ -120,16 +120,13 @@ async function healImageFromSource(env, key, stored) {
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
-    if (isLinkPreviewBot(request.headers.get("user-agent")) && (url.hostname === "www.faslesevom.ir" || url.hostname === "www.dlf.ir")) {
+    if (isLinkPreviewBot(request.headers.get("user-agent")) && url.hostname === "www.faslesevom.ir") {
       // برای ربات پیش‌نمایش پیوند، به‌جای تغییرمسیر خالی، درخواست را به میزبان اصلی
       // ببر تا صفحه با برچسب‌های Open Graph رندر شود و پیش‌نمایش نام و تصویر را نشان بدهد.
-      url.hostname = url.hostname === "www.faslesevom.ir" ? "faslesevom.ir" : "dlf.ir";
+      url.hostname = "faslesevom.ir";
       request = new Request(url.toString(), request);
     } else if (url.hostname === "www.faslesevom.ir") {
       url.hostname = "faslesevom.ir";
-      return Response.redirect(url.toString(), 301);
-    } else if (url.hostname === "www.dlf.ir") {
-      url.hostname = "dlf.ir";
       return Response.redirect(url.toString(), 301);
     }
     const { pathname } = url;

@@ -4,6 +4,7 @@ import { startRadarSubjectSelection, beginRadarSubjectDrafting } from "./subject
 import { resolveFinalUrl, runDrafts } from "./drafts.js";
 import { publishAutomaticArticle } from "./index.js";
 import { applyRoleView, requestedActiveRole } from "./role-view.js";
+import { timingSafeEqualStr } from "./security.js";
 // Radar UI and scoring coverage improvements merged in December 2026.
 const HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" };
 const json = (data,status=200)=>new Response(JSON.stringify(data),{status,headers:HEADERS});
@@ -652,6 +653,13 @@ async function tgShowFlow(env,chatId,stage){
  }).filter(row=>row.length);
  return tgSend(env,chatId,config.title+"\n\n"+rendered.join("\n\n"),[...keyboard,...actionKeyboard].length?{inline_keyboard:[...keyboard,...actionKeyboard].slice(0,20)}:undefined);
 }
+// وبهوک همیشه روی دامنه رسمی ثبت می‌شود تا حذف دامنه قدیمی ربات را قطع نکند؛
+// سرّ وبهوک همان مشتق AUTH_SECRET می‌ماند و تغییر نمی‌کند.
+export async function ensureTelegramWebhook(env){
+ if(!env.TELEGRAM_BOT_TOKEN||!env.AUTH_SECRET)return {ok:false,skipped:true};
+ await tgCall(env,"setWebhook",{url:"https://faslesevom.ir/api/telegram/webhook",secret_token:await tgSecret(env),allowed_updates:["message","channel_post","callback_query","my_chat_member"],drop_pending_updates:false});
+ return {ok:true};
+}
 export async function setupTelegramBot(env){
  if(!env.TELEGRAM_BOT_TOKEN||!env.AUTH_SECRET)throw new Error("توکن ربات یا کلید امن سرور تنظیم نشده است.");
  await tgCall(env,"setMyCommands",{commands:TELEGRAM_COMMANDS,scope:{type:"default"},language_code:"fa"});
@@ -660,7 +668,7 @@ export async function setupTelegramBot(env){
  return {ok:true,webhook:"فعال",commands:TELEGRAM_COMMANDS.length};
 }
 export async function telegramWebhook(request,env,ctx){
- if(!env.TELEGRAM_BOT_TOKEN||!env.AUTH_SECRET||request.headers.get("X-Telegram-Bot-Api-Secret-Token")!==await tgSecret(env))return json({ok:false},403);
+ if(!env.TELEGRAM_BOT_TOKEN||!env.AUTH_SECRET||!(await timingSafeEqualStr(request.headers.get("X-Telegram-Bot-Api-Secret-Token")||"",await tgSecret(env))))return json({ok:false},403);
  let u;try{u=await request.json()}catch{return json({ok:false},400)}
  const eventId=uid(),eventType=Object.keys(u||{}).find(k=>["message","channel_post","callback_query","my_chat_member"].includes(k))||"unknown";
  try{await env.DB.prepare("INSERT INTO telegram_webhook_events(id,event_type,received_at,status) VALUES(?,?,?,?)").bind(eventId,eventType,stamp(),"received").run()}catch(e){console.error("Telegram event log insert failed",clean(e.message,220))}
