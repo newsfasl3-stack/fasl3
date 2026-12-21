@@ -170,7 +170,7 @@ root.innerHTML=html;
 function renderMy(){
 var d=cache.my||{},rates=(d.rates||[]).map(function(r){return '<option value="'+esc(r.item_code)+'">'+esc(r.title_fa)+' ـ پایه '+money(r.amount_rial)+' ـ سقف '+money(r.max_cap_rial)+'</option>'}).join("");
 var arts=(d.articles||[]).map(function(a){
- var action=a.royalty_id?status(a.royalty_status):(a.publish_event_id?'<form class="my-request-form" data-article="'+esc(a.id)+'" data-event="'+esc(a.publish_event_id)+'"><select name="content_code">'+rates+'</select><input name="proposed_amount_toman" type="number" min="0" placeholder="مبلغ پیشنهادی (تومان، اختیاری)"><input name="increase_reason" placeholder="علت افزایش از نرخ پایه"><button class="primary" type="submit">ثبت درخواست حق‌التحریر</button></form>':'در صف بررسی مالی نیست');
+ var action=a.royalty_id?status(a.royalty_status):((d.employment&&!d.employment.eligible)?'افتخاری ـ مبلغ صفر':(a.publish_event_id?'<form class="my-request-form" data-article="'+esc(a.id)+'" data-event="'+esc(a.publish_event_id)+'"><select name="content_code">'+rates+'</select><input name="proposed_amount_toman" type="number" min="0" placeholder="مبلغ پیشنهادی (تومان، اختیاری)"><input name="increase_reason" placeholder="علت افزایش از نرخ پایه"><button class="primary" type="submit">ثبت درخواست حق‌التحریر</button></form>':'در صف بررسی مالی نیست'));
  return row([esc(a.title),esc(a.desk_title||""),fa(String(a.published_at||"").slice(0,10)),action])});
 var roys=(d.royalties||[]).map(function(r){return row([esc(r.title||r.article_id),money(r.gross_amount_rial),money(r.deductions_amount_rial),money(r.net_amount_rial),status(r.status),'<button data-action="my-dispute" data-id="'+esc(r.id)+'">اعتراض</button>'])});
 var pays=(d.payments||[]).map(function(x){return row([money(x.amount_rial),status(x.status),fa(x.transaction_reference||"ـ"),fa(String(x.created_at||"").slice(0,10))])});
@@ -180,6 +180,7 @@ var vault=d.bank_vault?('شبای ثبت‌شده: <span dir="ltr">'+esc(d.bank_
 var prof=d.profile||{};
 var docs=(cache.myDocs||[]).map(function(x){return row([esc(x.title),esc(x.file_name),fa(Math.round(x.size_bytes/1024))+" KB",fa(String(x.retention_until||"").slice(0,10))])});
 root.innerHTML=
+ card("وضعیت همکاری من",'<p><strong>'+esc((d.employment||{}).label||"همکار افتخاری و رایگان")+'</strong></p><p class="muted">'+esc((d.employment||{}).note||"")+'</p>')+
  card("مطالب منتشرشده من",table(["عنوان","بخش","تاریخ انتشار","درخواست حق‌التحریر"],arts))+
  card("پرونده‌های حق‌التحریر من",table(["مطلب","ناخالص","کسورات","خالص","وضعیت",""],roys))+
  '<div class="grid">'+card("پرداخت‌های من",table(["مبلغ","وضعیت","شماره پیگیری","تاریخ"],pays))+

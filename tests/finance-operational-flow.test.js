@@ -55,6 +55,7 @@ function setup() {
       .run(id, name, id + "@example.ir", now, now);
     db.prepare("INSERT INTO user_roles(user_id,role_id) SELECT ?,id FROM roles WHERE code=?").run(id, role);
   }
+  db.exec(read("../migrations/0177_finance_honorary_collaboration.sql"));
   // مدیر مالی نمونه همه مجوزهای مدیریتی را دارد (مثل نقش‌های مدیر در Production)
   db.exec(`INSERT OR IGNORE INTO fin_role_permissions(role_id,permission_code,scope_type,scope_key)
     SELECT r.id,p.code,'global','*' FROM roles r CROSS JOIN fin_permissions p WHERE r.code='finance_support_manager'`);
@@ -201,4 +202,39 @@ test("full flow: reporter request to payslip, archive and backup", async () => {
   r = await call(`/api/finance/backup/${backupId}/restore-test`, "POST", {}, manager);
   assert.equal(r.status, 200, r.text);
   assert.equal(r.data.status, "passed");
+});
+
+test("honorary collaborators get zero and no royalty case; reporters are paid", async () => {
+  const { db, env, actor, call, published } = setup();
+  const editor = actor("u-editor", ["desk_editor"]);
+  const manager = actor("u-manager", ["finance_support_manager"]);
+  const now = new Date().toISOString();
+  db.prepare(`INSERT INTO articles(id,desk_id,author_id,title,slug,lead,body,status,published_at,created_at,updated_at)
+    VALUES('art-2','desk-rights','u-editor','یادداشت دبیر','editor-note','لید','متن','published',?,?,?)`).run(published, now, now);
+  const event = await recordFinancePublishEvent(env.DB, "art-2");
+  assert.ok(event?.id);
+  // دبیر افتخاری: پرونده ساخته نمی‌شود و مبلغ صفر ثبت می‌شود
+  let r = await call("/api/finance/royalties/from-article", "POST",
+    { article_id: "art-2", publish_event_id: event.id, content_code: "SHORT_NEWS" }, manager);
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.data.honorary, true);
+  assert.equal(r.data.amount_toman, 0);
+  assert.equal(db.prepare("SELECT COUNT(*) c FROM fin_royalty_items WHERE article_id='art-2'").get().c, 0);
+  assert.equal(db.prepare("SELECT processing_status FROM fin_publish_events WHERE id=?").get(event.id).processing_status, "processed");
+  // صفحه شخصی دبیر وضعیت افتخاری را نشان می‌دهد
+  r = await call("/api/finance/my/overview", "GET", undefined, editor);
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.data.employment.status, "honorary");
+  assert.equal(r.data.employment.eligible, false);
+  // خبرنگار مشمول پرداخت است
+  r = await call("/api/finance/my/overview", "GET", undefined, actor("u-reporter", ["reporter"]));
+  assert.equal(r.data.employment.status, "paid");
+  assert.equal(r.data.employment.eligible, true);
+  // تغییر وضعیت بدون مصوبه رد می‌شود؛ با مصوبه ثبت و ممیزی می‌شود
+  r = await call("/api/finance/contributors/u-editor/employment", "POST", { employment_status: "paid" }, manager);
+  assert.equal(r.status, 400);
+  r = await call("/api/finance/contributors/u-editor/employment", "POST",
+    { employment_status: "paid", approval_ref: "مصوبه نمونه ۱۴۰۵", basis: "کارکنان فصل سوم" }, manager);
+  assert.equal(r.status, 200, r.text);
+  assert.equal(db.prepare("SELECT employment_status FROM fin_contributor_profiles WHERE user_id='u-editor'").get().employment_status, "paid");
 });

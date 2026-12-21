@@ -224,6 +224,17 @@ async function listRows(db, table, columns, status, limit) {
   return db.prepare(`SELECT ${columns} FROM ${table} ORDER BY created_at DESC LIMIT ?`).bind(safeLimit).all();
 }
 
+export async function contributorEmployment(db, userId) {
+  try {
+    const profile = await db.prepare("SELECT employment_status,employment_basis FROM fin_contributor_profiles WHERE user_id=?").bind(userId).first();
+    const status = profile?.employment_status === "paid" ? "paid" : "honorary";
+    return { status, eligible: status === "paid", basis: profile?.employment_basis || null,
+      label: status === "paid" ? "خبرنگار/کارکنان مشمول حق‌الزحمه" : "همکار افتخاری و رایگان" };
+  } catch {
+    return { status: "honorary", eligible: false, basis: null, label: "همکار افتخاری و رایگان" };
+  }
+}
+
 async function createRoyaltyFromArticle(req, db, actor) {
   const body = await req.json();
   let articleId = clean(body.article_id, 100);
@@ -247,6 +258,13 @@ async function createRoyaltyFromArticle(req, db, actor) {
   }
   if (!["published","corrected"].includes(article.status) || !article.published_at || !article.author_id) {
     return json({ error: "فقط خبر منتشرشده با نویسنده متصل به حساب کاربری وارد بررسی حق‌التحریر می‌شود." }, 409);
+  }
+  const employment = await contributorEmployment(db, article.author_id);
+  if (!employment.eligible) {
+    if (publishEventId) await db.prepare("UPDATE fin_publish_events SET processing_status='processed',processed_at=? WHERE id=? AND processing_status='needs_review'").bind(nowIso(), publishEventId).run();
+    await audit(db, actor, "royalty_honorary_zero", "article", article.id, { contributor_user_id: article.author_id, employment_status: employment.status, amount_toman: 0 });
+    return json({ ok: true, honorary: true, amount_toman: 0, employment_status: employment.status,
+      message: "همکاری این شخص افتخاری و رایگان است؛ پرونده حق‌التحریر و درخواست مبلغ ساخته نمی‌شود و مبلغ صفر ثبت شد." }, 200);
   }
   const contentCode=clean(body.content_code,60);
   const rate = await db.prepare(
@@ -1210,18 +1228,36 @@ export async function financeFetch(req, env, actor) {
       return json({ok:true,items:rows.results||[]});
     }
     if(path==="/api/finance/contributor-profile"&&method==="GET"){
-      const profile=await db.prepare("SELECT user_id,contributor_type,bank_name,bank_account_last4,bank_account_verified_at,status,updated_at FROM fin_contributor_profiles WHERE user_id=?").bind(actor.id).first();
+      const profile=await db.prepare("SELECT user_id,contributor_type,employment_status,employment_basis,bank_name,bank_account_last4,bank_account_verified_at,status,updated_at FROM fin_contributor_profiles WHERE user_id=?").bind(actor.id).first();
       return json({ok:true,profile:profile||null});
     }
     if(path==="/api/finance/contributor-profile"&&method==="GET"){
-      const profile=await db.prepare("SELECT user_id,bank_name,bank_account_last4,bank_account_verified_at,status,updated_at FROM fin_contributor_profiles WHERE user_id=?").bind(actor.id).first();
+      const profile=await db.prepare("SELECT user_id,employment_status,employment_basis,bank_name,bank_account_last4,bank_account_verified_at,status,updated_at FROM fin_contributor_profiles WHERE user_id=?").bind(actor.id).first();
       return json({ok:true,profile:profile||null});
     }
     if(path==="/api/finance/contributor-profile"&&method==="POST")return saveContributorProfile(req,db,actor);
     if(path==="/api/finance/contributors"&&method==="GET"){
       const denied=await requirePermission(db,actor,"fin.view.summary");if(denied)return denied;
-      const rows=await db.prepare("SELECT user_id,contributor_type,bank_name,bank_account_last4,bank_account_verified_at,bank_account_verified_by,status,updated_at FROM fin_contributor_profiles ORDER BY updated_at DESC LIMIT 200").all();
+      const rows=await db.prepare("SELECT user_id,contributor_type,employment_status,employment_basis,bank_name,bank_account_last4,bank_account_verified_at,bank_account_verified_by,status,updated_at FROM fin_contributor_profiles ORDER BY updated_at DESC LIMIT 200").all();
       return json({ok:true,items:rows.results||[]});
+    }
+    const employmentRoute=path.match(/^\/api\/finance\/contributors\/([^/]+)\/employment$/);
+    if(employmentRoute&&method==="POST"){
+      const denied=await requirePermission(db,actor,"fin.permissions.manage"); if(denied)return denied;
+      const body=await req.json().catch(()=>({}));
+      const status=clean(body.employment_status,20), approvalRef=clean(body.approval_ref,300), basis=clean(body.basis,500);
+      if(!["paid","honorary"].includes(status))return json({error:"وضعیت همکاری باید paid یا honorary باشد."},400);
+      if(!approvalRef)return json({error:"تغییر وضعیت همکاری مصوبه یا مستند تصویب می‌خواهد."},400);
+      const userId=decodeURIComponent(employmentRoute[1]);
+      const user=await db.prepare("SELECT id FROM users WHERE id=?").bind(userId).first();
+      if(!user)return json({error:"کاربر پیدا نشد."},404);
+      await db.prepare(`INSERT INTO fin_contributor_profiles(user_id,employment_status,employment_basis,employment_approval_ref,updated_by,updated_at)
+        VALUES(?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET employment_status=excluded.employment_status,
+        employment_basis=excluded.employment_basis,employment_approval_ref=excluded.employment_approval_ref,
+        updated_by=excluded.updated_by,updated_at=excluded.updated_at`)
+        .bind(userId,status,basis||null,approvalRef,actor.id,nowIso()).run();
+      await audit(db,actor,"contributor_employment_changed","contributor_profile",userId,{employment_status:status,approval_ref:approvalRef,basis:basis||null});
+      return json({ok:true,user_id:userId,employment_status:status});
     }
     const bankVerify=path.match(/^\/api\/finance\/contributors\/([^/]+)\/verify-bank$/);
     if(bankVerify&&method==="POST")return verifyContributorBank(db,actor,decodeURIComponent(bankVerify[1]),await req.json());

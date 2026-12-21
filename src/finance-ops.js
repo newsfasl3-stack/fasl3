@@ -144,7 +144,7 @@ export async function financeOpsFetch(req, env, actor, ctx) {
       db.prepare("SELECT id,document_type,document_id,subject,status,due_at,created_at FROM fin_disputes WHERE opened_by=? ORDER BY created_at DESC LIMIT 50").bind(actor.id).all(),
       db.prepare("SELECT id,kind,title,body,entity_type,entity_id,read_at,created_at FROM fin_notifications WHERE user_id=? ORDER BY created_at DESC LIMIT 50").bind(actor.id).all(),
       db.prepare("SELECT id,period,batch_id,item_count,gross_amount_rial,deductions_amount_rial,net_amount_rial,paid_amount_rial,status,created_at FROM fin_payslips WHERE user_id=? ORDER BY period DESC,created_at DESC LIMIT 24").bind(actor.id).all(),
-      db.prepare("SELECT bank_name,bank_account_last4,bank_account_verified_at,national_code_masked,insurance_no_masked,insurance_status,status FROM fin_contributor_profiles WHERE user_id=?").bind(actor.id).first(),
+      db.prepare("SELECT employment_status,employment_basis,bank_name,bank_account_last4,bank_account_verified_at,national_code_masked,insurance_no_masked,insurance_status,status FROM fin_contributor_profiles WHERE user_id=?").bind(actor.id).first(),
       db.prepare("SELECT iban_masked,iban_last4,bank_code,verified_at,updated_at FROM fin_bank_vault WHERE user_id=?").bind(actor.id).first(),
       db.prepare(`SELECT i.item_code,i.title_fa,i.amount_rial,i.max_cap_rial FROM fin_rate_card_items i
         JOIN fin_rate_card_versions v ON v.id=i.rate_card_version_id JOIN fin_rate_cards c ON c.id=v.rate_card_id
@@ -154,6 +154,11 @@ export async function financeOpsFetch(req, env, actor, ctx) {
     return json({ ok: true, articles: articles.results || [], royalties: royalties.results || [], payments: payments.results || [],
       disputes: disputes.results || [], notifications: notifications.results || [], payslips: payslips.results || [],
       profile: profile || null, bank_vault: vault || null, rates: rates.results || [],
+      employment: { status: profile?.employment_status === "paid" ? "paid" : "honorary",
+        eligible: profile?.employment_status === "paid",
+        label: profile?.employment_status === "paid" ? "خبرنگار/کارکنان مشمول حق‌الزحمه" : "همکار افتخاری و رایگان",
+        basis: profile?.employment_basis || null,
+        note: profile?.employment_status === "paid" ? "برای مطالب منتشرشده خود می‌توانید درخواست حق‌التحریر ثبت کنید." : "همکاری شما افتخاری و رایگان است؛ برای مطالب شما پرونده حق‌التحریر و درخواست مبلغ ساخته نمی‌شود و مبلغ صفر ثبت می‌شود." },
       deductions_active: Number(deduction?.count || 0) > 0,
       deductions_note: Number(deduction?.count || 0) > 0 ? "قاعده کسور مصوب فعال است." : "بیمه و مالیات تکلیفی: سازوکار آماده است ولی بدون مصوبه هیچ کسوری اعمال نمی‌شود." });
   }
