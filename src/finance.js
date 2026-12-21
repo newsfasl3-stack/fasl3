@@ -546,9 +546,12 @@ async function createRateVersion(req,db,actor,cardId){
   const denied=await requirePermission(db,actor,"fin.rates.manage",card.scope_desk_id);if(denied)return denied;
   if(!/^\d{4}-\d{2}-\d{2}$/.test(effectiveFrom)||(effectiveTo&&effectiveTo<=effectiveFrom))return json({error:"بازه اعتبار نسخه نرخ‌نامه معتبر نیست."},400);
   const max=await db.prepare("SELECT COALESCE(MAX(version_no),0) version_no FROM fin_rate_card_versions WHERE rate_card_id=?").bind(cardId).first();
-  const versionNo=Number(max?.version_no||0)+1,id=uid(),at=nowIso();
-  await db.prepare("INSERT INTO fin_rate_card_versions(id,rate_card_id,version_no,effective_from,effective_to,status,notes,created_by,created_at) VALUES(?,?,?,?,?,'draft',?,?,?)")
-    .bind(id,cardId,versionNo,effectiveFrom,effectiveTo,clean(body.notes,1200),actor.id,at).run();
+  const versionNo=Number(max?.version_no||0)+1,at=nowIso();
+  await db.prepare("INSERT INTO fin_rate_card_versions(rate_card_id,version_no,effective_from,effective_to,status,notes,created_by,created_at) VALUES(?,?,?,?,'draft',?,?,?)")
+    .bind(cardId,versionNo,effectiveFrom,effectiveTo,clean(body.notes,1200),actor.id,at).run();
+  const created=await db.prepare("SELECT id FROM fin_rate_card_versions WHERE rate_card_id=? AND version_no=?").bind(cardId,versionNo).first();
+  const id=Number(created?.id);
+  if(!Number.isSafeInteger(id)||id<=0)return json({error:"شناسه نسخه نرخ‌نامه ایجاد نشد."},500);
   await audit(db,actor,"rate_version_created","rate_version",String(id),{rate_card_id:cardId,version_no:versionNo});
   return json({ok:true,id,version_no:versionNo,status:"draft"},201);
 }
