@@ -303,7 +303,7 @@ async function syncPaymentBatch(db,batchId){
   if(!counts||!Number(counts.total))return;
   if(Number(counts.paid)===Number(counts.total))await db.prepare("UPDATE fin_payment_batches SET status='paid' WHERE id=?").bind(batchId).run();
   else if(Number(counts.approved)===Number(counts.total))await db.prepare("UPDATE fin_payment_batches SET status='approved' WHERE id=?").bind(batchId).run();
-  else if(Number(counts.approved)>0)await db.prepare("UPDATE fin_payment_batches SET status='partially_paid' WHERE id=?").bind(batchId).run();
+  else if(Number(counts.paid)>0)await db.prepare("UPDATE fin_payment_batches SET status='partially_paid' WHERE id=?").bind(batchId).run();
 }
 
 async function approvePayment(db, actor, id, body) {
@@ -327,6 +327,7 @@ async function approvePayment(db, actor, id, body) {
   ).bind(actor.id, at, overrideBy, overrideReason, id).run();
   if (!Number(result.meta?.changes || 0)) return json({ error: "درخواست هم‌زمان تغییر کرده است." }, 409);
   await audit(db, actor, "payment_approved", "payment", id, { amount_rial: Number(payment.amount_rial), sod_override: Boolean(overrideBy), reason: overrideReason });
+  await syncPaymentBatch(db,payment.batch_id);
   return json({ ok: true, status: "approved" });
 }
 
@@ -354,6 +355,7 @@ async function recordPayment(db, actor, id, body) {
   ).bind(actor.id, at, reference, clean(body.bank_reference_masked, 80) || null, overrideBy, overrideReason, id).run();
   if (!Number(result.meta?.changes || 0)) return json({ error: "وضعیت پرداخت هم‌زمان تغییر کرده است." }, 409);
   await audit(db, actor, "payment_recorded", "payment", id, { amount_rial: Number(payment.amount_rial), transaction_reference: reference, sod_override: Boolean(overrideBy) });
+  await syncPaymentBatch(db,payment.batch_id);
   return json({ ok: true, status: "paid" });
 }
 
