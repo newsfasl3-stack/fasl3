@@ -760,6 +760,8 @@ async function createDelegation(req,db,actor){
   if(granteeId===actor.id)return json({error:"تفویض اختیار به خود مجاز نیست."},400);
   const user=await db.prepare("SELECT id FROM users WHERE id=? AND status='active'").bind(granteeId).first();
   if(!user)return json({error:"کاربر فعال مقصد پیدا نشد."},404);
+  const manager=await permissionGranted(db,actor,"fin.permissions.manage");
+  if(!manager)return json({error:"تفویض اختیار فقط در صلاحیت مدیر مجوزهای مالی است."},403);
   const permitted=await permissionGranted(db,actor,permissionCode,scopeDesk,maxAmount);
   if(!permitted)return json({error:"نمی‌توانید اختیاری بیش از مجوز مؤثر خود تفویض کنید."},403);
   const id=uid();
