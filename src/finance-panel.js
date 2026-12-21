@@ -133,6 +133,7 @@ if(tab==="payments")p.push(api("/api/finance/payments").then(function(d){cache.p
 if(tab==="rates")p.push(api("/api/finance/rates").then(function(d){cache.rates=d.items||[]}));
 if(tab==="permissions"&&requirePermission("fin.permissions.manage"))p.push(Promise.all([api("/api/finance/permissions/options"),api("/api/finance/permissions/grants")]).then(function(d){cache.permissionOptions=d[0];cache.grants=d[1].grants||[]}));
 if(tab==="disputes"&&requirePermission("fin.dispute.manage"))p.push(api("/api/finance/disputes").then(function(d){cache.disputes=d.items||[]}));
+if(tab==="disputes"&&requirePermission("fin.calendar.manage"))p.push(api("/api/finance/calendar").then(function(d){cache.calendar=d}));
 return Promise.all(p).then(render).catch(function(e){showError(e);root.innerHTML='<div class="card error">'+esc(e.message)+'</div>'})
 }
 tabs.addEventListener("click",function(e){var b=e.target.closest("button[data-tab]");if(b)loadTab(b.dataset.tab)});
