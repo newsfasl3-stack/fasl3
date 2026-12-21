@@ -28,6 +28,14 @@ jobs:
         run: python3 finance/tests/validate_schema.py
       - name: Run finance API and schema contract tests
         run: node --test tests/finance-api.test.js tests/finance-schema.test.js
+      - name: Build full core schema in isolated local D1
+        run: npx --yes wrangler@4 d1 migrations apply fasl3-db --local
+      - name: Apply finance schema to isolated local D1
+        run: npx --yes wrangler@4 d1 execute fasl3-db --local --file finance/migrations/0001_finance_core.sql
+      - name: Verify local D1 foreign keys and finance tables
+        run: |
+          npx --yes wrangler@4 d1 execute fasl3-db --local --command "PRAGMA foreign_key_check;"
+          npx --yes wrangler@4 d1 execute fasl3-db --local --command "SELECT COUNT(*) AS finance_tables FROM sqlite_master WHERE type='table' AND name GLOB 'fin_*';"
       - name: Check finance Worker modules
         run: |
           node --check src/finance.js
