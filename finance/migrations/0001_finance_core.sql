@@ -4,6 +4,13 @@
 -- Apply only to an isolated local/staging SQLite/D1 database after review.
 PRAGMA foreign_keys = ON;
 
+INSERT OR IGNORE INTO roles(id,code,title) VALUES
+  ('role_finance_manager','finance_manager','مدیر مالی'),
+  ('role_finance_officer','finance_officer','کارشناس مالی'),
+  ('role_finance_approver','finance_approver','مقام تصویب مالی'),
+  ('role_finance_auditor','finance_auditor','ناظر مالی'),
+  ('role_finance_custodian','finance_custodian','متصدی تنخواه‌گردان');
+
 CREATE TABLE IF NOT EXISTS fin_permissions (
   code TEXT PRIMARY KEY,
   title TEXT NOT NULL,
