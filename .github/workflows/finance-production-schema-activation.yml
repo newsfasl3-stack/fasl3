@@ -1,0 +1,157 @@
+name: Finance Production Schema Activation
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: Type INSTALL FINANCE SCHEMA TO fasl3-db to proceed
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fasl3-finance-schema-install
+  cancel-in-progress: false
+
+jobs:
+  install-finance-schema:
+    name: Backup, install, and verify finance schema
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Require explicit production confirmation and credentials
+        env:
+          CONFIRMATION: ${{ inputs.confirmation }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          test "$CONFIRMATION" = "INSTALL FINANCE SCHEMA TO fasl3-db" || {
+            echo "::error::Confirmation text did not match. No production operation was run."
+            exit 1
+          }
+          test -n "$CLOUDFLARE_API_TOKEN" || {
+            echo "::error::CLOUDFLARE_API_TOKEN is not configured. No production operation was run."
+            exit 1
+          }
+          test -s finance/migrations/0001_finance_core.sql
+          echo "Explicit confirmation and required deployment credential verified."
+
+      - name: Export remote D1 backup before any schema change
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: bd1a9a9505cf4cdf812a8d6b505d329b
+        run: |
+          set -euo pipefail
+          BACKUP="fasl3-db-pre-finance-${GITHUB_RUN_ID}.sql"
+          npx --yes wrangler@4 d1 export fasl3-db --remote --skip-confirmation --output="$BACKUP"
+          test -s "$BACKUP"
+          sha256sum "$BACKUP" | tee "$BACKUP.sha256"
+          python3 - "$BACKUP" <<'PY'
+          import sqlite3, sys
+          path = sys.argv[1]
+          db = sqlite3.connect(":memory:")
+          with open(path, "r", encoding="utf-8") as dump:
+              db.executescript(dump.read())
+          result = db.execute("PRAGMA integrity_check").fetchone()[0]
+          if result != "ok":
+              raise SystemExit(f"Backup integrity check failed: {result}")
+          print("PASS: exported backup can be restored into SQLite and passes integrity_check.")
+          PY
+          echo "FINANCE_BACKUP_FILE=$BACKUP" >> "$GITHUB_ENV"
+
+      - name: Preserve backup as a downloadable workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: fasl3-db-pre-finance-backup-${{ github.run_id }}
+          path: |
+            ${{ env.FINANCE_BACKUP_FILE }}
+            ${{ env.FINANCE_BACKUP_FILE }}.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Install isolated finance schema on production D1
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: bd1a9a9505cf4cdf812a8d6b505d329b
+        run: |
+          set -euo pipefail
+          npx --yes wrangler@4 d1 execute fasl3-db --remote --file=finance/migrations/0001_finance_core.sql
+
+      - name: Verify finance tables and foreign-key integrity
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: bd1a9a9505cf4cdf812a8d6b505d329b
+        run: |
+          set -euo pipefail
+          npx --yes wrangler@4 d1 execute fasl3-db --remote --command="SELECT COUNT(*) AS finance_tables FROM sqlite_master WHERE type='table' AND name GLOB 'fin_*';" --json > finance-tables.json
+          npx --yes wrangler@4 d1 execute fasl3-db --remote --command="SELECT COUNT(*) AS fk_violations FROM pragma_foreign_key_check;" --json > finance-fk-check.json
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          function findNumber(value, key) {
+            if (Array.isArray(value)) {
+              for (const item of value) {
+                const found = findNumber(item, key);
+                if (found !== undefined) return found;
+              }
+            } else if (value && typeof value === "object") {
+              if (Object.hasOwn(value, key)) {
+                const n = Number(value[key]);
+                if (Number.isFinite(n)) return n;
+              }
+              for (const item of Object.values(value)) {
+                const found = findNumber(item, key);
+                if (found !== undefined) return found;
+              }
+            }
+            return undefined;
+          }
+          const tables = findNumber(JSON.parse(fs.readFileSync("finance-tables.json", "utf8")), "finance_tables");
+          const violations = findNumber(JSON.parse(fs.readFileSync("finance-fk-check.json", "utf8")), "fk_violations");
+          if (tables === undefined || tables < 20) throw new Error(`Finance schema incomplete: finance_tables=${tables}`);
+          if (violations !== 0) throw new Error(`Foreign-key violations detected: ${violations}`);
+          console.log(`PASS: ${tables} finance tables; 0 foreign-key violations.`);
+          NODE
+
+      - name: Confirm no rate card or financial permission was activated
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: bd1a9a9505cf4cdf812a8d6b505d329b
+        run: |
+          set -euo pipefail
+          npx --yes wrangler@4 d1 execute fasl3-db --remote --command="SELECT (SELECT COUNT(*) FROM fin_rate_card_versions WHERE status='approved') AS approved_rate_versions, (SELECT COUNT(*) FROM fin_role_permissions) AS role_permission_grants, (SELECT COUNT(*) FROM fin_permission_delegations WHERE revoked_at IS NULL AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now')) AS active_delegations;" --json > finance-activation-state.json
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          const raw = JSON.parse(fs.readFileSync("finance-activation-state.json", "utf8"));
+          function findRow(value) {
+            if (Array.isArray(value)) {
+              for (const item of value) {
+                const found = findRow(item);
+                if (found) return found;
+              }
+            } else if (value && typeof value === "object") {
+              if (["approved_rate_versions","role_permission_grants","active_delegations"].every(k => Object.hasOwn(value,k))) return value;
+              for (const item of Object.values(value)) {
+                const found = findRow(item);
+                if (found) return found;
+              }
+            }
+            return null;
+          }
+          const row = findRow(raw);
+          if (!row) throw new Error("Could not verify the finance activation state.");
+          const values = ["approved_rate_versions","role_permission_grants","active_delegations"].map(k => Number(row[k]));
+          if (values.some(v => !Number.isFinite(v) || v !== 0)) {
+            throw new Error("Unexpected active financial configuration. Stop and investigate before use.");
+          }
+          console.log("PASS: schema installed only; no approved rate cards, role grants, or active delegations.");
+          NODE
