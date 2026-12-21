@@ -44,6 +44,7 @@ function setup() {
   db.exec(read("../migrations/0179_finance_staff_payroll.sql"));
   db.exec(read("../migrations/0180_member_dashboard.sql"));
   db.exec(read("../migrations/0181_member_english_name.sql"));
+  db.exec(read("../migrations/0182_member_gender.sql"));
   const env = { DB: d1(db), FINANCE_VAULT_KEY: "test-vault-key-at-least-32-characters-long" };
   const actor = (id, roles) => ({ id, roles });
   const call = async (path, method, body, who) => {

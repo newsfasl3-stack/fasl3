@@ -44,6 +44,7 @@ function setup() {
   db.exec(read("../migrations/0179_finance_staff_payroll.sql"));
   db.exec(read("../migrations/0180_member_dashboard.sql"));
   db.exec(read("../migrations/0181_member_english_name.sql"));
+  db.exec(read("../migrations/0182_member_gender.sql"));
   const env = { DB: d1(db), FINANCE_VAULT_KEY: "test-vault-key-at-least-32-characters-long" };
   const actor = (id, roles) => ({ id, roles });
   const call = async (path, method, body, who) => {
@@ -93,7 +94,7 @@ test("member dashboard: profile, sensitive approval, national masking, photo, ib
   // ویرایش عمومی بی‌درنگ و فیلد حساس در انتظار تأیید مدیر
   r = await call("/api/members/me", "PUT",
     { display_name: "عضو نمونه", first_name_en: "Sample", last_name_en: "Member", father_name: "پدر نمونه", national_code: "0499370899",
-      birth_date_jalali: "۱۳۶۸/۱۰/۱۱", mobile: "09123456789", phone: "02112345678", address: "نشانی نمونه" }, member);
+      birth_date_jalali: "۱۳۶۸/۱۰/۱۱", gender: "male", mobile: "09123456789", phone: "02112345678", address: "نشانی نمونه" }, member);
   assert.equal(r.status, 200, r.text);
   assert.equal(r.data.pending_approval, true);
   assert.equal(r.data.member.mobile, "09123456789");
@@ -231,6 +232,11 @@ test("member edit: senior manager edits any member fully, self edits own, others
   r = await call("/api/members/u-member", "PUT", { display_name: "عضو ویرایش‌شده", mobile: "09121111111" }, member);
   assert.equal(r.status, 200, r.text);
   assert.equal(r.data.member.mobile, "09121111111");
+  // جنسیت و خطاب خوش‌آمد
+  r = await call("/api/members/me", "PUT", { gender: "female" }, member);
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.data.member.gender_label, "خانم");
+  assert.match(r.data.member.greeting_name, /^خانم /);
 });
 
 test("welcome card greets member with photo, title, missing items and guide links", async () => {
@@ -245,6 +251,8 @@ test("welcome card greets member with photo, title, missing items and guide link
   assert.doesNotMatch(MEMBER_PANEL_HTML, /card\("عکس من"/);
   assert.doesNotMatch(MEMBER_PANEL_HTML, /card\("شبای بانکی من"/);
   assert.match(MEMBER_PANEL_HTML, /فهرست همه اعضای فصل سوم/);
+  assert.match(MEMBER_PANEL_HTML, /name="gender"/);
+  assert.match(MEMBER_PANEL_HTML, /greeting_name/);
 });
 
 test("display title is reporter plus a single position, never the role list", async () => {

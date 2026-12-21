@@ -101,7 +101,7 @@ const canSeeNational = (actor, userId) => actor.id === userId || isManager(actor
 
 async function memberRow(db, userId) {
   return db.prepare(`SELECT u.id user_id,u.display_name,u.email,u.username,u.status user_status,
-    m.father_name,m.first_name_en,m.last_name_en,m.national_code_masked,m.national_code_ciphertext,m.national_code_iv,m.birth_date,
+    m.father_name,m.gender,m.first_name_en,m.last_name_en,m.national_code_masked,m.national_code_ciphertext,m.national_code_iv,m.birth_date,
     m.mobile,m.phone,m.address,m.position_title,m.desk_id,m.photo_mime,m.membership_number,m.card_status,m.card_prepared_at,m.card_issued_at,
     (m.photo_base64 IS NOT NULL) has_photo,m.pending_changes_json,m.pending_submitted_at,m.updated_at,
     d.title desk_title,
@@ -136,6 +136,8 @@ async function presentMember(env, actor, row, { includePending = false } = {}) {
   return {
     user_id: row.user_id, display_name: row.display_name, email: row.email, username: row.username,
     user_status: row.user_status, father_name: row.father_name || null,
+    gender: row.gender || null, gender_label: row.gender === "male" ? "آقا" : row.gender === "female" ? "خانم" : null,
+    greeting_name: (row.gender === "male" ? "آقای " : row.gender === "female" ? "خانم " : "") + row.display_name,
     first_name_en: row.first_name_en || null, last_name_en: row.last_name_en || null,
     full_name_en: [row.first_name_en, row.last_name_en].filter(Boolean).join(" ") || null,
     national_code: national, national_code_masked: row.national_code_masked || null,
@@ -191,6 +193,7 @@ export const MEMBER_EXPORT_COLUMNS = {
   display_name: ["نام و نام خانوادگی", m => m.display_name || ""],
   full_name_en: ["نام و نام خانوادگی (انگلیسی)", m => m.full_name_en || ""],
   father_name: ["نام پدر", m => m.father_name || ""],
+  gender_label: ["جنسیت", m => m.gender_label || ""],
   national_code_masked: ["شماره ملی (ماسک‌شده)", m => m.national_code_masked || ""],
   birth_date: ["تاریخ تولد (شمسی)", m => m.birth_date_jalali || ""],
   mobile: ["تلفن همراه", m => m.mobile || ""],
@@ -263,9 +266,11 @@ async function updateMemberProfile(env, db, actor, targetId, b) {
   const mobile = clean(b.mobile, 20).replace(/[\s-]/g, "");
   if (mobile && !/^09\d{9}$/.test(mobile)) return { status: 400, body: { error: "شماره تلفن همراه معتبر نیست." } };
   const phone = clean(b.phone, 30), address = clean(b.address, 1000);
-  await db.prepare("UPDATE member_profiles SET mobile=?,phone=?,address=?,updated_by=?,updated_at=? WHERE user_id=?")
-    .bind(mobile || null, phone || null, address || null, actor.id, nowIso(), targetId).run();
-  const changed = ["mobile", "phone", "address"];
+  const gender = clean(b.gender, 10);
+  if (gender && !["male", "female"].includes(gender)) return { status: 400, body: { error: "جنسیت معتبر نیست." } };
+  await db.prepare("UPDATE member_profiles SET mobile=?,phone=?,address=?,gender=COALESCE(?,gender),updated_by=?,updated_at=? WHERE user_id=?")
+    .bind(mobile || null, phone || null, address || null, gender || null, actor.id, nowIso(), targetId).run();
+  const changed = ["mobile", "phone", "address", ...(gender ? ["gender"] : [])];
   if (direct) {
     const email = clean(b.email, 200).toLowerCase();
     if (email && email !== current.email) {
@@ -675,6 +680,7 @@ function render(){
  if(!m.national_code_masked)missing.push("شماره ملی");
  if(!(m.first_name_en&&m.last_name_en))missing.push("نام و نام خانوادگی انگلیسی");
  if(!m.father_name)missing.push("نام پدر");
+ if(!m.gender)missing.push("جنسیت");
  if(!m.birth_date_jalali)missing.push("تاریخ تولد");
  if(!m.address)missing.push("نشانی");
 
@@ -684,6 +690,7 @@ function render(){
  '<label>نام (انگلیسی)<input name="first_name_en" dir="ltr" value="'+esc(m.first_name_en||"")+'" placeholder="First name"></label>'+
  '<label>نام خانوادگی (انگلیسی)<input name="last_name_en" dir="ltr" value="'+esc(m.last_name_en||"")+'" placeholder="Last name"></label>'+
  '<label>نام پدر<input name="father_name" value="'+esc(m.father_name||"")+'"></label>'+
+ '<label>جنسیت<select name="gender"><option value="">انتخاب کنید</option><option value="male"'+(m.gender==="male"?' selected':'')+'>آقا</option><option value="female"'+(m.gender==="female"?' selected':'')+'>خانم</option></select></label>'+
  '<label>شماره ملی<input name="national_code" dir="ltr" inputmode="numeric" value="'+esc(m.national_code||"")+'" placeholder="'+esc(m.national_code_masked||"")+'"></label>'+
  '<label>تاریخ تولد (شمسی)<span class="cal-wrap"><input name="birth_date_jalali" id="birth-input" dir="ltr" readonly placeholder="از تقویم انتخاب کنید" value="'+esc(m.birth_date_jalali||"")+'"><button type="button" data-cal="toggle" style="width:100%;margin-top:6px">انتخاب از تقویم شمسی</button><span id="birth-cal"></span></span></label>'+
  '<label>تلفن همراه<input name="mobile" dir="ltr" inputmode="tel" value="'+esc(m.mobile||"")+'" placeholder="09xxxxxxxxx"></label>'+
@@ -701,7 +708,7 @@ function render(){
  '<form id="iban-form"><label class="span2">شماره شبا (با IR شروع می‌شود)<input name="iban" dir="ltr" inputmode="text" autocomplete="off" placeholder="IR00 0000 0000 0000 0000 0000 00" required></label><button class="primary span2" type="submit">ثبت یا ویرایش شبا</button></form>'+
  '<p class="muted">'+esc(m.iban_note)+' شبا با اعتبارسنجی و به‌صورت رمزنگاری‌شده در خزانه نگه داشته و فقط ماسک‌شده نمایش داده می‌شود؛ ویرایش شبا تأیید قبلی را باطل می‌کند و تأیید مستقل تازه می‌خواهد.</p></div>';
  var welcome='<section class="card welcome"><div class="member-head">'+photo+'<div>'+
- '<h2>خوش آمدید، '+esc(m.display_name)+'</h2>'+
+ '<h2>خوش آمدید، '+esc(m.greeting_name||m.display_name)+'</h2>'+
  '<div class="muted">'+esc(m.display_title||"عضو فصل سوم")+(m.desk_title?" ـ "+esc(m.desk_title):"")+' ـ '+esc(m.employment_label)+'</div>'+
  '<div class="muted">به پیشخوان اعضای فصل سوم خوش آمدید. از اینجا مشخصاتتان را کامل کنید، مطالب و مبالغ و فیش‌هایتان را ببینید و درخواست هزینه ثبت کنید.</div>'+
  '</div></div>'+
@@ -724,7 +731,7 @@ function render(){
  loadPhoto(document.getElementById("my-photo"),m.photo_path);loadPhoto(document.getElementById("photo-preview"),m.photo_path);
  if(me.can_manage_members){renderExportColumns();loadMembers("");}
 }
-var EXPORT_COLUMNS=[["membership_number","شماره عضویت"],["display_name","نام و نام خانوادگی"],["full_name_en","نام انگلیسی"],["father_name","نام پدر"],["national_code_masked","شماره ملی (ماسک‌شده)"],["birth_date","تاریخ تولد (شمسی)"],["mobile","تلفن همراه"],["phone","تلفن ثابت"],["email","ایمیل"],["address","نشانی"],["display_title","سمت"],["desk_title","بخش"],["employment_label","وضعیت همکاری"],["personnel_code","کد پرسنلی"],["iban_masked","شبا (ماسک‌شده)"],["iban_verified","وضعیت تأیید شبا"],["card_status_label","وضعیت کارت"],["user_status","وضعیت حساب"]];
+var EXPORT_COLUMNS=[["membership_number","شماره عضویت"],["display_name","نام و نام خانوادگی"],["full_name_en","نام انگلیسی"],["father_name","نام پدر"],["gender_label","جنسیت"],["national_code_masked","شماره ملی (ماسک‌شده)"],["birth_date","تاریخ تولد (شمسی)"],["mobile","تلفن همراه"],["phone","تلفن ثابت"],["email","ایمیل"],["address","نشانی"],["display_title","سمت"],["desk_title","بخش"],["employment_label","وضعیت همکاری"],["personnel_code","کد پرسنلی"],["iban_masked","شبا (ماسک‌شده)"],["iban_verified","وضعیت تأیید شبا"],["card_status_label","وضعیت کارت"],["user_status","وضعیت حساب"]];
 function renderExportColumns(){var el=document.getElementById("export-cols");if(!el)return;
  el.innerHTML=EXPORT_COLUMNS.map(function(c){return '<label><input type="checkbox" value="'+c[0]+'" checked> '+esc(c[1])+'</label>'}).join("");}
 function exportMembers(format){
@@ -828,6 +835,7 @@ function renderMemberEditor(m){
  '<label>نام (انگلیسی)<input name="first_name_en" dir="ltr" value="'+esc(m.first_name_en||"")+'"></label>'+
  '<label>نام خانوادگی (انگلیسی)<input name="last_name_en" dir="ltr" value="'+esc(m.last_name_en||"")+'"></label>'+
  '<label>نام پدر<input name="father_name" value="'+esc(m.father_name||"")+'"></label>'+
+ '<label>جنسیت<select name="gender"><option value="">انتخاب کنید</option><option value="male"'+(m.gender==="male"?' selected':'')+'>آقا</option><option value="female"'+(m.gender==="female"?' selected':'')+'>خانم</option></select></label>'+
  '<label>شماره ملی<input name="national_code" dir="ltr" inputmode="numeric" value="'+esc(m.national_code||"")+'" placeholder="'+esc(m.national_code_masked||"")+'"></label>'+
  '<label>تاریخ تولد (شمسی)<span class="cal-wrap"><input name="birth_date_jalali" id="edit-birth-input" dir="ltr" readonly placeholder="از تقویم انتخاب کنید" value="'+esc(m.birth_date_jalali||"")+'"><button type="button" data-cal="toggle" data-cal-prefix="edit-" style="width:100%;margin-top:6px">انتخاب از تقویم شمسی</button><span id="edit-birth-cal"></span></span></label>'+
  '<label>تلفن همراه<input name="mobile" dir="ltr" inputmode="tel" value="'+esc(m.mobile||"")+'"></label>'+
