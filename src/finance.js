@@ -296,6 +296,202 @@ async function openDispute(req, db, actor) {
   return json({ ok: true, id, status: "open" }, 201);
 }
 
+async function budgetRemaining(db, budgetId) {
+  const budget = await db.prepare("SELECT id,approved_amount_rial,status FROM fin_budgets WHERE id=?").bind(budgetId).first();
+  if (!budget || budget.status !== "approved") return { ok:false, remaining:0, budget };
+  const used = await db.prepare(
+    "SELECT COALESCE((SELECT SUM(amount_rial) FROM fin_commitments WHERE budget_id=? AND status IN ('approved','settled')),0) commitments_rial, COALESCE((SELECT SUM(amount_rial) FROM fin_expenses WHERE budget_id=? AND status IN ('approved','paid')),0) expenses_rial"
+  ).bind(budgetId,budgetId).first();
+  const remaining = Number(budget.approved_amount_rial)-Number(used?.commitments_rial||0)-Number(used?.expenses_rial||0);
+  return { ok:remaining>=0, remaining, budget };
+}
+
+async function createBudget(req, db, actor) {
+  const body=await req.json(), title=clean(body.title,180), code=clean(body.code,60);
+  const fiscalYear=Number(body.fiscal_year), start=clean(body.period_start,10), end=clean(body.period_end,10);
+  const approvedAmount=Number(body.approved_amount_rial);
+  if(!title||!code||!Number.isInteger(fiscalYear)||!/^\d{4}$/.test(start)||!/^\d{4}$/.test(end)||end<start||!isSafeAmount(approvedAmount)||approvedAmount<=0)
+    return json({error:"عنوان، کد، سال مالی، بازه معتبر و مبلغ مصوب بر حسب ریال لازم است."},400);
+  const deskId=clean(body.desk_id,100)||null, id=uid(), at=nowIso();
+  await db.prepare("INSERT INTO fin_budgets(id,code,title,fiscal_year,period_start,period_end,desk_id,approved_amount_rial,status,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,'draft',?,?)")
+    .bind(id,code,title,fiscalYear,start,end,deskId,approvedAmount,actor.id,at).run();
+  await audit(db,actor,"budget_created","budget",id,{code,approved_amount_rial:approvedAmount});
+  return json({ok:true,id,status:"draft",message:"بودجه در وضعیت پیش‌نویس ثبت شد و تا تصویب مستقل قابل مصرف نیست."},201);
+}
+
+async function approveBudget(db, actor, id) {
+  const budget=await db.prepare("SELECT id,code,status,created_by,approved_amount_rial FROM fin_budgets WHERE id=?").bind(id).first();
+  if(!budget)return json({error:"بودجه پیدا نشد."},404);
+  const denied=await requirePermission(db,actor,"fin.budget.manage",null,Number(budget.approved_amount_rial));
+  if(denied)return denied;
+  if(budget.status!=="draft")return json({error:"فقط بودجه پیش‌نویس قابل تصویب است."},409);
+  if(budget.created_by===actor.id)return json({error:"ثبت‌کننده بودجه نمی‌تواند همان بودجه را تصویب کند."},403);
+  const at=nowIso();
+  const result=await db.prepare("UPDATE fin_budgets SET status='approved',approved_by=?,approved_at=? WHERE id=? AND status='draft'").bind(actor.id,at,id).run();
+  if(!Number(result.meta?.changes||0))return json({error:"وضعیت بودجه تغییر کرده است."},409);
+  await audit(db,actor,"budget_approved","budget",id,{amount_rial:Number(budget.approved_amount_rial)});
+  return json({ok:true,status:"approved"});
+}
+
+async function createExpense(req, db, actor) {
+  const body=await req.json(), budgetId=clean(body.budget_id,100), deskId=clean(body.desk_id,100)||null;
+  const expenseType=clean(body.expense_type,80), description=clean(body.description,1200);
+  const amountRial=Number(body.amount_rial), incurredOn=clean(body.incurred_on,10), receiptRef=clean(body.receipt_ref,500);
+  if(!budgetId||!expenseType||description.length<5||!isSafeAmount(amountRial)||amountRial<=0||!/^\d{4}-\d{2}-\d{2}$/.test(incurredOn)||!receiptRef)
+    return json({error:"بودجه مصوب، نوع و شرح هزینه، مبلغ ریالی، تاریخ و سند هزینه لازم است."},400);
+  const budget=await budgetRemaining(db,budgetId);
+  if(!budget.budget||budget.budget.status!=="approved")return json({error:"هزینه فقط در چارچوب بودجه مصوب قابل ثبت است."},409);
+  if(amountRial>budget.remaining)return json({error:"مبلغ هزینه از اعتبار باقی‌مانده بودجه بیشتر است."},409);
+  const denied=await requirePermission(db,actor,"fin.expense.create",deskId,amountRial);
+  if(denied)return denied;
+  const id=uid(),at=nowIso();
+  await db.prepare("INSERT INTO fin_expenses(id,budget_id,desk_id,expense_type,description,amount_rial,incurred_on,receipt_ref,status,requested_by,created_at) VALUES(?,?,?,?,?,?,?,?, 'requested',?,?)")
+    .bind(id,budgetId,deskId,expenseType,description,amountRial,incurredOn,receiptRef,actor.id,at).run();
+  await audit(db,actor,"expense_requested","expense",id,{budget_id:budgetId,amount_rial:amountRial});
+  return json({ok:true,id,status:"requested"},201);
+}
+
+async function transitionExpense(db, actor, id, action) {
+  const expense=await db.prepare("SELECT * FROM fin_expenses WHERE id=?").bind(id).first();
+  if(!expense)return json({error:"درخواست هزینه پیدا نشد."},404);
+  const amountRial=Number(expense.amount_rial), at=nowIso();
+  if(action==="review"){
+    const denied=await requirePermission(db,actor,"fin.doc.review",expense.desk_id,amountRial);
+    if(denied)return denied;
+    if(expense.status!=="requested")return json({error:"هزینه در وضعیت قابل بررسی نیست."},409);
+    if(expense.requested_by===actor.id)return json({error:"درخواست‌کننده نمی‌تواند بررسی‌کننده همان هزینه باشد."},403);
+    const result=await db.prepare("UPDATE fin_expenses SET status='reviewed',reviewed_by=? WHERE id=? AND status='requested'").bind(actor.id,id).run();
+    if(!Number(result.meta?.changes||0))return json({error:"وضعیت هزینه تغییر کرده است."},409);
+    await audit(db,actor,"expense_reviewed","expense",id);
+    return json({ok:true,status:"reviewed"});
+  }
+  const denied=await requirePermission(db,actor,"fin.commitment.approve",expense.desk_id,amountRial);
+  if(denied)return denied;
+  if(expense.status!=="reviewed")return json({error:"ابتدا هزینه باید توسط بررسی‌کننده مستقل بررسی شود."},409);
+  if(expense.requested_by===actor.id||expense.reviewed_by===actor.id)return json({error:"درخواست‌کننده یا بررسی‌کننده نمی‌تواند همان هزینه را تصویب کند."},403);
+  const remaining=await budgetRemaining(db,expense.budget_id);
+  if(!remaining.budget||!remaining.ok||amountRial>remaining.remaining)return json({error:"اعتبار بودجه برای تصویب این هزینه کافی نیست."},409);
+  const result=await db.prepare("UPDATE fin_expenses SET status='approved',approved_by=?,approved_at=? WHERE id=? AND status='reviewed'").bind(actor.id,at,id).run();
+  if(!Number(result.meta?.changes||0))return json({error:"وضعیت هزینه تغییر کرده است."},409);
+  await audit(db,actor,"expense_approved","expense",id,{amount_rial:amountRial});
+  return json({ok:true,status:"approved"});
+}
+
+async function createRevenue(req, db, actor) {
+  const body=await req.json(), revenueType=clean(body.revenue_type,80), description=clean(body.description,1200);
+  const amountRial=Number(body.amount_rial), payer=clean(body.payer_name,180)||null;
+  if(!revenueType||description.length<5||!isSafeAmount(amountRial)||amountRial<=0)return json({error:"نوع، شرح و مبلغ مثبت درآمد بر حسب ریال لازم است."},400);
+  const denied=await requirePermission(db,actor,"fin.revenue.create",null,amountRial);if(denied)return denied;
+  const id=uid(),at=nowIso();
+  await db.prepare("INSERT INTO fin_revenues(id,revenue_type,payer_name,description,amount_rial,received_at,document_ref,status,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)")
+    .bind(id,revenueType,payer,description,amountRial,clean(body.received_at,40)||at,clean(body.document_ref,500)||null,"recorded",actor.id,at).run();
+  await audit(db,actor,"revenue_recorded","revenue",id,{amount_rial:amountRial});
+  return json({ok:true,id,status:"recorded"},201);
+}
+
+async function verifyRevenue(db, actor, id) {
+  const revenue=await db.prepare("SELECT id,status,created_by,amount_rial FROM fin_revenues WHERE id=?").bind(id).first();
+  if(!revenue)return json({error:"سند درآمد پیدا نشد."},404);
+  const denied=await requirePermission(db,actor,"fin.doc.review",null,Number(revenue.amount_rial));if(denied)return denied;
+  if(revenue.status!=="recorded"||revenue.created_by===actor.id)return json({error:"درآمد باید توسط فردی مستقل از ثبت‌کننده بررسی شود."},409);
+  const result=await db.prepare("UPDATE fin_revenues SET status='verified',verified_by=? WHERE id=? AND status='recorded'").bind(actor.id,id).run();
+  if(!Number(result.meta?.changes||0))return json({error:"وضعیت درآمد تغییر کرده است."},409);
+  await audit(db,actor,"revenue_verified","revenue",id);
+  return json({ok:true,status:"verified"});
+}
+
+async function createContract(req, db, actor) {
+  const body=await req.json(), contractNo=clean(body.contract_no,80), title=clean(body.title,180);
+  const counterparty=clean(body.counterparty_name,180), subject=clean(body.subject,1200), documentRef=clean(body.document_ref,500);
+  const amountRial=Number(body.amount_rial), startsOn=clean(body.starts_on,10), endsOn=clean(body.ends_on,10)||null;
+  if(!contractNo||!title||!counterparty||!subject||!documentRef||!isSafeAmount(amountRial)||amountRial<=0||!/^\d{4}-\d{2}-\d{2}$/.test(startsOn)||(endsOn&&endsOn<startsOn))
+    return json({error:"شماره و عنوان قرارداد، طرف قرارداد، موضوع، مبلغ ریالی، تاریخ و مستند قرارداد لازم است."},400);
+  const denied=await requirePermission(db,actor,"fin.contracts.manage",null,amountRial);if(denied)return denied;
+  const id=uid(),at=nowIso();
+  await db.prepare("INSERT INTO fin_contracts(id,contract_no,title,counterparty_user_id,counterparty_name,subject,amount_rial,starts_on,ends_on,document_ref,status,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,'draft',?,?)")
+    .bind(id,contractNo,title,clean(body.counterparty_user_id,100)||null,counterparty,subject,amountRial,startsOn,endsOn,documentRef,actor.id,at).run();
+  await audit(db,actor,"contract_created","contract",id,{amount_rial:amountRial});
+  return json({ok:true,id,status:"draft"},201);
+}
+
+async function approveContract(db, actor, id) {
+  const contract=await db.prepare("SELECT id,status,created_by,amount_rial FROM fin_contracts WHERE id=?").bind(id).first();
+  if(!contract)return json({error:"قرارداد پیدا نشد."},404);
+  const denied=await requirePermission(db,actor,"fin.contracts.manage",null,Number(contract.amount_rial));if(denied)return denied;
+  if(contract.status!=="draft"||contract.created_by===actor.id)return json({error:"قرارداد باید توسط مقام مستقل از ثبت‌کننده تصویب شود."},409);
+  const at=nowIso();
+  const result=await db.prepare("UPDATE fin_contracts SET status='approved',approved_by=?,approved_at=? WHERE id=? AND status='draft'").bind(actor.id,at,id).run();
+  if(!Number(result.meta?.changes||0))return json({error:"وضعیت قرارداد تغییر کرده است."},409);
+  await audit(db,actor,"contract_approved","contract",id);
+  return json({ok:true,status:"approved"});
+}
+
+async function createCommitment(req, db, actor) {
+  const body=await req.json(), budgetId=clean(body.budget_id,100), docType=clean(body.document_type,60), docId=clean(body.document_id,100);
+  const amountRial=Number(body.amount_rial), reason=clean(body.reason,1200), deskId=clean(body.desk_id,100)||null;
+  if(!budgetId||!docType||!docId||!reason||!isSafeAmount(amountRial)||amountRial<=0)return json({error:"بودجه، نوع و شناسه سند، مبلغ ریالی و دلیل تعهد لازم است."},400);
+  const denied=await requirePermission(db,actor,"fin.commitment.request",deskId,amountRial);if(denied)return denied;
+  const budget=await budgetRemaining(db,budgetId);
+  if(!budget.budget||budget.budget.status!=="approved"||amountRial>budget.remaining)return json({error:"بودجه مصوب یا اعتبار کافی برای این تعهد وجود ندارد."},409);
+  const id=uid(),at=nowIso();
+  await db.prepare("INSERT INTO fin_commitments(id,budget_id,contract_id,desk_id,document_type,document_id,amount_rial,status,requested_by,reason,created_at) VALUES(?,?,?,?,?,?,?,'requested',?,?,?)")
+    .bind(id,budgetId,clean(body.contract_id,100)||null,deskId,docType,docId,amountRial,actor.id,reason,at).run();
+  await audit(db,actor,"commitment_requested","commitment",id,{budget_id:budgetId,amount_rial:amountRial});
+  return json({ok:true,id,status:"requested"},201);
+}
+
+async function approveCommitment(db, actor, id) {
+  const item=await db.prepare("SELECT * FROM fin_commitments WHERE id=?").bind(id).first();
+  if(!item)return json({error:"تعهد پیدا نشد."},404);
+  const denied=await requirePermission(db,actor,"fin.commitment.approve",item.desk_id,Number(item.amount_rial));if(denied)return denied;
+  if(item.status!=="requested"||item.requested_by===actor.id)return json({error:"درخواست تعهد باید توسط مقام مستقل تصویب شود."},409);
+  const remaining=await budgetRemaining(db,item.budget_id);
+  if(!remaining.budget||!remaining.ok||Number(item.amount_rial)>remaining.remaining)return json({error:"اعتبار بودجه برای تصویب این تعهد کافی نیست."},409);
+  const at=nowIso();
+  const result=await db.prepare("UPDATE fin_commitments SET status='approved',approved_by=?,approved_at=? WHERE id=? AND status='requested'").bind(actor.id,at,id).run();
+  if(!Number(result.meta?.changes||0))return json({error:"وضعیت تعهد تغییر کرده است."},409);
+  await audit(db,actor,"commitment_approved","commitment",id,{amount_rial:Number(item.amount_rial)});
+  return json({ok:true,status:"approved"});
+}
+
+async function businessDueDate(db, startDate, businessDays) {
+  const setting=await db.prepare("SELECT setting_value FROM fin_system_settings WHERE setting_key='non_working_weekdays'").first();
+  let weekdays=[5];
+  if(setting?.setting_value){try{const parsed=JSON.parse(setting.setting_value);if(Array.isArray(parsed)&&parsed.every(x=>Number.isInteger(x)&&x>=0&&x<=6))weekdays=parsed}catch{}}
+  const holidays=await db.prepare("SELECT holiday_date FROM fin_holiday_calendar WHERE is_working_day=0 AND holiday_date>=?").bind(startDate).all();
+  const holidaySet=new Set((holidays.results||[]).map(x=>x.holiday_date));
+  const workingOverrides=await db.prepare("SELECT holiday_date FROM fin_holiday_calendar WHERE is_working_day=1 AND holiday_date>=?").bind(startDate).all();
+  const overrideSet=new Set((workingOverrides.results||[]).map(x=>x.holiday_date));
+  const d=new Date(startDate+"T12:00:00Z");let added=0,guard=0;
+  while(added<businessDays&&guard<60){d.setUTCDate(d.getUTCDate()+1);guard++;const day=d.toISOString().slice(0,10);const weekday=d.getUTCDay();if(overrideSet.has(day)||( !weekdays.includes(weekday)&&!holidaySet.has(day)))added++}
+  return added===businessDays?d.toISOString().slice(0,10):null;
+}
+
+async function extendDispute(db, actor, id, body) {
+  const dispute=await db.prepare("SELECT id,status,due_at,extended_due_at FROM fin_disputes WHERE id=?").bind(id).first();
+  if(!dispute)return json({error:"اعتراض پیدا نشد."},404);
+  const denied=await requirePermission(db,actor,"fin.dispute.manage");if(denied)return denied;
+  if(!["open","assigned","investigating"].includes(dispute.status)||dispute.extended_due_at)return json({error:"این اعتراض در وضعیت قابل تمدید نیست یا قبلاً تمدید شده است."},409);
+  const reason=clean(body.extension_reason,800),days=Number(body.business_days||5);
+  if(reason.length<8||!Number.isInteger(days)||days<1||days>20)return json({error:"دلیل تمدید و تعداد روز کاری بین ۱ تا ۲۰ لازم است."},400);
+  const newDue=await businessDueDate(db,dispute.due_at||new Date().toISOString().slice(0,10),days);
+  if(!newDue)return json({error:"تقویم کاری برای محاسبه مهلت کامل نیست."},409);
+  await db.prepare("UPDATE fin_disputes SET status='extended',extended_due_at=?,extension_reason=? WHERE id=?").bind(newDue,reason,id).run();
+  await audit(db,actor,"dispute_extended","dispute",id,{extended_due_at:newDue,business_days:days,reason});
+  return json({ok:true,status:"extended",extended_due_at:newDue});
+}
+
+async function resolveDispute(db, actor, id, body) {
+  const denied=await requirePermission(db,actor,"fin.dispute.manage");if(denied)return denied;
+  const note=clean(body.resolution_note,3000);
+  if(note.length<8)return json({error:"شرح مستند تعیین تکلیف اعتراض لازم است."},400);
+  const at=nowIso();
+  const result=await db.prepare("UPDATE fin_disputes SET status='resolved',resolution_note=?,resolved_by=?,resolved_at=? WHERE id=? AND status IN ('open','assigned','investigating','extended')").bind(note,actor.id,at,id).run();
+  if(!Number(result.meta?.changes||0))return json({error:"اعتراض پیدا نشد یا قبلاً تعیین تکلیف شده است."},409);
+  await audit(db,actor,"dispute_resolved","dispute",id,{resolution_note:note});
+  return json({ok:true,status:"resolved"});
+}
+
 async function grantRolePermission(req, db, actor) {
   const body = await req.json();
   const roleId = clean(body.role_id, 100);
