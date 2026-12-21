@@ -1,0 +1,37 @@
+name: Finance Module Validation
+
+on:
+  pull_request:
+    paths:
+      - "finance/**"
+      - "src/finance.js"
+      - "src/finance-panel.js"
+      - "src/index.js"
+      - "src/worker.js"
+      - "src/panel.js"
+      - "tests/finance-*.test.js"
+      - ".github/workflows/finance-module-validation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  finance-contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Validate finance schema in isolated SQLite
+        run: python3 finance/tests/validate_schema.py
+      - name: Run finance API and schema contract tests
+        run: node --test tests/finance-api.test.js tests/finance-schema.test.js
+      - name: Check finance Worker modules
+        run: |
+          node --check src/finance.js
+          node --check src/finance-panel.js
+          node --check src/index.js
+          node --check src/worker.js
+          node --check src/panel.js
