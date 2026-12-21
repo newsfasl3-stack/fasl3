@@ -256,6 +256,9 @@ export async function runAudit(options = {}) {
       migrations_exact_name_match: state.reconciliation.exact_name_match
     };
     state.results = { core, detail };
+    log(`verdict: ${JSON.stringify(state.verdict)}`);
+    if (!state.reconciliation.exact_name_match) log(`::warning::migration name mismatch: ${JSON.stringify({ missing_from_repository: state.reconciliation.applied_names_missing_from_repository, not_recorded_as_applied: state.reconciliation.repository_files_not_recorded_as_applied })}`);
+    if (state.verdict.foreign_key_check_violations) log(`::warning::PRAGMA foreign_key_check reported ${state.verdict.foreign_key_check_violations} violation(s).`);
   } catch (error) {
     if (!state.errors.some((e) => e.message === String(error?.message || error))) state.errors.push({ phase: "audit", message: String(error?.message || error) });
   } finally {
