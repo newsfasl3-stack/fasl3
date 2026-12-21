@@ -711,13 +711,32 @@ async function createCommitment(req, db, actor) {
   const amountRial=Number(body.amount_rial), reason=clean(body.reason,1200), deskId=clean(body.desk_id,100)||null;
   if(!budgetId||!docType||!docId||!reason||!isSafeAmount(amountRial)||amountRial<=0)return json({error:"بودجه، نوع و شناسه سند، مبلغ ریالی و دلیل تعهد لازم است."},400);
   const denied=await requirePermission(db,actor,"fin.commitment.request",deskId,amountRial);if(denied)return denied;
+  const contractId=clean(body.contract_id,100)||null;
+  if(contractId){
+    const contract=await db.prepare("SELECT id,status FROM fin_contracts WHERE id=?").bind(contractId).first();
+    if(!contract||!["approved","active"].includes(contract.status))return json({error:"تعهد فقط به قرارداد مصوب یا فعال متصل می‌شود."},409);
+  }
   const budget=await budgetRemaining(db,budgetId);
   if(!budget.budget||budget.budget.status!=="approved"||amountRial>budget.remaining)return json({error:"بودجه مصوب یا اعتبار کافی برای این تعهد وجود ندارد."},409);
   const id=uid(),at=nowIso();
   await db.prepare("INSERT INTO fin_commitments(id,budget_id,contract_id,desk_id,document_type,document_id,amount_rial,status,requested_by,reason,created_at) VALUES(?,?,?,?,?,?,?,'requested',?,?,?)")
-    .bind(id,budgetId,clean(body.contract_id,100)||null,deskId,docType,docId,amountRial,actor.id,reason,at).run();
+    .bind(id,budgetId,contractId,deskId,docType,docId,amountRial,actor.id,reason,at).run();
   await audit(db,actor,"commitment_requested","commitment",id,{budget_id:budgetId,amount_rial:amountRial});
   return json({ok:true,id,status:"requested"},201);
+}
+
+async function releaseCommitment(req,db,actor,id){
+  const item=await db.prepare("SELECT * FROM fin_commitments WHERE id=?").bind(id).first();
+  if(!item)return json({error:"تعهد پیدا نشد."},404);
+  const denied=await requirePermission(db,actor,"fin.commitment.approve",item.desk_id,Number(item.amount_rial));if(denied)return denied;
+  if(item.status!=="approved")return json({error:"فقط تعهد مصوب و تسویه‌نشده قابل آزادسازی است."},409);
+  if(item.requested_by===actor.id)return json({error:"درخواست‌کننده تعهد نمی‌تواند آن را آزاد کند."},403);
+  const body=await req.json(),reason=clean(body.reason,1200);
+  if(reason.length<8)return json({error:"دلیل مستند آزادسازی تعهد لازم است."},400);
+  const result=await db.prepare("UPDATE fin_commitments SET status='released' WHERE id=? AND status='approved'").bind(id).run();
+  if(!Number(result.meta?.changes||0))return json({error:"وضعیت تعهد تغییر کرده است."},409);
+  await audit(db,actor,"commitment_released","commitment",id,{amount_rial:Number(item.amount_rial),reason});
+  return json({ok:true,status:"released"});
 }
 
 async function approveCommitment(db, actor, id) {
@@ -1291,6 +1310,8 @@ export async function financeFetch(req, env, actor) {
       return json({ok:true,items:result.results||[]});
     }
     if (path === "/api/finance/commitments" && method === "POST") return createCommitment(req,db,actor);
+    const releaseCommitmentMatch=path.match(/^\/api\/finance\/commitments\/([^/]+)\/release$/);
+    if(releaseCommitmentMatch&&method==="POST")return releaseCommitment(req,db,actor,decodeURIComponent(releaseCommitmentMatch[1]));
     const commitmentApprove=path.match(/^\/api\/finance\/commitments\/([^/]+)\/approve$/);
     if(commitmentApprove&&method==="POST")return approveCommitment(db,actor,decodeURIComponent(commitmentApprove[1]));
 
