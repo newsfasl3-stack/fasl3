@@ -835,7 +835,7 @@ export async function financeFetch(req, env, actor) {
     if (path === "/api/finance/me" && method === "GET") {
       const grants = await Promise.all(PERMISSION_CATALOG.map(async ([code]) => [code, await permissionGranted(db, actor, code)]));
       const count = await db.prepare("SELECT COUNT(*) count FROM fin_role_permissions").first();
-      return json({ ok: true, roles: actor.roles || [], is_admin: (actor.roles || []).includes("admin"),
+      return json({ ok: true, user_id: actor.id, roles: actor.roles || [], is_admin: (actor.roles || []).includes("admin"),
         bootstrap_required: Number(count?.count || 0) === 0, permissions: Object.fromEntries(grants),
         catalog: PERMISSION_CATALOG.map(([code,title]) => ({ code,title })) });
     }
