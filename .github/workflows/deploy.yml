@@ -97,7 +97,8 @@ jobs:
             for (let attempt = 0; attempt < 8; attempt++) {
               try {
                 response = await fetch(url, { redirect: "manual", headers: { "user-agent": "Fasl3-Production-SmokeTest/1.0" } });
-                if (response.status !== 525 && response.status !== 526 && response.status !== 522) break;
+                // انتشار نسخه تازه Worker چند ثانیه طول می‌کشد؛ تا رسیدن پاسخ مورد انتظار دوباره تلاش کن.
+                if (response.status === expected) break;
               } catch {}
               await new Promise(resolve => setTimeout(resolve, 5000));
             }
