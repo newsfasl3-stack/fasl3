@@ -1,0 +1,108 @@
+export const FINANCE_PANEL_HTML = String.raw`<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>مدیریت مالی | فصل سوم</title>
+<style>
+:root{color-scheme:light;--bg:#f4f7fb;--card:#fff;--ink:#17263d;--muted:#66758b;--line:#dce4ef;--blue:#174e73;--gold:#b78a3b;--red:#a93232}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.9 Vazirmatn,system-ui,-apple-system,sans-serif}
+header{background:var(--blue);color:#fff;padding:18px max(16px,calc((100vw - 1120px)/2));display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+h1{font-size:20px;margin:0}header p{margin:2px 0 0;color:#d9e7f2;font-size:12px}
+a{color:inherit}.header-actions{display:flex;gap:8px;flex-wrap:wrap}
+button,.btn{border:1px solid var(--line);border-radius:10px;padding:9px 14px;background:#fff;color:var(--blue);font:inherit;font-weight:700;cursor:pointer;text-decoration:none}
+button.primary{background:var(--gold);border-color:var(--gold);color:#fff}button:disabled{opacity:.5;cursor:not-allowed}
+main{max-width:1120px;margin:20px auto;padding:0 14px 40px}
+.notice{padding:12px 14px;border:1px solid #e8d8b7;background:#fffaf0;border-radius:12px;margin-bottom:14px;color:#614a22}
+.tabs{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}.tabs button[aria-current="page"]{background:var(--blue);border-color:var(--blue);color:#fff}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;min-width:0;box-shadow:0 4px 16px #173a5610}
+.card h2{font-size:16px;margin:0 0 10px}.muted{color:var(--muted);font-size:12px}.stat{font-size:24px;font-weight:800;color:var(--blue);font-variant-numeric:tabular-nums}
+.table-wrap{overflow:auto}table{width:100%;border-collapse:collapse;min-width:640px}th,td{text-align:right;padding:9px;border-bottom:1px solid var(--line);vertical-align:middle}th{font-size:12px;color:var(--muted);white-space:nowrap}
+.actions{display:flex;gap:6px;flex-wrap:wrap}.actions button{padding:5px 9px;font-size:12px}
+.badge{display:inline-block;border-radius:999px;background:#eef3f8;color:#31506b;padding:2px 9px;font-size:11px;white-space:nowrap}.badge.gold{background:#fbf2df;color:#76551c}.badge.red{background:#fceaea;color:#922c2c}
+form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted)}input,select,textarea{width:100%;border:1px solid var(--line);border-radius:9px;padding:10px;background:#fff;color:var(--ink);font:inherit;min-width:0}textarea{min-height:84px;resize:vertical}.span2{grid-column:1/-1}
+.empty{padding:24px;text-align:center;color:var(--muted)}.error{color:var(--red);font-size:12px;white-space:pre-wrap}.success{color:#246644;font-size:12px}.section-title{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:12px 0}
+footer{color:var(--muted);font-size:11px;text-align:center;margin:24px 0}
+@media(max-width:700px){.grid{grid-template-columns:1fr}form{grid-template-columns:1fr}.span2{grid-column:auto}header{padding:14px}h1{font-size:18px}.stat{font-size:21px}}
+</style></head>
+<body>
+<header><div><h1>مدیریت مالی فصل سوم</h1><p>حق‌التحریر، هزینه‌ها، بودجه و پرداخت‌ها</p></div><div class="header-actions"><a class="btn" href="/panel">بازگشت به پنل</a><button id="refresh" class="primary">به‌روزرسانی</button></div></header>
+<main>
+<div id="notice" class="notice">در حال بررسی دسترسی مالی…</div>
+<nav id="tabs" class="tabs" hidden>
+<button data-tab="summary" aria-current="page">نمای کلی</button><button data-tab="royalties">حق‌التحریر</button><button data-tab="payments">پرداخت‌ها</button><button data-tab="rates">نرخ‌نامه</button><button data-tab="disputes">اعتراض‌ها</button>
+</nav>
+<section id="content"><div class="card empty">در حال بارگذاری…</div></section>
+<footer>فصل سوم ـ مدیریت مالی | مبالغ بر حسب ریال ثبت می‌شوند؛ تبدیل تومان فقط برای نمایش است.</footer>
+</main>
+<script>
+(function(){
+"use strict";
+var root=document.getElementById("content"),notice=document.getElementById("notice"),tabs=document.getElementById("tabs");
+var token=null,active="summary",me=null,cache={};
+try{token=sessionStorage.getItem("t")}catch(e){}
+function esc(v){return String(v==null?"":v).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
+function fa(v){return String(v==null?"":v).replace(/[0-9]/g,function(d){return "۰۱۲۳۴۵۶۷۸۹"[Number(d)]})}
+function money(v){var n=Number(v||0);return fa(new Intl.NumberFormat("fa-IR").format(n))+" ریال"}
+function api(path,method,body,extra){var headers=Object.assign({},extra||{});if(token)headers.Authorization="Bearer "+token;headers["Content-Type"]="application/json";return fetch(path,{method:method||"GET",headers:headers,body:body?JSON.stringify(body):undefined}).then(function(r){return r.json().catch(function(){return {}}).then(function(d){if(!r.ok){var e=new Error(d.error||"خطا در دریافت اطلاعات");e.status=r.status;throw e}return d})})}
+function showError(e){notice.textContent=e.message||"خطای نامشخص";notice.className="notice error"}
+function card(title,body){return '<div class="card"><h2>'+esc(title)+'</h2>'+body+'</div>'}
+function table(headers,rows){if(!rows.length)return '<div class="empty">موردی برای نمایش وجود ندارد.</div>';return '<div class="table-wrap"><table><thead><tr>'+headers.map(function(x){return "<th>"+esc(x)+"</th>"}).join("")+'</tr></thead><tbody>'+rows.join("")+'</tbody></table></div>'}
+function row(cells){return "<tr>"+cells.map(function(x){return "<td>"+x+"</td>"}).join("")+"</tr>"}
+function status(s){var gold=["approved","paid","reviewed","verified","active","resolved"].indexOf(s)>=0;var red=["rejected","failed","cancelled","disputed","closed"].indexOf(s)>=0;return '<span class="badge '+(gold?"gold":red?"red":"")+'">'+esc(s)+'</span>'}
+function requirePermission(code){return !!(me&&me.permissions&&me.permissions[code])}
+function renderSummary(){
+var s=cache.summary||{},groups=[["حق‌التحریر",s.royalties||[]],["هزینه‌ها",s.expenses||[]],["پرداخت‌ها",s.payments||[]],["بودجه‌ها",s.budgets||[]],["اعتراض‌ها",s.disputes||[]]];
+root.innerHTML='<div class="grid">'+groups.map(function(g){var count=g[1].reduce(function(a,x){return a+Number(x.count||0)},0);var total=g[1].reduce(function(a,x){return a+Number(x.amount_rial||0)},0);return card(g[0],'<div class="stat">'+fa(count)+'</div><div class="muted">مجموع مبالغ: '+money(total)+'</div>'+g[1].map(function(x){return '<p class="muted">'+esc(x.status)+' · '+fa(x.count)+' مورد · '+money(x.amount_rial)+'</p>'}).join(""))}).join("")+'</div>';
+}
+function renderRoyalties(){
+var rows=cache.royalties||[],canReview=requirePermission("fin.doc.review"),canApprove=requirePermission("fin.commitment.approve");
+root.innerHTML=card("پرونده‌های حق‌التحریر",table(["شناسه خبر","همکار","مبلغ خالص","وضعیت","عملیات"],rows.map(function(x){var acts=[];if(x.status==="pending_review"&&canReview)acts.push('<button data-action="review-royalty" data-id="'+esc(x.id)+'">بررسی</button>');if(x.status==="reviewed"&&canApprove)acts.push('<button data-action="approve-royalty" data-id="'+esc(x.id)+'">تأیید</button>');return row([esc(x.article_id),esc(x.contributor_user_id),money(x.net_amount_rial),status(x.status),'<div class="actions">'+acts.join("")+'</div>'])})))+
+(requirePermission("fin.royalty.create")?card("ایجاد مورد قابل بررسی از خبر منتشرشده",'<form id="royalty-form"><label>شناسه خبر منتشرشده<input name="article_id" required></label><label>شناسه ردیف نرخ مصوب<input name="rate_card_item_id" required></label><label>تعداد واحد<input name="units" type="number" min="1" value="1" required></label><label>ضریب (یک میلیون = ۱۰۰٪)<input name="multiplier_ppm" type="number" min="0" value="1000000"></label><button class="primary span2" type="submit">ایجاد پرونده حق‌التحریر</button></form>'):"");
+}
+function renderPayments(){
+var rows=cache.payments||[],canApprove=requirePermission("fin.payment.approve"),canRecord=requirePermission("fin.payment.record_tx");
+root.innerHTML=card("درخواست‌های پرداخت",table(["ذی‌نفع","نوع سند","شناسه سند","مبلغ","وضعیت","عملیات"],rows.map(function(x){var acts=[];if(x.status==="requested"&&canApprove)acts.push('<button data-action="approve-payment" data-id="'+esc(x.id)+'">تأیید</button>');if(x.status==="approved"&&canRecord)acts.push('<button data-action="record-payment" data-id="'+esc(x.id)+'">ثبت تراکنش</button>');return row([esc(x.payee_user_id),esc(x.source_document_type),esc(x.source_document_id),money(x.amount_rial),status(x.status),'<div class="actions">'+acts.join("")+'</div>'])})))+
+(requirePermission("fin.payment.request")?card("درخواست پرداخت از سند تأییدشده",'<form id="payment-form"><label>نوع سند<select name="source_document_type"><option value="royalty">حق‌التحریر</option><option value="expense">هزینه</option></select></label><label>شناسه سند<input name="source_document_id" required></label><button class="primary span2" type="submit">ثبت درخواست پرداخت</button></form>'):"");
+}
+function renderRates(){var rows=cache.rates||[];root.innerHTML=card("نرخ‌نامه‌های مصوب و نسخه‌ها",table(["نرخ‌نامه","نسخه","اعتبار از","اعتبار تا","نوع محتوا","واحد","مبلغ ریال","وضعیت"],rows.map(function(x){return row([esc(x.title),fa(x.version_no),esc(x.effective_from),esc(x.effective_to||"بدون پایان"),esc(x.content_type),esc(x.billing_unit),money(x.amount_rial),status(x.version_status||x.status)])})))+'<p class="muted">تا زمانی که نرخ‌نامه با سند رسمی تصویب و فعال نشده باشد، ایجاد پرونده حق‌التحریر ممکن نیست.</p>'}
+function renderDisputes(){root.innerHTML=card("ثبت اعتراض مالی",'<form id="dispute-form"><label>نوع سند<select name="document_type"><option value="royalty">حق‌التحریر</option><option value="payment">پرداخت</option></select></label><label>شناسه سند<input name="document_id" required></label><label class="span2">موضوع<input name="subject" required></label><label class="span2">شرح اعتراض<textarea name="description" minlength="10" required></textarea></label><button class="primary span2" type="submit">ثبت اعتراض</button></form>')+
+(requirePermission("fin.dispute.manage")?card("فهرست اعتراض‌ها",table(["موضوع","سند","وضعیت","ثبت‌کننده"],(cache.disputes||[]).map(function(x){return row([esc(x.subject),esc(x.document_id),status(x.status),esc(x.opened_by)])}))):"")}
+function render(){if(!me){root.innerHTML='<div class="card empty">برای مشاهده این بخش، ابتدا در پنل فصل سوم وارد شوید. <a href="/panel">ورود به پنل</a></div>';return}
+tabs.hidden=false;Array.prototype.forEach.call(tabs.querySelectorAll("button"),function(b){b.setAttribute("aria-current",b.dataset.tab===active?"page":"false")});
+if(active==="summary")renderSummary();else if(active==="royalties")renderRoyalties();else if(active==="payments")renderPayments();else if(active==="rates")renderRates();else renderDisputes();
+}
+function load(){
+if(!token){me=null;render();notice.textContent="نشست ورود در این مرورگر پیدا نشد؛ از پنل اصلی وارد شوید.";return}
+api("/api/finance/me").then(function(d){me=d;notice.textContent=d.bootstrap_required&&d.is_admin?"راه‌اندازی مجوزهای مالی هنوز انجام نشده است. ابتدا کلید راه‌اندازی مستقل Worker و واگذاری‌های اولیه باید ثبت شوند.":"دسترسی مالی بر اساس مجوزهای صریح حساب شما کنترل می‌شود.";notice.className="notice";return loadTab(active)}).catch(showError)
+}
+function loadTab(tab){
+active=tab;var p=[];
+if(tab==="summary")p.push(api("/api/finance/summary").then(function(d){cache.summary=d.summary}));
+if(tab==="royalties")p.push(api("/api/finance/royalties").then(function(d){cache.royalties=d.items||[]}));
+if(tab==="payments")p.push(api("/api/finance/payments").then(function(d){cache.payments=d.items||[]}));
+if(tab==="rates")p.push(api("/api/finance/rates").then(function(d){cache.rates=d.items||[]}));
+if(tab==="disputes"&&requirePermission("fin.dispute.manage"))p.push(api("/api/finance/disputes").then(function(d){cache.disputes=d.items||[]}));
+return Promise.all(p).then(render).catch(function(e){showError(e);root.innerHTML='<div class="card error">'+esc(e.message)+'</div>'})
+}
+tabs.addEventListener("click",function(e){var b=e.target.closest("button[data-tab]");if(b)loadTab(b.dataset.tab)});
+document.getElementById("refresh").addEventListener("click",function(){loadTab(active)});
+root.addEventListener("click",function(e){
+var b=e.target.closest("button[data-action]");if(!b)return;
+var id=b.dataset.id,action=b.dataset.action,body={};
+if(action==="record-payment"){var ref=prompt("شماره پیگیری تراکنش بانکی را وارد کنید:");if(!ref)return;body.transaction_reference=ref}
+if(action==="approve-payment"&&requirePermission("fin.payment.override_sod")){var reason=prompt("در صورت اعمال استثنای تفکیک وظایف، دلیل را وارد کنید (در غیر این صورت خالی بگذارید):");if(reason)body.override_reason=reason}
+if(action==="record-payment"&&requirePermission("fin.payment.override_sod")){var reason2=prompt("در صورت اعمال استثنای تفکیک وظایف، دلیل را وارد کنید (در غیر این صورت خالی بگذارید):");if(reason2)body.override_reason=reason2}
+var route=action==="review-royalty"?"/api/finance/royalties/"+encodeURIComponent(id)+"/review":action==="approve-royalty"?"/api/finance/royalties/"+encodeURIComponent(id)+"/approve":action==="approve-payment"?"/api/finance/payments/"+encodeURIComponent(id)+"/approve":"/api/finance/payments/"+encodeURIComponent(id)+"/record";
+b.disabled=true;api(route,"POST",body).then(function(){notice.textContent="عملیات ثبت شد.";return loadTab(active)}).catch(function(err){showError(err);b.disabled=false})
+});
+root.addEventListener("submit",function(e){
+e.preventDefault();var f=e.target,body=Object.fromEntries(new FormData(f).entries()),route="";
+if(f.id==="royalty-form"){body.units=Number(body.units);body.multiplier_ppm=Number(body.multiplier_ppm);route="/api/finance/royalties/from-article"}
+else if(f.id==="payment-form")route="/api/finance/payments/request";
+else if(f.id==="dispute-form")route="/api/finance/disputes";
+else return;
+api(route,"POST",body).then(function(){notice.textContent="درخواست ثبت شد.";f.reset();return loadTab(active)}).catch(showError)
+});
+load();
+})();
+</script></body></html>`;
