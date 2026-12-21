@@ -87,7 +87,6 @@ jobs:
           const rows = findRows(parsed);
           for (const row of rows) {
             if (typeof row.name !== 'string' || !row.name) continue;
-            fs.appendFileSync(process.env.GITHUB_OUTPUT || '/dev/null', '');
             const safe = row.name.replace(/[^A-Za-z0-9_]/g, '_');
             fs.writeFileSync(`finance-d1-schema-audit/index_info_${table}_${safe}.sql`,
               `PRAGMA index_info("${row.name.replace(/"/g, '""')}");\n`);
@@ -109,9 +108,12 @@ jobs:
           Fasl3 Production D1 schema audit
           --------------------------------
           This workflow is manual-only (workflow_dispatch).
-          It runs two SELECT statements and nine independent PRAGMA table_info statements.
+          It runs read-only SELECT statements and independent PRAGMA inspections for
+          table columns, foreign keys, indexes, index columns, and the current foreign_keys
+          connection setting. It also lists all database triggers and their SQL definitions.
+          Index names are discovered from PRAGMA index_list before PRAGMA index_info runs.
           It does not run migrations, deploy a Worker, or execute INSERT, UPDATE, DELETE,
-          DDL, export, or any other write operation.
+          DDL, export, or any other database write operation.
           Each query is saved as a separate JSON file in this artifact.
           EOF
           printf '\nGenerated at (UTC): %s\n' "$(date -u +%FT%TZ)" >> finance-d1-schema-audit/README.txt
