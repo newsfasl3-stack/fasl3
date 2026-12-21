@@ -29,7 +29,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin:24px 0}
 <main>
 <div id="notice" class="notice">در حال بررسی دسترسی مالی…</div>
 <nav id="tabs" class="tabs" hidden>
-<button data-tab="summary" aria-current="page">نمای کلی</button><button data-tab="royalties">حق‌التحریر</button><button data-tab="records">بودجه و اسناد</button><button data-tab="payments">پرداخت‌ها</button><button data-tab="rates">نرخ‌نامه</button><button data-tab="disputes">اعتراض‌ها</button><button data-tab="permissions" hidden>مجوزها</button><button data-tab="admin">پروفایل و اسناد</button>
+<button data-tab="summary" aria-current="page">نمای کلی</button><button data-tab="reports" hidden>گزارش محرمانه</button><button data-tab="royalties">حق‌التحریر</button><button data-tab="records">بودجه و اسناد</button><button data-tab="payments">پرداخت‌ها</button><button data-tab="rates">نرخ‌نامه</button><button data-tab="disputes">اعتراض‌ها</button><button data-tab="permissions" hidden>مجوزها</button><button data-tab="admin">پروفایل و اسناد</button>
 </nav>
 <section id="content"><div class="card empty">در حال بارگذاری…</div></section>
 <footer>فصل سوم ـ مدیریت مالی | مبالغ بر حسب ریال ثبت می‌شوند؛ تبدیل تومان فقط برای نمایش است.</footer>
@@ -139,6 +139,20 @@ html+=card("ثبت تعطیلی یا روز کاری استثنایی",'<form id
 }
 root.innerHTML=html;
 }
+function renderReports(){
+var r=cache.periodReport||null,totals=r&&r.totals||{};
+var html=card("گزارش محرمانه مالی",'<p class="muted">این گزارش فقط با مجوز مستقل fin.reports.confidential قابل مشاهده است. مبالغ بر حسب ریال هستند.</p><form id="report-form"><label>از تاریخ<input name="from" type="date" required></label><label>تا تاریخ<input name="to" type="date" required></label><button class="primary span2" type="submit">تهیه گزارش دوره</button></form>');
+if(r)html+=card("خلاصه دوره "+esc(r.period.from)+" تا "+esc(r.period.to),'<div class="grid">'+[
+["درآمد تأییدشده",totals.verified_revenue_rial,totals.verified_revenue_count],
+["هزینه مصوب",totals.approved_expense_rial,totals.approved_expense_count],
+["پرداخت قطعی",totals.paid_payment_rial,totals.paid_payment_count],
+["تعهد مصوب",totals.approved_commitment_rial,totals.approved_commitment_count],
+["مانده تنخواه باز",totals.open_petty_cash_balance_rial,totals.open_petty_cash_count]
+].map(function(x){return '<div class="card"><div class="muted">'+x[0]+'</div><div class="stat">'+money(x[1])+'</div><div class="muted">'+fa(x[2])+' مورد</div></div>'}).join("")+'</div>');
+if(r)html+=card("وضعیت پرونده‌های حق‌التحریر",table(["وضعیت","تعداد","مبلغ خالص"],(r.royalties||[]).map(function(x){return row([status(x.status),fa(x.count),money(x.amount_rial)])})));
+if(r)html+=card("تفکیک دپارتمانی",table(["دپارتمان","نوع","تعداد","مبلغ"],(r.by_desk||[]).map(function(x){return row([esc(x.desk_title||"بدون دپارتمان"),esc(x.kind),fa(x.count),money(x.amount_rial)])})));
+root.innerHTML=html;
+}
 function renderAdmin(){
 var profile=cache.profile||null,contributors=cache.contributors||[],deductions=cache.deductions||[],revisions=cache.revisions||[];
 var html=card("اطلاعات بانکی همکار",'<p class="muted">شماره حساب کامل در این سامانه ثبت نمی‌شود. فقط نام بانک و چهار رقم پایانی ثبت می‌شود. تأیید مستقل با ارجاع Vault انجام می‌شود.</p><form id="profile-form"><label>نام بانک<input name="bank_name" maxlength="100" value="'+esc(profile&&profile.bank_name||"")+'" required></label><label>چهار رقم پایانی حساب<input name="bank_account_last4" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" value="'+esc(profile&&profile.bank_account_last4||"")+'" required></label><div class="span2 muted">وضعیت: '+(profile&&profile.bank_account_verified_at?'<span class="badge gold">تأیید شده</span>':'<span class="badge">در انتظار تأیید</span>')+'</div><button class="primary span2" type="submit">ثبت یا اصلاح اطلاعات بانکی</button></form>');
@@ -150,8 +164,8 @@ if(requirePermission("fin.doc.revise"))html+=card("سوابق اصلاح اسن�
 root.innerHTML=html;
 }
 function render(){if(!me){root.innerHTML='<div class="card empty">برای مشاهده این بخش، ابتدا در پنل فصل سوم وارد شوید. <a href="/panel">ورود به پنل</a></div>';return}if(me.bootstrap_required&&me.is_admin){tabs.hidden=true;renderBootstrap();return}
-tabs.hidden=false;var permissionsTab=tabs.querySelector('button[data-tab="permissions"]');if(permissionsTab)permissionsTab.hidden=!requirePermission("fin.permissions.manage");if(active==="permissions"&&!requirePermission("fin.permissions.manage"))active="summary";Array.prototype.forEach.call(tabs.querySelectorAll("button"),function(b){b.setAttribute("aria-current",b.dataset.tab===active?"page":"false")});
-if(active==="summary")renderSummary();else if(active==="royalties")renderRoyalties();else if(active==="records")renderRecords();else if(active==="payments")renderPayments();else if(active==="rates")renderRates();else if(active==="permissions")renderPermissions();else if(active==="admin")renderAdmin();else renderDisputes();
+tabs.hidden=false;var permissionsTab=tabs.querySelector('button[data-tab="permissions"]');if(permissionsTab)permissionsTab.hidden=!requirePermission("fin.permissions.manage");var reportsTab=tabs.querySelector('button[data-tab="reports"]');if(reportsTab)reportsTab.hidden=!requirePermission("fin.reports.confidential");if(active==="reports"&&!requirePermission("fin.reports.confidential"))active="summary";if(active==="permissions"&&!requirePermission("fin.permissions.manage"))active="summary";Array.prototype.forEach.call(tabs.querySelectorAll("button"),function(b){b.setAttribute("aria-current",b.dataset.tab===active?"page":"false")});
+if(active==="summary")renderSummary();else if(active==="reports")renderReports();else if(active==="royalties")renderRoyalties();else if(active==="records")renderRecords();else if(active==="payments")renderPayments();else if(active==="rates")renderRates();else if(active==="permissions")renderPermissions();else if(active==="admin")renderAdmin();else renderDisputes();
 }
 function load(){
 if(!token){me=null;render();notice.textContent="نشست ورود در این مرورگر پیدا نشد؛ از پنل اصلی وارد شوید.";return}
@@ -205,6 +219,7 @@ b.disabled=true;api(route,"POST",body).then(function(){notice.textContent="عم�
 });
 root.addEventListener("submit",function(e){
 e.preventDefault();var f=e.target,fd=new FormData(f),body=Object.fromEntries(fd.entries()),route="";
+if(f.id==="report-form"){var from=String(body.from||""),to=String(body.to||"");api("/api/finance/reports/period?from="+encodeURIComponent(from)+"&to="+encodeURIComponent(to)).then(function(d){cache.periodReport=d;notice.textContent="گزارش محرمانه آماده شد.";return renderReports()}).catch(showError);return}
 if(f.id==="profile-form"){api("/api/finance/contributor-profile","POST",body).then(function(){notice.textContent="اطلاعات بانکی ماسک‌شده ثبت شد؛ تأیید مستقل لازم است.";return loadTab(active)}).catch(showError);return}
 if(f.id==="deduction-form"){body.value_integer=Number(body.value_integer);api("/api/finance/deductions","POST",body).then(function(){notice.textContent="قاعده کسور در وضعیت پیش‌نویس ثبت شد.";f.reset();return loadTab(active)}).catch(showError);return}
 if(f.id==="revision-form"){try{body.previous_snapshot_json=JSON.parse(body.previous_snapshot_json);body.revised_snapshot_json=JSON.parse(body.revised_snapshot_json)}catch(err){showError(new Error("هر دو Snapshot باید JSON معتبر باشند."));return}api("/api/finance/document-revisions","POST",body).then(function(){notice.textContent="سابقه اصلاح به‌صورت مستقل ثبت شد؛ سند اصلی تغییر نکرد.";f.reset();return loadTab(active)}).catch(showError);return}
