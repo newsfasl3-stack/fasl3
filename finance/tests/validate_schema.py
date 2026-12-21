@@ -1,0 +1,122 @@
+#!/usr/bin/env python3
+"""Isolated SQLite contract tests for the proposed finance schema.
+
+Uses only Python's standard library. It creates a minimal fixture matching the
+actual TEXT primary-key contracts in migrations/0001 and 0011; it never opens D1.
+"""
+from pathlib import Path
+import sqlite3
+import sys
+
+ROOT = Path(__file__).resolve().parents[2]
+SCHEMA = ROOT / "finance/migrations/0001_finance_core.sql"
+
+def must_fail(conn, sql, params=(), expected=None):
+    try:
+        conn.execute(sql, params)
+    except sqlite3.IntegrityError as exc:
+        if expected and expected not in str(exc):
+            raise AssertionError(f"Expected {expected!r}, got {str(exc)!r}") from exc
+        return
+    raise AssertionError(f"Expected integrity failure: {sql}")
+
+def main():
+    conn = sqlite3.connect(":memory:")
+    conn.execute("PRAGMA foreign_keys=ON")
+    conn.executescript("""
+      CREATE TABLE users(id TEXT PRIMARY KEY, display_name TEXT NOT NULL, email TEXT NOT NULL UNIQUE);
+      CREATE TABLE roles(id TEXT PRIMARY KEY, code TEXT NOT NULL UNIQUE, title TEXT NOT NULL);
+      CREATE TABLE desks(id TEXT PRIMARY KEY, code TEXT NOT NULL UNIQUE, title TEXT NOT NULL);
+      CREATE TABLE articles(id TEXT PRIMARY KEY, desk_id TEXT REFERENCES desks(id), title TEXT NOT NULL, slug TEXT NOT NULL UNIQUE, status TEXT NOT NULL);
+      CREATE TABLE audit_logs(id TEXT PRIMARY KEY, actor_user_id TEXT REFERENCES users(id), action TEXT NOT NULL, entity_type TEXT NOT NULL, entity_id TEXT, details_json TEXT);
+      CREATE TABLE org_units(id TEXT PRIMARY KEY, title TEXT NOT NULL);
+      CREATE TABLE org_unit_members(id TEXT PRIMARY KEY, org_unit_id TEXT REFERENCES org_units(id), user_id TEXT REFERENCES users(id), role_id TEXT REFERENCES roles(id));
+      INSERT INTO users VALUES ('u1','Author','a@example.test'),('u2','Approver','b@example.test'),('u3','Recorder','c@example.test');
+      INSERT INTO roles VALUES ('r1','finance_officer','Finance');
+      INSERT INTO desks VALUES ('d1','rights','Rights');
+      INSERT INTO articles VALUES ('a1','d1','Test article','test-article','published');
+    """)
+    conn.executescript(SCHEMA.read_text(encoding="utf-8"))
+
+    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    required = {
+      "fin_permissions","fin_role_permissions","fin_permission_delegations",
+      "fin_rate_cards","fin_rate_card_versions","fin_rate_card_items","fin_deduction_rules",
+      "fin_contributor_profiles","fin_budgets","fin_contracts","fin_commitments",
+      "fin_royalty_items","fin_revenues","fin_expenses","fin_petty_cash",
+      "fin_petty_cash_expenses","fin_payment_batches","fin_payments",
+      "fin_payment_batch_items","fin_disputes","fin_document_revisions",
+      "fin_workflow_events","fin_publish_events","fin_system_settings",
+      "fin_idempotency_keys","fin_webhook_secrets","fin_webhook_events",
+      "fin_holiday_calendar","fin_audit_logs"
+    }
+    assert required <= tables, f"Missing finance tables: {sorted(required-tables)}"
+    assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+
+    # Core foreign-key types: users/articles/desks are TEXT; rate version is INTEGER.
+    cols = {r[1]: r[2].upper() for r in conn.execute("PRAGMA table_info(fin_rate_card_versions)")}
+    assert cols["id"] == "INTEGER", cols
+    fks = conn.execute("PRAGMA foreign_key_list(fin_royalty_items)").fetchall()
+    assert any(r[2] == "articles" and r[3] == "article_id" and r[4] == "id" for r in fks)
+    assert any(r[2] == "users" and r[3] == "contributor_user_id" for r in fks)
+    assert any(r[2] == "fin_rate_card_versions" and r[3] == "rate_card_version_id" for r in fks)
+
+    # No fabricated/active rate card or automatic financial records are seeded.
+    assert conn.execute("SELECT count(*) FROM fin_rate_cards").fetchone()[0] == 0
+    assert conn.execute("SELECT count(*) FROM fin_payments").fetchone()[0] == 0
+
+    # Permission scope uniqueness works for both global and department grants.
+    conn.execute("INSERT INTO fin_permissions(code,title) VALUES ('fin.view.summary','Summary')")
+    conn.execute("INSERT INTO fin_role_permissions(role_id,permission_code) VALUES ('r1','fin.view.summary')")
+    conn.execute("INSERT INTO fin_role_permissions(role_id,permission_code,scope_type,scope_id,scope_key) VALUES ('r1','fin.view.summary','desk','d1','d1')")
+    must_fail(conn, "INSERT INTO fin_role_permissions(role_id,permission_code) VALUES ('r1','fin.view.summary')")
+
+    # Rate card snapshots use integer rate-version IDs and become immutable when used.
+    conn.execute("""INSERT INTO fin_rate_cards(id,code,title,status,approved_by,approved_at)
+      VALUES ('rc1','standard','Standard','approved','u2','2026-12-01T00:00:00Z')""")
+    conn.execute("""INSERT INTO fin_rate_card_versions(rate_card_id,version_no,effective_from,status,approved_by,approved_at,approved_document_ref)
+      VALUES ('rc1',1,'2026-12-01','approved','u2','2026-12-01T00:00:00Z','resolution-1')""")
+    version_id = conn.execute("SELECT id FROM fin_rate_card_versions").fetchone()[0]
+    conn.execute("""INSERT INTO fin_rate_card_items(id,rate_card_version_id,content_type,billing_unit,selection_basis,amount_rial,is_enabled)
+      VALUES ('ri1',?,'report','item','approved','1000000',1)""", (version_id,))
+    conn.execute("""INSERT INTO fin_royalty_items(
+      id,article_id,contributor_user_id,content_type,billing_unit,units,selection_basis,
+      rate_card_version_id,rate_card_item_id,unit_rate_rial,gross_amount_rial,
+      deductions_amount_rial,net_amount_rial,calculation_snapshot_json,
+      editorial_approved_at,published_at,created_by,status,approved_by,approved_at
+    ) VALUES ('roy1','a1','u1','report','item',1,'approved',?,'ri1',1000000,1000000,0,1000000,'{}',
+      '2026-12-02T00:00:00Z','2026-12-03T00:00:00Z','u1','approved','u2','2026-12-04T00:00:00Z')""", (version_id,))
+    must_fail(conn, "UPDATE fin_rate_card_versions SET notes='changed' WHERE id=?", (version_id,), "FIN_RATE_VERSION_IN_USE_IMMUTABLE")
+    must_fail(conn, "DELETE FROM fin_rate_card_items WHERE id='ri1'", expected="FIN_RATE_ITEM_IN_USE_IMMUTABLE")
+
+    # Idempotency key is unique on actor + operation + key.
+    conn.execute("""INSERT INTO fin_idempotency_keys(actor_id,operation_type,idempotency_key,request_hash)
+      VALUES ('u1','payment.request','k1','hash1')""")
+    must_fail(conn, """INSERT INTO fin_idempotency_keys(actor_id,operation_type,idempotency_key,request_hash)
+      VALUES ('u1','payment.request','k1','hash1')""")
+
+    # Segregation of duties: requester cannot approve; approver cannot record payment.
+    conn.execute("""INSERT INTO fin_payments(id,payee_user_id,source_document_type,source_document_id,amount_rial,requested_by)
+      VALUES ('p1','u1','royalty','roy1',1000000,'u1')""")
+    must_fail(conn, "UPDATE fin_payments SET status='approved',approved_by='u1',approved_at='2026-12-05' WHERE id='p1'", expected="FIN_PAYMENT_SOD_APPROVAL")
+    conn.execute("UPDATE fin_payments SET status='approved',approved_by='u2',approved_at='2026-12-05' WHERE id='p1'")
+    must_fail(conn, """UPDATE fin_payments SET status='paid',recorded_by='u2',recorded_at='2026-12-06',
+      transaction_reference='bank-ref' WHERE id='p1'""", expected="FIN_PAYMENT_SOD_RECORD")
+    conn.execute("""UPDATE fin_payments SET status='paid',recorded_by='u3',recorded_at='2026-12-06',
+      transaction_reference='bank-ref' WHERE id='p1'""")
+    must_fail(conn, "UPDATE fin_payments SET amount_rial=1 WHERE id='p1'", expected="FIN_PAID_PAYMENT_IMMUTABLE")
+    must_fail(conn, "DELETE FROM fin_payments WHERE id='p1'", expected="FIN_PAID_PAYMENT_IMMUTABLE")
+
+    # Disputes cannot be closed without a documented resolution.
+    conn.execute("""INSERT INTO fin_disputes(id,dispute_type,document_type,document_id,opened_by,subject,description)
+      VALUES ('dis1','royalty','royalty','roy1','u1','Amount','Dispute')""")
+    must_fail(conn, "UPDATE fin_disputes SET status='closed' WHERE id='dis1'", expected="FIN_DISPUTE_RESOLUTION_REQUIRED")
+    conn.execute("""UPDATE fin_disputes SET status='resolved',resolution_note='Reviewed and explained',
+      resolved_by='u2',resolved_at='2026-12-07' WHERE id='dis1'""")
+
+    assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+    print("PASS: finance schema, FK contracts, immutable rate snapshots, idempotency, SoD, paid-document immutability, dispute closure.")
+    print(f"PASS: {len(required)} required tables; no rate or payment seed data.")
+
+if __name__ == "__main__":
+    main()
