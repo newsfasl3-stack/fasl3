@@ -53,13 +53,67 @@ jobs:
           run_query pragma_articles "PRAGMA table_info(articles)"
           run_query pragma_audit_logs "PRAGMA table_info(audit_logs)"
 
+          # Foreign keys: one independent result per reference table.
+          run_query foreign_keys_runtime "PRAGMA foreign_keys"
+          run_query fk_user_roles "PRAGMA foreign_key_list(user_roles)"
+          run_query fk_org_unit_members "PRAGMA foreign_key_list(org_unit_members)"
+          run_query fk_user_panel_access "PRAGMA foreign_key_list(user_panel_access)"
+          run_query fk_articles "PRAGMA foreign_key_list(articles)"
+          run_query fk_audit_logs "PRAGMA foreign_key_list(audit_logs)"
+
+          # Index inventory for key tables.
+          run_query indexes_users "PRAGMA index_list(users)"
+          run_query indexes_articles "PRAGMA index_list(articles)"
+          run_query indexes_user_panel_access "PRAGMA index_list(user_panel_access)"
+
+          # Extract index names from index_list output and inspect each index separately.
+          # Wrangler --json output is parsed defensively to accommodate D1 result envelopes.
+          for table in users articles user_panel_access; do
+            index_file="finance-d1-schema-audit/indexes_${table}.json"
+            node - "$index_file" "$table" <<'NODE'
+          const fs = require('node:fs');
+          const [file, table] = process.argv.slice(2);
+          const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+          function findRows(value) {
+            if (Array.isArray(value)) {
+              if (value.length && value.every(x => x && typeof x === 'object') &&
+                  value.some(x => Object.prototype.hasOwnProperty.call(x, 'name'))) return value;
+              for (const item of value) { const found = findRows(item); if (found) return found; }
+            } else if (value && typeof value === 'object') {
+              for (const item of Object.values(value)) { const found = findRows(item); if (found) return found; }
+            }
+            return [];
+          }
+          const rows = findRows(parsed);
+          for (const row of rows) {
+            if (typeof row.name !== 'string' || !row.name) continue;
+            const safe = row.name.replace(/[^A-Za-z0-9_]/g, '_');
+            fs.writeFileSync(`finance-d1-schema-audit/index_info_${table}_${safe}.sql`,
+              `PRAGMA index_info("${row.name.replace(/"/g, '""')}");\n`);
+          }
+          NODE
+            for sql_file in "finance-d1-schema-audit"/index_info_${table}_*.sql; do
+              [ -f "$sql_file" ] || continue
+              index_name="$(basename "$sql_file" .sql)"
+              sql="$(cat "$sql_file")"
+              run_query "$index_name" "$sql"
+              rm "$sql_file"
+            done
+          done
+
+          # Triggers across the entire database, including their SQL definitions.
+          run_query all_triggers "SELECT name, tbl_name, sql FROM sqlite_master WHERE type = 'trigger' ORDER BY tbl_name, name"
+
           cat > finance-d1-schema-audit/README.txt <<'EOF'
           Fasl3 Production D1 schema audit
           --------------------------------
           This workflow is manual-only (workflow_dispatch).
-          It runs two SELECT statements and nine independent PRAGMA table_info statements.
+          It runs read-only SELECT statements and independent PRAGMA inspections for
+          table columns, foreign keys, indexes, index columns, and the current foreign_keys
+          connection setting. It also lists all database triggers and their SQL definitions.
+          Index names are discovered from PRAGMA index_list before PRAGMA index_info runs.
           It does not run migrations, deploy a Worker, or execute INSERT, UPDATE, DELETE,
-          DDL, export, or any other write operation.
+          DDL, export, or any other database write operation.
           Each query is saved as a separate JSON file in this artifact.
           EOF
           printf '\nGenerated at (UTC): %s\n' "$(date -u +%FT%TZ)" >> finance-d1-schema-audit/README.txt
