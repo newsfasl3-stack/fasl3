@@ -10,7 +10,7 @@ import { emailConfigured, inviteEmailSendingEnabled, sendInviteEmail } from "./e
 import { applyRoleView, requestedActiveRole, DEPT_ROLE_DESK } from "./role-view.js";
 import { syncSourceBank, sourceDomain, homepageUrl, sourceCategory, SOURCE_CATEGORIES, SOURCE_CATEGORY_KEYS } from "./source-bank.js";
 import { ensureMeaningfulSlug } from "./slug.js";
-import { financeFetch } from "./finance.js";
+import { financeFetch, financeWebhookFetch } from "./finance.js";
 import { normalizeBodyHtml } from "./paragraphs.js";
 const HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" };
 const json = (data, status = 200, extra = {}) => new Response(JSON.stringify(data), { status, headers: { ...HEADERS, ...extra } });
@@ -624,6 +624,9 @@ async function api(req, env, ctx) {
     if (writer) await audit(env.DB, writer.id, "instagram_state_updated", "instagram", "faslsevom", { items: upserted, account: Boolean(accountIn) });
     return json({ ok: true, upserted, instagram: await instagramState() });
   }
+
+  const webhookResponse = await financeWebhookFetch(req, env);
+  if (webhookResponse) return webhookResponse;
 
   const actor = await actorOf(req, env);
   if (!actor) return json({ error: "برای دسترسی به این بخش باید وارد شوید." }, 401);
