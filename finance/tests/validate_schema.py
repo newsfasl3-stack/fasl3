@@ -44,7 +44,7 @@ def main():
       "fin_rate_cards","fin_rate_card_versions","fin_rate_card_items","fin_deduction_rules",
       "fin_contributor_profiles","fin_budgets","fin_contracts","fin_commitments",
       "fin_royalty_items","fin_revenues","fin_expenses","fin_petty_cash",
-      "fin_petty_cash_expenses","fin_payment_batches","fin_payments",
+      "fin_petty_cash_expenses","fin_petty_cash_returns","fin_payment_batches","fin_payments",
       "fin_payment_batch_items","fin_disputes","fin_document_revisions",
       "fin_workflow_events","fin_publish_events","fin_system_settings",
       "fin_idempotency_keys","fin_webhook_secrets","fin_webhook_events",
