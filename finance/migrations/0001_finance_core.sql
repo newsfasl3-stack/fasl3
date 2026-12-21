@@ -107,6 +107,7 @@ CREATE TABLE IF NOT EXISTS fin_deduction_rules (
   status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','approved','inactive')),
   approved_by TEXT REFERENCES users(id) ON DELETE RESTRICT,
   approved_at TEXT,
+  created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   CHECK (effective_to IS NULL OR effective_to > effective_from),
   CHECK ((status='approved' AND approved_by IS NOT NULL AND approved_at IS NOT NULL) OR status<>'approved')
