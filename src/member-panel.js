@@ -526,11 +526,30 @@ button.primary{background:var(--gold);border-color:var(--gold);color:#2c2100}
 .photo-empty{width:112px;height:112px;border-radius:18px;background:#e7edf5;border:2px dashed var(--line);display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:12px;text-align:center;padding:8px}
 .badge{display:inline-block;border-radius:999px;background:#eef3f8;color:#31506b;padding:2px 10px;font-size:11.5px;font-weight:700}
 .badge.gold{background:#e7f4ec;color:#1e7a4c}.badge.warn{background:#fbf3dd;color:#76551c}
-.table-wrap{overflow:auto;border:1px solid var(--line);border-radius:13px}table{width:100%;border-collapse:collapse;min-width:760px}
-th,td{text-align:right;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}thead th{background:#f2f6fb;font-size:12px;color:var(--muted)}
-.export-cols{display:flex;flex-wrap:wrap;gap:8px 16px;margin:10px 0}.export-cols label{flex-direction:row;align-items:center;gap:6px;font-weight:600;color:var(--ink)}.export-cols input{width:auto;min-height:auto}
+.member-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.member-item{border:1px solid var(--line);border-radius:14px;padding:14px;background:#fbfcfe;min-width:0}
+.member-item-head{display:flex;gap:12px;align-items:center;margin-bottom:8px}
+.member-item-head .thumb{width:52px;height:52px;flex:0 0 auto}
+.member-name{font-size:16px;font-weight:800;color:var(--blue);overflow-wrap:anywhere}
+.member-title{color:var(--muted);font-size:12.5px;overflow-wrap:anywhere}
+.member-rows{display:grid;gap:6px;margin:10px 0}
+.member-row{display:grid;grid-template-columns:96px minmax(0,1fr);gap:10px;align-items:start;font-size:13px}
+.member-row .k{color:var(--muted);font-weight:700}
+.member-row .v{min-width:0;overflow-wrap:anywhere}
+.member-row .v.email{direction:ltr;text-align:right;word-break:break-all}
+.member-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}
+.member-actions button{min-height:48px;padding:8px 6px;font-size:13px;line-height:1.6}
+.member-actions button.wide{grid-column:1/-1}
+.export-cols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0}
+.export-cols label{flex-direction:row;align-items:center;gap:7px;font-weight:600;color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:8px 10px;min-height:44px;background:#fbfcfe;overflow-wrap:anywhere}
+.export-cols input{width:18px;height:18px;min-height:auto;flex:0 0 auto}
+.export-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.export-actions button{min-height:48px}
+#search-form{grid-template-columns:minmax(0,1fr) auto;align-items:end}
+#search-form button{min-height:48px;padding-inline:22px}
 .thumb{width:44px;height:44px;border-radius:10px;object-fit:cover;background:#e7edf5}
-@media(max-width:700px){.grid,form{grid-template-columns:1fr}.span2{grid-column:auto}main{padding:0 10px 40px}}
+@media(max-width:700px){.grid,form,.member-list{grid-template-columns:1fr}.span2{grid-column:auto}main{padding:0 10px 40px}.card{padding:14px}.member-row{grid-template-columns:88px minmax(0,1fr)}.export-cols{grid-template-columns:1fr 1fr}#search-form{grid-template-columns:1fr}#search-form button{width:100%}}
+@media(max-width:420px){.member-actions{grid-template-columns:1fr 1fr}.member-actions button:last-child:nth-child(odd){grid-column:1/-1}}
 </style></head><body>
 <header><div><h1>پیشخوان اعضای فصل سوم</h1><p>مشخصات کامل، سمت، عکس و شبای هر عضو</p></div>
 <div><a class="btn" href="/panel">بازگشت به پنل</a> <a class="btn" href="/panel/finance">مدیریت مالی</a></div></header>
@@ -577,7 +596,7 @@ function render(){
  (me.can_manage_members?card("فهرست همه اعضای فصل سوم",'<form id="search-form"><label class="span2">جست‌وجو با نام، سمت، بخش یا کد پرسنلی<input name="q" id="members-q"></label><button class="primary" type="submit">جست‌وجو</button></form>'+
  '<h3 style="margin:16px 0 4px;color:var(--blue);font-size:14px">خروجی مشخصات اعضا</h3><p class="muted">ستون‌های خروجی را انتخاب کنید؛ شماره ملی و شبا فقط ماسک‌شده در خروجی می‌آیند و خروجی فقط برای مدیر ارشد و مدیر مالی است.</p>'+
  '<div class="export-cols" id="export-cols"></div>'+
- '<div style="display:flex;gap:10px;flex-wrap:wrap"><button class="primary" data-action="export-members-xlsx">خروجی اکسل</button><button data-action="export-members-pdf">خروجی PDF و چاپ</button></div>'+
+ '<div class="export-actions"><button class="primary" data-action="export-members-xlsx">خروجی اکسل</button><button data-action="export-members-pdf">خروجی PDF و چاپ</button></div>'+
  '<div id="members-list" style="margin-top:12px"></div>'):"");
  loadPhoto(document.getElementById("my-photo"),m.photo_path);loadPhoto(document.getElementById("photo-preview"),m.photo_path);
  if(me.can_manage_members){renderExportColumns();loadMembers("");}
@@ -602,17 +621,31 @@ function loadMembers(q){
  api("/api/members"+(q?"?q="+encodeURIComponent(q):"")).then(function(d){
   var el=document.getElementById("members-list");if(!el)return;
   if(!d.items.length){el.innerHTML='<p class="muted">عضوی پیدا نشد.</p>';return}
-  el.innerHTML='<div class="table-wrap"><table><thead><tr><th>عکس</th><th>نام و سمت</th><th>مشخصات</th><th>تماس و نشانی</th><th>وضعیت همکاری و شبا</th><th>عملیات</th></tr></thead><tbody>'+
+  function row(k,v,cls){return '<div class="member-row"><span class="k">'+k+'</span><span class="v'+(cls?' '+cls:'')+'">'+v+'</span></div>'}
+  el.innerHTML='<div class="member-list">'+
   d.items.map(function(m){
    var acts="";
-   if(me.is_manager&&m.pending_changes)acts+='<button data-action="approve-changes" data-id="'+esc(m.user_id)+'">تأیید تغییرات حساس</button> <button data-action="reject-changes" data-id="'+esc(m.user_id)+'">رد</button> ';
-   if(me.is_manager)acts+='<button data-action="set-position" data-id="'+esc(m.user_id)+'">ثبت سمت</button> <button data-action="prepare-card" data-id="'+esc(m.user_id)+'">آماده‌سازی کارت</button> <button data-action="preview-card" data-id="'+esc(m.user_id)+'">پیش‌نمایش کارت</button>';
-   return '<tr><td>'+(m.has_photo?'<img class="thumb" data-photo="'+esc(m.photo_path)+'" alt="">':"—")+'</td>'+
-   '<td><strong>'+esc(m.display_name)+'</strong>'+(m.full_name_en?'<div class="muted" dir="ltr" style="text-align:right">'+esc(m.full_name_en)+'</div>':'')+'<div class="muted">'+esc(m.display_title||"")+(m.desk_title?" ـ "+esc(m.desk_title):"")+'</div></td>'+
-   '<td>نام پدر: '+esc(m.father_name||"—")+'<br>شماره ملی: '+esc(m.national_code_masked||"—")+'<br>تولد: '+fa(m.birth_date||"—")+'</td>'+
-   '<td>'+fa(m.mobile||"—")+'<br>'+esc(m.email)+'<div class="muted">'+esc(m.address||"")+'</div></td>'+
-   '<td>'+esc(m.employment_label)+'<br>کارت: '+esc(m.card_status_label)+(m.membership_number?' ـ '+esc(m.membership_number):'')+(m.card_missing&&m.card_missing.length?'<div class="muted">ناقص: '+esc(m.card_missing.join('، '))+'</div>':'')+'<br>'+(m.iban_masked?'<span dir="ltr">'+esc(m.iban_masked)+'</span> '+(m.iban_verified?"تأییدشده":"در انتظار تأیید"):"شبا ثبت نشده")+(m.pending_changes?'<br><span class="badge warn">تغییر حساس در انتظار تأیید</span>':"")+'</td>'+
-   '<td>'+acts+'</td></tr>'}).join("")+'</tbody></table></div>';
+   if(me.is_manager&&m.pending_changes)acts+='<button data-action="approve-changes" data-id="'+esc(m.user_id)+'">تأیید تغییرات حساس</button><button data-action="reject-changes" data-id="'+esc(m.user_id)+'">رد تغییرات</button>';
+   if(me.is_manager)acts+='<button data-action="set-position" data-id="'+esc(m.user_id)+'">ثبت سمت</button><button data-action="prepare-card" data-id="'+esc(m.user_id)+'">آماده‌سازی کارت</button><button data-action="preview-card" data-id="'+esc(m.user_id)+'">پیش‌نمایش کارت</button>';
+   var title=(m.display_title||"سمت ثبت نشده")+(m.desk_title?" ـ "+m.desk_title:"");
+   return '<article class="member-item"><div class="member-item-head">'+
+   (m.has_photo?'<img class="thumb" data-photo="'+esc(m.photo_path)+'" alt="">':'<div class="thumb" aria-hidden="true"></div>')+
+   '<div><div class="member-name">'+esc(m.display_name)+'</div>'+
+   (m.full_name_en?'<div class="member-title" dir="ltr" style="text-align:right">'+esc(m.full_name_en)+'</div>':'')+
+   '<div class="member-title">'+esc(title)+'</div></div></div>'+
+   '<div class="member-rows">'+
+   row("ایمیل",esc(m.email),"email")+
+   row("تلفن همراه",fa(m.mobile||"ثبت نشده"))+
+   (m.address?row("نشانی",esc(m.address)):"")+
+   row("نام پدر",esc(m.father_name||"ثبت نشده"))+
+   row("شماره ملی",esc(m.national_code_masked||"ثبت نشده"))+
+   row("تاریخ تولد",fa(m.birth_date||"ثبت نشده"))+
+   row("وضعیت همکاری",'<span class="badge gold">'+esc(m.employment_label)+'</span>')+
+   row("شبا",m.iban_masked?'<span dir="ltr">'+esc(m.iban_masked)+'</span> '+(m.iban_verified?'<span class="badge gold">تأییدشده</span>':'<span class="badge warn">در انتظار تأیید</span>'):"ثبت نشده")+
+   row("کارت شناسایی",esc(m.card_status_label)+(m.membership_number?' ـ '+esc(m.membership_number):''))+
+   (m.card_missing&&m.card_missing.length?row("اقلام ناقص کارت",esc(m.card_missing.join('، '))):row("اقلام ناقص کارت","ندارد"))+
+   (m.pending_changes?row("تغییرات حساس",'<span class="badge warn">در انتظار تأیید</span>'):"")+
+   '</div>'+(acts?'<div class="member-actions">'+acts+'</div>':"")+'</article>'}).join("")+'</div>';
   Array.prototype.forEach.call(el.querySelectorAll("img[data-photo]"),function(img){loadPhoto(img,img.dataset.photo)});
  }).catch(showError);
 }

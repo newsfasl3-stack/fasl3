@@ -79,6 +79,12 @@ test("member dashboard: profile, sensitive approval, national masking, photo, ib
   assert.match(MEMBER_PANEL_HTML, /انتخاب عکس از گوشی/);
   assert.match(MEMBER_PANEL_HTML, /ثبت یا ویرایش شبا/);
   assert.match(MEMBER_PANEL_HTML, /تاریخ تولد \(شمسی\)/);
+  // فهرست اعضا در موبایل کارت خواناست، نه جدول فشرده با سرریز افقی
+  assert.match(MEMBER_PANEL_HTML, /class="member-list"/);
+  assert.match(MEMBER_PANEL_HTML, /member-item/);
+  assert.match(MEMBER_PANEL_HTML, /اقلام ناقص کارت/);
+  assert.match(MEMBER_PANEL_HTML, /word-break:break-all/);
+  assert.doesNotMatch(MEMBER_PANEL_HTML, /table-wrap|min-width:760px/);
 
   // ویرایش عمومی بی‌درنگ و فیلد حساس در انتظار تأیید مدیر
   r = await call("/api/members/me", "PUT",
