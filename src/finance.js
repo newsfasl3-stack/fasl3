@@ -894,6 +894,7 @@ async function approveRateVersion(db,actor,versionId,body){
   if(!version)return json({error:"نسخه نرخ‌نامه پیدا نشد."},404);
   const denied=await requirePermission(db,actor,"fin.rates.manage",version.scope_desk_id);if(denied)return denied;
   if(version.status!=="draft")return json({error:"فقط نسخه پیش‌نویس قابل تصویب است."},409);
+  if(version.created_by===actor.id)return json({error:"ایجادکننده نسخه نرخ‌نامه نمی‌تواند همان نسخه را تصویب کند."},403);
   const documentRef=clean(body.approved_document_ref,500);
   if(!documentRef)return json({error:"شماره یا نشانی سند تصویب نرخ‌نامه لازم است."},400);
   const items=await db.prepare("SELECT COUNT(*) count FROM fin_rate_card_items WHERE rate_card_version_id=? AND amount_rial>0").bind(Number(versionId)).first();
@@ -1329,6 +1330,9 @@ export async function financeFetch(req, env, actor) {
     if (message.includes("FIN_PAYMENT_SOURCE_NOT_APPROVED")) return json({ error: "سند مبدأ پرداخت تأییدشده نیست یا مبلغ با سند تطبیق ندارد." }, 409);
     if (message.includes("FIN_RATE_VERSION_OVERLAP")) return json({ error: "بازه اعتبار نسخه نرخ‌نامه هم‌پوشانی دارد." }, 409);
     if (message.includes("FIN_RATE_VERSION_REQUIRES_ITEMS")) return json({ error: "نسخه نرخ‌نامه بدون ردیف نرخ قابل تصویب نیست." }, 409);
+    if (message.includes("FIN_RATE_APPROVAL_SOD") || message.includes("FIN_BUDGET_APPROVAL_SOD") || message.includes("FIN_CONTRACT_APPROVAL_SOD") || message.includes("FIN_DEDUCTION_APPROVAL_SOD") || message.includes("FIN_PETTY_CASH_APPROVAL_SOD")) return json({ error: "تفکیک وظایف رعایت نشده است؛ ثبت‌کننده یا متصدی نمی‌تواند همان سند را تصویب کند." }, 403);
+    if (message.includes("FIN_DEDUCTION_RULE_OVERLAP")) return json({ error: "قاعده کسور با بازه قاعده مصوب دیگری هم‌پوشانی دارد." }, 409);
+    if (message.includes("FIN_RATE_VERSION_NOT_DRAFT")) return json({ error: "فقط ردیف‌های نسخه پیش‌نویس قابل تغییر هستند." }, 409);
     if (message.includes("UNIQUE constraint failed")) return json({ error: "این عملیات قبلاً ثبت شده است." }, 409);
     if (message.includes("FOREIGN KEY constraint failed")) return json({ error: "ارتباط سند مالی با اطلاعات پایه معتبر نیست." }, 400);
     return json({ error: "خطای داخلی در ماژول مالی رخ داد." }, 500);
