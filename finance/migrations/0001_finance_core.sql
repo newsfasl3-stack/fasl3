@@ -17,13 +17,14 @@ CREATE TABLE IF NOT EXISTS fin_role_permissions (
   permission_code TEXT NOT NULL REFERENCES fin_permissions(code) ON DELETE RESTRICT,
   scope_type TEXT NOT NULL DEFAULT 'global' CHECK (scope_type IN ('global','desk')),
   scope_id TEXT REFERENCES desks(id) ON DELETE RESTRICT,
+  scope_key TEXT NOT NULL DEFAULT '*',
   max_amount_rial INTEGER CHECK (max_amount_rial IS NULL OR max_amount_rial >= 0),
   starts_at TEXT,
   expires_at TEXT,
   created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
-  PRIMARY KEY (role_id, permission_code, scope_type, scope_id),
-  CHECK ((scope_type='global' AND scope_id IS NULL) OR (scope_type='desk' AND scope_id IS NOT NULL)),
+  PRIMARY KEY (role_id, permission_code, scope_type, scope_key),
+  CHECK ((scope_type='global' AND scope_id IS NULL AND scope_key='*') OR (scope_type='desk' AND scope_id IS NOT NULL AND scope_key=scope_id)),
   CHECK (expires_at IS NULL OR starts_at IS NULL OR expires_at > starts_at)
 );
 
@@ -90,7 +91,8 @@ CREATE TABLE IF NOT EXISTS fin_rate_card_items (
   multiplier_basis TEXT NOT NULL DEFAULT 'none',
   is_enabled INTEGER NOT NULL DEFAULT 0 CHECK (is_enabled IN (0,1)),
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
-  UNIQUE(rate_card_version_id,content_type,billing_unit,selection_basis)
+  UNIQUE(rate_card_version_id,content_type,billing_unit,selection_basis),
+  CHECK (is_enabled=0 OR amount_rial>0)
 );
 
 CREATE TABLE IF NOT EXISTS fin_deduction_rules (
