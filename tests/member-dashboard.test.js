@@ -85,6 +85,10 @@ test("member dashboard: profile, sensitive approval, national masking, photo, ib
   assert.match(MEMBER_PANEL_HTML, /اقلام ناقص کارت/);
   assert.match(MEMBER_PANEL_HTML, /word-break:break-all/);
   assert.doesNotMatch(MEMBER_PANEL_HTML, /table-wrap|min-width:760px/);
+  // بخش‌های پیشخوان کشویی و در ابتدا همه بسته‌اند؛ فقط عنوان‌ها دیده می‌شود
+  assert.match(MEMBER_PANEL_HTML, /acc-head/);
+  assert.match(MEMBER_PANEL_HTML, /openCard=null/);
+  assert.match(MEMBER_PANEL_HTML, /انتخاب از تقویم شمسی/);
 
   // ویرایش عمومی بی‌درنگ و فیلد حساس در انتظار تأیید مدیر
   r = await call("/api/members/me", "PUT",

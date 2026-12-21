@@ -31,6 +31,10 @@ test("panel offers finance entry and finance view remains permission-gated", () 
   assert.match(finance, /FINANCE_BOOTSTRAP_TOKEN/);
   assert.match(financeUi, /@media\(max-width:700px\)/);
   assert.match(financeUi, /sessionStorage\.getItem\("t"\)/);
+  // بخش‌های پنل مالی کشویی و در ابتدا همه بسته‌اند؛ فقط عنوان‌ها دیده می‌شود
+  assert.match(financeUi, /active=null/);
+  assert.match(financeUi, /acc-head/);
+  assert.match(financeUi, /همه بخش‌ها بسته‌اند/);
 });
 
 test("no admin-role shortcut or fabricated default rate is introduced", () => {

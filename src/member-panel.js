@@ -526,6 +526,20 @@ button.primary{background:var(--gold);border-color:var(--gold);color:#2c2100}
 .photo-empty{width:112px;height:112px;border-radius:18px;background:#e7edf5;border:2px dashed var(--line);display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:12px;text-align:center;padding:8px}
 .badge{display:inline-block;border-radius:999px;background:#eef3f8;color:#31506b;padding:2px 10px;font-size:11.5px;font-weight:700}
 .badge.gold{background:#e7f4ec;color:#1e7a4c}.badge.warn{background:#fbf3dd;color:#76551c}
+.acc{padding:0}.acc h2{margin:0}
+.acc-head{width:100%;border:0;border-radius:16px;background:#fff;justify-content:space-between;padding:15px 18px;min-height:54px;font-size:15px;color:var(--blue);text-align:right}
+.acc-head:hover{background:#f2f6fb}.acc-head .chev{transition:transform .2s;color:var(--gold);font-size:18px}
+.acc.open .acc-head{background:#f2f6fb;box-shadow:inset 0 -3px 0 var(--gold)}
+.acc.open .acc-head .chev{transform:rotate(180deg)}
+.acc-body{padding:16px 18px 18px}
+.cal-wrap{position:relative}
+.cal-pop{position:absolute;inset-inline:0;top:calc(100% + 6px);z-index:30;background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 14px 34px #0137652b;padding:12px}
+.cal-head{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
+.cal-head select{width:100%;border:1px solid var(--line);border-radius:10px;padding:9px;min-height:44px;font:inherit;background:#fff}
+.cal-days{display:grid;grid-template-columns:repeat(7,1fr);gap:5px}
+.cal-days button{min-height:42px;padding:4px 0;border-radius:9px;font-size:13px}
+.cal-days button.sel{background:var(--blue);color:#fff;border-color:var(--blue)}
+.cal-week{display:grid;grid-template-columns:repeat(7,1fr);gap:5px;text-align:center;color:var(--muted);font-size:11px;margin-bottom:5px}
 .member-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .member-item{border:1px solid var(--line);border-radius:14px;padding:14px;background:#fbfcfe;min-width:0}
 .member-item-head{display:flex;gap:12px;align-items:center;margin-bottom:8px}
@@ -565,7 +579,8 @@ function api(path,method,body){var headers={"Content-Type":"application/json"};i
  return fetch(path,{method:method||"GET",headers:headers,body:body?JSON.stringify(body):undefined}).then(function(r){
   return r.json().catch(function(){return {}}).then(function(d){if(!r.ok)throw new Error(d.error||"خطا در دریافت اطلاعات");return d})})}
 function showError(e){notice.textContent=e.message||"خطای نامشخص"}
-function card(title,body){return '<div class="card"><h2>'+esc(title)+'</h2>'+body+'</div>'}
+var openCard=null;
+function card(title,body){var isOpen=openCard===title;return '<section class="card acc'+(isOpen?' open':'')+'"><h2><button type="button" class="acc-head" data-acc="'+esc(title)+'" aria-expanded="'+isOpen+'"><span>'+esc(title)+'</span><span class="chev" aria-hidden="true">▾</span></button></h2><div class="acc-body"'+(isOpen?'':' hidden')+'>'+body+'</div></section>'}
 function loadPhoto(img,path){if(!path)return;fetch(path,{headers:{Authorization:"Bearer "+token}}).then(function(r){return r.blob()}).then(function(b){img.src=URL.createObjectURL(b)}).catch(function(){})}
 function render(){
  var m=me.member;
@@ -579,7 +594,7 @@ function render(){
  '<label>نام خانوادگی (انگلیسی)<input name="last_name_en" dir="ltr" value="'+esc(m.last_name_en||"")+'" placeholder="Last name"></label>'+
  '<label>نام پدر<input name="father_name" value="'+esc(m.father_name||"")+'"></label>'+
  '<label>شماره ملی<input name="national_code" dir="ltr" inputmode="numeric" value="'+esc(m.national_code||"")+'" placeholder="'+esc(m.national_code_masked||"")+'"></label>'+
- '<label>تاریخ تولد (شمسی)<input name="birth_date_jalali" dir="ltr" inputmode="numeric" placeholder="۱۳۷۰/۰۱/۰۱" value="'+esc(m.birth_date_jalali||"")+'"></label>'+
+ '<label>تاریخ تولد (شمسی)<span class="cal-wrap"><input name="birth_date_jalali" id="birth-input" dir="ltr" readonly placeholder="از تقویم انتخاب کنید" value="'+esc(m.birth_date_jalali||"")+'"><button type="button" data-cal="toggle" style="width:100%;margin-top:6px">انتخاب از تقویم شمسی</button><span id="birth-cal"></span></span></label>'+
  '<label>تلفن همراه<input name="mobile" dir="ltr" inputmode="tel" value="'+esc(m.mobile||"")+'" placeholder="09xxxxxxxxx"></label>'+
  '<label>تلفن ثابت<input name="phone" dir="ltr" inputmode="tel" value="'+esc(m.phone||"")+'"></label>'+
  '<label>ایمیل<input value="'+esc(m.email)+'" readonly></label>'+
@@ -675,7 +690,28 @@ function preparePhoto(file){
   img.src=url;
  });
 }
+
+var CAL_MONTHS=["فروردین","اردیبهشت","خرداد","تیر","مرداد","شهریور","مهر","آبان","آذر","دی","بهمن","اسفند"];
+function calLeap(y){return [1,5,9,13,17,22,26,30].indexOf(((y%33)+33)%33)>=0}
+function calDays(y,m){return m<=6?31:m<=11?30:(calLeap(y)?30:29)}
+function calCurrentYear(){try{return Number(new Intl.DateTimeFormat("en-u-ca-persian",{year:"numeric"}).format(new Date()).replace(/[^0-9]/g,""))||1405}catch(e){return 1405}}
+function renderBirthCal(y,m,sel){
+ var el=document.getElementById("birth-cal");if(!el)return;
+ var cy=calCurrentYear(),years="",months="",days="",i;
+ for(i=cy;i>=1280;i--)years+='<option value="'+i+'"'+(i===y?' selected':'')+'>'+fa(i)+'</option>';
+ for(i=1;i<=12;i++)months+='<option value="'+i+'"'+(i===m?' selected':'')+'>'+CAL_MONTHS[i-1]+'</option>';
+ for(i=1;i<=calDays(y,m);i++)days+='<button type="button" data-cal-day="'+i+'" class="'+(sel&&sel[0]===y&&sel[1]===m&&sel[2]===i?'sel':'')+'">'+fa(i)+'</button>';
+ el.innerHTML='<span class="cal-pop"><span class="cal-head"><select id="cal-year" aria-label="سال">'+years+'</select><select id="cal-month" aria-label="ماه">'+months+'</select></span>'+
+ '<span class="cal-week"><span>ش</span><span>ی</span><span>د</span><span>س</span><span>چ</span><span>پ</span><span>ج</span></span>'+
+ '<span class="cal-days">'+days+'</span>'+
+ '<span style="display:flex;gap:8px;margin-top:10px"><button type="button" data-cal="clear" style="flex:1">پاک‌کردن</button><button type="button" data-cal="close" style="flex:1">بستن</button></span></span>';
+}
+function birthSel(){var v=(document.getElementById("birth-input")||{}).value||"";
+ v=v.replace(/[۰-۹]/g,function(d){return "۰۱۲۳۴۵۶۷۸۹".indexOf(d)});
+ var m=v.match(/^(\d{4})\/(\d{1,2})\/(\d{1,2})$/);return m?[Number(m[1]),Number(m[2]),Number(m[3])]:null}
+
 root.addEventListener("change",function(e){
+ if(e.target.id==="cal-year"||e.target.id==="cal-month"){renderBirthCal(Number(document.getElementById("cal-year").value),Number(document.getElementById("cal-month").value),birthSel());return}
  if(e.target.id!=="photo-file")return;
  var file=e.target.files[0],status=document.getElementById("photo-status");
  if(!file)return;
@@ -705,8 +741,23 @@ root.addEventListener("submit",function(e){
  if(f.id==="search-form"){e.preventDefault();loadMembers(new FormData(f).get("q")||"");return}
 });
 root.addEventListener("click",function(e){
+ var calBtn=e.target.closest("button[data-cal],button[data-cal-day]");
+ if(calBtn){
+  var input=document.getElementById("birth-input"),calEl=document.getElementById("birth-cal");
+  if(calBtn.dataset.calDay){var y=Number(document.getElementById("cal-year").value),mo=Number(document.getElementById("cal-month").value),d=Number(calBtn.dataset.calDay);
+   input.value=fa(y+"/"+String(mo).padStart(2,"0")+"/"+String(d).padStart(2,"0"));calEl.innerHTML="";return}
+  if(calBtn.dataset.cal==="toggle"){if(calEl.innerHTML){calEl.innerHTML=""}else{var sel=birthSel();renderBirthCal(sel?sel[0]:1370,sel?sel[1]:1,sel)}return}
+  if(calBtn.dataset.cal==="clear"){input.value="";calEl.innerHTML="";return}
+  if(calBtn.dataset.cal==="close"){calEl.innerHTML="";return}
+ }
+ var ah=e.target.closest("button[data-acc]");if(ah){var sec=ah.closest(".acc"),wasOpen=sec.classList.contains("open");
+  Array.prototype.forEach.call(root.querySelectorAll(".acc.open"),function(x){x.classList.remove("open");x.querySelector(".acc-body").hidden=true;x.querySelector(".acc-head").setAttribute("aria-expanded","false")});
+  if(!wasOpen){sec.classList.add("open");sec.querySelector(".acc-body").hidden=false;ah.setAttribute("aria-expanded","true");openCard=ah.dataset.acc;
+   if(openCard==="فهرست همه اعضای فصل سوم")loadMembers((document.getElementById("members-q")||{}).value||"");}
+  else openCard=null;return}
  var b=e.target.closest("button[data-action]");if(!b)return;
  if(b.dataset.action==="goto-photo"||b.dataset.action==="goto-iban"){
+  openCard=b.dataset.action==="goto-photo"?"عکس من":"شبای بانکی من";render();
   var target=document.getElementById(b.dataset.action==="goto-photo"?"photo-card":"iban-card");
   if(target)target.scrollIntoView({behavior:"smooth",block:"start"});return}
  if(b.dataset.action==="export-members-xlsx"){exportMembers("xlsx");return}
