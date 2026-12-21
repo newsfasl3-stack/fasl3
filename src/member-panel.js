@@ -127,10 +127,11 @@ async function presentMember(env, actor, row, { includePending = false } = {}) {
     "dept_international_editor","dept_other_editor"];
   const hasReporterTitle = roleCodes.some(c => managerEditorRoles.includes(c)) ||
     roleCodes.some(c => ["reporter","provincial_reporter"].includes(c));
-  const baseTitle = row.position_title || row.job_title || row.role_titles || null;
-  const displayTitle = baseTitle
-    ? (hasReporterTitle && !String(baseTitle).includes("خبرنگار") ? baseTitle + " ـ خبرنگار" : baseTitle)
-    : (hasReporterTitle ? "خبرنگار" : null);
+  // فقط سمت شخص نشان داده می‌شود، نه فهرست نقش‌های سامانه؛ برای هر کس «خبرنگار» به‌علاوه یک سمت.
+  const singlePosition = String(row.position_title || row.job_title || "").split(/[،,]/)[0].trim() || null;
+  const cleanPosition = singlePosition && singlePosition !== "خبرنگار"
+    ? singlePosition.replace(/\s*ـ\s*خبرنگار\s*$/, "").trim() : null;
+  const displayTitle = cleanPosition ? "خبرنگار ـ " + cleanPosition : "خبرنگار";
   const pending = row.pending_changes_json ? (() => { try { return JSON.parse(row.pending_changes_json); } catch { return null; } })() : null;
   return {
     user_id: row.user_id, display_name: row.display_name, email: row.email, username: row.username,
@@ -198,7 +199,6 @@ export const MEMBER_EXPORT_COLUMNS = {
   address: ["نشانی", m => m.address || ""],
   display_title: ["سمت", m => m.display_title || ""],
   desk_title: ["بخش", m => m.desk_title || ""],
-  role_titles: ["نقش‌ها", m => m.role_titles || ""],
   employment_label: ["وضعیت همکاری", m => m.employment_label || ""],
   personnel_code: ["کد پرسنلی", m => m.personnel_code || ""],
   iban_masked: ["شبا (ماسک‌شده)", m => m.iban_masked || ""],
@@ -635,6 +635,14 @@ button.primary{background:var(--gold);border-color:var(--gold);color:#2c2100}
 .export-actions button{min-height:48px}
 #search-form{grid-template-columns:minmax(0,1fr) auto;align-items:end}
 #search-form button{min-height:48px;padding-inline:22px}
+.welcome{background:linear-gradient(135deg,#01294e,var(--blue));color:#fff;border:0;border-bottom:3px solid var(--gold)}
+.welcome h2{color:#fff;font-size:19px;margin:0 0 2px}.welcome .muted{color:#cfe0ef}
+.welcome .photo{width:84px;height:84px;border-radius:50%}
+.welcome .photo-empty{width:84px;height:84px;border-radius:50%;background:#ffffff22;border-color:#ffffff55;color:#fff}
+.welcome-steps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:14px}
+.welcome-steps a,.welcome-steps button{min-height:50px;text-align:center;line-height:1.7}
+.welcome-missing{margin-top:12px;background:#ffffff1a;border:1px solid #ffffff33;border-radius:12px;padding:10px 13px;font-size:13px}
+@media(max-width:700px){.welcome-steps{grid-template-columns:1fr}.welcome .member-head{flex-direction:column;text-align:center;justify-content:center}}
 .thumb{width:44px;height:44px;border-radius:10px;object-fit:cover;background:#e7edf5}
 @media(max-width:700px){.grid,form,.member-list{grid-template-columns:1fr}.span2{grid-column:auto}main{padding:0 10px 40px}.card{padding:14px}.member-row{grid-template-columns:88px minmax(0,1fr)}.export-cols{grid-template-columns:1fr 1fr}#search-form{grid-template-columns:1fr}#search-form button{width:100%}}
 @media(max-width:420px){.member-actions{grid-template-columns:1fr 1fr}.member-actions button:last-child:nth-child(odd){grid-column:1/-1}}
@@ -660,7 +668,31 @@ function render(){
  var m=me.member;
  var photo=m.has_photo?'<img class="photo" id="my-photo" alt="عکس عضو">':'<div class="photo-empty">عکس ثبت نشده است</div>';
  var pending=m.pending_changes?'<p><span class="badge warn">تغییر فیلدهای حساس در انتظار تأیید مدیر است</span></p>':"";
- root.innerHTML=
+ var missing=[];
+ if(!m.has_photo)missing.push("عکس");
+ if(!m.iban_masked)missing.push("شماره شبا");
+ if(!m.mobile)missing.push("تلفن همراه");
+ if(!m.national_code_masked)missing.push("شماره ملی");
+ if(!(m.first_name_en&&m.last_name_en))missing.push("نام و نام خانوادگی انگلیسی");
+ if(!m.father_name)missing.push("نام پدر");
+ if(!m.birth_date_jalali)missing.push("تاریخ تولد");
+ if(!m.address)missing.push("نشانی");
+ var welcome='<section class="card welcome"><div class="member-head">'+photo+'<div>'+
+ '<h2>خوش آمدید، '+esc(m.display_name)+'</h2>'+
+ '<div class="muted">'+esc(m.display_title||"عضو فصل سوم")+(m.desk_title?" ـ "+esc(m.desk_title):"")+' ـ '+esc(m.employment_label)+'</div>'+
+ '<div class="muted">به پیشخوان اعضای فصل سوم خوش آمدید. از اینجا مشخصاتتان را کامل کنید، مطالب و مبالغ و فیش‌هایتان را ببینید و درخواست هزینه ثبت کنید.</div>'+
+ '</div></div>'+
+ (missing.length?'<div class="welcome-missing"><strong>اقلام ناقص شما:</strong> '+esc(missing.join("، "))+' ـ برای تکمیل، از پیوندهای زیر شروع کنید.</div>'
+  :'<div class="welcome-missing">مشخصات اصلی شما کامل است؛ سپاس از همراهی‌تان با فصل سوم.</div>')+
+ '<nav class="welcome-steps" aria-label="راهنمای قدم‌های بعدی">'+
+ '<button type="button" class="primary" data-action="edit-my-profile">۱. تکمیل مشخصات من</button>'+
+ '<button type="button" data-action="goto-photo">۲. بارگذاری عکس</button>'+
+ '<button type="button" data-action="goto-iban">۳. ثبت یا ویرایش شبا</button>'+
+ '<a class="btn" href="/panel/finance#my">۴. مطالب و مبالغ و فیش‌های من</a>'+
+ '<a class="btn" href="/panel/finance#my">۵. ثبت هزینه و درخواست</a>'+
+ '<a class="btn" href="/panel">بازگشت به پنل تحریریه</a>'+
+ '</nav></section>';
+ root.innerHTML=welcome+
  card("مشخصات من",'<div class="member-head">'+photo+'<div><strong style="font-size:18px">'+esc(m.display_name)+'</strong>'+(m.full_name_en?'<div class="muted" dir="ltr" style="text-align:right">'+esc(m.full_name_en)+'</div>':'')+'<div class="muted">'+esc(m.display_title||"سمت ثبت نشده")+(m.desk_title?" ـ "+esc(m.desk_title):"")+'</div><span class="badge gold">'+esc(m.employment_label)+'</span> <span class="badge">'+esc(m.user_status)+'</span>'+pending+'<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button type="button" class="primary" data-action="edit-my-profile">ویرایش مشخصات من</button><button type="button" data-action="goto-photo">بارگذاری عکس</button><button type="button" data-action="goto-iban">ثبت یا ویرایش شبا</button></div></div></div>'+
  '<form id="profile-form" style="margin-top:16px">'+
  '<label>نام و نام خانوادگی<input name="display_name" value="'+esc(m.display_name)+'" required></label>'+
@@ -693,7 +725,7 @@ function render(){
  loadPhoto(document.getElementById("my-photo"),m.photo_path);loadPhoto(document.getElementById("photo-preview"),m.photo_path);
  if(me.can_manage_members){renderExportColumns();loadMembers("");}
 }
-var EXPORT_COLUMNS=[["membership_number","شماره عضویت"],["display_name","نام و نام خانوادگی"],["full_name_en","نام انگلیسی"],["father_name","نام پدر"],["national_code_masked","شماره ملی (ماسک‌شده)"],["birth_date","تاریخ تولد (شمسی)"],["mobile","تلفن همراه"],["phone","تلفن ثابت"],["email","ایمیل"],["address","نشانی"],["display_title","سمت"],["desk_title","بخش"],["role_titles","نقش‌ها"],["employment_label","وضعیت همکاری"],["personnel_code","کد پرسنلی"],["iban_masked","شبا (ماسک‌شده)"],["iban_verified","وضعیت تأیید شبا"],["card_status_label","وضعیت کارت"],["user_status","وضعیت حساب"]];
+var EXPORT_COLUMNS=[["membership_number","شماره عضویت"],["display_name","نام و نام خانوادگی"],["full_name_en","نام انگلیسی"],["father_name","نام پدر"],["national_code_masked","شماره ملی (ماسک‌شده)"],["birth_date","تاریخ تولد (شمسی)"],["mobile","تلفن همراه"],["phone","تلفن ثابت"],["email","ایمیل"],["address","نشانی"],["display_title","سمت"],["desk_title","بخش"],["employment_label","وضعیت همکاری"],["personnel_code","کد پرسنلی"],["iban_masked","شبا (ماسک‌شده)"],["iban_verified","وضعیت تأیید شبا"],["card_status_label","وضعیت کارت"],["user_status","وضعیت حساب"]];
 function renderExportColumns(){var el=document.getElementById("export-cols");if(!el)return;
  el.innerHTML=EXPORT_COLUMNS.map(function(c){return '<label><input type="checkbox" value="'+c[0]+'" checked> '+esc(c[1])+'</label>'}).join("");}
 function exportMembers(format){

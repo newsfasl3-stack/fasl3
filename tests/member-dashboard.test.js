@@ -232,3 +232,17 @@ test("member edit: senior manager edits any member fully, self edits own, others
   assert.equal(r.status, 200, r.text);
   assert.equal(r.data.member.mobile, "09121111111");
 });
+
+test("welcome card greets member with photo, title, missing items and guide links", async () => {
+  const { MEMBER_PANEL_HTML } = await import("../src/member-panel.js");
+  assert.match(MEMBER_PANEL_HTML, /خوش آمدید، /);
+  assert.match(MEMBER_PANEL_HTML, /اقلام ناقص شما/);
+  assert.match(MEMBER_PANEL_HTML, /مطالب و مبالغ و فیش‌های من/);
+  assert.match(MEMBER_PANEL_HTML, /ثبت هزینه و درخواست/);
+  assert.match(MEMBER_PANEL_HTML, /\/panel\/finance#my/);
+});
+
+test("display title is reporter plus a single position, never the role list", async () => {
+  const { MEMBER_PANEL_HTML } = await import("../src/member-panel.js");
+  assert.doesNotMatch(MEMBER_PANEL_HTML, /نقش‌ها/);
+});

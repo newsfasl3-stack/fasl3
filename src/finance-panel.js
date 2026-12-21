@@ -287,7 +287,7 @@ if(active==="my")renderMy();else if(active==="summary")renderSummary();else if(a
 }
 function load(){
 if(!token){me=null;render();notice.textContent="نشست ورود در این مرورگر پیدا نشد؛ از پنل اصلی وارد شوید.";return}
-api("/api/finance/me").then(function(d){me=d;notice.textContent=d.bootstrap_required&&d.is_admin?"راه‌اندازی اولیه مجوزهای مالی لازم است.":"دسترسی مالی بر اساس مجوزهای صریح حساب شما کنترل می‌شود.";notice.className="notice";if(d.bootstrap_required&&d.is_admin)return api("/api/finance/bootstrap/options").then(function(options){cache.bootstrapOptions=options;render()});if(!requirePermission("fin.view.summary")&&requirePermission("fin.self.view")){Array.prototype.forEach.call(tabs.querySelectorAll("button"),function(b){if(b.dataset.tab!=="my"&&b.dataset.tab!=="rates")b.hidden=true})}render()}).catch(showError)
+api("/api/finance/me").then(function(d){me=d;notice.textContent=d.bootstrap_required&&d.is_admin?"راه‌اندازی اولیه مجوزهای مالی لازم است.":"دسترسی مالی بر اساس مجوزهای صریح حساب شما کنترل می‌شود.";notice.className="notice";if(d.bootstrap_required&&d.is_admin)return api("/api/finance/bootstrap/options").then(function(options){cache.bootstrapOptions=options;render()});if(!requirePermission("fin.view.summary")&&requirePermission("fin.self.view")){Array.prototype.forEach.call(tabs.querySelectorAll("button"),function(b){if(b.dataset.tab!=="my"&&b.dataset.tab!=="rates")b.hidden=true})}render();var h=(location.hash||"").replace("#","");if(["my","summary","royalties","payments","staff","records","rates","disputes","admin"].indexOf(h)>-1)loadTab(h)}).catch(showError)
 }
 function loadTab(tab){
 active=tab;var p=[];
