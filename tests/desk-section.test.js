@@ -18,7 +18,7 @@ test("desk cards show the published-article count, not the row number", () => {
 });
 
 test("desk archive and article pages use «بخش» not «میز»", () => {
-  assert.match(home, /بازگشت به بخش /);
+  assert.match(home, /data-desk-title=/);
   assert.match(home, /بخش خبری موردنظر پیدا نشد/);
   assert.match(home, /مطالب و گزارش‌های بخش /);
   assert.match(home, /هنوز مطلبی در این بخش منتشر نشده است/);

@@ -22,3 +22,9 @@ test("آیکون شناور بازگشت به بالای صفحه با اسکر�
   // دکمه پیش از ناوبری پایین در پوسته عمومی صفحه است تا در همه صفحه‌ها باشد
   assert.ok(home.indexOf("data-back-to-top") < home.indexOf('<nav class="bottom-nav"'));
 });
+
+test("بالای مطلب پیوند بازگشت به صفحه اصلی یا بخش نیست", () => {
+  assert.doesNotMatch(home, /بازگشت به بخش /);
+  assert.doesNotMatch(home, /backNav/);
+  assert.match(home, /data-desk-title=/);
+});

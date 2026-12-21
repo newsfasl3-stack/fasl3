@@ -73,7 +73,7 @@ test("manual essay: create, editorial publish, public pages, excluded from news"
     const pageHtml = await pageRes.text();
     assert.match(pageHtml, /مقاله آزمایشی درباره حق دادخواهی/);
     assert.match(pageHtml, /نویسنده: نویسنده نمونه/);
-    assert.match(pageHtml, /بازگشت به مقالات/);
+    assert.match(pageHtml, /article-home-return/);
     assert.match(pageHtml, /<span class="kicker">مقالات<\/span>/);
 
     const list = await worker.fetch(new Request("https://faslesevom.ir/articles"), env, { waitUntil() {} });
