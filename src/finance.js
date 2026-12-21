@@ -862,6 +862,21 @@ export async function financeFetch(req, env, actor) {
       const result = await listRows(db, "fin_disputes", "id,dispute_type,document_type,document_id,opened_by,assigned_to,subject,status,due_at,created_at", url.searchParams.get("status"), Number(url.searchParams.get("limit") || 50));
       return json({ ok: true, items: result.results || [] });
     }
+    if (path === "/api/finance/rates" && method === "POST") return createRateCard(req,db,actor);
+    const rateVersionCreate=path.match(/^\/api\/finance\/rates\/([^/]+)\/versions$/);
+    if(rateVersionCreate&&method==="POST")return createRateVersion(req,db,actor,decodeURIComponent(rateVersionCreate[1]));
+    const rateItemCreate=path.match(/^\/api\/finance\/rates\/versions\/([^/]+)\/items$/);
+    if(rateItemCreate&&method==="POST")return createRateItem(req,db,actor,Number(decodeURIComponent(rateItemCreate[1])));
+    const rateVersionApprove=path.match(/^\/api\/finance\/rates\/versions\/([^/]+)\/approve$/);
+    if(rateVersionApprove&&method==="POST")return approveRateVersion(db,actor,Number(decodeURIComponent(rateVersionApprove[1])),await req.json());
+    if(path==="/api/finance/deductions"&&method==="GET"){
+      const denied=await requirePermission(db,actor,"fin.view.summary");if(denied)return denied;
+      const rows=await db.prepare("SELECT id,code,title,rule_type,value_integer,effective_from,effective_to,legal_basis,status,approved_by,created_by,created_at FROM fin_deduction_rules ORDER BY effective_from DESC LIMIT 200").all();
+      return json({ok:true,items:rows.results||[]});
+    }
+    if(path==="/api/finance/deductions"&&method==="POST")return createDeductionRule(req,db,actor);
+    const deductionApprove=path.match(/^\/api\/finance\/deductions\/([^/]+)\/approve$/);
+    if(deductionApprove&&method==="POST")return approveDeductionRule(db,actor,decodeURIComponent(deductionApprove[1]),await req.json());
     if (path === "/api/finance/rates" && method === "GET") {
       const denied = await requirePermission(db, actor, "fin.view.summary");
       if (denied) return denied;
