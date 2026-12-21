@@ -71,7 +71,9 @@ test("نوع گزارش، روتیتر، تیتر و نویسنده در چها�
   }) }) } };
   const html = await (await renderArticle({ url: "https://faslesevom.ir/news/inflation-rate-decline-living-costs", method: "GET" }, env, article.slug)).text();
   assert.match(html, /<span class="kicker report-type">گزارش تحلیلی فصل سوم<\/span><p class="report-rotiitr">معیشت و قدرت خرید خانوار<\/p><h1>/);
-  assert.match(html, /<h1>[^<]+<\/h1><p class="byline report-byline">تحریریه فصل سوم<\/p>/);
+  assert.doesNotMatch(html, /byline report-byline/);
+  assert.doesNotMatch(html, /نویسنده:/);
+  assert.equal((html.match(/گزارش تحلیلی فصل سوم/g) || []).length, 1);
   assert.doesNotMatch(html, /این گزارش تحلیلی توسط تحریریه فصل سوم تهیه شده است/);
 });
 
@@ -101,7 +103,7 @@ test("قالب تولید گزارش انتساب فصل سوم را در روت
   assert.match(prompt, /گزارش تحلیلی فصل سوم \|/);
   assert.doesNotMatch(prompt, /این گزارش تحلیلی توسط تحریریه فصل سوم تهیه شده است/);
   assert.match(prompt, /جمله انتساب پایانی در بدنه نیاید/);
-  assert.match(prompt, /انتساب تحریریه فصل سوم زیر تیتر/);
+  assert.match(prompt, /گزارش بی‌نویسنده فیلد نویسنده ندارد/);
   assert.match(prompt, /میان‌تیتر قالبی یکسان در گزارش‌ها ممنوع است/);
   assert.match(prompt, /استثنا و مرز حق کجاست؟/);
 });
@@ -155,4 +157,5 @@ test("میان‌تیترهای بدون نشانه در صفحه عمومی گ�
   assert.ok(html.includes("<h2>تأیید نهایی متقاضی، پایان بررسی نیست؛ آغاز تعهد اجرایی است</h2>"));
   assert.ok(html.includes("<h2>قانون چه چیزی را از دولت خواسته است؟</h2>"));
   assert.ok(html.includes("<h2>زمین الحاق‌شده، هنوز خانه نیست</h2>"));
+  assert.doesNotMatch(html, /نویسنده: تحریریه فصل سوم/);
 });
