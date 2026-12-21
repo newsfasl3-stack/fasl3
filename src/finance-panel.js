@@ -101,6 +101,7 @@ document.getElementById("refresh").addEventListener("click",function(){loadTab(a
 root.addEventListener("click",function(e){
 var b=e.target.closest("button[data-action]");if(!b)return;
 var id=b.dataset.id,action=b.dataset.action,body={};
+if(action==="revoke-grant"){body={role_id:b.dataset.role,permission_code:b.dataset.code,scope_type:b.dataset.scope,scope_id:b.dataset.scopeId||null};b.disabled=true;api("/api/finance/permissions/grants","DELETE",body).then(function(){notice.textContent="مجوز لغو شد.";return loadTab(active)}).catch(function(err){showError(err);b.disabled=false});return}
 if(action==="record-payment"){var ref=prompt("شماره پیگیری تراکنش بانکی را وارد کنید:");if(!ref)return;body.transaction_reference=ref}
 if(action==="approve-payment"&&requirePermission("fin.payment.override_sod")){var reason=prompt("در صورت اعمال استثنای تفکیک وظایف، دلیل را وارد کنید (در غیر این صورت خالی بگذارید):");if(reason)body.override_reason=reason}
 if(action==="record-payment"&&requirePermission("fin.payment.override_sod")){var reason2=prompt("در صورت اعمال استثنای تفکیک وظایف، دلیل را وارد کنید (در غیر این صورت خالی بگذارید):");if(reason2)body.override_reason=reason2}
