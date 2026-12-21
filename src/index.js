@@ -10,6 +10,7 @@ import { emailConfigured, inviteEmailSendingEnabled, sendInviteEmail } from "./e
 import { applyRoleView, requestedActiveRole, DEPT_ROLE_DESK } from "./role-view.js";
 import { syncSourceBank, sourceDomain, homepageUrl, sourceCategory, SOURCE_CATEGORIES, SOURCE_CATEGORY_KEYS } from "./source-bank.js";
 import { ensureMeaningfulSlug } from "./slug.js";
+import { financeFetch } from "./finance.js";
 import { normalizeBodyHtml } from "./paragraphs.js";
 const HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" };
 const json = (data, status = 200, extra = {}) => new Response(JSON.stringify(data), { status, headers: { ...HEADERS, ...extra } });
@@ -626,6 +627,7 @@ async function api(req, env, ctx) {
 
   const actor = await actorOf(req, env);
   if (!actor) return json({ error: "برای دسترسی به این بخش باید وارد شوید." }, 401);
+  if (path.startsWith("/api/finance")) return financeFetch(req, env, actor);
   // دسترسی هر بخش، مجوز اقدام را نیز در سمت سرور کنترل می‌کند.
   // مدیر ارشد از این محدودیت‌های بخشی مستثناست؛ نقش‌های دیگر همچنان تابع مجوزهای صریح‌اند.
   const scopedSection = panelSectionForPath(path);
