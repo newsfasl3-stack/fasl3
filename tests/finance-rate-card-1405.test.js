@@ -58,7 +58,7 @@ test("seed migration is draft and disabled, no payment created", () => {
   const sql = readFileSync(new URL("../migrations/0172_finance_rate_card_1405_draft.sql", import.meta.url), "utf8");
   assert.match(sql, /'draft'/);
   assert.match(sql, /multiplier_basis,is_enabled/);
-  assert.match(sql, /'specialty_x_urgency', 0/);
+  assert.match(sql, /'specialty_x_urgency',0/);
   assert.doesNotMatch(sql, /fin_payments|status='approved'|is_enabled=1/);
   for (const item of RATE_CARD_1405_DRAFT.items) assert.ok(sql.includes(item.code), item.code);
 });
