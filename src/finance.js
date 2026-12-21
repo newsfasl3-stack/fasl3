@@ -1161,6 +1161,10 @@ export async function financeFetch(req, env, actor) {
       const profile=await db.prepare("SELECT user_id,contributor_type,bank_name,bank_account_last4,bank_account_verified_at,status,updated_at FROM fin_contributor_profiles WHERE user_id=?").bind(actor.id).first();
       return json({ok:true,profile:profile||null});
     }
+    if(path==="/api/finance/contributor-profile"&&method==="GET"){
+      const profile=await db.prepare("SELECT user_id,bank_name,bank_account_last4,bank_account_verified_at,status,updated_at FROM fin_contributor_profiles WHERE user_id=?").bind(actor.id).first();
+      return json({ok:true,profile:profile||null});
+    }
     if(path==="/api/finance/contributor-profile"&&method==="POST")return saveContributorProfile(req,db,actor);
     if(path==="/api/finance/contributors"&&method==="GET"){
       const denied=await requirePermission(db,actor,"fin.view.summary");if(denied)return denied;
