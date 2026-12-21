@@ -174,6 +174,8 @@ api("/api/finance/bootstrap","POST",body,{"X-Finance-Bootstrap-Token":bootstrapT
 }
 if(f.id==="workweek-form"){var days=fd.getAll("non_working_weekdays").map(Number);api("/api/finance/calendar/workweek","PUT",{non_working_weekdays:days}).then(function(){notice.textContent="تقویم هفتگی ذخیره شد.";return loadTab(active)}).catch(showError);return}
 if(f.id==="holiday-form"){body.is_working_day=Number(body.is_working_day)===1;api("/api/finance/calendar/holidays","POST",body).then(function(){notice.textContent="تقویم ذخیره شد.";f.reset();return loadTab(active)}).catch(showError);return}
+if(f.id==="petty-cash-form"){body.allocated_amount_rial=Number(body.allocated_amount_rial);route="/api/finance/petty-cash"}
+else if(f.id==="petty-cash-expense-form"){body.amount_rial=Number(body.amount_rial);route="/api/finance/petty-cash/expenses"}
 if(f.id==="budget-form"){body.fiscal_year=Number(body.fiscal_year);body.approved_amount_rial=Number(body.approved_amount_rial);route="/api/finance/budgets"}
 else if(f.id==="expense-form"){body.amount_rial=Number(body.amount_rial);route="/api/finance/expenses"}
 else if(f.id==="revenue-form"){body.amount_rial=Number(body.amount_rial);route="/api/finance/revenues"}
