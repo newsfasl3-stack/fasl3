@@ -236,6 +236,7 @@ body.scope_id=body.scope_type==="desk"?body.scope_id:null;
 body.expires_at=body.expires_at?new Date(body.expires_at).toISOString():null;
 api("/api/finance/permissions/grants","POST",body).then(function(){notice.textContent="مجوز واگذار شد.";f.reset();return loadTab(active)}).catch(showError);return
 }
+if(f.id==="publish-event-form"){api("/api/finance/publish-events/refresh","POST",body).then(function(){notice.textContent="رویداد انتشار به صف بررسی مالی اضافه شد.";f.reset();return loadTab(active)}).catch(showError);return}
 if(f.id==="royalty-form"){body.units=Number(body.units);route="/api/finance/royalties/from-article"}
 else if(f.id==="payment-batch-form"){var idem=crypto.randomUUID();api("/api/finance/payment-batches","POST",body,{"Idempotency-Key":idem}).then(function(){notice.textContent="دسته پرداخت ساخته شد.";f.reset();return loadTab(active)}).catch(showError);return}
 else if(f.id==="payment-form")route="/api/finance/payments/request";
