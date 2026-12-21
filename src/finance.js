@@ -527,6 +527,96 @@ async function assignDispute(db, actor, id, body) {
   return json({ok:true,status:"assigned",assigned_to:assignedTo});
 }
 
+async function createRateCard(req,db,actor){
+  const body=await req.json(),code=clean(body.code,60),title=clean(body.title,180);
+  const scopeType=body.scope_type==="desk"?"desk":"global",scopeDesk=scopeType==="desk"?clean(body.scope_desk_id,100):null;
+  if(!code||!title||(scopeType==="desk"&&!scopeDesk))return json({error:"کد، عنوان و دامنه معتبر نرخ‌نامه لازم است."},400);
+  const denied=await requirePermission(db,actor,"fin.rates.manage",scopeDesk);if(denied)return denied;
+  const id=uid(),at=nowIso();
+  await db.prepare("INSERT INTO fin_rate_cards(id,code,title,scope_type,scope_desk_id,status,created_by,created_at) VALUES(?,?,?,?,?,'draft',?,?)")
+    .bind(id,code,title,scopeType,scopeDesk,actor.id,at).run();
+  await audit(db,actor,"rate_card_created","rate_card",id,{code,scope_type:scopeType,scope_desk_id:scopeDesk});
+  return json({ok:true,id,status:"draft"},201);
+}
+
+async function createRateVersion(req,db,actor,cardId){
+  const body=await req.json(),effectiveFrom=clean(body.effective_from,10),effectiveTo=clean(body.effective_to,10)||null;
+  const card=await db.prepare("SELECT id,scope_desk_id,status FROM fin_rate_cards WHERE id=?").bind(cardId).first();
+  if(!card)return json({error:"نرخ‌نامه پیدا نشد."},404);
+  const denied=await requirePermission(db,actor,"fin.rates.manage",card.scope_desk_id);if(denied)return denied;
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(effectiveFrom)||(effectiveTo&&effectiveTo<=effectiveFrom))return json({error:"بازه اعتبار نسخه نرخ‌نامه معتبر نیست."},400);
+  const max=await db.prepare("SELECT COALESCE(MAX(version_no),0) version_no FROM fin_rate_card_versions WHERE rate_card_id=?").bind(cardId).first();
+  const versionNo=Number(max?.version_no||0)+1,id=uid(),at=nowIso();
+  await db.prepare("INSERT INTO fin_rate_card_versions(id,rate_card_id,version_no,effective_from,effective_to,status,notes,created_by,created_at) VALUES(?,?,?,?,?,'draft',?,?,?)")
+    .bind(id,cardId,versionNo,effectiveFrom,effectiveTo,clean(body.notes,1200),actor.id,at).run();
+  await audit(db,actor,"rate_version_created","rate_version",String(id),{rate_card_id:cardId,version_no:versionNo});
+  return json({ok:true,id,version_no:versionNo,status:"draft"},201);
+}
+
+async function createRateItem(req,db,actor,versionId){
+  const body=await req.json(),contentType=clean(body.content_type,80),unit=clean(body.billing_unit,60),basis=clean(body.selection_basis,80);
+  const amountRial=Number(body.amount_rial),minUnits=Number(body.min_units||1),maxUnits=body.max_units===""||body.max_units==null?null:Number(body.max_units);
+  const version=await db.prepare("SELECT v.id,v.status,c.scope_desk_id FROM fin_rate_card_versions v JOIN fin_rate_cards c ON c.id=v.rate_card_id WHERE v.id=?").bind(versionId).first();
+  if(!version)return json({error:"نسخه نرخ‌نامه پیدا نشد."},404);
+  const denied=await requirePermission(db,actor,"fin.rates.manage",version.scope_desk_id,amountRial);if(denied)return denied;
+  if(version.status!=="draft")return json({error:"فقط نسخه پیش‌نویس قابل ویرایش است."},409);
+  if(!contentType||!unit||!basis||!isSafeAmount(amountRial)||amountRial<=0||!Number.isInteger(minUnits)||minUnits<1||(maxUnits!==null&&(!Number.isInteger(maxUnits)||maxUnits<minUnits)))return json({error:"نوع محتوا، واحد، مبنا و نرخ مثبت معتبر لازم است."},400);
+  const id=uid();
+  await db.prepare("INSERT INTO fin_rate_card_items(id,rate_card_version_id,content_type,billing_unit,selection_basis,amount_rial,min_units,max_units,multiplier_basis,is_enabled) VALUES(?,?,?,?,?,?,?,?,?,0)")
+    .bind(id,Number(versionId),contentType,unit,basis,amountRial,minUnits,maxUnits,clean(body.multiplier_basis,80)||"none").run();
+  await audit(db,actor,"rate_item_created","rate_item",id,{rate_card_version_id:Number(versionId),amount_rial:amountRial});
+  return json({ok:true,id,is_enabled:false},201);
+}
+
+async function approveRateVersion(db,actor,versionId,body){
+  const version=await db.prepare("SELECT v.*,c.scope_desk_id,c.id card_id FROM fin_rate_card_versions v JOIN fin_rate_cards c ON c.id=v.rate_card_id WHERE v.id=?").bind(versionId).first();
+  if(!version)return json({error:"نسخه نرخ‌نامه پیدا نشد."},404);
+  const denied=await requirePermission(db,actor,"fin.rates.manage",version.scope_desk_id);if(denied)return denied;
+  if(version.status!=="draft")return json({error:"فقط نسخه پیش‌نویس قابل تصویب است."},409);
+  const documentRef=clean(body.approved_document_ref,500);
+  if(!documentRef)return json({error:"شماره یا نشانی سند تصویب نرخ‌نامه لازم است."},400);
+  const items=await db.prepare("SELECT COUNT(*) count FROM fin_rate_card_items WHERE rate_card_version_id=? AND amount_rial>0").bind(Number(versionId)).first();
+  if(Number(items?.count||0)===0)return json({error:"نسخه نرخ‌نامه بدون ردیف نرخ قابل تصویب نیست."},409);
+  const overlap=await db.prepare("SELECT COUNT(*) count FROM fin_rate_card_versions WHERE rate_card_id=? AND id<>? AND status='approved' AND (? IS NULL OR effective_from<?) AND (effective_to IS NULL OR effective_to>?)")
+    .bind(version.rate_card_id,Number(versionId),version.effective_to,version.effective_to,version.effective_from).first();
+  if(Number(overlap?.count||0)>0)return json({error:"بازه اعتبار با نسخه مصوب دیگری هم‌پوشانی دارد."},409);
+  const at=nowIso();
+  await db.batch([
+    db.prepare("UPDATE fin_rate_card_items SET is_enabled=1 WHERE rate_card_version_id=?").bind(Number(versionId)),
+    db.prepare("UPDATE fin_rate_card_versions SET status='approved',approved_by=?,approved_at=?,approved_document_ref=? WHERE id=? AND status='draft'").bind(actor.id,at,documentRef,Number(versionId)),
+    db.prepare("UPDATE fin_rate_cards SET status='approved',approved_by=?,approved_at=? WHERE id=?").bind(actor.id,at,version.rate_card_id)
+  ]);
+  await audit(db,actor,"rate_version_approved","rate_version",String(versionId),{rate_card_id:version.rate_card_id,approved_document_ref:documentRef});
+  return json({ok:true,status:"approved",version_id:Number(versionId)});
+}
+
+async function createDeductionRule(req,db,actor){
+  const body=await req.json(),code=clean(body.code,80),title=clean(body.title,180),type=clean(body.rule_type,30);
+  const value=Number(body.value_integer),from=clean(body.effective_from,10),to=clean(body.effective_to,10)||null,legal=clean(body.legal_basis,800);
+  if(!code||!title||!["fixed_rial","percentage"].includes(type)||!Number.isSafeInteger(value)||value<0||(type==="percentage"&&value>10000)||!/^\d{4}-\d{2}-\d{2}$/.test(from)||(to&&to<=from)||legal.length<5)
+    return json({error:"مشخصات قاعده کسور معتبر نیست؛ درصد بر مبنای واحد پایه ۱۰۰۰۰ ثبت می‌شود."},400);
+  const denied=await requirePermission(db,actor,"fin.rates.manage");if(denied)return denied;
+  const id=uid(),at=nowIso();
+  await db.prepare("INSERT INTO fin_deduction_rules(id,code,title,rule_type,value_integer,effective_from,effective_to,legal_basis,status,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,'draft',?,?)")
+    .bind(id,code,title,type,value,from,to,legal,actor.id,at).run();
+  await audit(db,actor,"deduction_rule_created","deduction_rule",id,{code,rule_type:type,value_integer:value});
+  return json({ok:true,id,status:"draft"},201);
+}
+
+async function approveDeductionRule(db,actor,id,body){
+  const rule=await db.prepare("SELECT id,status,created_by,code FROM fin_deduction_rules WHERE id=?").bind(id).first();
+  if(!rule)return json({error:"قاعده کسور پیدا نشد."},404);
+  const denied=await requirePermission(db,actor,"fin.rates.manage");if(denied)return denied;
+  if(rule.status!=="draft"||rule.created_by===actor.id)return json({error:"قاعده کسور باید توسط فرد مستقل از ثبت‌کننده تصویب شود."},409);
+  if(!clean(body.legal_approval_ref,500))return json({error:"مستند تصویب قاعده کسور لازم است."},400);
+  const at=nowIso();
+  const result=await db.prepare("UPDATE fin_deduction_rules SET status='approved',approved_by=?,approved_at=?,legal_basis=legal_basis||char(10)||? WHERE id=? AND status='draft'")
+    .bind(actor.id,at,"مستند تصویب: "+clean(body.legal_approval_ref,500),id).run();
+  if(!Number(result.meta?.changes||0))return json({error:"وضعیت قاعده تغییر کرده است."},409);
+  await audit(db,actor,"deduction_rule_approved","deduction_rule",id,{legal_approval_ref:clean(body.legal_approval_ref,500)});
+  return json({ok:true,status:"approved"});
+}
+
 async function grantRolePermission(req, db, actor) {
   const body = await req.json();
   const roleId = clean(body.role_id, 100);
