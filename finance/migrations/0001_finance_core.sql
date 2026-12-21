@@ -99,7 +99,7 @@ CREATE TABLE IF NOT EXISTS fin_deduction_rules (
   id TEXT PRIMARY KEY,
   code TEXT NOT NULL,
   title TEXT NOT NULL,
-  rule_type TEXT NOT NULL CHECK (rule_type IN ('fixed_rial','percentage','formula')),
+  rule_type TEXT NOT NULL CHECK (rule_type IN ('fixed_rial','percentage')),
   value_integer INTEGER NOT NULL CHECK (value_integer >= 0),
   effective_from TEXT NOT NULL,
   effective_to TEXT,
