@@ -44,9 +44,8 @@ test("خبر بی‌عکس یا با تصویر عمومی سایت تصویر �
   assert.equal(shareImagePath({ slug: "x", image_url: "/og-image.jpg?v=6" }), null);
 });
 
-test("نشانی منبع جلد: نسبی و دامنه قدیمی به دامنه رسمی، بیرونی HTTPS همان", () => {
+test("نشانی منبع جلد: نسبی به دامنه رسمی، بیرونی HTTPS همان", () => {
   assert.equal(coverSourceUrl("/media/a.jpg"), "https://faslesevom.ir/media/a.jpg");
-  assert.equal(coverSourceUrl("https://dlf.ir/media/a.jpg"), "https://faslesevom.ir/media/a.jpg");
   assert.equal(
     coverSourceUrl("https://upload.wikimedia.org/wikipedia/commons/a.jpg"),
     "https://upload.wikimedia.org/wikipedia/commons/a.jpg"

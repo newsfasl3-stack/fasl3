@@ -29,7 +29,7 @@ test("صفحه پربازدیدها خبرها را بر اساس بازدید �
       }),
     },
   };
-  const response = await renderPopular({ url: "https://dlf.ir/popular" }, env);
+  const response = await renderPopular({ url: "https://faslesevom.ir/popular" }, env);
   assert.equal(response.status, 200);
   const html = await response.text();
   assert.match(html, /پربازدیدها/);
@@ -39,7 +39,7 @@ test("صفحه پربازدیدها خبرها را بر اساس بازدید �
 
 test("صفحه پربازدیدها وقتی بازدیدی ثبت نشده پیام مناسب نشان می‌دهد", async () => {
   const env = { DB: { prepare: () => ({ all: async () => ({ results: [] }) }) } };
-  const html = await renderPopular({ url: "https://dlf.ir/popular" }, env).then(r => r.text());
+  const html = await renderPopular({ url: "https://faslesevom.ir/popular" }, env).then(r => r.text());
   assert.match(html, /با ثبت بازدید خبرها، این بخش فعال می‌شود/);
 });
 

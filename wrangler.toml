@@ -1,7 +1,7 @@
 name = "fasl3"
 main = "src/main.js"
 compatibility_date = "2026-12-05"
-workers_dev = true
+workers_dev = false
 
 # Preview configuration: intentionally no production D1 binding.
 # A separate staging D1 database must be provisioned before enabling DB-backed previews.
@@ -19,14 +19,6 @@ binding = "DB"
 database_name = "fasl3-db"
 database_id = "f12d2de7-afa0-4133-9844-b2976aed4b07"
 migrations_dir = "migrations"
-
-[[routes]]
-pattern = "dlf.ir"
-custom_domain = true
-
-[[routes]]
-pattern = "www.dlf.ir"
-custom_domain = true
 
 [[routes]]
 pattern = "faslesevom.ir"

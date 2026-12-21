@@ -14,7 +14,7 @@
 // به‌جای جای خالی، تصویر عمومی اختصاصی فصل سوم را می‌دهد.
 
 export const FALLBACK_IMAGE_PATH = "/og-image.jpg";
-const OWN_HOSTS = new Set(["faslesevom.ir", "www.faslesevom.ir", "dlf.ir", "www.dlf.ir"]);
+const OWN_HOSTS = new Set(["faslesevom.ir", "www.faslesevom.ir"]);
 const ALLOWED_IMAGE_HOSTS = new Set(["upload.wikimedia.org", "thumb.wikimedia.org", "commons.wikimedia.org"]);
 const ALLOWED_CONTENT_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif", "image/avif"]);
 const MAX_IMAGE_BYTES = 12 * 1024 * 1024;

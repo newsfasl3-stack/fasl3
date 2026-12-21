@@ -149,7 +149,7 @@ export async function syncSourceBank(env) {
       const m = decodeURIComponent(String(url || "")).match(/site:([a-z0-9.-]+\.[a-z]{2,})/i);
       if (m) domain = m[1].toLowerCase().replace(/^www\./, "");
     }
-    if (!domain || domain === "faslesevom.ir" || domain === "dlf.ir") return;
+    if (!domain || domain === "faslesevom.ir") return;
     const name = KNOWN_NAMES[domain] || usableName(title, domain);
     const current = byDomain.get(domain);
     if (!current || priority > current.priority || (priority === current.priority && name && !current.name)) {

@@ -21,7 +21,6 @@ test("نشانی بیرونی ویکی‌مدیا هنگام رندر به پر�
 
 test("نشانی هم‌دامنه و نسبی همان می‌ماند و نامعتبر به تصویر عمومی می‌رسد", () => {
   assert.equal(proxiedImageUrl("https://faslesevom.ir/media/articles/x/y.jpg"), "/media/articles/x/y.jpg");
-  assert.equal(proxiedImageUrl("https://dlf.ir/media/articles/x/y.jpg"), "/media/articles/x/y.jpg");
   assert.equal(proxiedImageUrl("/og-image.jpg"), "/og-image.jpg");
   assert.equal(proxiedImageUrl(""), "");
   assert.equal(proxiedImageUrl("javascript:alert(1)"), FALLBACK_IMAGE_PATH);

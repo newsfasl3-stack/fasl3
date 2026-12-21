@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - "src/**"
+      - "public/**"
       - "migrations/**"
       - "wrangler.toml"
       - "package.json"
@@ -64,7 +65,7 @@ jobs:
         run: |
           node --input-type=module <<'NODE'
           // دامنه رسمی و canonical سایت faslesevom.ir است.
-          // دامنه قدیمی dlf.ir تا پایان دوره گذار به‌عنوان دامنه سازگار نگه داشته می‌شود.
+          // دامنه قدیمی به دستور شهرام (۳۰ آذر ۱۴۰۵) کاملاً حذف شده است.
           const checks = [
             ["homepage", "https://faslesevom.ir/", 200],
             ["ذخیره‌سازی تصویر D1", "https://faslesevom.ir/media/__fasl3_smoke_test__.jpg", 404],
@@ -88,7 +89,7 @@ jobs:
             ["RSS feed", "https://faslesevom.ir/feed.xml", 200],
             ["robots.txt", "https://faslesevom.ir/robots.txt", 200],
             ["www canonical redirect", "https://www.faslesevom.ir/", 301],
-            ["legacy www alias redirect", "https://www.dlf.ir/", 301]
+            ["http to https redirect", "http://faslesevom.ir/", 301]
           ];
           let failed = false;
           for (const [name, url, expected] of checks) {
@@ -126,17 +127,22 @@ jobs:
               ok = ok && location.startsWith("https://faslesevom.ir/");
               console.log("canonical www location:", location || "missing");
             }
-            if (name === "legacy www alias redirect" && response) {
+            if (name === "http to https redirect" && response) {
               const location = response.headers.get("location") || "";
-              ok = ok && location.startsWith("https://dlf.ir/");
-              console.log("legacy www location:", location || "missing");
+              ok = ok && location.startsWith("https://faslesevom.ir/");
+              console.log("http redirect location:", location || "missing");
+            }
+            if (name === "homepage" && response) {
+              ok = ok && (response.headers.get("strict-transport-security") || "").includes("max-age=")
+                && (response.headers.get("content-security-policy") || "").includes("frame-ancestors")
+                && response.headers.get("x-frame-options") === "SAMEORIGIN";
             }
             console.log(`${ok ? "PASS" : "FAIL"} ${name}: expected ${expected}, received ${status}`);
             if (!ok) failed = true;
             if (response) await response.body?.cancel();
           }
           for (const [label, origin, expected] of [
-            ["legacy-domain CORS", "https://dlf.ir", "https://dlf.ir"],
+            ["legacy-domain CORS rejected", "https://dlf.ir", null],
             ["new-domain CORS", "https://faslesevom.ir", "https://faslesevom.ir"],
             ["foreign-origin CORS", "https://untrusted.example", null]
           ]) {

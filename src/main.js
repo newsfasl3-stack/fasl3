@@ -6,6 +6,8 @@ import { runSmartPublicationMonitor } from "./publication-workflows.js";
 import { sendPendingPublishedArticlesToTelegram, processTelegramDeletionRequests } from "./telegram-publication.js";
 import { auditCleanStaleApprovedAndWatchdog } from "./workflow-watchdog.js";
 import { syncSourceBank } from "./source-bank.js";
+import { httpsRedirect, withSecurityHeaders } from "./security.js";
+import { ensureTelegramWebhook } from "./radar.js";
 
 // خبرهای تازه منتشرشده (از جمله انتشار با مهاجرت پایگاه داده که ارسال
 // خودکار پنل را دور می‌زند) باید بدون اقدام دستی به تلگرام برسند؛ فقط
@@ -22,10 +24,12 @@ async function sendFreshPublishedToTelegram(env) {
 
 export default {
   async fetch(request, env, ctx) {
+    const redirect = httpsRedirect(request);
+    if (redirect) return withSecurityHeaders(redirect, request);
     const { pathname } = new URL(request.url);
-    if (pathname === "/api/drafts/run" || pathname === "/api/radar/drafts/run") return draftsFetch(request, env, ctx);
-    if (pathname === "/api/articles/images/auto") return imagesFetch(request, env, { onImageAttached: (e, article) => resumeImageBlockedArticle(e, article.id), onBlocked: (e, article) => resumeImageBlockedArticle(e, article.id) });
-    return base.fetch(request, env, ctx);
+    if (pathname === "/api/drafts/run" || pathname === "/api/radar/drafts/run") return withSecurityHeaders(await draftsFetch(request, env, ctx), request);
+    if (pathname === "/api/articles/images/auto") return withSecurityHeaders(await imagesFetch(request, env, { onImageAttached: (e, article) => resumeImageBlockedArticle(e, article.id), onBlocked: (e, article) => resumeImageBlockedArticle(e, article.id) }), request);
+    return withSecurityHeaders(await base.fetch(request, env, ctx), request);
   },
   async scheduled(controller, env, ctx) {
     // نگهبان دقیقه‌ای تولید: اجرای پس‌زمینه پنل (waitUntil) ممکن است پیش از
@@ -80,6 +84,7 @@ export default {
     // چرخه تحریریه به‌ترتیب و پشت سر هم اجرا می‌شود: رادار → پیش‌نویس → پاک‌سازی،
     // بعد تصویر. فراخوانی مضاعف runDrafts حذف شد؛ پیش‌تر runDrafts هم داخل
     // چرخه پایه و هم جداگانه و هم‌زمان با آن اجرا می‌شد.
+    try { await ensureTelegramWebhook(env); } catch (error) { console.error("Telegram webhook ensure failed", error); }
     try {
       const watchdog = await auditCleanStaleApprovedAndWatchdog(env);
       if (watchdog.stale_cleaned || watchdog.watchdog_flagged || watchdog.waiting_named || watchdog.sensitive_released) console.log("نگهبان ورک‌فلو:", JSON.stringify(watchdog));

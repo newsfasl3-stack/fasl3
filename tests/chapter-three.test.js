@@ -6,7 +6,7 @@ import { renderChapterThree } from "../src/home.js";
 const home = readFileSync(new URL("../src/home.js", import.meta.url), "utf8");
 const worker = readFileSync(new URL("../src/worker.js", import.meta.url), "utf8");
 
-const request = { url: "https://dlf.ir/chapter-three" };
+const request = { url: "https://faslesevom.ir/chapter-three" };
 
 test("«بیشتر بخوانید» در نوار بالای صفحه به صفحه مستقل فصل سوم می‌رود، نه به آرشیو بخش", () => {
   assert.match(home, /فصل سوم قانون اساسی؛ حقوق ملت <a href="\/chapter-three">بیشتر بخوانید<\/a>/);

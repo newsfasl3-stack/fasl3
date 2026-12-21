@@ -19,9 +19,8 @@ test("مرورگر عادی روی www همان ۳۰۱ به دامنه اصلی 
   assert.equal(res.headers.get("location"), "https://faslesevom.ir/robots.txt");
 });
 
-test("ربات تلگرام روی www.dlf هم تغییرمسیر نمی‌گیرد", async () => {
+test("دامنه قدیمی دیگر در Worker مسیر ندارد", async () => {
   const req = new Request("https://www.dlf.ir/robots.txt", { headers: { "user-agent": "TelegramBot (like TwitterBot)" } });
   const res = await worker.fetch(req, env, ctx);
-  assert.equal(res.status, 200);
   assert.equal(res.headers.get("location"), null);
 });

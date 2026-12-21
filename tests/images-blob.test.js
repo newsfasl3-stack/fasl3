@@ -72,8 +72,8 @@ test("mediaStorageKey: کلید را از نشانی دامنه تازه برم�
   assert.equal(mediaStorageKey("https://faslesevom.ir/media/articles/rights-01/a.jpg"), "articles/rights-01/a.jpg");
 });
 
-test("mediaStorageKey: نشانی دامنه پیشین (dlf.ir) را هم می‌پذیرد", () => {
-  assert.equal(mediaStorageKey("https://dlf.ir/media/articles/rights-01/old.jpg"), "articles/rights-01/old.jpg");
+test("mediaStorageKey: نشانی دامنه حذف‌شده را نمی‌پذیرد", () => {
+  assert.equal(mediaStorageKey("https://dlf.ir/media/articles/rights-01/old.jpg"), null);
 });
 
 test("mediaStorageKey: نشانی غیررسانه‌ای یا خالی null می‌دهد", () => {

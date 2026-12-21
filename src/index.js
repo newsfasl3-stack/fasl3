@@ -11,6 +11,7 @@ import { applyRoleView, requestedActiveRole, DEPT_ROLE_DESK } from "./role-view.
 import { syncSourceBank, sourceDomain, homepageUrl, sourceCategory, SOURCE_CATEGORIES, SOURCE_CATEGORY_KEYS } from "./source-bank.js";
 import { ensureMeaningfulSlug } from "./slug.js";
 import { normalizeBodyHtml } from "./paragraphs.js";
+import { timingSafeEqualStr } from "./security.js";
 const HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" };
 const json = (data, status = 200, extra = {}) => new Response(JSON.stringify(data), { status, headers: { ...HEADERS, ...extra } });
 const uid = () => crypto.randomUUID();
@@ -41,15 +42,15 @@ async function passwordHash(password, onStage = () => {}) {
   onStage("hash_password_import_key");
   const key = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
   onStage("hash_password_derive_bits");
-  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt, iterations: 100000, hash: "SHA-256" }, key, 256);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt, iterations: 600000, hash: "SHA-256" }, key, 256);
   onStage("hash_password_encode");
-  return "pbkdf2$100000$" + b64(salt) + "$" + b64(new Uint8Array(bits));
+  return "pbkdf2$600000$" + b64(salt) + "$" + b64(new Uint8Array(bits));
 }
 async function passwordMatches(password, stored) {
   if (!stored) return false;
   const parts = stored.split("$");
   const rounds = Number(parts[1]);
-  if (parts[0] !== "pbkdf2" || !Number.isInteger(rounds) || rounds < 10000 || rounds > 500000) return false;
+  if (parts[0] !== "pbkdf2" || !Number.isInteger(rounds) || rounds < 10000 || rounds > 1000000) return false;
   const key = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
   const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt: unb64(parts[2]), iterations: rounds, hash: "SHA-256" }, key, 256);
   const a = new Uint8Array(bits), b = unb64(parts[3]);
@@ -67,7 +68,7 @@ const normalizeImageUrl = (value) => {
   if (!v) return null;
   if (/^https:\/\//i.test(v)) return v;
   if (/^\/(?!\/)/.test(v)) return "https://faslesevom.ir" + v;
-  const own = /^http:\/\/(?:www\.)?(?:faslesevom\.ir|dlf\.ir)(\/.*)?$/i.exec(v);
+  const own = /^http:\/\/(?:www\.)?faslesevom\.ir(\/.*)?$/i.exec(v);
   if (own) return "https://faslesevom.ir" + (own[1] || "/");
   return v;
 };
@@ -428,7 +429,7 @@ async function issue(a, env) {
 }
 function cors(req) {
   const origin = req.headers.get("Origin") || "";
-  const allowed = new Set(["https://dlf.ir", "https://www.dlf.ir", "https://faslesevom.ir", "https://www.faslesevom.ir"]);
+  const allowed = new Set(["https://faslesevom.ir", "https://www.faslesevom.ir"]);
   const headers = {
     "access-control-allow-methods": "GET,POST,PUT,PATCH,OPTIONS",
     "access-control-allow-headers": "Authorization,Content-Type,X-Bootstrap-Token",
@@ -442,10 +443,7 @@ async function api(req, env, ctx) {
   if (!env.DB) return json({ error: "اتصال پایگاه داده تنظیم نشده است." }, 503);
   const url = new URL(req.url), path = url.pathname, method = req.method;
 
-  if (path === "/api" && method === "GET") return json({
-    service: "سامانه جامع هوشمند رسانه‌ای فصل سوم", status: "api-ready",
-    endpoints: ["/api/health/db", "/api/auth/bootstrap", "/api/auth/login", "/api/auth/me", "/api/users", "/api/roles", "/api/desks", "/api/story-ideas"]
-  });
+  if (path === "/api" && method === "GET") return json({ ok: true, service: "فصل سوم" });
   if (path === "/api/health/db" && method === "GET") {
     // Public uptime probes must never trigger full-table diagnostics.
     const actor = await actorOf(req, env);
@@ -469,7 +467,14 @@ async function api(req, env, ctx) {
 
   if (path === "/api/auth/bootstrap" && method === "POST") {
     if (!env.BOOTSTRAP_TOKEN || env.BOOTSTRAP_TOKEN.length < 24) return json({ error: "توکن راه‌اندازی مدیر در تنظیمات Worker تعریف نشده است." }, 503);
-    if ((req.headers.get("X-Bootstrap-Token") || "") !== env.BOOTSTRAP_TOKEN) return json({ error: "توکن راه‌اندازی معتبر نیست." }, 401);
+    const bootstrapNow = Math.floor(Date.now() / 1000);
+    const bootstrapKey = await digestKey("bootstrap:" + text(req.headers.get("CF-Connecting-IP") || "unknown", 80));
+    const bootstrapWait = await loginLimit(env.DB, bootstrapKey, 8, bootstrapNow);
+    if (bootstrapWait > 0) return json({ error: "تعداد تلاش‌ها بیش از حد مجاز است؛ کمی بعد دوباره تلاش کنید." }, 429, { "retry-after": String(bootstrapWait) });
+    if (!(await timingSafeEqualStr(req.headers.get("X-Bootstrap-Token") || "", env.BOOTSTRAP_TOKEN))) {
+      await loginLimit(env.DB, bootstrapKey, 8, bootstrapNow, true);
+      return json({ error: "توکن راه‌اندازی معتبر نیست." }, 401);
+    }
     const count = await env.DB.prepare("SELECT COUNT(*) count FROM user_roles WHERE role_id = 'role-admin'").first();
     if (Number(count.count) > 0) return json({ error: "مدیر اولیه قبلاً ایجاد شده است." }, 409);
     if (!env.AUTH_SECRET || env.AUTH_SECRET.length < 32) return json({ error: "کلید احراز هویت باید حداقل ۳۲ نویسه باشد." }, 503);
@@ -517,6 +522,11 @@ async function api(req, env, ctx) {
       return json({ error: "نام کاربری/ایمیل یا گذرواژه نادرست است." }, 401);
     }
     await env.DB.prepare("DELETE FROM auth_login_limits WHERE bucket_key IN (?,?)").bind(pairKey, ipKey).run();
+    // مهاجرت تدریجی هش: گذرواژه درست با دور کمتر، همان لحظه با ۶۰۰ هزار دور بازهش می‌شود.
+    const storedRounds = Number(String(u.password_hash || "").split("$")[1] || 0);
+    if (storedRounds > 0 && storedRounds < 600000) {
+      try { await env.DB.prepare("UPDATE users SET password_hash=? WHERE id=?").bind(await passwordHash(password), u.id).run(); } catch {}
+    }
     const token = await issue(u, env);
     const currentActor = await actorOf(new Request(req.url, { headers: { Authorization: "Bearer " + token } }), env);
     return json({ ok: true, user: currentActor || { id: u.id, display_name: u.display_name, email: u.email, username: u.username || null, roles: [] }, token });
@@ -578,7 +588,7 @@ async function api(req, env, ctx) {
       return json({ ok: true, instagram: await instagramState() });
     }
     const syncToken = req.headers.get("X-Instagram-Sync-Token") || "";
-    const syncAuthorized = typeof env.INSTAGRAM_SYNC_TOKEN === "string" && env.INSTAGRAM_SYNC_TOKEN.length >= 24 && syncToken === env.INSTAGRAM_SYNC_TOKEN;
+    const syncAuthorized = typeof env.INSTAGRAM_SYNC_TOKEN === "string" && env.INSTAGRAM_SYNC_TOKEN.length >= 24 && await timingSafeEqualStr(syncToken, env.INSTAGRAM_SYNC_TOKEN);
     const writer = syncAuthorized ? null : await actorOf(req, env);
     if (!syncAuthorized && !hasRole(writer, ["admin", "chief_editor"])) {
       return json({ error: "به‌روزرسانی وضعیت اینستاگرام فقط با نشست مدیر یا سردبیر ارشد، یا توکن همگام‌سازی خط لوله انتشار ممکن است." }, 403);
