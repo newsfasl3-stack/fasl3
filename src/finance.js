@@ -310,6 +310,23 @@ async function grantRolePermission(req, db, actor) {
   return json({ ok: true, role_id: roleId, permission_code: permissionCode, scope_type: scopeType, scope_id: scopeId, max_amount_rial: maxAmount });
 }
 
+async function revokeRolePermission(req, db, actor) {
+  const body = await req.json();
+  const roleId = clean(body.role_id,100), permissionCode = clean(body.permission_code,100);
+  const scopeType = body.scope_type === "desk" ? "desk" : "global";
+  const scopeId = scopeType === "desk" ? clean(body.scope_id,100) : null;
+  if (!roleId || !permissionCode || (scopeType === "desk" && !scopeId)) return json({ error: "نقش، مجوز و دامنه معتبر لازم است." }, 400);
+  const role = await db.prepare("SELECT id,code FROM roles WHERE id=?").bind(roleId).first();
+  if (!role) return json({ error: "نقش پیدا نشد." }, 404);
+  if ((actor.roles || []).includes(role.code)) return json({ error: "مدیر مجوزها نمی‌تواند مجوز نقش فعال خودش را حذف کند." }, 403);
+  const scopeKey = scopeType === "desk" ? scopeId : "*";
+  const result = await db.prepare("DELETE FROM fin_role_permissions WHERE role_id=? AND permission_code=? AND scope_type=? AND scope_key=?")
+    .bind(roleId,permissionCode,scopeType,scopeKey).run();
+  if (!Number(result.meta?.changes || 0)) return json({ error: "واگذاری مجوز پیدا نشد." }, 404);
+  await audit(db, actor, "permission_revoked", "role_permission", `${roleId}:${permissionCode}`, { scope_type: scopeType, scope_id: scopeId });
+  return json({ ok: true, revoked: true });
+}
+
 async function bootstrapPermissions(req, db, actor, env) {
   if (!(actor.roles || []).includes("admin")) return json({ error: "فقط مدیر سامانه می‌تواند راه‌اندازی اولیه مجوزهای مالی را آغاز کند." }, 403);
   const expected = typeof env.FINANCE_BOOTSTRAP_TOKEN === "string" && env.FINANCE_BOOTSTRAP_TOKEN.length >= 32 ? env.FINANCE_BOOTSTRAP_TOKEN : (typeof env.BOOTSTRAP_TOKEN === "string" ? env.BOOTSTRAP_TOKEN : "");
@@ -371,6 +388,28 @@ export async function financeFetch(req, env, actor) {
       if (!(actor.roles || []).includes("admin")) return json({ error: "فقط مدیر سامانه به تنظیم اولیه دسترسی دارد." }, 403);
       const roles = await db.prepare("SELECT id,code,title FROM roles ORDER BY title").all();
       return json({ ok: true, roles: roles.results || [], catalog: PERMISSION_CATALOG.map(([code,title]) => ({ code,title })) });
+    }
+    if (path === "/api/finance/permissions/options" && method === "GET") {
+      const denied = await requirePermission(db, actor, "fin.permissions.manage");
+      if (denied) return denied;
+      const [roles,desks,catalog] = await Promise.all([
+        db.prepare("SELECT id,code,title FROM roles ORDER BY title").all(),
+        db.prepare("SELECT id,code,title FROM desks WHERE is_active=1 ORDER BY title").all(),
+        db.prepare("SELECT code,title,description,is_sensitive FROM fin_permissions ORDER BY code").all()
+      ]);
+      return json({ ok: true, roles: roles.results || [], desks: desks.results || [], catalog: catalog.results || [] });
+    }
+    if (path === "/api/finance/permissions/grants" && method === "GET") {
+      const denied = await requirePermission(db, actor, "fin.permissions.manage");
+      if (denied) return denied;
+      const rows = await db.prepare(
+        "SELECT rp.role_id,r.code role_code,r.title role_title,rp.permission_code,p.title permission_title,rp.scope_type,rp.scope_id,rp.max_amount_rial,rp.starts_at,rp.expires_at FROM fin_role_permissions rp JOIN roles r ON r.id=rp.role_id JOIN fin_permissions p ON p.code=rp.permission_code ORDER BY r.title,p.title,rp.scope_type,rp.scope_id LIMIT 500"
+      ).all();
+      return json({ ok: true, grants: rows.results || [] });
+    }
+    if (path === "/api/finance/permissions/grants" && method === "DELETE") {
+      const denied = await requirePermission(db, actor, "fin.permissions.manage");
+      return denied || await revokeRolePermission(req, db, actor);
     }
     if (path === "/api/finance/permissions/catalog" && method === "GET") {
       const denied = await requirePermission(db, actor, "fin.permissions.manage");
