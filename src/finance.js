@@ -100,8 +100,13 @@ export async function financeWebhookFetch(req,env){
       }
     }
   }
-  statements.push(db.prepare("UPDATE fin_webhook_events SET processing_status=CASE WHEN changes()=1 THEN 'processed' ELSE 'needs_review' END,processed_at=? WHERE id=?")
-    .bind(at,eventRowId));
+  if(processPayment){
+    statements.push(db.prepare("UPDATE fin_webhook_events SET processing_status=CASE WHEN changes()=1 THEN 'processed' ELSE 'needs_review' END,processed_at=? WHERE id=?")
+      .bind(at,eventRowId));
+  }else{
+    statements.push(db.prepare("UPDATE fin_webhook_events SET processing_status='needs_review',processed_at=? WHERE id=?")
+      .bind(at,eventRowId));
+  }
   statements.push(db.prepare("INSERT INTO fin_audit_logs(id,actor_user_id,action,entity_type,entity_id,after_json,created_at) VALUES(?,NULL,'webhook_received','webhook_event',?,?,?)")
     .bind(uid(),eventRowId,JSON.stringify({provider,event_id:eventId,event_type:eventType,payload_hash:payloadHash}),at));
   try{await db.batch(statements)}catch(error){
@@ -118,6 +123,7 @@ async function registerWebhookSecret(req,db,actor){
   const body=await req.json(),keyId=clean(body.key_id,80),provider=clean(body.provider,40),secretRef=clean(body.secret_reference,80),activeFrom=clean(body.active_from,40)||nowIso();
   if(!keyId||!/^[a-z0-9-]{1,40}$/.test(provider)||!/^FINANCE_WEBHOOK_SECRET_[A-Z0-9_]{1,60}$/.test(secretRef)||!Number.isFinite(Date.parse(activeFrom)))return json({error:"مشخصات کلید Webhook معتبر نیست."},400);
   const denied=await requirePermission(db,actor,"fin.permissions.manage");if(denied)return denied;
+  if(typeof env?.[secretRef]!=="string"||env[secretRef].length<32)return json({error:"Secret متناظر در تنظیمات Worker وجود ندارد یا کوتاه است."},400);
   await db.prepare("INSERT INTO fin_webhook_secrets(key_id,provider,secret_reference,active_from,created_by,created_at) VALUES(?,?,?,?,?,?)")
     .bind(keyId,provider,secretRef,activeFrom,actor.id,nowIso()).run();
   await audit(db,actor,"webhook_secret_registered","webhook_secret",keyId,{provider,secret_reference:secretRef});
