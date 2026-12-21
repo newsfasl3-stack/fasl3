@@ -232,7 +232,7 @@ async function createRoyaltyFromArticle(req, db, actor) {
   if (!articleId || !rateItemId || !Number.isSafeInteger(units) || units < 1) {
     return json({ error: "رویداد انتشار، ردیف نرخ و تعداد معتبر لازم است." }, 400);
   }
-  const article = await db.prepare("SELECT id,desk_id,author_id,status,published_at,title,content_type FROM articles WHERE id=?").bind(articleId).first();
+  const article = await db.prepare("SELECT id,desk_id,author_id,status,published_at,title FROM articles WHERE id=?").bind(articleId).first();
   if (!article) return json({ error: "خبر پیدا نشد." }, 404);
   if(!publishEventId)return json({error:"ابتدا رویداد انتشار خبر را در صف بررسی مالی ثبت یا انتخاب کنید."},409);
   if(publishEventId){
@@ -250,7 +250,7 @@ async function createRoyaltyFromArticle(req, db, actor) {
      WHERE i.id=? AND i.is_enabled=1 AND i.content_type=? AND v.status='approved' AND c.status='approved'
        AND (c.scope_type='global' OR c.scope_desk_id=?)
        AND v.effective_from<=? AND (v.effective_to IS NULL OR v.effective_to>?)`
-  ).bind(rateItemId, article.content_type || "news", article.desk_id || "", article.published_at, article.published_at).first();
+  ).bind(rateItemId, "news", article.desk_id || "", article.published_at, article.published_at).first();
   if (!rate) return json({ error: "برای این خبر، نرخ‌نامه مصوب و معتبر پیدا نشد؛ نرخ ساختگی یا پیش‌فرض اعمال نمی‌شود." }, 409);
   if(units<Number(rate.min_units||1)||(rate.max_units!==null&&rate.max_units!==undefined&&units>Number(rate.max_units)))return json({error:"تعداد واحد خارج از دامنه مصوب ردیف نرخ است."},400);
   const approvedMultiplier=Number(rate.multiplier_ppm||1000000);
@@ -881,7 +881,7 @@ async function createRateItem(req,db,actor,versionId){
   if(!version)return json({error:"نسخه نرخ‌نامه پیدا نشد."},404);
   const denied=await requirePermission(db,actor,"fin.rates.manage",version.scope_desk_id,amountRial);if(denied)return denied;
   if(version.status!=="draft")return json({error:"فقط نسخه پیش‌نویس قابل ویرایش است."},409);
-  if(!contentType||!unit||!basis||!isSafeAmount(amountRial)||amountRial<=0||!Number.isSafeInteger(multiplierPpm)||multiplierPpm<=0||!Number.isInteger(minUnits)||minUnits<1||(maxUnits!==null&&(!Number.isInteger(maxUnits)||maxUnits<minUnits)))return json({error:"نوع محتوا، واحد، مبنا و نرخ مثبت معتبر لازم است."},400);
+  if(contentType!=="news"||!unit||!basis||!isSafeAmount(amountRial)||amountRial<=0||!Number.isSafeInteger(multiplierPpm)||multiplierPpm<=0||!Number.isInteger(minUnits)||minUnits<1||(maxUnits!==null&&(!Number.isInteger(maxUnits)||maxUnits<minUnits)))return json({error:"نوع محتوا، واحد، مبنا و نرخ مثبت معتبر لازم است."},400);
   const id=uid();
   await db.prepare("INSERT INTO fin_rate_card_items(id,rate_card_version_id,content_type,billing_unit,selection_basis,amount_rial,multiplier_ppm,min_units,max_units,multiplier_basis,is_enabled) VALUES(?,?,?,?,?,?,?,?,?,?,0)")
     .bind(id,Number(versionId),contentType,unit,basis,amountRial,multiplierPpm,minUnits,maxUnits,clean(body.multiplier_basis,80)||"none").run();
