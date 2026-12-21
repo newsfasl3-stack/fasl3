@@ -566,6 +566,41 @@ CREATE TRIGGER IF NOT EXISTS trg_fin_workflow_append_only_delete
 BEFORE DELETE ON fin_workflow_events
 BEGIN SELECT RAISE(ABORT,'FIN_WORKFLOW_APPEND_ONLY'); END;
 
+CREATE TRIGGER IF NOT EXISTS trg_fin_budget_approval_sod
+BEFORE UPDATE OF status ON fin_budgets
+WHEN NEW.status='approved' AND OLD.status<>'approved' AND NEW.approved_by=OLD.created_by
+BEGIN SELECT RAISE(ABORT,'FIN_BUDGET_APPROVAL_SOD'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_fin_contract_approval_sod
+BEFORE UPDATE OF status ON fin_contracts
+WHEN NEW.status IN ('approved','active','completed') AND NEW.approved_by=OLD.created_by
+BEGIN SELECT RAISE(ABORT,'FIN_CONTRACT_APPROVAL_SOD'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_fin_rate_version_approval_sod
+BEFORE UPDATE OF status ON fin_rate_card_versions
+WHEN NEW.status='approved' AND OLD.status<>'approved' AND NEW.approved_by=OLD.created_by
+BEGIN SELECT RAISE(ABORT,'FIN_RATE_APPROVAL_SOD'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_fin_deduction_rule_approval_guard
+BEFORE UPDATE OF status ON fin_deduction_rules
+WHEN NEW.status='approved' AND OLD.status<>'approved'
+BEGIN
+  SELECT CASE WHEN NEW.approved_by=OLD.created_by THEN RAISE(ABORT,'FIN_DEDUCTION_APPROVAL_SOD') END;
+  SELECT CASE WHEN EXISTS (
+    SELECT 1 FROM fin_deduction_rules d WHERE d.code=OLD.code AND d.id<>OLD.id AND d.status='approved'
+      AND (NEW.effective_to IS NULL OR d.effective_from<NEW.effective_to)
+      AND (d.effective_to IS NULL OR d.effective_to>NEW.effective_from)
+  ) THEN RAISE(ABORT,'FIN_DEDUCTION_RULE_OVERLAP') END;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_fin_petty_cash_approval_sod
+BEFORE INSERT ON fin_petty_cash
+WHEN NEW.custodian_user_id=NEW.approved_by
+BEGIN SELECT RAISE(ABORT,'FIN_PETTY_CASH_APPROVAL_SOD'); END;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_fin_deduction_rule_code_start
+ON fin_deduction_rules(code,effective_from);
+
 CREATE TRIGGER IF NOT EXISTS trg_fin_rate_version_approve_guard
 BEFORE UPDATE OF status ON fin_rate_card_versions
 WHEN NEW.status='approved' AND OLD.status<>'approved'
