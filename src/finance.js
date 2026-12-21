@@ -360,6 +360,18 @@ export async function financeFetch(req, env, actor) {
   if (!db || !await schemaReady(db)) return json({ error: "ساختار ماژول مالی هنوز در این محیط نصب نشده است." }, 503);
   const method = req.method;
   try {
+    if (path === "/api/finance/me" && method === "GET") {
+      const grants = await Promise.all(PERMISSION_CATALOG.map(async ([code]) => [code, await permissionGranted(db, actor, code)]));
+      const count = await db.prepare("SELECT COUNT(*) count FROM fin_role_permissions").first();
+      return json({ ok: true, roles: actor.roles || [], is_admin: (actor.roles || []).includes("admin"),
+        bootstrap_required: Number(count?.count || 0) === 0, permissions: Object.fromEntries(grants),
+        catalog: PERMISSION_CATALOG.map(([code,title]) => ({ code,title })) });
+    }
+    if (path === "/api/finance/bootstrap/options" && method === "GET") {
+      if (!(actor.roles || []).includes("admin")) return json({ error: "فقط مدیر سامانه به تنظیم اولیه دسترسی دارد." }, 403);
+      const roles = await db.prepare("SELECT id,code,title FROM roles ORDER BY title").all();
+      return json({ ok: true, roles: roles.results || [], catalog: PERMISSION_CATALOG.map(([code,title]) => ({ code,title })) });
+    }
     if (path === "/api/finance/permissions/catalog" && method === "GET") {
       const denied = await requirePermission(db, actor, "fin.permissions.manage");
       if (denied) return denied;
