@@ -140,7 +140,16 @@ async function createRoyaltyFromArticle(req, db, actor) {
   if (!rate) return json({ error: "برای این خبر، نرخ‌نامه مصوب و معتبر پیدا نشد؛ نرخ ساختگی یا پیش‌فرض اعمال نمی‌شود." }, 409);
   const gross = Math.round(Number(rate.amount_rial) * units * multiplierPpm / 1000000);
   if (!Number.isSafeInteger(gross) || gross <= 0) return json({ error: "مبلغ محاسبه‌شده خارج از محدوده امن است." }, 400);
-  const denied = await requirePermission(db, actor, "fin.royalty.create", article.desk_id, gross);
+  const ruleRows = await db.prepare("SELECT id,code,title,rule_type,value_integer,legal_basis FROM fin_deduction_rules WHERE status='approved' AND effective_from<=? AND (effective_to IS NULL OR effective_to>?) ORDER BY code")
+    .bind(article.published_at,article.published_at).all();
+  const deductionSnapshot = (ruleRows.results || []).map(rule => {
+    const raw = rule.rule_type === "fixed_rial" ? Number(rule.value_integer) : Math.round(gross * Number(rule.value_integer) / 10000);
+    return { rule_id:rule.id,code:rule.code,title:rule.title,rule_type:rule.rule_type,value_integer:Number(rule.value_integer),amount_rial:raw,legal_basis:rule.legal_basis };
+  });
+  const deductionsAmount = deductionSnapshot.reduce((sum,item)=>sum+item.amount_rial,0);
+  if (!Number.isSafeInteger(deductionsAmount) || deductionsAmount > gross) return json({ error: "مجموع کسورات مصوب از مبلغ ناخالص بیشتر است؛ نرخ‌ها باید بازبینی شوند." }, 409);
+  const netAmount = gross - deductionsAmount;
+  const denied = await requirePermission(db, actor, "fin.royalty.create", article.desk_id, netAmount);
   if (denied) return denied;
   const existing = await db.prepare("SELECT id,status FROM fin_royalty_items WHERE article_id=? AND contributor_user_id=? AND rate_card_item_id=?").bind(article.id, article.author_id, rate.id).first();
   if (existing) return json({ ok: true, duplicate: true, item: existing }, 200);
@@ -149,7 +158,8 @@ async function createRoyaltyFromArticle(req, db, actor) {
     article_id: article.id, article_title: article.title, published_at: article.published_at,
     rate_card_item_id: rate.id, rate_card_version_id: Number(rate.rate_card_version_id),
     unit_rate_rial: Number(rate.amount_rial), units, multiplier_ppm: multiplierPpm,
-    gross_amount_rial: gross, deductions: [], calculated_at: at
+    gross_amount_rial: gross, deductions: deductionSnapshot, deductions_amount_rial:deductionsAmount,
+    net_amount_rial:netAmount, calculated_at: at
   };
   await db.prepare(
     `INSERT INTO fin_royalty_items(
@@ -161,7 +171,7 @@ async function createRoyaltyFromArticle(req, db, actor) {
   ).bind(
     id, article.id, article.author_id, article.desk_id, rate.content_type, rate.billing_unit, units, rate.selection_basis,
     Number(rate.rate_card_version_id), rate.id, Number(rate.amount_rial), multiplierPpm, gross,
-    "[]", 0, gross, "IRR", JSON.stringify(snapshot), article.published_at, article.published_at,
+    JSON.stringify(deductionSnapshot), deductionsAmount, netAmount, "IRR", JSON.stringify(snapshot), article.published_at, article.published_at,
     "pending_review", actor.id, at
   ).run();
   await audit(db, actor, "royalty_item_created", "royalty", id, { article_id: article.id, amount_rial: gross, rate_card_version_id: Number(rate.rate_card_version_id) });
