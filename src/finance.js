@@ -312,7 +312,7 @@ async function grantRolePermission(req, db, actor) {
 
 async function bootstrapPermissions(req, db, actor, env) {
   if (!(actor.roles || []).includes("admin")) return json({ error: "فقط مدیر سامانه می‌تواند راه‌اندازی اولیه مجوزهای مالی را آغاز کند." }, 403);
-  const expected = typeof env.FINANCE_BOOTSTRAP_TOKEN === "string" ? env.FINANCE_BOOTSTRAP_TOKEN : "";
+  const expected = typeof env.FINANCE_BOOTSTRAP_TOKEN === "string" && env.FINANCE_BOOTSTRAP_TOKEN.length >= 32 ? env.FINANCE_BOOTSTRAP_TOKEN : (typeof env.BOOTSTRAP_TOKEN === "string" ? env.BOOTSTRAP_TOKEN : "");
   const supplied = req.headers.get("X-Finance-Bootstrap-Token") || "";
   if (expected.length < 32 || supplied.length !== expected.length) return json({ error: "کلید راه‌اندازی اولیه مالی در Worker تنظیم نشده یا معتبر نیست." }, 503);
   let diff = 0;
