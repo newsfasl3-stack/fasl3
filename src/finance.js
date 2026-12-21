@@ -230,7 +230,7 @@ async function createRoyaltyFromArticle(req, db, actor) {
     const event=await db.prepare("SELECT article_id FROM fin_publish_events WHERE id=? AND processing_status='needs_review'").bind(publishEventId).first();
     articleId=event?.article_id||"";
   }
-  if (!articleId || !rateItemId || !Number.isSafeInteger(units) || units < 1) {
+  if (!articleId || (!rateItemId && !clean(body.content_code,60)) || !Number.isSafeInteger(units) || units < 1) {
     return json({ error: "رویداد انتشار، ردیف نرخ و تعداد معتبر لازم است." }, 400);
   }
   const article = await db.prepare("SELECT id,desk_id,author_id,status,published_at,title FROM articles WHERE id=?").bind(articleId).first();
@@ -243,19 +243,30 @@ async function createRoyaltyFromArticle(req, db, actor) {
   if (!["published","corrected"].includes(article.status) || !article.published_at || !article.author_id) {
     return json({ error: "فقط خبر منتشرشده با نویسنده متصل به حساب کاربری وارد بررسی حق‌التحریر می‌شود." }, 409);
   }
+  const contentCode=clean(body.content_code,60);
   const rate = await db.prepare(
-    `SELECT i.id,i.rate_card_version_id,i.content_type,i.billing_unit,i.selection_basis,i.amount_rial,i.min_units,i.max_units,i.multiplier_ppm,
+    `SELECT i.id,i.rate_card_version_id,i.content_type,i.billing_unit,i.selection_basis,i.amount_rial,i.min_units,i.max_units,i.multiplier_ppm,i.item_code,i.title_fa,i.max_cap_rial,
             v.effective_from,v.effective_to,v.status version_status
      FROM fin_rate_card_items i JOIN fin_rate_card_versions v ON v.id=i.rate_card_version_id
      JOIN fin_rate_cards c ON c.id=v.rate_card_id
-     WHERE i.id=? AND i.is_enabled=1 AND i.content_type=? AND v.status='approved' AND c.status='approved'
+     WHERE (i.id=? OR (?<>'' AND i.item_code=?)) AND i.is_enabled=1 AND v.status='approved' AND c.status='approved'
        AND (c.scope_type='global' OR c.scope_desk_id=?)
        AND v.effective_from<=? AND (v.effective_to IS NULL OR v.effective_to>?)`
-  ).bind(rateItemId, "news", article.desk_id || "", article.published_at, article.published_at).first();
+  ).bind(rateItemId, contentCode, contentCode, article.desk_id || "", article.published_at, article.published_at).first();
   if (!rate) return json({ error: "برای این خبر، نرخ‌نامه مصوب و معتبر پیدا نشد؛ نرخ ساختگی یا پیش‌فرض اعمال نمی‌شود." }, 409);
   if(units<Number(rate.min_units||1)||(rate.max_units!==null&&rate.max_units!==undefined&&units>Number(rate.max_units)))return json({error:"تعداد واحد خارج از دامنه مصوب ردیف نرخ است."},400);
-  const approvedMultiplier=Number(rate.multiplier_ppm||1000000);
-  const gross = Math.round(Number(rate.amount_rial) * units * approvedMultiplier / 1000000);
+  const specialty=Number(body.specialty_multiplier??1), urgency=Number(body.urgency_multiplier??1);
+  if(!(specialty>=1&&specialty<=1.2)||!(urgency>=1&&urgency<=1.2))return json({error:"ضریب تخصصی دشوار و فوریت هرکدام حداکثر ۲۰٪ است."},400);
+  const baseToman=Math.round(Number(rate.amount_rial)/10), capToman=rate.max_cap_rial?Math.round(Number(rate.max_cap_rial)/10):null;
+  const proposedToman=body.proposed_amount_toman==null?null:Number(body.proposed_amount_toman);
+  const approvedToman=body.approved_amount_toman==null?null:Number(body.approved_amount_toman);
+  for(const v of [proposedToman,approvedToman]) if(v!==null&&(!Number.isSafeInteger(v)||v<baseToman||(capToman&&v>capToman)))return json({error:"مبلغ پیشنهادی و مصوب باید در محدوده نرخ پایه تا سقف قطعی باشد."},400);
+  const increaseReason=clean(body.increase_reason,800), increaseApprovedBy=clean(body.increase_approved_by,200);
+  if([proposedToman,approvedToman].some(v=>v!==null&&v>baseToman)&&(!increaseReason||!increaseApprovedBy))return json({error:"مبلغ بیشتر از نرخ پایه ثبت دلیل و تأیید مقام مجاز می‌خواهد."},400);
+  const approvedMultiplier=Math.round(specialty*urgency*1000000);
+  const computedToman=Math.min(Math.round(baseToman*specialty*urgency),capToman||Infinity);
+  const gross = (approvedToman??computedToman)*10*units;
+  if(capToman&&gross>capToman*10*units)return json({error:"سقف قطعی نرخ‌نامه قابل عبور نیست."},400);
   if (!Number.isSafeInteger(gross) || gross <= 0) return json({ error: "مبلغ محاسبه‌شده خارج از محدوده امن است." }, 400);
   const ruleRows = await db.prepare("SELECT id,code,title,rule_type,value_integer,legal_basis FROM fin_deduction_rules WHERE status='approved' AND effective_from<=? AND (effective_to IS NULL OR effective_to>?) ORDER BY code")
     .bind(article.published_at,article.published_at).all();
@@ -278,7 +289,7 @@ async function createRoyaltyFromArticle(req, db, actor) {
     article_id: article.id, article_title: article.title, published_at: article.published_at,
     rate_card_item_id: rate.id, rate_card_version_id: Number(rate.rate_card_version_id),
     unit_rate_rial: Number(rate.amount_rial), units, multiplier_ppm: approvedMultiplier,
-    gross_amount_rial: gross, deductions: deductionSnapshot, deductions_amount_rial:deductionsAmount,
+    gross_amount_rial: gross, base_rate_toman:baseToman, max_cap_toman:capToman, proposed_amount_toman:proposedToman, approved_amount_toman:approvedToman, increase_reason:increaseReason||null, increase_approved_by:increaseApprovedBy||null, specialty_multiplier:specialty, urgency_multiplier:urgency, extra_expenses_separate:true, deductions: deductionSnapshot, deductions_amount_rial:deductionsAmount,
     net_amount_rial:netAmount, calculated_at: at
   };
   await db.prepare(
@@ -295,7 +306,7 @@ async function createRoyaltyFromArticle(req, db, actor) {
     "pending_review", actor.id, at
   ).run();
   if(publishEventId)await db.prepare("UPDATE fin_publish_events SET processing_status='processed',processed_at=? WHERE id=? AND processing_status='needs_review'").bind(at,publishEventId).run();
-  await audit(db, actor, "royalty_item_created", "royalty", id, { article_id: article.id, gross_amount_rial: gross, deductions_amount_rial: deductionsAmount, net_amount_rial: netAmount, rate_card_version_id: Number(rate.rate_card_version_id) });
+  await audit(db, actor, "royalty_item_created", "royalty", id, { article_id: article.id, gross_amount_rial: gross, deductions_amount_rial: deductionsAmount, net_amount_rial: netAmount, rate_card_version_id: Number(rate.rate_card_version_id), base_rate_toman:baseToman, proposed_amount_toman:proposedToman, approved_amount_toman:approvedToman, increase_reason:increaseReason||null, increase_approved_by:increaseApprovedBy||null });
   return json({ ok: true, id, status: "pending_review", gross_amount_rial: gross, deductions_amount_rial: deductionsAmount, net_amount_rial: netAmount }, 201);
 }
 
@@ -1341,6 +1352,12 @@ export async function financeFetch(req, env, actor) {
       if (denied) return denied;
       const result = await listRows(db, "fin_disputes", "id,dispute_type,document_type,document_id,opened_by,assigned_to,subject,status,due_at,created_at", url.searchParams.get("status"), Number(url.searchParams.get("limit") || 50));
       return json({ ok: true, items: result.results || [] });
+    }
+    if (path === "/api/finance/reports/royalty-summary" && method === "GET") {
+      const denied=await requirePermission(db,actor,"fin.view.summary");if(denied)return denied;
+      const r=await db.prepare(`SELECT COUNT(*) item_count,COALESCE(SUM(net_amount_rial),0) obligations_rial,COALESCE(SUM(CASE WHEN status='paid' THEN net_amount_rial ELSE 0 END),0) paid_rial,COALESCE(SUM(CASE WHEN status IN ('approved','in_batch','pending_review','reviewed') THEN net_amount_rial ELSE 0 END),0) remaining_rial FROM fin_royalty_items WHERE status NOT IN ('rejected','cancelled')`).first();
+      const auditRows=await db.prepare("SELECT action,entity_id,actor_user_id,created_at FROM fin_audit_logs WHERE entity_type IN ('rate_card','rate_version','royalty') ORDER BY created_at DESC LIMIT 50").all();
+      return json({ok:true,summary:r,audit:auditRows.results||[]});
     }
     if (path === "/api/finance/rates/draft-1405" && method === "GET") {
       if (!await permissionGranted(db,actor,"fin.view.summary") && !await permissionGranted(db,actor,"fin.rates.manage") && !await permissionGranted(db,actor,"fin.royalty.create")) return json({error:"برای مشاهده نرخ‌نامه‌ها مجوز مالی لازم است."},403);

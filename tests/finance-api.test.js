@@ -74,7 +74,7 @@ test("publication events create reviewable royalty cases without automatic payme
   const ui = read("../src/finance-panel.js");
   assert.match(finance, /export async function recordFinancePublishEvent/);
   assert.match(finance, /publish_event_id/);
-  assert.match(finance, /i\.content_type=\?/);
+  assert.match(finance, /i\.item_code=\?/);
   assert.match(finance, /processing_status='processed'/);
   assert.match(index, /recordFinancePublishEvent\(env\.DB/);
   assert.match(ui, /create-royalty-from-event/);
