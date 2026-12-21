@@ -375,8 +375,9 @@ async function createPaymentBatch(req,db,actor){
     if(existing.request_hash!==requestHash)return json({error:"این کلید یکتا قبلاً برای درخواست دیگری استفاده شده است."},409);
     if(existing.status==="completed"&&existing.response_body_json){try{return json(JSON.parse(existing.response_body_json))}catch{}}
     if(existing.status==="processing"&&existing.locked_until&&existing.locked_until>now)return json({error:"درخواست هم‌اکنون در حال پردازش است."},409);
-    await db.prepare("UPDATE fin_idempotency_keys SET status='processing',locked_until=?,updated_at=? WHERE id=?")
-      .bind(lockedUntil,now,existing.id).run();
+    const lock=await db.prepare("UPDATE fin_idempotency_keys SET status='processing',locked_until=?,updated_at=? WHERE id=? AND (status<>'processing' OR locked_until IS NULL OR locked_until<=?)")
+      .bind(lockedUntil,now,existing.id,now).run();
+    if(!Number(lock.meta?.changes||0))return json({error:"درخواست هم‌اکنون توسط پردازش دیگری قفل شده است."},409);
   }else{
     await db.prepare("INSERT INTO fin_idempotency_keys(actor_id,operation_type,idempotency_key,request_hash,status,locked_until,created_at,updated_at) VALUES(?,'payment_batch.create',?,?,'processing',?,?,?)")
       .bind(actor.id,key,requestHash,lockedUntil,now,now).run();
@@ -422,8 +423,8 @@ async function syncPaymentBatch(db,batchId){
   const counts=await db.prepare("SELECT COUNT(*) total,SUM(CASE WHEN status='paid' THEN 1 ELSE 0 END) paid,SUM(CASE WHEN status IN ('approved','processing','paid') THEN 1 ELSE 0 END) approved FROM fin_payments WHERE batch_id=?").bind(batchId).first();
   if(!counts||!Number(counts.total))return;
   if(Number(counts.paid)===Number(counts.total))await db.prepare("UPDATE fin_payment_batches SET status='paid' WHERE id=?").bind(batchId).run();
-  else if(Number(counts.approved)===Number(counts.total))await db.prepare("UPDATE fin_payment_batches SET status='approved' WHERE id=?").bind(batchId).run();
   else if(Number(counts.paid)>0)await db.prepare("UPDATE fin_payment_batches SET status='partially_paid' WHERE id=?").bind(batchId).run();
+  else if(Number(counts.approved)===Number(counts.total))await db.prepare("UPDATE fin_payment_batches SET status='approved' WHERE id=?").bind(batchId).run();
 }
 
 async function approvePayment(db, actor, id, body) {
