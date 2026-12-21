@@ -667,6 +667,50 @@ BEGIN
   UPDATE fin_petty_cash SET balance_amount_rial=balance_amount_rial-NEW.amount_rial WHERE id=NEW.petty_cash_id AND status='active';
 END;
 
+CREATE TRIGGER IF NOT EXISTS trg_fin_document_revision_append_only_update
+BEFORE UPDATE ON fin_document_revisions
+BEGIN SELECT RAISE(ABORT,'FIN_DOCUMENT_REVISION_APPEND_ONLY'); END;
+CREATE TRIGGER IF NOT EXISTS trg_fin_document_revision_append_only_delete
+BEFORE DELETE ON fin_document_revisions
+BEGIN SELECT RAISE(ABORT,'FIN_DOCUMENT_REVISION_APPEND_ONLY'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_fin_publish_event_payload_immutable
+BEFORE UPDATE OF article_id,event_type,event_key,occurred_at,payload_hash ON fin_publish_events
+BEGIN SELECT RAISE(ABORT,'FIN_PUBLISH_EVENT_IMMUTABLE'); END;
+CREATE TRIGGER IF NOT EXISTS trg_fin_publish_event_no_delete
+BEFORE DELETE ON fin_publish_events
+BEGIN SELECT RAISE(ABORT,'FIN_PUBLISH_EVENT_IMMUTABLE'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_fin_webhook_event_payload_immutable
+BEFORE UPDATE OF provider,event_id,key_id,timestamp,payload_hash,signature_valid ON fin_webhook_events
+BEGIN SELECT RAISE(ABORT,'FIN_WEBHOOK_EVENT_IMMUTABLE'); END;
+CREATE TRIGGER IF NOT EXISTS trg_fin_webhook_event_no_delete
+BEFORE DELETE ON fin_webhook_events
+BEGIN SELECT RAISE(ABORT,'FIN_WEBHOOK_EVENT_IMMUTABLE'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_fin_deduction_approved_immutable
+BEFORE UPDATE OF code,title,rule_type,value_integer,effective_from,effective_to,legal_basis,created_by ON fin_deduction_rules
+WHEN OLD.status='approved'
+BEGIN SELECT RAISE(ABORT,'FIN_APPROVED_DEDUCTION_IMMUTABLE'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_fin_delegation_immutable
+BEFORE UPDATE OF grantor_id,grantee_id,permission_code,scope_desk_id,max_amount_rial,starts_at,expires_at,grantor_can_delegate,created_at ON fin_permission_delegations
+BEGIN SELECT RAISE(ABORT,'FIN_PERMISSION_DELEGATION_IMMUTABLE'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_fin_payment_batch_item_immutable_update
+BEFORE UPDATE ON fin_payment_batch_items
+BEGIN SELECT RAISE(ABORT,'FIN_PAYMENT_BATCH_ITEM_IMMUTABLE'); END;
+CREATE TRIGGER IF NOT EXISTS trg_fin_payment_batch_item_immutable_delete
+BEFORE DELETE ON fin_payment_batch_items
+BEGIN SELECT RAISE(ABORT,'FIN_PAYMENT_BATCH_ITEM_IMMUTABLE'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_fin_payment_batch_core_immutable
+BEFORE UPDATE OF batch_no,period_start,period_end,total_amount_rial,item_count,created_by,created_at ON fin_payment_batches
+BEGIN SELECT RAISE(ABORT,'FIN_PAYMENT_BATCH_CORE_IMMUTABLE'); END;
+CREATE TRIGGER IF NOT EXISTS trg_fin_payment_batch_no_delete
+BEFORE DELETE ON fin_payment_batches
+BEGIN SELECT RAISE(ABORT,'FIN_PAYMENT_BATCH_CORE_IMMUTABLE'); END;
+
 -- Once a royalty calculation references a rate version, that version is immutable.
 CREATE TRIGGER IF NOT EXISTS trg_fin_rate_version_immutable_update
 BEFORE UPDATE ON fin_rate_card_versions
