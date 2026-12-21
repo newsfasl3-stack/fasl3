@@ -1036,6 +1036,21 @@ export async function financeFetch(req, env, actor) {
       const denied = await requirePermission(db, actor, "fin.permissions.manage");
       return denied || await revokeRolePermission(req, db, actor);
     }
+    if(path==="/api/finance/webhook-secrets"&&method==="POST")return registerWebhookSecret(req,db,actor);
+    if(path==="/api/finance/webhook-secrets"&&method==="GET"){
+      const denied=await requirePermission(db,actor,"fin.permissions.manage");if(denied)return denied;
+      const rows=await db.prepare("SELECT key_id,provider,secret_reference,active_from,retired_at,created_at FROM fin_webhook_secrets ORDER BY created_at DESC LIMIT 100").all();
+      return json({ok:true,items:rows.results||[]});
+    }
+    const retireWebhook=path.match(/^\/api\/finance\/webhook-secrets\/([^/]+)$/);
+    if(retireWebhook&&method==="DELETE"){
+      const denied=await requirePermission(db,actor,"fin.permissions.manage");if(denied)return denied;
+      const keyId=decodeURIComponent(retireWebhook[1]);
+      const result=await db.prepare("UPDATE fin_webhook_secrets SET retired_at=? WHERE key_id=? AND retired_at IS NULL").bind(nowIso(),keyId).run();
+      if(!Number(result.meta?.changes||0))return json({error:"کلید فعال Webhook پیدا نشد."},404);
+      await audit(db,actor,"webhook_secret_retired","webhook_secret",keyId);
+      return json({ok:true,retired:true});
+    }
     if (path === "/api/finance/permissions/catalog" && method === "GET") {
       const denied = await requirePermission(db, actor, "fin.permissions.manage");
       if (denied) return denied;
