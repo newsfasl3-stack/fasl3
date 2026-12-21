@@ -29,7 +29,7 @@ footer{color:var(--muted);font-size:11px;text-align:center;margin:24px 0}
 <main>
 <div id="notice" class="notice">در حال بررسی دسترسی مالی…</div>
 <nav id="tabs" class="tabs" hidden>
-<button data-tab="summary" aria-current="page">نمای کلی</button><button data-tab="royalties">حق‌التحریر</button><button data-tab="records">بودجه و اسناد</button><button data-tab="payments">پرداخت‌ها</button><button data-tab="rates">نرخ‌نامه</button><button data-tab="disputes">اعتراض‌ها</button><button data-tab="permissions" hidden>مجوزها</button>
+<button data-tab="summary" aria-current="page">نمای کلی</button><button data-tab="royalties">حق‌التحریر</button><button data-tab="records">بودجه و اسناد</button><button data-tab="payments">پرداخت‌ها</button><button data-tab="rates">نرخ‌نامه</button><button data-tab="disputes">اعتراض‌ها</button><button data-tab="permissions" hidden>مجوزها</button><button data-tab="admin">پروفایل و اسناد</button>
 </nav>
 <section id="content"><div class="card empty">در حال بارگذاری…</div></section>
 <footer>فصل سوم ـ مدیریت مالی | مبالغ بر حسب ریال ثبت می‌شوند؛ تبدیل تومان فقط برای نمایش است.</footer>
@@ -131,9 +131,19 @@ html+=card("ثبت تعطیلی یا روز کاری استثنایی",'<form id
 }
 root.innerHTML=html;
 }
+function renderAdmin(){
+var profile=cache.profile||null,contributors=cache.contributors||[],deductions=cache.deductions||[],revisions=cache.revisions||[];
+var html=card("اطلاعات بانکی همکار",'<p class="muted">شماره حساب کامل در این سامانه ثبت نمی‌شود. فقط نام بانک و چهار رقم پایانی ثبت می‌شود. تأیید مستقل با ارجاع Vault انجام می‌شود.</p><form id="profile-form"><label>نام بانک<input name="bank_name" maxlength="100" value="'+esc(profile&&profile.bank_name||"")+'" required></label><label>چهار رقم پایانی حساب<input name="bank_account_last4" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" value="'+esc(profile&&profile.bank_account_last4||"")+'" required></label><div class="span2 muted">وضعیت: '+(profile&&profile.bank_account_verified_at?'<span class="badge gold">تأیید شده</span>':'<span class="badge">در انتظار تأیید</span>')+'</div><button class="primary span2" type="submit">ثبت یا اصلاح اطلاعات بانکی</button></form>');
+if(requirePermission("fin.view.summary"))html+=card("فهرست اطلاعات بانکی همکاران",table(["شناسه همکار","بانک","چهار رقم پایانی","وضعیت","عملیات"],contributors.map(function(x){return row([esc(x.user_id),esc(x.bank_name||"—"),esc(x.bank_account_last4||"—"),x.bank_account_verified_at?status("verified"):status("pending"),!x.bank_account_verified_at&&requirePermission("fin.doc.review")?'<button data-action="verify-bank" data-id="'+esc(x.user_id)+'">تأیید با Vault</button>':""])})));
+if(requirePermission("fin.view.summary"))html+=card("قواعد کسورات",table(["کد","عنوان","نوع","مقدار","اعتبار از","وضعیت","عملیات"],deductions.map(function(x){return row([esc(x.code),esc(x.title),esc(x.rule_type),fa(x.value_integer),esc(x.effective_from),status(x.status),x.status==="draft"&&requirePermission("fin.rates.manage")?'<button data-action="approve-deduction" data-id="'+esc(x.id)+'">تصویب</button>':""])})));
+if(requirePermission("fin.rates.manage"))html+=card("ثبت قاعده کسور",'<form id="deduction-form"><label>کد یکتا<input name="code" required></label><label>عنوان<input name="title" required></label><label>نوع قاعده<select name="rule_type"><option value="fixed_rial">مبلغ ثابت (ریال)</option><option value="percentage">درصد (واحد پایه از ۱۰۰۰۰)</option></select></label><label>مقدار<input name="value_integer" type="number" min="0" required></label><label>اعتبار از<input name="effective_from" type="date" required></label><label>اعتبار تا<input name="effective_to" type="date"></label><label class="span2">مبنای قانونی و مستند<input name="legal_basis" required></label><button class="primary span2" type="submit">ثبت پیش‌نویس قاعده کسور</button></form>');
+if(requirePermission("fin.doc.revise"))html+=card("ثبت سابقه اصلاح سند",'<p class="muted">این عملیات سند قبلی را بازنویسی نمی‌کند؛ Snapshot قبلی و اصلاح‌شده به همراه دلیل، به‌صورت سابقه مستقل ثبت می‌شود.</p><form id="revision-form"><label>نوع سند<input name="document_type" required placeholder="expense / contract / royalty"></label><label>شناسه سند<input name="document_id" required></label><label class="span2">دلیل اصلاح<input name="reason" minlength="8" required></label><label>Snapshot قبلی (JSON)<textarea name="previous_snapshot_json" required placeholder="{ }"></textarea></label><label>Snapshot اصلاح‌شده (JSON)<textarea name="revised_snapshot_json" required placeholder="{ }"></textarea></label><button class="primary span2" type="submit">ثبت سابقه اصلاح</button></form>');
+if(requirePermission("fin.doc.revise"))html+=card("سوابق اصلاح اسناد",table(["نوع سند","شناسه","شماره نسخه","دلیل","ثبت‌کننده","تاریخ"],revisions.map(function(x){return row([esc(x.document_type),esc(x.document_id),fa(x.revision_no),esc(x.reason),esc(x.revised_by),esc(x.created_at)])})));
+root.innerHTML=html;
+}
 function render(){if(!me){root.innerHTML='<div class="card empty">برای مشاهده این بخش، ابتدا در پنل فصل سوم وارد شوید. <a href="/panel">ورود به پنل</a></div>';return}if(me.bootstrap_required&&me.is_admin){tabs.hidden=true;renderBootstrap();return}
 tabs.hidden=false;var permissionsTab=tabs.querySelector('button[data-tab="permissions"]');if(permissionsTab)permissionsTab.hidden=!requirePermission("fin.permissions.manage");if(active==="permissions"&&!requirePermission("fin.permissions.manage"))active="summary";Array.prototype.forEach.call(tabs.querySelectorAll("button"),function(b){b.setAttribute("aria-current",b.dataset.tab===active?"page":"false")});
-if(active==="summary")renderSummary();else if(active==="royalties")renderRoyalties();else if(active==="records")renderRecords();else if(active==="payments")renderPayments();else if(active==="rates")renderRates();else if(active==="permissions")renderPermissions();else renderDisputes();
+if(active==="summary")renderSummary();else if(active==="royalties")renderRoyalties();else if(active==="records")renderRecords();else if(active==="payments")renderPayments();else if(active==="rates")renderRates();else if(active==="permissions")renderPermissions();else if(active==="admin")renderAdmin();else renderDisputes();
 }
 function load(){
 if(!token){me=null;render();notice.textContent="نشست ورود در این مرورگر پیدا نشد؛ از پنل اصلی وارد شوید.";return}
@@ -142,6 +152,11 @@ api("/api/finance/me").then(function(d){me=d;notice.textContent=d.bootstrap_requ
 function loadTab(tab){
 active=tab;var p=[];
 if(tab==="summary")p.push(api("/api/finance/summary").then(function(d){cache.summary=d.summary}));
+if(tab==="admin"){
+if(me&&me.user_id)p.push(api("/api/finance/contributor-profile").then(function(d){cache.profile=d.profile}));
+if(requirePermission("fin.view.summary"))p.push(Promise.all([api("/api/finance/contributors"),api("/api/finance/deductions")]).then(function(d){cache.contributors=d[0].items||[];cache.deductions=d[1].items||[]}));
+if(requirePermission("fin.doc.revise"))p.push(api("/api/finance/document-revisions").then(function(d){cache.revisions=d.items||[]}));
+}
 if(tab==="records")p.push(Promise.all([api("/api/finance/budgets"),api("/api/finance/expenses"),api("/api/finance/revenues"),api("/api/finance/contracts"),api("/api/finance/commitments"),api("/api/finance/petty-cash"),api("/api/finance/petty-cash/expenses"),api("/api/finance/publish-events")]).then(function(d){cache.budgets=d[0].items||[];cache.expenses=d[1].items||[];cache.revenues=d[2].items||[];cache.contracts=d[3].items||[];cache.commitments=d[4].items||[];cache.pettyCash=d[5].items||[];cache.pettyCashExpenses=d[6].items||[];cache.publishEvents=d[7].items||[]}));
 if(tab==="royalties")p.push(api("/api/finance/royalties").then(function(d){cache.royalties=d.items||[]}));
 if(tab==="payments")p.push(Promise.all([api("/api/finance/payments"),api("/api/finance/payment-batches")]).then(function(d){cache.payments=d[0].items||[];cache.paymentBatches=d[1].items||[]}));
@@ -156,6 +171,8 @@ document.getElementById("refresh").addEventListener("click",function(){loadTab(a
 root.addEventListener("click",function(e){
 var b=e.target.closest("button[data-action]");if(!b)return;
 var id=b.dataset.id,action=b.dataset.action,body={};
+if(action==="verify-bank"){var vaultRef=prompt("ارجاع Vault حساب بانکی را وارد کنید؛ شماره حساب خام را وارد نکنید:");if(!vaultRef)return;api("/api/finance/contributors/"+encodeURIComponent(id)+"/verify-bank","POST",{bank_account_secret_ref:vaultRef}).then(function(){notice.textContent="اطلاعات بانکی تأیید شد.";return loadTab(active)}).catch(showError);return}
+if(action==="approve-deduction"){var approvalRef=prompt("شماره یا نشانی مستند تصویب قاعده کسور را وارد کنید:");if(!approvalRef)return;api("/api/finance/deductions/"+encodeURIComponent(id)+"/approve","POST",{legal_approval_ref:approvalRef}).then(function(){notice.textContent="قاعده کسور تصویب شد.";return loadTab(active)}).catch(showError);return}
 if(action==="assign-dispute"){var assignee=prompt("شناسه کاربر مسئول رسیدگی را وارد کنید:");if(!assignee)return;body={assigned_to:assignee};api("/api/finance/disputes/"+encodeURIComponent(id)+"/assign","POST",body).then(function(){notice.textContent="اعتراض ارجاع شد.";return loadTab(active)}).catch(showError);return}
 if(action==="extend-dispute"){var reasonExtend=prompt("دلیل تمدید مهلت را وارد کنید:");if(!reasonExtend)return;var daysExtend=Number(prompt("چند روز کاری تمدید شود؟","5")||5);body={extension_reason:reasonExtend,business_days:daysExtend};api("/api/finance/disputes/"+encodeURIComponent(id)+"/extend","POST",body).then(function(){notice.textContent="مهلت اعتراض تمدید شد.";return loadTab(active)}).catch(showError);return}
 if(action==="resolve-dispute"){var resolution=prompt("شرح مستند تعیین تکلیف اعتراض را وارد کنید:");if(!resolution)return;body={resolution_note:resolution};api("/api/finance/disputes/"+encodeURIComponent(id)+"/resolve","POST",body).then(function(){notice.textContent="اعتراض تعیین تکلیف شد.";return loadTab(active)}).catch(showError);return}
@@ -174,6 +191,9 @@ b.disabled=true;api(route,"POST",body).then(function(){notice.textContent="عم�
 });
 root.addEventListener("submit",function(e){
 e.preventDefault();var f=e.target,fd=new FormData(f),body=Object.fromEntries(fd.entries()),route="";
+if(f.id==="profile-form"){api("/api/finance/contributor-profile","POST",body).then(function(){notice.textContent="اطلاعات بانکی ماسک‌شده ثبت شد؛ تأیید مستقل لازم است.";return loadTab(active)}).catch(showError);return}
+if(f.id==="deduction-form"){body.value_integer=Number(body.value_integer);api("/api/finance/deductions","POST",body).then(function(){notice.textContent="قاعده کسور در وضعیت پیش‌نویس ثبت شد.";f.reset();return loadTab(active)}).catch(showError);return}
+if(f.id==="revision-form"){try{body.previous_snapshot_json=JSON.parse(body.previous_snapshot_json);body.revised_snapshot_json=JSON.parse(body.revised_snapshot_json)}catch(err){showError(new Error("هر دو Snapshot باید JSON معتبر باشند."));return}api("/api/finance/document-revisions","POST",body).then(function(){notice.textContent="سابقه اصلاح به‌صورت مستقل ثبت شد؛ سند اصلی تغییر نکرد.";f.reset();return loadTab(active)}).catch(showError);return}
 if(f.id==="bootstrap-form"){
 var bootstrapToken=String(fd.get("bootstrap_token")||""),roleId=String(fd.get("role_id")||""),selected=fd.getAll("permission_code"),maxText=String(fd.get("max_amount_rial")||"");
 if(!selected.length){showError(new Error("حداقل یک مجوز انتخاب کنید."));return}
