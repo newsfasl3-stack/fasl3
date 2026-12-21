@@ -39,3 +39,31 @@ test("no admin-role shortcut or fabricated default rate is introduced", () => {
   assert.match(finance, /نرخ‌نامه مصوب و معتبر پیدا نشد/);
   assert.match(finance, /نقش مدیر سامانه به‌طور خودکار مجوز مالی نگرفت/);
 });
+
+test("bank webhook is signed, replay-protected, and mounted before session authentication", () => {
+  const index = read("../src/index.js");
+  const finance = read("../src/finance.js");
+  const webhook = index.indexOf("financeWebhookFetch(req, env)");
+  const actor = index.indexOf("const actor = await actorOf(req, env);", webhook);
+  assert.ok(webhook >= 0 && actor > webhook);
+  assert.match(finance, /X-Signature/);
+  assert.match(finance, /X-Event-Id/);
+  assert.match(finance, /X-Timestamp/);
+  assert.match(finance, /constantTimeEqual/);
+  assert.match(finance, /Math\.abs\(now-seconds\)>300/);
+  assert.match(finance, /UNIQUE constraint failed/);
+  assert.match(finance, /secret_value_stored_in_d1:false/);
+});
+
+test("finance workflows cover budgets, petty cash, batch settlement and revisions", () => {
+  const finance = read("../src/finance.js");
+  const schema = read("../finance/migrations/0001_finance_core.sql");
+  assert.match(finance, /createPaymentBatch/);
+  assert.match(finance, /Idempotency-Key/);
+  assert.match(finance, /createPettyCash/);
+  assert.match(finance, /recordPettyCashReturn/);
+  assert.match(finance, /createDocumentRevision/);
+  assert.match(schema, /FIN_BUDGET_LIMIT_EXCEEDED/);
+  assert.match(schema, /FIN_PETTY_CASH_INSUFFICIENT_BALANCE/);
+  assert.match(schema, /FIN_PAYMENT_SOURCE_NOT_APPROVED/);
+});
