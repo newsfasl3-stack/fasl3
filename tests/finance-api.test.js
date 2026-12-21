@@ -119,3 +119,20 @@ test("bank profile never stores a raw account number and webhook secrets stay ou
   assert.match(finance, /registerWebhookSecret\(req,db,actor,env\)/);
   assert.match(finance, /secret_value_stored_in_d1:false/);
 });
+
+test("commitments can be released with an audited reason and only against approved contracts", () => {
+  const finance = read("../src/finance.js");
+  const ui = read("../src/finance-panel.js");
+  assert.match(finance, /async function releaseCommitment/);
+  assert.match(finance, /commitment_released/);
+  assert.match(finance, /تعهد فقط به قرارداد مصوب یا فعال متصل می‌شود/);
+  assert.match(ui, /release-commitment/);
+});
+
+test("payment batch idempotency uses an atomic expiring lock and tracks partial settlement", () => {
+  const finance = read("../src/finance.js");
+  assert.match(finance, /locked_until<=\?/);
+  const partial = finance.indexOf("if(Number(counts.paid)>0)");
+  const allApproved = finance.indexOf("if(Number(counts.approved)===Number(counts.total))");
+  assert.ok(partial >= 0 && allApproved > partial);
+});
