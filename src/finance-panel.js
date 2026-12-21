@@ -138,7 +138,7 @@ api("/api/finance/me").then(function(d){me=d;notice.textContent=d.bootstrap_requ
 function loadTab(tab){
 active=tab;var p=[];
 if(tab==="summary")p.push(api("/api/finance/summary").then(function(d){cache.summary=d.summary}));
-if(tab==="records")p.push(Promise.all([api("/api/finance/budgets"),api("/api/finance/expenses"),api("/api/finance/revenues"),api("/api/finance/contracts"),api("/api/finance/commitments")]).then(function(d){cache.budgets=d[0].items||[];cache.expenses=d[1].items||[];cache.revenues=d[2].items||[];cache.contracts=d[3].items||[];cache.commitments=d[4].items||[]}));
+if(tab==="records")p.push(Promise.all([api("/api/finance/budgets"),api("/api/finance/expenses"),api("/api/finance/revenues"),api("/api/finance/contracts"),api("/api/finance/commitments"),api("/api/finance/petty-cash"),api("/api/finance/petty-cash/expenses")]).then(function(d){cache.budgets=d[0].items||[];cache.expenses=d[1].items||[];cache.revenues=d[2].items||[];cache.contracts=d[3].items||[];cache.commitments=d[4].items||[];cache.pettyCash=d[5].items||[];cache.pettyCashExpenses=d[6].items||[]}));
 if(tab==="royalties")p.push(api("/api/finance/royalties").then(function(d){cache.royalties=d.items||[]}));
 if(tab==="payments")p.push(Promise.all([api("/api/finance/payments"),api("/api/finance/payment-batches")]).then(function(d){cache.payments=d[0].items||[];cache.paymentBatches=d[1].items||[]}));
 if(tab==="rates")p.push(api("/api/finance/rates").then(function(d){cache.rates=d.items||[]}));
