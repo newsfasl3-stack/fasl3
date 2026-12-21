@@ -107,7 +107,7 @@ function renderDisputes(){root.innerHTML=card("ثبت اعتراض مالی",'<f
 (requirePermission("fin.dispute.manage")?card("فهرست اعتراض‌ها",table(["موضوع","سند","وضعیت","ثبت‌کننده"],(cache.disputes||[]).map(function(x){return row([esc(x.subject),esc(x.document_id),status(x.status),esc(x.opened_by)])}))):"")}
 function render(){if(!me){root.innerHTML='<div class="card empty">برای مشاهده این بخش، ابتدا در پنل فصل سوم وارد شوید. <a href="/panel">ورود به پنل</a></div>';return}if(me.bootstrap_required&&me.is_admin){tabs.hidden=true;renderBootstrap();return}
 tabs.hidden=false;var permissionsTab=tabs.querySelector('button[data-tab="permissions"]');if(permissionsTab)permissionsTab.hidden=!requirePermission("fin.permissions.manage");if(active==="permissions"&&!requirePermission("fin.permissions.manage"))active="summary";Array.prototype.forEach.call(tabs.querySelectorAll("button"),function(b){b.setAttribute("aria-current",b.dataset.tab===active?"page":"false")});
-if(active==="summary")renderSummary();else if(active==="royalties")renderRoyalties();else if(active==="payments")renderPayments();else if(active==="rates")renderRates();else if(active==="permissions")renderPermissions();else renderDisputes();
+if(active==="summary")renderSummary();else if(active==="royalties")renderRoyalties();else if(active==="records")renderRecords();else if(active==="payments")renderPayments();else if(active==="rates")renderRates();else if(active==="permissions")renderPermissions();else renderDisputes();
 }
 function load(){
 if(!token){me=null;render();notice.textContent="نشست ورود در این مرورگر پیدا نشد؛ از پنل اصلی وارد شوید.";return}
@@ -116,6 +116,7 @@ api("/api/finance/me").then(function(d){me=d;notice.textContent=d.bootstrap_requ
 function loadTab(tab){
 active=tab;var p=[];
 if(tab==="summary")p.push(api("/api/finance/summary").then(function(d){cache.summary=d.summary}));
+if(tab==="records")p.push(Promise.all([api("/api/finance/budgets"),api("/api/finance/expenses"),api("/api/finance/revenues"),api("/api/finance/contracts"),api("/api/finance/commitments")]).then(function(d){cache.budgets=d[0].items||[];cache.expenses=d[1].items||[];cache.revenues=d[2].items||[];cache.contracts=d[3].items||[];cache.commitments=d[4].items||[]}));
 if(tab==="royalties")p.push(api("/api/finance/royalties").then(function(d){cache.royalties=d.items||[]}));
 if(tab==="payments")p.push(api("/api/finance/payments").then(function(d){cache.payments=d.items||[]}));
 if(tab==="rates")p.push(api("/api/finance/rates").then(function(d){cache.rates=d.items||[]}));
