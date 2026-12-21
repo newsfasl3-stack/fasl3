@@ -465,6 +465,70 @@ CREATE TABLE IF NOT EXISTS fin_audit_logs (
 CREATE INDEX IF NOT EXISTS idx_fin_audit_entity ON fin_audit_logs(entity_type,entity_id,created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_fin_audit_actor ON fin_audit_logs(actor_user_id,created_at DESC);
 
+-- Budget approvals are serialized at the database layer to prevent concurrent over-commitment.
+CREATE TRIGGER IF NOT EXISTS trg_fin_commitment_budget_limit
+BEFORE UPDATE OF status ON fin_commitments
+WHEN NEW.status IN ('approved','settled')
+ AND EXISTS (
+   SELECT 1 FROM fin_budgets b WHERE b.id=NEW.budget_id
+   AND (b.status<>'approved' OR
+     COALESCE((SELECT SUM(c.amount_rial) FROM fin_commitments c WHERE c.budget_id=NEW.budget_id AND c.status IN ('approved','settled') AND c.id<>NEW.id),0)
+     + COALESCE((SELECT SUM(e.amount_rial) FROM fin_expenses e WHERE e.budget_id=NEW.budget_id AND e.status IN ('approved','paid')),0)
+     + NEW.amount_rial > b.approved_amount_rial)
+ )
+BEGIN SELECT RAISE(ABORT,'FIN_BUDGET_LIMIT_EXCEEDED'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_fin_expense_budget_limit
+BEFORE UPDATE OF status ON fin_expenses
+WHEN NEW.status IN ('approved','paid')
+ AND EXISTS (
+   SELECT 1 FROM fin_budgets b WHERE b.id=NEW.budget_id
+   AND (b.status<>'approved' OR
+     COALESCE((SELECT SUM(c.amount_rial) FROM fin_commitments c WHERE c.budget_id=NEW.budget_id AND c.status IN ('approved','settled')),0)
+     + COALESCE((SELECT SUM(e.amount_rial) FROM fin_expenses e WHERE e.budget_id=NEW.budget_id AND e.status IN ('approved','paid') AND e.id<>NEW.id),0)
+     + NEW.amount_rial > b.approved_amount_rial)
+ )
+BEGIN SELECT RAISE(ABORT,'FIN_BUDGET_LIMIT_EXCEEDED'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_fin_budget_cannot_shrink_below_used
+BEFORE UPDATE OF approved_amount_rial ON fin_budgets
+WHEN NEW.approved_amount_rial < (
+  COALESCE((SELECT SUM(amount_rial) FROM fin_commitments WHERE budget_id=OLD.id AND status IN ('approved','settled')),0)
+  + COALESCE((SELECT SUM(amount_rial) FROM fin_expenses WHERE budget_id=OLD.id AND status IN ('approved','paid')),0)
+)
+BEGIN SELECT RAISE(ABORT,'FIN_BUDGET_ALREADY_COMMITTED'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_fin_payment_sod_insert
+BEFORE INSERT ON fin_payments
+WHEN NEW.status IN ('approved','processing','paid')
+ AND (NEW.requested_by=NEW.approved_by OR (NEW.status='paid' AND NEW.approved_by=NEW.recorded_by))
+ AND NEW.sod_override_by IS NULL
+BEGIN SELECT RAISE(ABORT,'FIN_PAYMENT_SOD_APPROVAL'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_fin_royalty_paid_immutable_update
+BEFORE UPDATE OF article_id,contributor_user_id,units,rate_card_version_id,rate_card_item_id,unit_rate_rial,multiplier_ppm,gross_amount_rial,deduction_snapshot_json,deductions_amount_rial,net_amount_rial,calculation_snapshot_json
+ON fin_royalty_items
+WHEN OLD.status IN ('in_batch','paid')
+BEGIN SELECT RAISE(ABORT,'FIN_ROYALTY_SNAPSHOT_IMMUTABLE'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_fin_royalty_paid_no_delete
+BEFORE DELETE ON fin_royalty_items
+WHEN OLD.status IN ('in_batch','paid')
+BEGIN SELECT RAISE(ABORT,'FIN_ROYALTY_SNAPSHOT_IMMUTABLE'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_fin_audit_append_only_update
+BEFORE UPDATE ON fin_audit_logs
+BEGIN SELECT RAISE(ABORT,'FIN_AUDIT_APPEND_ONLY'); END;
+CREATE TRIGGER IF NOT EXISTS trg_fin_audit_append_only_delete
+BEFORE DELETE ON fin_audit_logs
+BEGIN SELECT RAISE(ABORT,'FIN_AUDIT_APPEND_ONLY'); END;
+CREATE TRIGGER IF NOT EXISTS trg_fin_workflow_append_only_update
+BEFORE UPDATE ON fin_workflow_events
+BEGIN SELECT RAISE(ABORT,'FIN_WORKFLOW_APPEND_ONLY'); END;
+CREATE TRIGGER IF NOT EXISTS trg_fin_workflow_append_only_delete
+BEFORE DELETE ON fin_workflow_events
+BEGIN SELECT RAISE(ABORT,'FIN_WORKFLOW_APPEND_ONLY'); END;
+
 -- Once a royalty calculation references a rate version, that version is immutable.
 CREATE TRIGGER IF NOT EXISTS trg_fin_rate_version_immutable_update
 BEFORE UPDATE ON fin_rate_card_versions
