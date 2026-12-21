@@ -490,7 +490,7 @@ async function openDispute(req, db, actor) {
   if (documentType === "royalty") owned = await db.prepare("SELECT id FROM fin_royalty_items WHERE id=? AND contributor_user_id=?").bind(documentId, actor.id).first();
   if (documentType === "payment") owned = await db.prepare("SELECT id FROM fin_payments WHERE id=? AND payee_user_id=?").bind(documentId, actor.id).first();
   if (!owned) return json({ error: "فقط ذی‌نفع سند می‌تواند برای آن اعتراض ثبت کند." }, 403);
-  const id = uid(), at = nowIso(), dueAt = await businessDueDate(db, at.slice(0,10), 5);
+  const id = uid(), at = nowIso(), dueAt = await businessDueDate(db, tehranBusinessDate(), 5);
   if (!dueAt) return json({ error: "تقویم کاری برای تعیین مهلت اعتراض کامل نیست." }, 409);
   await db.prepare(
     "INSERT INTO fin_disputes(id,dispute_type,document_type,document_id,opened_by,subject,description,status,due_at,created_at) VALUES(?,?,?,?,?,?,?,'open',?,?)"
@@ -733,6 +733,12 @@ async function approveCommitment(db, actor, id) {
   return json({ok:true,status:"approved"});
 }
 
+function tehranBusinessDate(){
+  const parts=new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Tehran",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
+  const get=type=>parts.find(p=>p.type===type)?.value||"";
+  return get("year")+"-"+get("month")+"-"+get("day");
+}
+
 async function businessDueDate(db, startDate, businessDays) {
   const setting=await db.prepare("SELECT setting_value FROM fin_system_settings WHERE setting_key='non_working_weekdays'").first();
   let weekdays=[5];
@@ -753,7 +759,7 @@ async function extendDispute(db, actor, id, body) {
   if(!["open","assigned","investigating"].includes(dispute.status)||dispute.extended_due_at)return json({error:"این اعتراض در وضعیت قابل تمدید نیست یا قبلاً تمدید شده است."},409);
   const reason=clean(body.extension_reason,800),days=Number(body.business_days||5);
   if(reason.length<8||!Number.isInteger(days)||days<1||days>20)return json({error:"دلیل تمدید و تعداد روز کاری بین ۱ تا ۲۰ لازم است."},400);
-  const newDue=await businessDueDate(db,dispute.due_at||new Date().toISOString().slice(0,10),days);
+  const newDue=await businessDueDate(db,dispute.due_at||tehranBusinessDate(),days);
   if(!newDue)return json({error:"تقویم کاری برای محاسبه مهلت کامل نیست."},409);
   await db.prepare("UPDATE fin_disputes SET status='extended',extended_due_at=?,extension_reason=? WHERE id=?").bind(newDue,reason,id).run();
   await audit(db,actor,"dispute_extended","dispute",id,{extended_due_at:newDue,business_days:days,reason});
