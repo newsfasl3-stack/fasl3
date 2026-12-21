@@ -640,7 +640,7 @@ button.primary{background:var(--gold);border-color:var(--gold);color:#2c2100}
 .export-actions button{min-height:48px}
 #search-form{grid-template-columns:minmax(0,1fr) auto;align-items:end}
 #search-form button{min-height:48px;padding-inline:22px}
-.welcome{background:linear-gradient(135deg,#01294e,var(--blue));color:#fff;border:0;border-bottom:3px solid var(--gold)}
+.welcome{background:linear-gradient(135deg,#01294e,var(--blue));color:#fff;border:0;border-bottom:3px solid var(--gold);text-align:center}.welcome .member-head{flex-direction:column;align-items:center;justify-content:center;text-align:center}.welcome h2,.welcome .muted,.welcome-missing{text-align:center}
 .welcome h2{color:#fff;font-size:19px;margin:0 0 2px}.welcome .muted{color:#cfe0ef}
 .welcome .photo{width:84px;height:84px;border-radius:50%}
 .welcome .photo-empty{width:84px;height:84px;border-radius:50%;background:#ffffff22;border-color:#ffffff55;color:#fff}
@@ -709,7 +709,7 @@ function render(){
  '<p class="muted">'+esc(m.iban_note)+' شبا با اعتبارسنجی و به‌صورت رمزنگاری‌شده در خزانه نگه داشته و فقط ماسک‌شده نمایش داده می‌شود؛ ویرایش شبا تأیید قبلی را باطل می‌کند و تأیید مستقل تازه می‌خواهد.</p></div>';
  var tehranHour=Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Tehran',hour:'numeric',hourCycle:'h23'}).format(new Date()));var timeGreeting=tehranHour>=5&&tehranHour<12?'صبح بخیر':tehranHour>=12&&tehranHour<19?'عصر بخیر':'شب بخیر';
  var welcome='<section class="card welcome"><div class="member-head">'+photo+'<div>'+
- '<h2>'+timeGreeting+'، '+esc(m.greeting_name||m.display_name)+'</h2>'+
+ '<h2>'+esc(m.greeting_name||m.display_name)+'، '+timeGreeting+'</h2>'+
  '<div class="muted">'+esc(m.display_title||"عضو فصل سوم")+(m.desk_title?" ـ "+esc(m.desk_title):"")+' ـ '+esc(m.employment_label)+'</div>'+
  '<div class="muted">از اینجا مشخصاتتان را کامل کنید، مطالب و مبالغ و فیش‌هایتان را ببینید و درخواست هزینه ثبت کنید.</div>'+
  '</div></div>'+
