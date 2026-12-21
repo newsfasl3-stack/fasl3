@@ -119,7 +119,7 @@ export async function financeWebhookFetch(req,env){
   return json({ok:true,event_id:eventId,status});
 }
 
-async function registerWebhookSecret(req,db,actor){
+async function registerWebhookSecret(req,db,actor,env){
   const body=await req.json(),keyId=clean(body.key_id,80),provider=clean(body.provider,40),secretRef=clean(body.secret_reference,80),activeFrom=clean(body.active_from,40)||nowIso();
   if(!keyId||!/^[a-z0-9-]{1,40}$/.test(provider)||!/^FINANCE_WEBHOOK_SECRET_[A-Z0-9_]{1,60}$/.test(secretRef)||!Number.isFinite(Date.parse(activeFrom)))return json({error:"مشخصات کلید Webhook معتبر نیست."},400);
   const denied=await requirePermission(db,actor,"fin.permissions.manage");if(denied)return denied;
@@ -1078,7 +1078,7 @@ export async function financeFetch(req, env, actor) {
       const denied = await requirePermission(db, actor, "fin.permissions.manage");
       return denied || await revokeRolePermission(req, db, actor);
     }
-    if(path==="/api/finance/webhook-secrets"&&method==="POST")return registerWebhookSecret(req,db,actor);
+    if(path==="/api/finance/webhook-secrets"&&method==="POST")return registerWebhookSecret(req,db,actor,env);
     if(path==="/api/finance/webhook-secrets"&&method==="GET"){
       const denied=await requirePermission(db,actor,"fin.permissions.manage");if(denied)return denied;
       const rows=await db.prepare("SELECT key_id,provider,secret_reference,active_from,retired_at,created_at FROM fin_webhook_secrets ORDER BY created_at DESC LIMIT 100").all();
