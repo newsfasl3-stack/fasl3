@@ -73,13 +73,13 @@ root.innerHTML=card("درخواست‌های پرداخت",table(["ذی‌نفع
 function renderRates(){var rows=cache.rates||[];root.innerHTML=card("نرخ‌نامه‌های مصوب و نسخه‌ها",table(["نرخ‌نامه","نسخه","اعتبار از","اعتبار تا","نوع محتوا","واحد","مبلغ ریال","وضعیت"],rows.map(function(x){return row([esc(x.title),fa(x.version_no),esc(x.effective_from),esc(x.effective_to||"بدون پایان"),esc(x.content_type),esc(x.billing_unit),money(x.amount_rial),status(x.version_status||x.status)])})))+'<p class="muted">تا زمانی که نرخ‌نامه با سند رسمی تصویب و فعال نشده باشد، ایجاد پرونده حق‌التحریر ممکن نیست.</p>'}
 function renderDisputes(){root.innerHTML=card("ثبت اعتراض مالی",'<form id="dispute-form"><label>نوع سند<select name="document_type"><option value="royalty">حق‌التحریر</option><option value="payment">پرداخت</option></select></label><label>شناسه سند<input name="document_id" required></label><label class="span2">موضوع<input name="subject" required></label><label class="span2">شرح اعتراض<textarea name="description" minlength="10" required></textarea></label><button class="primary span2" type="submit">ثبت اعتراض</button></form>')+
 (requirePermission("fin.dispute.manage")?card("فهرست اعتراض‌ها",table(["موضوع","سند","وضعیت","ثبت‌کننده"],(cache.disputes||[]).map(function(x){return row([esc(x.subject),esc(x.document_id),status(x.status),esc(x.opened_by)])}))):"")}
-function render(){if(!me){root.innerHTML='<div class="card empty">برای مشاهده این بخش، ابتدا در پنل فصل سوم وارد شوید. <a href="/panel">ورود به پنل</a></div>';return}
+function render(){if(!me){root.innerHTML='<div class="card empty">برای مشاهده این بخش، ابتدا در پنل فصل سوم وارد شوید. <a href="/panel">ورود به پنل</a></div>';return}if(me.bootstrap_required&&me.is_admin){tabs.hidden=true;renderBootstrap();return}
 tabs.hidden=false;Array.prototype.forEach.call(tabs.querySelectorAll("button"),function(b){b.setAttribute("aria-current",b.dataset.tab===active?"page":"false")});
 if(active==="summary")renderSummary();else if(active==="royalties")renderRoyalties();else if(active==="payments")renderPayments();else if(active==="rates")renderRates();else renderDisputes();
 }
 function load(){
 if(!token){me=null;render();notice.textContent="نشست ورود در این مرورگر پیدا نشد؛ از پنل اصلی وارد شوید.";return}
-api("/api/finance/me").then(function(d){me=d;notice.textContent=d.bootstrap_required&&d.is_admin?"راه‌اندازی مجوزهای مالی هنوز انجام نشده است. ابتدا کلید راه‌اندازی مستقل Worker و واگذاری‌های اولیه باید ثبت شوند.":"دسترسی مالی بر اساس مجوزهای صریح حساب شما کنترل می‌شود.";notice.className="notice";return loadTab(active)}).catch(showError)
+api("/api/finance/me").then(function(d){me=d;notice.textContent=d.bootstrap_required&&d.is_admin?"راه‌اندازی اولیه مجوزهای مالی لازم است.":"دسترسی مالی بر اساس مجوزهای صریح حساب شما کنترل می‌شود.";notice.className="notice";if(d.bootstrap_required&&d.is_admin)return api("/api/finance/bootstrap/options").then(function(options){cache.bootstrapOptions=options;render()});return loadTab(active)}).catch(showError)
 }
 function loadTab(tab){
 active=tab;var p=[];
