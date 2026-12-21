@@ -773,6 +773,30 @@ async function assignDispute(db, actor, id, body) {
   return json({ok:true,status:"assigned",assigned_to:assignedTo});
 }
 
+async function saveContributorProfile(req,db,actor){
+  const body=await req.json(),bankName=clean(body.bank_name,100),last4=clean(body.bank_account_last4,4);
+  if(last4&&!/^\d{4}$/.test(last4))return json({error:"فقط چهار رقم پایانی حساب بانکی قابل ثبت است."},400);
+  const at=nowIso();
+  await db.prepare("INSERT INTO fin_contributor_profiles(user_id,bank_name,bank_account_last4,status,updated_by,updated_at) VALUES(?,?,?,'active',?,?) ON CONFLICT(user_id) DO UPDATE SET bank_name=excluded.bank_name,bank_account_last4=excluded.bank_account_last4,updated_by=excluded.updated_by,updated_at=excluded.updated_at,bank_account_secret_ref=NULL,bank_account_verified_at=NULL,bank_account_verified_by=NULL")
+    .bind(actor.id,bankName||null,last4||null,actor.id,at).run();
+  await audit(db,actor,"contributor_bank_profile_submitted","contributor_profile",actor.id,{bank_name:bankName||null,bank_account_last4:last4||null});
+  return json({ok:true,bank_details_masked:true,verification_required:true});
+}
+
+async function verifyContributorBank(db,actor,userId,body){
+  const profile=await db.prepare("SELECT user_id,bank_name,bank_account_last4 FROM fin_contributor_profiles WHERE user_id=?").bind(userId).first();
+  if(!profile||!profile.bank_name||!profile.bank_account_last4)return json({error:"اطلاعات بانکی ناقص است."},404);
+  const denied=await requirePermission(db,actor,"fin.doc.review");if(denied)return denied;
+  if(actor.id===userId)return json({error:"تأیید اطلاعات بانکی توسط خود صاحب حساب مجاز نیست."},403);
+  const secretRef=clean(body.bank_account_secret_ref,160);
+  if(!/^vault:[A-Za-z0-9._:/-]{8,140}$/.test(secretRef))return json({error:"ارجاع امن حساب باید شناسه Vault باشد؛ شماره حساب خام را وارد نکنید."},400);
+  const at=nowIso();
+  await db.prepare("UPDATE fin_contributor_profiles SET bank_account_secret_ref=?,bank_account_verified_at=?,bank_account_verified_by=?,updated_by=?,updated_at=? WHERE user_id=?")
+    .bind(secretRef,at,actor.id,actor.id,at,userId).run();
+  await audit(db,actor,"contributor_bank_profile_verified","contributor_profile",userId,{bank_account_last4:profile.bank_account_last4,secret_reference_stored:true});
+  return json({ok:true,verified:true,bank_account_last4:profile.bank_account_last4});
+}
+
 async function createDocumentRevision(req,db,actor){
   const body=await req.json(),type=clean(body.document_type,60),documentId=clean(body.document_id,100),reason=clean(body.reason,1200);
   const previous=body.previous_snapshot_json,revised=body.revised_snapshot_json;
@@ -1080,6 +1104,14 @@ export async function financeFetch(req, env, actor) {
       const denied = await requirePermission(db, actor, "fin.permissions.manage");
       return denied || await grantRolePermission(req, db, actor);
     }
+    if(path==="/api/finance/contributor-profile"&&method==="POST")return saveContributorProfile(req,db,actor);
+    if(path==="/api/finance/contributors"&&method==="GET"){
+      const denied=await requirePermission(db,actor,"fin.view.summary");if(denied)return denied;
+      const rows=await db.prepare("SELECT user_id,contributor_type,bank_name,bank_account_last4,bank_account_verified_at,bank_account_verified_by,status,updated_at FROM fin_contributor_profiles ORDER BY updated_at DESC LIMIT 200").all();
+      return json({ok:true,items:rows.results||[]});
+    }
+    const bankVerify=path.match(/^\/api\/finance\/contributors\/([^/]+)\/verify-bank$/);
+    if(bankVerify&&method==="POST")return verifyContributorBank(db,actor,decodeURIComponent(bankVerify[1]),await req.json());
     if(path==="/api/finance/document-revisions"&&method==="POST")return createDocumentRevision(req,db,actor);
     if(path==="/api/finance/document-revisions"&&method==="GET"){
       const denied=await requirePermission(db,actor,"fin.doc.revise");if(denied)return denied;
