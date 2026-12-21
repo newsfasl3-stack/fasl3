@@ -37,5 +37,5 @@ test("no admin-role shortcut or fabricated default rate is introduced", () => {
   const finance = read("../src/finance.js");
   assert.doesNotMatch(finance, /if\s*\(\s*\(actor\.roles\s*\|\|\s*\[\]\)\.includes\("admin"\)\s*\)\s*return\s+true/);
   assert.match(finance, /نرخ‌نامه مصوب و معتبر پیدا نشد/);
-  assert.match(finance, /هیچ نقش یا کاربری به‌طور خودکار مجوز مالی نگرفت/);
+  assert.match(finance, /نقش مدیر سامانه به‌طور خودکار مجوز مالی نگرفت/);
 });
