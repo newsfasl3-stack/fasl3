@@ -74,11 +74,13 @@ def main():
     # Rate card snapshots use integer rate-version IDs and become immutable when used.
     conn.execute("""INSERT INTO fin_rate_cards(id,code,title,status,approved_by,approved_at)
       VALUES ('rc1','standard','Standard','approved','u2','2026-12-01T00:00:00Z')""")
-    conn.execute("""INSERT INTO fin_rate_card_versions(rate_card_id,version_no,effective_from,status,approved_by,approved_at,approved_document_ref)
-      VALUES ('rc1',1,'2026-12-01','approved','u2','2026-12-01T00:00:00Z','resolution-1')""")
+    conn.execute("""INSERT INTO fin_rate_card_versions(rate_card_id,version_no,effective_from,status,created_by)
+      VALUES ('rc1',1,'2026-12-01','draft','u1')""")
     version_id = conn.execute("SELECT id FROM fin_rate_card_versions").fetchone()[0]
     conn.execute("""INSERT INTO fin_rate_card_items(id,rate_card_version_id,content_type,billing_unit,selection_basis,amount_rial,is_enabled)
-      VALUES ('ri1',?,'report','item','approved','1000000',1)""", (version_id,))
+      VALUES ('ri1',?,'report','item','approved',1000000,1)""", (version_id,))
+    conn.execute("""UPDATE fin_rate_card_versions SET status='approved',approved_by='u2',approved_at='2026-12-01T00:00:00Z',
+      approved_document_ref='resolution-1' WHERE id=?""",(version_id,))
     conn.execute("""INSERT INTO fin_royalty_items(
       id,article_id,contributor_user_id,content_type,billing_unit,units,selection_basis,
       rate_card_version_id,rate_card_item_id,unit_rate_rial,gross_amount_rial,
