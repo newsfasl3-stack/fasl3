@@ -123,6 +123,8 @@ def main():
     must_fail(conn, "UPDATE fin_payments SET amount_rial=1 WHERE id='p1'", expected="FIN_PAID_PAYMENT_IMMUTABLE")
     must_fail(conn, "DELETE FROM fin_payments WHERE id='p1'", expected="FIN_PAID_PAYMENT_IMMUTABLE")
 
+    conn.execute("""INSERT INTO fin_expenses(id,expense_type,description,amount_rial,incurred_on,receipt_ref,status,requested_by,approved_by,approved_at)
+      VALUES ('expense-1','travel','Approved expense',500000,'2026-12-01','receipt-1','approved','u1','u2','2026-12-02')""")
     # A narrowly documented SoD override is accepted; an empty reason is not.
     conn.execute("""INSERT INTO fin_payments(id,payee_user_id,source_document_type,source_document_id,amount_rial,requested_by)
       VALUES ('p2','u1','expense','expense-1',500000,'u1')""")
