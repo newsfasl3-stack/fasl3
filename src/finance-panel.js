@@ -180,6 +180,7 @@ body.expires_at=body.expires_at?new Date(body.expires_at).toISOString():null;
 api("/api/finance/permissions/grants","POST",body).then(function(){notice.textContent="مجوز واگذار شد.";f.reset();return loadTab(active)}).catch(showError);return
 }
 if(f.id==="royalty-form"){body.units=Number(body.units);body.multiplier_ppm=Number(body.multiplier_ppm);route="/api/finance/royalties/from-article"}
+else if(f.id==="payment-batch-form"){var idem=crypto.randomUUID();api("/api/finance/payment-batches","POST",body,{"Idempotency-Key":idem}).then(function(){notice.textContent="دسته پرداخت ساخته شد.";f.reset();return loadTab(active)}).catch(showError);return}
 else if(f.id==="payment-form")route="/api/finance/payments/request";
 else if(f.id==="dispute-form")route="/api/finance/disputes";
 else return;
