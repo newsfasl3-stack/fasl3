@@ -1032,8 +1032,8 @@ export async function financeFetch(req, env, actor) {
     if(contractApprove&&method==="POST")return approveContract(db,actor,decodeURIComponent(contractApprove[1]));
 
     if(path==="/api/finance/petty-cash"&&method==="GET"){
-      if(!await permissionGranted(db,actor,"fin.view.summary")&&!await permissionGranted(db,actor,"fin.petty_cash.manage"))return json({error:"مجوز مشاهده تنخواه لازم است."},403);
-      const rows=await listRows(db,"fin_petty_cash","id,custodian_user_id,budget_id,allocated_amount_rial,balance_amount_rial,status,approved_by,created_at",url.searchParams.get("status"),Number(url.searchParams.get("limit")||50));
+      const manager=await permissionGranted(db,actor,"fin.petty_cash.manage");
+      const rows=await db.prepare("SELECT id,custodian_user_id,budget_id,allocated_amount_rial,balance_amount_rial,status,approved_by,created_at FROM fin_petty_cash WHERE (?=1 OR custodian_user_id=?) ORDER BY created_at DESC LIMIT 100").bind(manager?1:0,actor.id).all();
       return json({ok:true,items:rows.results||[]});
     }
     if(path==="/api/finance/petty-cash"&&method==="POST")return createPettyCash(req,db,actor);
