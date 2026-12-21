@@ -116,6 +116,12 @@ if(!selected.length){showError(new Error("حداقل یک مجوز انتخاب 
 body={initial_grants:selected.map(function(code){return {role_id:roleId,permission_code:code,scope_type:"global",max_amount_rial:maxText===""?null:Number(maxText)}})};
 api("/api/finance/bootstrap","POST",body,{"X-Finance-Bootstrap-Token":bootstrapToken}).then(function(){notice.textContent="مجوزهای اولیه ثبت شد.";return load()}).catch(showError);return
 }
+if(f.id==="grant-form"){
+body.max_amount_rial=body.max_amount_rial===""?null:Number(body.max_amount_rial);
+body.scope_id=body.scope_type==="desk"?body.scope_id:null;
+body.expires_at=body.expires_at?new Date(body.expires_at).toISOString():null;
+api("/api/finance/permissions/grants","POST",body).then(function(){notice.textContent="مجوز واگذار شد.";f.reset();return loadTab(active)}).catch(showError);return
+}
 if(f.id==="royalty-form"){body.units=Number(body.units);body.multiplier_ppm=Number(body.multiplier_ppm);route="/api/finance/royalties/from-article"}
 else if(f.id==="payment-form")route="/api/finance/payments/request";
 else if(f.id==="dispute-form")route="/api/finance/disputes";
