@@ -285,10 +285,11 @@ async function grantRolePermission(req, db, actor) {
   const permissionCode = clean(body.permission_code, 100);
   const scopeType = body.scope_type === "desk" ? "desk" : "global";
   const scopeId = scopeType === "desk" ? clean(body.scope_id, 100) : null;
-  const maxAmount = body.max_amount_rial === null || body.max_amount_rial === undefined || body.max_amount_rial === "" ? null : amount(body.max_amount_rial, "سقف اختیار");
+  const maxAmount = body.max_amount_rial === null || body.max_amount_rial === undefined || body.max_amount_rial === "" ? null : Number(body.max_amount_rial);
   const startsAt = clean(body.starts_at, 40) || nowIso();
   const expiresAt = clean(body.expires_at, 40) || null;
   if (!roleId || !permissionCode || (scopeType === "desk" && !scopeId)) return json({ error: "نقش، مجوز و دامنه معتبر لازم است." }, 400);
+  if (maxAmount !== null && (!Number.isSafeInteger(maxAmount) || maxAmount < 0)) return json({ error: "سقف اختیار باید عدد صحیح و غیرمنفی بر حسب ریال باشد." }, 400);
   const role = await db.prepare("SELECT id,code FROM roles WHERE id=?").bind(roleId).first();
   if (!role) return json({ error: "نقش پیدا نشد." }, 404);
   if ((actor.roles || []).includes(role.code)) return json({ error: "مدیر مجوزها نمی‌تواند مجوز نقش فعال خودش را تغییر دهد." }, 403);
