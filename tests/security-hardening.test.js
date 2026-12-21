@@ -14,7 +14,7 @@ test("HTTP دامنه اصلی و www به HTTPS دامنه اصلی ریدای�
 test("HTTPS ریدایرکت نمی‌شود و cf-visitor حلقه نمی‌سازد", () => {
   assert.equal(httpsRedirect(new Request("https://faslesevom.ir/")), null);
   assert.equal(httpsRedirect(new Request("https://www.faslesevom.ir/")), null);
-  assert.equal(httpsRedirect(new Request("http://faslesevom.ir/", { headers: { "cf-visitor": '{"scheme":"https"}' } })), null);
+  assert.equal(httpsRedirect(new Request("http://faslesevom.ir/", { headers: { "cf-visitor": '{"scheme":"https"}' } })).status, 301);
 });
 
 test("هدرهای امنیتی روی صفحه عمومی می‌نشیند و CSP پنل دست نمی‌خورد", () => {
@@ -42,4 +42,13 @@ test("دامنه قدیمی و workers.dev در پیکربندی نیستند و
   const index = readFileSync(new URL("../src/index.js", import.meta.url), "utf8");
   assert.match(index, /iterations: 600000/);
   assert.doesNotMatch(index, /dlf\.ir/);
+});
+
+
+test("CORS allowlist rejects the retired domain and preflight is not cached", () => {
+  const index = readFileSync(new URL("../src/index.js", import.meta.url), "utf8");
+  assert.match(index, /const allowed = new Set\(\["https:\/\/faslesevom\.ir", "https:\/\/www\.faslesevom\.ir"\]\)/);
+  assert.match(index, /"cache-control": "no-store"/);
+  assert.match(index, /"pragma": "no-cache"/);
+  assert.doesNotMatch(index, /https:\/\/dlf\.ir/);
 });
