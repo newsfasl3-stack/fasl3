@@ -1,0 +1,73 @@
+name: Finance D1 schema audit (read-only)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fasl3-finance-d1-schema-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    name: Read-only Production D1 schema inspection
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Query Production D1 (SELECT and PRAGMA only)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: bd1a9a9505cf4cdf812a8d6b505d329b
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p finance-d1-schema-audit
+
+          run_query() {
+            local name="$1"
+            local sql="$2"
+            echo "Running read-only query: $name"
+            npx --yes wrangler@4 d1 execute fasl3-db --remote --json --command "$sql" > "finance-d1-schema-audit/$name.json"
+            test -s "finance-d1-schema-audit/$name.json"
+          }
+
+          run_query migrations "SELECT id, name, applied_at FROM d1_migrations ORDER BY id"
+          run_query tables "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
+
+          run_query pragma_users "PRAGMA table_info(users)"
+          run_query pragma_roles "PRAGMA table_info(roles)"
+          run_query pragma_user_roles "PRAGMA table_info(user_roles)"
+          run_query pragma_desks "PRAGMA table_info(desks)"
+          run_query pragma_org_units "PRAGMA table_info(org_units)"
+          run_query pragma_org_unit_members "PRAGMA table_info(org_unit_members)"
+          run_query pragma_user_panel_access "PRAGMA table_info(user_panel_access)"
+          run_query pragma_articles "PRAGMA table_info(articles)"
+          run_query pragma_audit_logs "PRAGMA table_info(audit_logs)"
+
+          cat > finance-d1-schema-audit/README.txt <<'EOF'
+          Fasl3 Production D1 schema audit
+          --------------------------------
+          This workflow is manual-only (workflow_dispatch).
+          It runs two SELECT statements and nine independent PRAGMA table_info statements.
+          It does not run migrations, deploy a Worker, or execute INSERT, UPDATE, DELETE,
+          DDL, export, or any other write operation.
+          Each query is saved as a separate JSON file in this artifact.
+          EOF
+          printf '\nGenerated at (UTC): %s\n' "$(date -u +%FT%TZ)" >> finance-d1-schema-audit/README.txt
+
+      - name: Upload read-only audit results
+        uses: actions/upload-artifact@v4
+        with:
+          name: fasl3-finance-d1-schema-audit
+          path: finance-d1-schema-audit/
+          if-no-files-found: error
+          retention-days: 14
