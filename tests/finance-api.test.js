@@ -9,7 +9,7 @@ test("finance API is mounted only after normal user authentication", () => {
   const auth = index.indexOf('if (!actor) return json({ error: "برای دسترسی به این بخش باید وارد شوید." }, 401);');
   const route = index.indexOf('if (path.startsWith("/api/finance")) return financeFetch(req, env, actor);');
   assert.ok(auth >= 0 && route > auth);
-  assert.match(index, /import \{ financeFetch, financeWebhookFetch \} from "\.\/finance\.js";/);
+  assert.match(index, /import \{ financeFetch, financeWebhookFetch, recordFinancePublishEvent \} from "\.\/finance\.js";/);
 });
 
 test("finance panel route is matched before the generic panel route", () => {
