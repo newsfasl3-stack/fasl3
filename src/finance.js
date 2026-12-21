@@ -320,12 +320,36 @@ async function bootstrapPermissions(req, db, actor, env) {
   if (diff !== 0) return json({ error: "کلید راه‌اندازی اولیه مالی معتبر نیست." }, 401);
   const existing = await db.prepare("SELECT COUNT(*) count FROM fin_role_permissions").first();
   if (Number(existing?.count || 0) > 0) return json({ error: "مجوزهای مالی قبلاً راه‌اندازی شده‌اند؛ از مسیر مدیریت مجوزها استفاده کنید." }, 409);
+  const body = await req.json();
+  const initialGrants = Array.isArray(body.initial_grants) ? body.initial_grants : [];
+  if (!initialGrants.length || initialGrants.length > 30) return json({ error: "برای راه‌اندازی، دست‌کم یک و حداکثر ۳۰ واگذاری اولیه مجوز لازم است." }, 400);
+  const catalogCodes = new Set(PERMISSION_CATALOG.map(item => item[0]));
   const statements = PERMISSION_CATALOG.map(([code,title,description,sensitive]) =>
     db.prepare("INSERT OR IGNORE INTO fin_permissions(code,title,description,is_sensitive) VALUES(?,?,?,?)").bind(code,title,description,sensitive)
   );
+  const seen = new Set();
+  for (const grant of initialGrants) {
+    const roleId = clean(grant.role_id,100);
+    const permissionCode = clean(grant.permission_code,100);
+    const scopeType = grant.scope_type === "desk" ? "desk" : "global";
+    const scopeId = scopeType === "desk" ? clean(grant.scope_id,100) : null;
+    const maxAmount = grant.max_amount_rial === null || grant.max_amount_rial === undefined || grant.max_amount_rial === "" ? null : Number(grant.max_amount_rial);
+    if (!roleId || !catalogCodes.has(permissionCode) || (scopeType === "desk" && !scopeId) ||
+        (maxAmount !== null && (!Number.isSafeInteger(maxAmount) || maxAmount < 0))) {
+      return json({ error: "یکی از واگذاری‌های اولیه مجوز معتبر نیست." }, 400);
+    }
+    const role = await db.prepare("SELECT id,code FROM roles WHERE id=?").bind(roleId).first();
+    if (!role || (actor.roles || []).includes(role.code)) return json({ error: "نقش مقصد باید موجود و جدا از نقش فعال مدیر سامانه باشد." }, 400);
+    const key = [roleId,permissionCode,scopeType,scopeId || "*"].join("|");
+    if (seen.has(key)) return json({ error: "واگذاری تکراری در فهرست اولیه وجود دارد." }, 400);
+    seen.add(key);
+    statements.push(db.prepare(
+      "INSERT INTO fin_role_permissions(role_id,permission_code,scope_type,scope_id,scope_key,max_amount_rial,starts_at,created_by) VALUES(?,?,?,?,?,?,?,?)"
+    ).bind(roleId,permissionCode,scopeType,scopeId,scopeId || "*",maxAmount,nowIso(),actor.id));
+  }
   await db.batch(statements);
-  await audit(db, actor, "permission_catalog_bootstrapped", "finance", "permission-catalog", { count: PERMISSION_CATALOG.length });
-  return json({ ok: true, permissions_created: PERMISSION_CATALOG.length, message: "فهرست مجوزها ایجاد شد؛ هیچ نقش یا کاربری به‌طور خودکار مجوز مالی نگرفت." });
+  await audit(db, actor, "permission_catalog_bootstrapped", "finance", "permission-catalog", { count: PERMISSION_CATALOG.length, initial_grants: initialGrants.length });
+  return json({ ok: true, permissions_created: PERMISSION_CATALOG.length, initial_grants: initialGrants.length, message: "فهرست مجوزها و واگذاری‌های اولیه ثبت شد؛ نقش مدیر سامانه به‌طور خودکار مجوز مالی نگرفت." });
 }
 
 export async function financeFetch(req, env, actor) {
