@@ -37,7 +37,7 @@ test("no admin-role shortcut or fabricated default rate is introduced", () => {
   const finance = read("../src/finance.js");
   assert.doesNotMatch(finance, /if\s*\(\s*\(actor\.roles\s*\|\|\s*\[\]\)\.includes\("admin"\)\s*\)\s*return\s+true/);
   assert.match(finance, /نرخ‌نامه مصوب و معتبر پیدا نشد/);
-  assert.match(finance, /نقش مدیر سامانه به‌طور خودکار مجوز مالی نگرفت/);
+  assert.match(finance, /هیچ نقشی بیرون از واگذاری صریح/);
 });
 
 test("bank webhook is signed, replay-protected, and mounted before session authentication", () => {

@@ -1070,7 +1070,7 @@ async function bootstrapPermissions(req, db, actor, env) {
   if (Number(existing?.count || 0) > 0) return json({ error: "مجوزهای مالی قبلاً راه‌اندازی شده‌اند؛ از مسیر مدیریت مجوزها استفاده کنید." }, 409);
   const body = await req.json();
   const initialGrants = Array.isArray(body.initial_grants) ? body.initial_grants : [];
-  if (!initialGrants.length || initialGrants.length > 30) return json({ error: "برای راه‌اندازی، دست‌کم یک و حداکثر ۳۰ واگذاری اولیه مجوز لازم است." }, 400);
+  if (!initialGrants.length || initialGrants.length > 100) return json({ error: "برای راه‌اندازی، دست‌کم یک و حداکثر ۱۰۰ واگذاری اولیه مجوز لازم است." }, 400);
   const catalogCodes = new Set(PERMISSION_CATALOG.map(item => item[0]));
   const statements = PERMISSION_CATALOG.map(([code,title,description,sensitive]) =>
     db.prepare("INSERT OR IGNORE INTO fin_permissions(code,title,description,is_sensitive) VALUES(?,?,?,?)").bind(code,title,description,sensitive)
@@ -1087,7 +1087,10 @@ async function bootstrapPermissions(req, db, actor, env) {
       return json({ error: "یکی از واگذاری‌های اولیه مجوز معتبر نیست." }, 400);
     }
     const role = await db.prepare("SELECT id,code FROM roles WHERE id=?").bind(roleId).first();
-    if (!role || (actor.roles || []).includes(role.code)) return json({ error: "نقش مقصد باید موجود و جدا از نقش فعال مدیر سامانه باشد." }, 400);
+    // دستور مالک سایت: مدیر ارشد، مدیر رسانه، مدیر مالی و مدیرمسئول دسترسی کامل مدیریت مالی دارند؛
+    // پس راه‌اندازی با کلید مستقل می‌تواند به همین نقش‌های مدیر، از جمله نقش خود مدیر ارشد، واگذار کند.
+    const FULL_ACCESS_ROLES = ["admin", "development_manager", "media_manager", "finance_manager", "managing_director"];
+    if (!role || ((actor.roles || []).includes(role.code) && !FULL_ACCESS_ROLES.includes(role.code))) return json({ error: "نقش مقصد باید موجود باشد و واگذاری به نقش فعال مدیر سامانه فقط برای نقش‌های مدیر مجاز است." }, 400);
     const key = [roleId,permissionCode,scopeType,scopeId || "*"].join("|");
     if (seen.has(key)) return json({ error: "واگذاری تکراری در فهرست اولیه وجود دارد." }, 400);
     seen.add(key);
@@ -1097,7 +1100,7 @@ async function bootstrapPermissions(req, db, actor, env) {
   }
   await db.batch(statements);
   await audit(db, actor, "permission_catalog_bootstrapped", "finance", "permission-catalog", { count: PERMISSION_CATALOG.length, initial_grants: initialGrants.length });
-  return json({ ok: true, permissions_created: PERMISSION_CATALOG.length, initial_grants: initialGrants.length, message: "فهرست مجوزها و واگذاری‌های اولیه ثبت شد؛ نقش مدیر سامانه به‌طور خودکار مجوز مالی نگرفت." });
+  return json({ ok: true, permissions_created: PERMISSION_CATALOG.length, initial_grants: initialGrants.length, message: "فهرست مجوزها و واگذاری‌های اولیه ثبت شد؛ هیچ نقشی بیرون از واگذاری صریح، از جمله نقش مدیر سامانه به‌طور خودکار، مجوز مالی نگرفت." });
 }
 
 export async function financeFetch(req, env, actor) {
