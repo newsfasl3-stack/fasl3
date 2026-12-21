@@ -61,6 +61,17 @@ async function presentMember(env, actor, row, { includePending = false } = {}) {
   const seeNational = canSeeNational(actor, row.user_id);
   const national = seeNational && row.national_code_ciphertext
     ? await decryptText(env, row.national_code_ciphertext, row.national_code_iv) : null;
+  const roleCodes = String(row.role_codes || "").split(",").filter(Boolean);
+  const managerEditorRoles = ["admin","media_manager","managing_director","development_manager",
+    "research_evaluation_manager","chief_editor","desk_editor","dept_citizenship_editor",
+    "dept_society_editor","dept_education_editor","dept_business_editor","dept_multimedia_editor",
+    "dept_international_editor","dept_other_editor"];
+  const hasReporterTitle = roleCodes.some(c => managerEditorRoles.includes(c)) ||
+    roleCodes.some(c => ["reporter","provincial_reporter"].includes(c));
+  const baseTitle = row.position_title || row.job_title || row.role_titles || null;
+  const displayTitle = baseTitle
+    ? (hasReporterTitle && !String(baseTitle).includes("خبرنگار") ? baseTitle + " ـ خبرنگار" : baseTitle)
+    : (hasReporterTitle ? "خبرنگار" : null);
   const pending = row.pending_changes_json ? (() => { try { return JSON.parse(row.pending_changes_json); } catch { return null; } })() : null;
   return {
     user_id: row.user_id, display_name: row.display_name, email: row.email, username: row.username,
@@ -68,6 +79,10 @@ async function presentMember(env, actor, row, { includePending = false } = {}) {
     national_code: national, national_code_masked: row.national_code_masked || null,
     birth_date: row.birth_date || null, mobile: row.mobile || null, phone: row.phone || null,
     address: row.address || null, position_title: row.position_title || row.job_title || null,
+    display_title: displayTitle, has_reporter_title: hasReporterTitle,
+    reporter_title_note: hasReporterTitle && row.employment_status !== "paid" && !row.is_employee
+      ? "عنوان خبرنگار برای مدیران و دبیران است و به‌خودی‌خود مشمول حق‌الزحمه نمی‌کند؛ همکاری افتخاری طبق دستورالعمل برقرار است مگر مصوبه جداگانه."
+      : null,
     role_titles: row.role_titles || null, role_codes: row.role_codes || null,
     desk_id: row.desk_id || null, desk_title: row.desk_title || null,
     personnel_code: row.personnel_code || null,
@@ -78,10 +93,10 @@ async function presentMember(env, actor, row, { includePending = false } = {}) {
     membership_number: row.membership_number || null,
     card_status: row.card_status || "not_issued",
     card_status_label: { not_issued: "کارت صادر نشده", incomplete: "مشخصات کارت ناقص است", ready: "آماده صدور کارت", issued: "کارت صادر شده", revoked: "کارت باطل شده" }[row.card_status || "not_issued"],
-    card_ready: Boolean(row.has_photo && (row.position_title || row.role_titles) && row.national_code_masked && row.mobile),
+    card_ready: Boolean(row.has_photo && displayTitle && row.national_code_masked && row.mobile),
     card_missing: [
       ...(!row.has_photo ? ["عکس"] : []),
-      ...(!(row.position_title || row.role_titles) ? ["سمت"] : []),
+      ...(!displayTitle ? ["سمت"] : []),
       ...(!row.national_code_masked ? ["شماره ملی"] : []),
       ...(!row.mobile ? ["تلفن همراه"] : [])
     ],
@@ -294,7 +309,7 @@ h1{font-size:18px;margin:0 0 4px}.muted{color:#cfe0ef;font-size:12px}.row{displa
 table{margin-top:14px;border-collapse:collapse}td{padding:3px 0 3px 14px}</style></head><body>
 <div class="card"><h1>پایگاه خبری فصل سوم</h1><div class="muted">کارت شناسایی عضو ـ پیش‌نمایش آماده‌سازی</div>
 <div class="row">${m.has_photo ? '<img class="photo" id="card-photo" alt="عکس عضو">' : '<div class="empty">عکس ثبت نشده</div>'}
-<div><strong style="font-size:18px">${esc(m.display_name)}</strong><div>${esc(m.position_title || m.role_titles || "سمت ثبت نشده")}</div>
+<div><strong style="font-size:18px">${esc(m.display_name)}</strong><div>${esc(m.display_title || "سمت ثبت نشده")}</div>
 <div class="muted">شماره عضویت: ${m.membership_number || "هنوز اختصاص نیافته"}</div></div></div>
 <table><tr><td>شماره ملی</td><td>${m.national_code_masked || "ثبت نشده"}</td></tr>
 <tr><td>تلفن همراه</td><td>${m.mobile || "ثبت نشده"}</td></tr>
@@ -393,7 +408,7 @@ function render(){
  var photo=m.has_photo?'<img class="photo" id="my-photo" alt="عکس عضو">':'<div class="photo-empty">عکس ثبت نشده است</div>';
  var pending=m.pending_changes?'<p><span class="badge warn">تغییر فیلدهای حساس در انتظار تأیید مدیر است</span></p>':"";
  root.innerHTML=
- card("مشخصات من",'<div class="member-head">'+photo+'<div><strong style="font-size:18px">'+esc(m.display_name)+'</strong><div class="muted">'+esc(m.position_title||m.role_titles||"سمت ثبت نشده")+(m.desk_title?" ـ "+esc(m.desk_title):"")+'</div><span class="badge gold">'+esc(m.employment_label)+'</span> <span class="badge">'+esc(m.user_status)+'</span>'+pending+'</div></div>'+
+ card("مشخصات من",'<div class="member-head">'+photo+'<div><strong style="font-size:18px">'+esc(m.display_name)+'</strong><div class="muted">'+esc(m.display_title||"سمت ثبت نشده")+(m.desk_title?" ـ "+esc(m.desk_title):"")+'</div><span class="badge gold">'+esc(m.employment_label)+'</span> <span class="badge">'+esc(m.user_status)+'</span>'+pending+'</div></div>'+
  '<form id="profile-form" style="margin-top:16px">'+
  '<label>نام و نام خانوادگی<input name="display_name" value="'+esc(m.display_name)+'" required></label>'+
  '<label>نام پدر<input name="father_name" value="'+esc(m.father_name||"")+'"></label>'+
@@ -402,7 +417,7 @@ function render(){
  '<label>تلفن همراه<input name="mobile" dir="ltr" inputmode="tel" value="'+esc(m.mobile||"")+'" placeholder="09xxxxxxxxx"></label>'+
  '<label>تلفن ثابت<input name="phone" dir="ltr" inputmode="tel" value="'+esc(m.phone||"")+'"></label>'+
  '<label>ایمیل<input value="'+esc(m.email)+'" readonly></label>'+
- '<label>سمت<input value="'+esc(m.position_title||m.role_titles||"")+'" readonly></label>'+
+ '<label>سمت<input value="'+esc(m.display_title||"")+'" readonly></label>'+
  '<label class="span2">نشانی<textarea name="address">'+esc(m.address||"")+'</textarea></label>'+
  '<button class="primary span2" type="submit">ذخیره مشخصات</button></form>'+
  '<p class="muted">نام، نام پدر، شماره ملی و تاریخ تولد فیلد حساس‌اند و تغییرشان پس از تأیید مدیر اعمال می‌شود. شماره ملی رمزنگاری‌شده و ماسک‌شده نگه داشته می‌شود و فقط برای خودتان، مدیر ارشد و مدیر مالی قابل مشاهده است.</p>')+
@@ -426,7 +441,7 @@ function loadMembers(q){
    if(m.pending_changes)acts+='<button data-action="approve-changes" data-id="'+esc(m.user_id)+'">تأیید تغییرات حساس</button> <button data-action="reject-changes" data-id="'+esc(m.user_id)+'">رد</button> ';
    acts+='<button data-action="set-position" data-id="'+esc(m.user_id)+'">ثبت سمت</button> <button data-action="prepare-card" data-id="'+esc(m.user_id)+'">آماده‌سازی کارت</button> <button data-action="preview-card" data-id="'+esc(m.user_id)+'">پیش‌نمایش کارت</button>';
    return '<tr><td>'+(m.has_photo?'<img class="thumb" data-photo="'+esc(m.photo_path)+'" alt="">':"—")+'</td>'+
-   '<td><strong>'+esc(m.display_name)+'</strong><div class="muted">'+esc(m.position_title||m.role_titles||"")+(m.desk_title?" ـ "+esc(m.desk_title):"")+'</div></td>'+
+   '<td><strong>'+esc(m.display_name)+'</strong><div class="muted">'+esc(m.display_title||"")+(m.desk_title?" ـ "+esc(m.desk_title):"")+'</div></td>'+
    '<td>نام پدر: '+esc(m.father_name||"—")+'<br>شماره ملی: '+esc(m.national_code_masked||"—")+'<br>تولد: '+fa(m.birth_date||"—")+'</td>'+
    '<td>'+fa(m.mobile||"—")+'<br>'+esc(m.email)+'<div class="muted">'+esc(m.address||"")+'</div></td>'+
    '<td>'+esc(m.employment_label)+'<br>کارت: '+esc(m.card_status_label)+(m.membership_number?' ـ '+esc(m.membership_number):'')+(m.card_missing&&m.card_missing.length?'<div class="muted">ناقص: '+esc(m.card_missing.join('، '))+'</div>':'')+'<br>'+(m.iban_masked?'<span dir="ltr">'+esc(m.iban_masked)+'</span> '+(m.iban_verified?"تأییدشده":"در انتظار تأیید"):"شبا ثبت نشده")+(m.pending_changes?'<br><span class="badge warn">تغییر حساس در انتظار تأیید</span>':"")+'</td>'+

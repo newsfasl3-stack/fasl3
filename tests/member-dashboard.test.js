@@ -70,6 +70,9 @@ test("member dashboard: profile, sensitive approval, national masking, photo, ib
   assert.equal(r.data.member.father_name, null);
   assert.equal(r.data.member.national_code, null);
   assert.equal(r.data.member.card_status, "not_issued");
+  assert.equal(r.data.member.has_reporter_title, true, "دبیر علاوه بر سمت عنوان خبرنگار دارد");
+  assert.match(r.data.member.display_title, /خبرنگار/);
+  assert.match(r.data.member.reporter_title_note, /مشمول حق‌الزحمه نمی‌کند/);
   assert.match(MEMBER_PANEL_HTML, /پیشخوان اعضای فصل سوم/);
   assert.match(MEMBER_PANEL_HTML, /شبای بانکی من/);
 
