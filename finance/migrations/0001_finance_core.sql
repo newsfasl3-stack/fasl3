@@ -566,6 +566,26 @@ CREATE TRIGGER IF NOT EXISTS trg_fin_workflow_append_only_delete
 BEFORE DELETE ON fin_workflow_events
 BEGIN SELECT RAISE(ABORT,'FIN_WORKFLOW_APPEND_ONLY'); END;
 
+CREATE TRIGGER IF NOT EXISTS trg_fin_royalty_approval_sod
+BEFORE UPDATE OF status ON fin_royalty_items
+WHEN NEW.status='approved' AND (NEW.approved_by=OLD.created_by OR NEW.approved_by=OLD.reviewed_by)
+BEGIN SELECT RAISE(ABORT,'FIN_ROYALTY_APPROVAL_SOD'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_fin_expense_approval_sod
+BEFORE UPDATE OF status ON fin_expenses
+WHEN NEW.status='approved' AND NEW.approved_by=OLD.reviewed_by
+BEGIN SELECT RAISE(ABORT,'FIN_EXPENSE_APPROVAL_SOD'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_fin_revenue_verification_sod
+BEFORE UPDATE OF status ON fin_revenues
+WHEN NEW.status='verified' AND NEW.verified_by=OLD.created_by
+BEGIN SELECT RAISE(ABORT,'FIN_REVENUE_VERIFICATION_SOD'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_fin_contributor_bank_verification_sod
+BEFORE UPDATE OF bank_account_verified_by ON fin_contributor_profiles
+WHEN NEW.bank_account_verified_by=OLD.user_id
+BEGIN SELECT RAISE(ABORT,'FIN_CONTRIBUTOR_BANK_VERIFICATION_SOD'); END;
+
 CREATE TRIGGER IF NOT EXISTS trg_fin_budget_approval_sod
 BEFORE UPDATE OF status ON fin_budgets
 WHEN NEW.status='approved' AND OLD.status<>'approved' AND NEW.approved_by=OLD.created_by
