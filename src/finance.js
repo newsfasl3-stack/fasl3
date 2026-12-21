@@ -130,6 +130,22 @@ async function registerWebhookSecret(req,db,actor,env){
   return json({ok:true,key_id:keyId,provider,secret_reference:secretRef,secret_value_stored_in_d1:false},201);
 }
 
+export async function recordFinancePublishEvent(db,articleId,eventType=null,occurredAt=null){
+  if(!db||!articleId)return null;
+  try{
+    const article=await db.prepare("SELECT id,title,lead,body,author_id,desk_id,published_at,status FROM articles WHERE id=?").bind(articleId).first();
+    if(!article||!article.published_at||!["published","corrected"].includes(article.status))return null;
+    const type=eventType==="corrected"||article.status==="corrected"?"corrected":"published";
+    const at=occurredAt||article.published_at;
+    const eventKey=article.id+":"+type+":"+article.published_at;
+    const payloadHash=await sha256Hex(JSON.stringify({id:article.id,title:article.title,lead:article.lead,body:article.body,author_id:article.author_id,desk_id:article.desk_id,published_at:article.published_at,status:article.status}));
+    const eventId=uid();
+    await db.prepare("INSERT OR IGNORE INTO fin_publish_events(id,article_id,event_type,event_key,occurred_at,payload_hash,processing_status,created_at) VALUES(?,?,?,?,?,?,'needs_review',?)")
+      .bind(eventId,article.id,type,eventKey,at,payloadHash,nowIso()).run();
+    return {event_id:eventId,event_key:eventKey,payload_hash:payloadHash};
+  }catch{return null}
+}
+
 async function permissionGranted(db, actor, permissionCode, scopeDeskId = null, amountRial = null) {
   const roles = Array.isArray(actor?.roles) ? actor.roles.filter(Boolean) : [];
   const now = nowIso();
@@ -1103,6 +1119,11 @@ export async function financeFetch(req, env, actor) {
     if (path === "/api/finance/permissions/grants" && method === "POST") {
       const denied = await requirePermission(db, actor, "fin.permissions.manage");
       return denied || await grantRolePermission(req, db, actor);
+    }
+    if(path==="/api/finance/publish-events"&&method==="GET"){
+      const denied=await requirePermission(db,actor,"fin.view.summary");if(denied)return denied;
+      const rows=await db.prepare("SELECT id,article_id,event_type,event_key,occurred_at,processing_status,created_at FROM fin_publish_events ORDER BY occurred_at DESC LIMIT 200").all();
+      return json({ok:true,items:rows.results||[]});
     }
     if(path==="/api/finance/contributor-profile"&&method==="POST")return saveContributorProfile(req,db,actor);
     if(path==="/api/finance/contributors"&&method==="GET"){
