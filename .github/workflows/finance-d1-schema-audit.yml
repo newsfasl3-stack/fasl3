@@ -5,6 +5,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: fasl3-finance-d1-schema-audit
@@ -14,6 +15,7 @@ jobs:
   audit:
     name: Read-only Production D1 schema inspection
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -23,200 +25,36 @@ jobs:
         with:
           node-version: 22
 
-      - name: Query Production D1 (SELECT and PRAGMA only)
+      # همه‌ی بررسی‌ها (جدول‌ها، ستون‌ها، کلیدهای خارجی، ایندکس‌ها، Triggerها، foreign_key_check
+      # و تطبیق مهاجرت‌ها) با چند درخواست فقط‌خواندنی SELECT/PRAGMA به API دیتابیس انجام می‌شود.
+      # قبلاً هر جدول و هر ایندکس یک بار wrangler جداگانه اجرا می‌کرد (حدود ۲۷۰ بار، نزدیک ۱۱ دقیقه).
+      - name: Audit Production D1 (SELECT and PRAGMA only)
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: bd1a9a9505cf4cdf812a8d6b505d329b
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p finance-d1-schema-audit
-
-          run_query() {
-            local name="$1"
-            local sql="$2"
-            echo "Running read-only query: $name"
-            npx --yes wrangler@4 d1 execute fasl3-db --remote --json --command "$sql" > "finance-d1-schema-audit/$name.json"
-            test -s "finance-d1-schema-audit/$name.json"
-          }
-
-          # Database inventory and global integrity checks.
-          run_query migrations "SELECT id, name, applied_at FROM d1_migrations ORDER BY id"
-          run_query tables "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT GLOB '_cf_*' ORDER BY name"
-          run_query schema_objects "SELECT type, name, tbl_name, sql FROM sqlite_master WHERE type IN ('table','index','view','trigger') AND name NOT LIKE 'sqlite_%' AND name NOT GLOB '_cf_*' AND tbl_name NOT GLOB '_cf_*' ORDER BY type, tbl_name, name"
-          run_query foreign_keys_runtime "PRAGMA foreign_keys"
-          run_query foreign_key_check "PRAGMA foreign_key_check"
-          run_query all_triggers "SELECT name, tbl_name, sql FROM sqlite_master WHERE type='trigger' ORDER BY tbl_name, name"
-
-          # Inspect columns, foreign keys, and indexes for every table in Production.
-          node - finance-d1-schema-audit/tables.json <<'NODE'
-          const fs = require('node:fs');
-          const file = process.argv[2];
-          const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
-          function findRows(value) {
-            if (Array.isArray(value)) {
-              if (value.length && value.every(x => x && typeof x === 'object') &&
-                  value.some(x => Object.prototype.hasOwnProperty.call(x, 'name'))) return value;
-              for (const item of value) { const found = findRows(item); if (found.length) return found; }
-            } else if (value && typeof value === 'object') {
-              for (const item of Object.values(value)) { const found = findRows(item); if (found.length) return found; }
-            }
-            return [];
-          }
-          const rows = findRows(parsed);
-          if (!rows.length) throw new Error('Could not extract Production table list from tables.json');
-          const dir = 'finance-d1-schema-audit';
-          for (const row of rows) {
-            if (typeof row.name !== 'string' || !row.name) continue;
-            const table = row.name;
-            const safe = table.replace(/[^A-Za-z0-9_]/g, '_');
-            const quoted = table.replace(/"/g, '""');
-            fs.writeFileSync(`${dir}/table_info_${safe}.sql`, `PRAGMA table_info("${quoted}");\n`);
-            fs.writeFileSync(`${dir}/foreign_key_list_${safe}.sql`, `PRAGMA foreign_key_list("${quoted}");\n`);
-            fs.writeFileSync(`${dir}/index_list_${safe}.sql`, `PRAGMA index_list("${quoted}");\n`);
-          }
-          fs.writeFileSync(`${dir}/table_inventory_count.txt`, String(rows.length));
-          NODE
-
-          for sql_file in finance-d1-schema-audit/table_info_*.sql finance-d1-schema-audit/foreign_key_list_*.sql finance-d1-schema-audit/index_list_*.sql; do
-            [ -f "$sql_file" ] || continue
-            query_name="$(basename "$sql_file" .sql)"
-            run_query "$query_name" "$(cat "$sql_file")"
-            rm "$sql_file"
-          done
-
-          # Inspect index_xinfo for every index, including expression/partial indexes.
-          node <<'NODE'
-          const fs = require('node:fs');
-          const path = 'finance-d1-schema-audit';
-          function findRows(value) {
-            if (Array.isArray(value)) {
-              if (value.length && value.every(x => x && typeof x === 'object') &&
-                  value.some(x => Object.prototype.hasOwnProperty.call(x, 'name'))) return value;
-              for (const item of value) { const found = findRows(item); if (found.length) return found; }
-            } else if (value && typeof value === 'object') {
-              for (const item of Object.values(value)) { const found = findRows(item); if (found.length) return found; }
-            }
-            return [];
-          }
-          const files = fs.readdirSync(path).filter(n => n.startsWith('index_list_') && n.endsWith('.json'));
-          let count = 0;
-          for (const file of files) {
-            const rows = findRows(JSON.parse(fs.readFileSync(`${path}/${file}`, 'utf8')));
-            for (const row of rows) {
-              if (typeof row.name !== 'string' || !row.name) continue;
-              const index = row.name;
-              const safe = index.replace(/[^A-Za-z0-9_]/g, '_');
-              const quoted = index.replace(/"/g, '""');
-              fs.writeFileSync(`${path}/index_xinfo_${safe}.sql`, `PRAGMA index_xinfo("${quoted}");\n`);
-              count++;
-            }
-          }
-          fs.writeFileSync(`${path}/index_inventory_count.txt`, String(count));
-          NODE
-
-          for sql_file in finance-d1-schema-audit/index_xinfo_*.sql; do
-            [ -f "$sql_file" ] || continue
-            query_name="$(basename "$sql_file" .sql)"
-            run_query "$query_name" "$(cat "$sql_file")"
-            rm "$sql_file"
-          done
-
-          # Compare exact applied migration names with SQL files present in the checked-out repository.
-          node <<'NODE'
-          const fs = require('node:fs');
-          const path = 'finance-d1-schema-audit';
-          const parsed = JSON.parse(fs.readFileSync(`${path}/migrations.json`, 'utf8'));
-          function findRows(value) {
-            if (Array.isArray(value)) {
-              if (value.length && value.every(x => x && typeof x === 'object') &&
-                  value.some(x => Object.prototype.hasOwnProperty.call(x, 'name'))) return value;
-              for (const item of value) { const found = findRows(item); if (found.length) return found; }
-            } else if (value && typeof value === 'object') {
-              for (const item of Object.values(value)) { const found = findRows(item); if (found.length) return found; }
-            }
-            return [];
-          }
-          const appliedRows = findRows(parsed);
-          const normalize = value => String(value || '').replace(/\.sql$/i, '');
-          const applied = appliedRows.map(row => normalize(row.name)).filter(Boolean);
-          const repoFiles = fs.readdirSync('migrations', { withFileTypes: true })
-            .filter(entry => entry.isFile() && entry.name.toLowerCase().endsWith('.sql'))
-            .map(entry => normalize(entry.name));
-          const duplicates = values => [...new Set(values.filter((v, i) => values.indexOf(v) !== i))].sort();
-          const appliedSet = new Set(applied);
-          const repoSet = new Set(repoFiles);
-          const report = {
-            generated_at_utc: new Date().toISOString(),
-            applied_migration_rows: appliedRows.length,
-            repository_sql_files: repoFiles.length,
-            applied_names_missing_from_repository: [...appliedSet].filter(x => !repoSet.has(x)).sort(),
-            repository_files_not_recorded_as_applied: [...repoSet].filter(x => !appliedSet.has(x)).sort(),
-            duplicate_applied_names: duplicates(applied),
-            duplicate_repository_names: duplicates(repoFiles),
-            exact_name_match: appliedSet.size === repoSet.size &&
-              [...appliedSet].every(x => repoSet.has(x)) &&
-              [...repoSet].every(x => appliedSet.has(x))
-          };
-          fs.writeFileSync(`${path}/migration_reconciliation.json`, JSON.stringify(report, null, 2) + '\n');
-          NODE
-
-          cat > finance-d1-schema-audit/README.txt <<'EOF'
-          Fasl3 Production D1 schema audit
-          --------------------------------
-          Manual-only workflow (workflow_dispatch).
-          This workflow executes only SELECT statements and read-only PRAGMA inspections.
-          It inventories all Production tables, columns, foreign keys, indexes and index
-          metadata; runs PRAGMA foreign_key_check; records all schema object SQL and triggers;
-          and compares applied D1 migration names with SQL migration files in the checked-out
-          repository. It does not execute migrations, deploy a Worker, or run INSERT, UPDATE,
-          DELETE, DDL, export, or any other database write operation.
-          Each query is saved as a separate JSON file in the artifact.
-          EOF
-          printf '\nGenerated at (UTC): %s\n' "$(date -u +%FT%TZ)" >> finance-d1-schema-audit/README.txt
-
-      - name: Publish audit results in Actions run summary
-        if: success()
-        shell: bash
-        run: |
-          node <<'NODE'
-          const fs = require('node:fs');
-          const path = 'finance-d1-schema-audit';
-          const summaryFile = process.env.GITHUB_STEP_SUMMARY;
-          const files = fs.readdirSync(path)
-            .filter(name => name.endsWith('.json'))
-            .sort((a, b) => a.localeCompare(b));
-          const chunks = [
-            '# گزارش ممیزی تکمیلی فقط‌خواندنی D1 فصل سوم',
-            '',
-            'این گزارش از خروجی‌های JSON همان اجرای Production ساخته شده است.',
-            'تمام دستورات دیتابیس SELECT یا PRAGMA خواندنی هستند؛ هیچ تغییری در داده یا ساختار ایجاد نمی‌شود.',
-            '',
-            `تعداد خروجی‌های JSON: **${files.length}**`,
-            ''
-          ];
-          let total = chunks.join('\n').length;
-          const maxSummaryChars = 850000;
-          for (const name of files) {
-            const raw = fs.readFileSync(`${path}/${name}`, 'utf8');
-            let rendered;
-            try { rendered = JSON.stringify(JSON.parse(raw), null, 2); }
-            catch { rendered = raw; }
-            const section = [`## ${name.replace(/\.json$/, '')}`, '', '```json', rendered, '```', ''].join('\n');
-            if (total + section.length > maxSummaryChars) {
-              chunks.push(`## ${name.replace(/\.json$/, '')}`, '', '_ادامه خروجی به‌دلیل محدودیت حجم در Artifact موجود است._', '');
-              break;
-            }
-            chunks.push(section);
-            total += section.length;
-          }
-          fs.appendFileSync(summaryFile, chunks.join('\n'));
-          NODE
+        run: node scripts/finance-d1-schema-audit.mjs
 
       - name: Upload read-only audit results
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: fasl3-finance-d1-full-schema-audit
           path: finance-d1-schema-audit/
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 14
+
+      - name: Show per-step timings in the run summary
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo ""
+            echo "## زمان مرحله‌های workflow"
+            echo ""
+            echo "| مرحله | نتیجه | زمان (ثانیه) |"
+            echo "|---|---|---:|"
+            gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/jobs" \
+              --jq '.jobs[] | select(.name == "Read-only Production D1 schema inspection") | .steps[] | select(.started_at != null and .completed_at != null) | "| \(.name) | \(.conclusion) | \(((.completed_at | fromdateiso8601) - (.started_at | fromdateiso8601))) |"'
+          } >> "$GITHUB_STEP_SUMMARY"
