@@ -53,9 +53,20 @@ jobs:
         run: |
           set -euo pipefail
           BACKUP="fasl3-db-pre-finance-${GITHUB_RUN_ID}.sql"
-          npx --yes wrangler@4 d1 export fasl3-db --remote --output="$BACKUP"
+          npx --yes wrangler@4 d1 export fasl3-db --remote --skip-confirmation --output="$BACKUP"
           test -s "$BACKUP"
           sha256sum "$BACKUP" | tee "$BACKUP.sha256"
+          python3 - "$BACKUP" <<'PY'
+          import sqlite3, sys
+          path = sys.argv[1]
+          db = sqlite3.connect(":memory:")
+          with open(path, "r", encoding="utf-8") as dump:
+              db.executescript(dump.read())
+          result = db.execute("PRAGMA integrity_check").fetchone()[0]
+          if result != "ok":
+              raise SystemExit(f"Backup integrity check failed: {result}")
+          print("PASS: exported backup can be restored into SQLite and passes integrity_check.")
+          PY
           echo "FINANCE_BACKUP_FILE=$BACKUP" >> "$GITHUB_ENV"
 
       - name: Preserve backup as a downloadable workflow artifact
