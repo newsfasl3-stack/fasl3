@@ -486,7 +486,8 @@ WHEN NEW.status IN ('approved','settled')
    AND (b.status<>'approved' OR
      COALESCE((SELECT SUM(c.amount_rial) FROM fin_commitments c WHERE c.budget_id=NEW.budget_id AND c.status IN ('approved','settled') AND c.id<>NEW.id),0)
      + COALESCE((SELECT SUM(e.amount_rial) FROM fin_expenses e WHERE e.budget_id=NEW.budget_id AND e.status IN ('approved','paid')),0)
-     + COALESCE((SELECT SUM(p.allocated_amount_rial) FROM fin_petty_cash p WHERE p.budget_id=NEW.budget_id AND p.status IN ('active','reconciliation')),0)\n     + COALESCE((SELECT SUM(e.amount_rial) FROM fin_petty_cash_expenses e JOIN fin_petty_cash p ON p.id=e.petty_cash_id WHERE p.budget_id=NEW.budget_id AND p.status='closed' AND e.status='accepted'),0)
+     + COALESCE((SELECT SUM(p.allocated_amount_rial) FROM fin_petty_cash p WHERE p.budget_id=NEW.budget_id AND p.status IN ('active','reconciliation')),0)
+     + COALESCE((SELECT SUM(e.amount_rial) FROM fin_petty_cash_expenses e JOIN fin_petty_cash p ON p.id=e.petty_cash_id WHERE p.budget_id=NEW.budget_id AND p.status='closed' AND e.status='accepted'),0)
      + NEW.amount_rial > b.approved_amount_rial)
  )
 BEGIN SELECT RAISE(ABORT,'FIN_BUDGET_LIMIT_EXCEEDED'); END;
@@ -509,7 +510,8 @@ BEFORE UPDATE OF approved_amount_rial ON fin_budgets
 WHEN NEW.approved_amount_rial < (
   COALESCE((SELECT SUM(amount_rial) FROM fin_commitments WHERE budget_id=OLD.id AND status IN ('approved','settled')),0)
   + COALESCE((SELECT SUM(amount_rial) FROM fin_expenses WHERE budget_id=OLD.id AND status IN ('approved','paid')),0)
-  + COALESCE((SELECT SUM(allocated_amount_rial) FROM fin_petty_cash WHERE budget_id=OLD.id AND status IN ('active','reconciliation')),0)\n  + COALESCE((SELECT SUM(e.amount_rial) FROM fin_petty_cash_expenses e JOIN fin_petty_cash p ON p.id=e.petty_cash_id WHERE p.budget_id=OLD.id AND p.status='closed' AND e.status='accepted'),0)
+  + COALESCE((SELECT SUM(allocated_amount_rial) FROM fin_petty_cash WHERE budget_id=OLD.id AND status IN ('active','reconciliation')),0)
+  + COALESCE((SELECT SUM(e.amount_rial) FROM fin_petty_cash_expenses e JOIN fin_petty_cash p ON p.id=e.petty_cash_id WHERE p.budget_id=OLD.id AND p.status='closed' AND e.status='accepted'),0)
 )
 BEGIN SELECT RAISE(ABORT,'FIN_BUDGET_ALREADY_COMMITTED'); END;
 
