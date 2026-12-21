@@ -63,7 +63,7 @@ root.innerHTML='<div class="grid">'+groups.map(function(g){var count=g[1].reduce
 function renderRoyalties(){
 var rows=cache.royalties||[],canReview=requirePermission("fin.doc.review"),canApprove=requirePermission("fin.commitment.approve");
 root.innerHTML=card("پرونده‌های حق‌التحریر",table(["شناسه خبر","همکار","مبلغ خالص","وضعیت","عملیات"],rows.map(function(x){var acts=[];if(x.status==="pending_review"&&canReview)acts.push('<button data-action="review-royalty" data-id="'+esc(x.id)+'">بررسی</button>');if(x.status==="reviewed"&&canApprove)acts.push('<button data-action="approve-royalty" data-id="'+esc(x.id)+'">تأیید</button>');return row([esc(x.article_id),esc(x.contributor_user_id),money(x.net_amount_rial),status(x.status),'<div class="actions">'+acts.join("")+'</div>'])})))+
-(requirePermission("fin.royalty.create")?card("ایجاد مورد قابل بررسی از خبر منتشرشده",'<form id="royalty-form"><label>شناسه خبر منتشرشده<input name="article_id" required></label><label>شناسه ردیف نرخ مصوب<input name="rate_card_item_id" required></label><label>تعداد واحد<input name="units" type="number" min="1" value="1" required></label><label>ضریب (یک میلیون = ۱۰۰٪)<input name="multiplier_ppm" type="number" min="0" value="1000000"></label><button class="primary span2" type="submit">ایجاد پرونده حق‌التحریر</button></form>'):"");
+(requirePermission("fin.royalty.create")?card("ایجاد مورد قابل بررسی از خبر منتشرشده",'<form id="royalty-form"><label>شناسه خبر منتشرشده<input name="article_id" required></label><label>شناسه ردیف نرخ مصوب<input name="rate_card_item_id" required></label><label>تعداد واحد<input name="units" type="number" min="1" value="1" required></label><button class="primary span2" type="submit">ایجاد پرونده حق‌التحریر</button></form>'):"");
 }
 function renderPayments(){
 var rows=cache.payments||[],batches=cache.paymentBatches||[],canApprove=requirePermission("fin.payment.approve"),canRecord=requirePermission("fin.payment.record_tx");
@@ -97,7 +97,7 @@ var rowsHtml=rows.map(function(x){var actions=x.version_status==="draft"&&canMan
 root.innerHTML=card("نرخ‌نامه‌ها و نسخه‌های مصوب",table(["نرخ‌نامه","نسخه","اعتبار از","اعتبار تا","نوع محتوا","واحد","مبلغ ریال","وضعیت","عملیات"],rowsHtml))+
 (canManage?card("ایجاد نرخ‌نامه",'<form id="rate-card-form"><label>کد یکتا<input name="code" required></label><label>عنوان<input name="title" required></label><button class="primary span2" type="submit">ایجاد نرخ‌نامه</button></form>')+
 card("ایجاد نسخه جدید",'<form id="rate-version-form"><label>نرخ‌نامه<select name="rate_card_id" required>'+cardOptions+'</select></label><label>اعتبار از<input name="effective_from" type="date" required></label><label>اعتبار تا<input name="effective_to" type="date"></label><label>توضیحات<input name="notes"></label><button class="primary span2" type="submit">ایجاد نسخه پیش‌نویس</button></form>')+
-card("افزودن ردیف نرخ",'<form id="rate-item-form"><label>نسخه پیش‌نویس<select name="version_id" required>'+versionOptions+'</select></label><label>نوع محتوا<input name="content_type" required></label><label>واحد محاسبه<input name="billing_unit" required></label><label>مبنای انتخاب<input name="selection_basis" required></label><label>نرخ پایه (ریال)<input name="amount_rial" type="number" min="1" required></label><label>حداقل واحد<input name="min_units" type="number" min="1" value="1"></label><button class="primary span2" type="submit">ثبت ردیف نرخ</button></form>'):"")+
+card("افزودن ردیف نرخ",'<form id="rate-item-form"><label>نسخه پیش‌نویس<select name="version_id" required>'+versionOptions+'</select></label><label>نوع محتوا<input name="content_type" required></label><label>واحد محاسبه<input name="billing_unit" required></label><label>مبنای انتخاب<input name="selection_basis" required></label><label>نرخ پایه (ریال)<input name="amount_rial" type="number" min="1" required></label><label>ضریب مصوب (یک میلیون = ۱۰۰٪)<input name="multiplier_ppm" type="number" min="1" value="1000000" required></label><label>حداقل واحد<input name="min_units" type="number" min="1" value="1"></label><button class="primary span2" type="submit">ثبت ردیف نرخ</button></form>'):"")+
 '<p class="muted">نسخه تا زمان ثبت مستند تصویب و تأیید مستقل فعال نمی‌شود. مبلغ نرخ‌ها ریال است و نرخ پیش‌فرضی وجود ندارد.</p>';
 }
 function renderPermissions(){
@@ -174,7 +174,7 @@ else if(f.id==="contract-form"){body.amount_rial=Number(body.amount_rial);route=
 else if(f.id==="commitment-form"){body.amount_rial=Number(body.amount_rial);route="/api/finance/commitments"}
 if(f.id==="rate-card-form"){route="/api/finance/rates"}
 else if(f.id==="rate-version-form"){var cardId=body.rate_card_id;delete body.rate_card_id;route="/api/finance/rates/"+encodeURIComponent(cardId)+"/versions"}
-else if(f.id==="rate-item-form"){var versionId=Number(body.version_id);delete body.version_id;body.amount_rial=Number(body.amount_rial);body.min_units=Number(body.min_units);route="/api/finance/rates/versions/"+encodeURIComponent(versionId)+"/items"}
+else if(f.id==="rate-item-form"){var versionId=Number(body.version_id);delete body.version_id;body.amount_rial=Number(body.amount_rial);body.multiplier_ppm=Number(body.multiplier_ppm);body.min_units=Number(body.min_units);route="/api/finance/rates/versions/"+encodeURIComponent(versionId)+"/items"}
 if(route){api(route,"POST",body).then(function(){notice.textContent="اطلاعات نرخ‌نامه ثبت شد.";f.reset();return loadTab(active)}).catch(showError);return}
 if(f.id==="delegation-form"){body.max_amount_rial=Number(body.max_amount_rial);body.scope_desk_id=body.scope_desk_id||null;body.starts_at=body.starts_at?new Date(body.starts_at).toISOString():new Date().toISOString();body.expires_at=body.expires_at?new Date(body.expires_at).toISOString():null;api("/api/finance/permissions/delegations","POST",body).then(function(){notice.textContent="تفویض ثبت شد.";f.reset();return loadTab(active)}).catch(showError);return}
 if(f.id==="grant-form"){
@@ -183,7 +183,7 @@ body.scope_id=body.scope_type==="desk"?body.scope_id:null;
 body.expires_at=body.expires_at?new Date(body.expires_at).toISOString():null;
 api("/api/finance/permissions/grants","POST",body).then(function(){notice.textContent="مجوز واگذار شد.";f.reset();return loadTab(active)}).catch(showError);return
 }
-if(f.id==="royalty-form"){body.units=Number(body.units);body.multiplier_ppm=Number(body.multiplier_ppm);route="/api/finance/royalties/from-article"}
+if(f.id==="royalty-form"){body.units=Number(body.units);route="/api/finance/royalties/from-article"}
 else if(f.id==="payment-batch-form"){var idem=crypto.randomUUID();api("/api/finance/payment-batches","POST",body,{"Idempotency-Key":idem}).then(function(){notice.textContent="دسته پرداخت ساخته شد.";f.reset();return loadTab(active)}).catch(showError);return}
 else if(f.id==="payment-form")route="/api/finance/payments/request";
 else if(f.id==="dispute-form")route="/api/finance/disputes";
