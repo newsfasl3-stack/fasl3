@@ -773,6 +773,22 @@ async function assignDispute(db, actor, id, body) {
   return json({ok:true,status:"assigned",assigned_to:assignedTo});
 }
 
+async function createDocumentRevision(req,db,actor){
+  const body=await req.json(),type=clean(body.document_type,60),documentId=clean(body.document_id,100),reason=clean(body.reason,1200);
+  const previous=body.previous_snapshot_json,revised=body.revised_snapshot_json;
+  if(!type||!documentId||reason.length<8||!previous||!revised)return json({error:"نوع و شناسه سند، دلیل و هر دو Snapshot لازم است."},400);
+  const denied=await requirePermission(db,actor,"fin.doc.revise");if(denied)return denied;
+  let previousJson,revisedJson;
+  try{previousJson=typeof previous==="string"?previous:JSON.stringify(previous);revisedJson=typeof revised==="string"?revised:JSON.stringify(revised);JSON.parse(previousJson);JSON.parse(revisedJson)}catch{return json({error:"Snapshotها باید JSON معتبر باشند."},400)}
+  if(previousJson.length>100000||revisedJson.length>100000)return json({error:"حجم Snapshot از حد مجاز بیشتر است."},413);
+  const max=await db.prepare("SELECT COALESCE(MAX(revision_no),0) revision_no FROM fin_document_revisions WHERE document_type=? AND document_id=?").bind(type,documentId).first();
+  const revisionNo=Number(max?.revision_no||0)+1,id=uid(),at=nowIso();
+  await db.prepare("INSERT INTO fin_document_revisions(id,document_type,document_id,revision_no,previous_snapshot_json,revised_snapshot_json,reason,revised_by,created_at) VALUES(?,?,?,?,?,?,?,?,?)")
+    .bind(id,type,documentId,revisionNo,previousJson,revisedJson,reason,actor.id,at).run();
+  await audit(db,actor,"document_revision_created",type,id,{document_id:documentId,revision_no:revisionNo,reason});
+  return json({ok:true,id,revision_no:revisionNo,original_document_unchanged:true},201);
+}
+
 async function createRateCard(req,db,actor){
   const body=await req.json(),code=clean(body.code,60),title=clean(body.title,180);
   const scopeType=body.scope_type==="desk"?"desk":"global",scopeDesk=scopeType==="desk"?clean(body.scope_desk_id,100):null;
@@ -1063,6 +1079,12 @@ export async function financeFetch(req, env, actor) {
     if (path === "/api/finance/permissions/grants" && method === "POST") {
       const denied = await requirePermission(db, actor, "fin.permissions.manage");
       return denied || await grantRolePermission(req, db, actor);
+    }
+    if(path==="/api/finance/document-revisions"&&method==="POST")return createDocumentRevision(req,db,actor);
+    if(path==="/api/finance/document-revisions"&&method==="GET"){
+      const denied=await requirePermission(db,actor,"fin.doc.revise");if(denied)return denied;
+      const rows=await listRows(db,"fin_document_revisions","id,document_type,document_id,revision_no,reason,revised_by,created_at",null,Number(url.searchParams.get("limit")||50));
+      return json({ok:true,items:rows.results||[]});
     }
     if (path === "/api/finance/summary" && method === "GET") {
       const denied = await requirePermission(db, actor, "fin.view.summary");
