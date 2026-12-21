@@ -1288,10 +1288,10 @@ export async function financeFetch(req, env, actor) {
     if(path==="/api/finance/contributors"&&method==="GET"){
       const denied=await requirePermission(db,actor,"fin.view.summary");if(denied)return denied;
       const rows=await db.prepare(`SELECT p.user_id,u.display_name,u.status user_status,p.contributor_type,p.employment_status,p.employment_basis,
-        p.is_employee,p.employee_status,p.personnel_code,p.job_title,p.bank_name,p.bank_account_last4,p.bank_account_verified_at,p.bank_account_verified_by,p.status,p.updated_at,
+        p.is_employee,p.employee_status,p.personnel_code,p.job_title,m.position_title,p.bank_name,p.bank_account_last4,p.bank_account_verified_at,p.bank_account_verified_by,p.status,p.updated_at,
         (SELECT GROUP_CONCAT(r.title) FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=p.user_id) role_titles
-        FROM fin_contributor_profiles p JOIN users u ON u.id=p.user_id ORDER BY p.updated_at DESC LIMIT 200`).all();
-      return json({ok:true,items:rows.results||[]});
+        FROM fin_contributor_profiles p JOIN users u ON u.id=p.user_id LEFT JOIN member_profiles m ON m.user_id=p.user_id ORDER BY p.updated_at DESC LIMIT 200`).all();
+      return json({ok:true,items:(rows.results||[]).map(r=>{const pos=String(r.position_title||r.job_title||"").split(/[،,]/)[0].trim().replace(/\s*ـ\s*خبرنگار\s*$/,"");return {...r,display_title:pos?"خبرنگار و "+pos:"خبرنگار"}})});
     }
     const employmentRoute=path.match(/^\/api\/finance\/contributors\/([^/]+)\/employment$/);
     if(employmentRoute&&method==="POST"){

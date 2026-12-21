@@ -131,7 +131,7 @@ async function presentMember(env, actor, row, { includePending = false } = {}) {
   const singlePosition = String(row.position_title || row.job_title || "").split(/[،,]/)[0].trim() || null;
   const cleanPosition = singlePosition && singlePosition !== "خبرنگار"
     ? singlePosition.replace(/\s*ـ\s*خبرنگار\s*$/, "").trim() : null;
-  const displayTitle = cleanPosition ? "خبرنگار ـ " + cleanPosition : "خبرنگار";
+  const displayTitle = cleanPosition ? "خبرنگار و " + cleanPosition : "خبرنگار";
   const pending = row.pending_changes_json ? (() => { try { return JSON.parse(row.pending_changes_json); } catch { return null; } })() : null;
   return {
     user_id: row.user_id, display_name: row.display_name, email: row.email, username: row.username,
