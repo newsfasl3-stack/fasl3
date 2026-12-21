@@ -1,3 +1,4 @@
+import { RATE_CARD_1405_DRAFT, calculateContentFee } from "./finance-rates.js";
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" };
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: JSON_HEADERS });
 const nowIso = () => new Date().toISOString();
@@ -1341,6 +1342,15 @@ export async function financeFetch(req, env, actor) {
       const result = await listRows(db, "fin_disputes", "id,dispute_type,document_type,document_id,opened_by,assigned_to,subject,status,due_at,created_at", url.searchParams.get("status"), Number(url.searchParams.get("limit") || 50));
       return json({ ok: true, items: result.results || [] });
     }
+    if (path === "/api/finance/rates/draft-1405" && method === "GET") {
+      if (!await permissionGranted(db,actor,"fin.view.summary") && !await permissionGranted(db,actor,"fin.rates.manage") && !await permissionGranted(db,actor,"fin.royalty.create")) return json({error:"برای مشاهده نرخ‌نامه‌ها مجوز مالی لازم است."},403);
+      return json({ok:true,rate_card:RATE_CARD_1405_DRAFT,activation:"فقط با مصوبه واقعی شهرام فعال می‌شود."});
+    }
+    if (path === "/api/finance/rates/preview" && method === "POST") {
+      if (!await permissionGranted(db,actor,"fin.view.summary") && !await permissionGranted(db,actor,"fin.rates.manage") && !await permissionGranted(db,actor,"fin.royalty.create")) return json({error:"برای پیش‌نمایش محاسبه حق‌التحریر مجوز مالی لازم است."},403);
+      const result=calculateContentFee(await req.json());
+      return json({ok:result.ok,preview:result,payment_created:false},result.ok?200:400);
+    }
     if (path === "/api/finance/rates" && method === "POST") return createRateCard(req,db,actor);
     const rateVersionCreate=path.match(/^\/api\/finance\/rates\/([^/]+)\/versions$/);
     if(rateVersionCreate&&method==="POST")return createRateVersion(req,db,actor,decodeURIComponent(rateVersionCreate[1]));
@@ -1360,7 +1370,7 @@ export async function financeFetch(req, env, actor) {
       if (!await permissionGranted(db,actor,"fin.view.summary") && !await permissionGranted(db,actor,"fin.rates.manage") && !await permissionGranted(db,actor,"fin.royalty.create")) return json({error:"برای مشاهده نرخ‌نامه‌ها مجوز مالی لازم است."},403);
       const result = await db.prepare(
         `SELECT c.id,c.code,c.title,c.scope_type,c.scope_desk_id,c.status,v.id version_id,v.version_no,v.effective_from,v.effective_to,v.status version_status,
-                i.id item_id,i.content_type,i.billing_unit,i.selection_basis,i.amount_rial,i.multiplier_ppm,i.is_enabled
+                i.id item_id,i.content_type,i.billing_unit,i.selection_basis,i.amount_rial,i.multiplier_ppm,i.is_enabled,i.item_code,i.title_fa,i.max_cap_rial,i.specialty_min_ppm,i.specialty_max_ppm,i.urgency_min_ppm,i.urgency_max_ppm,i.notes
          FROM fin_rate_cards c LEFT JOIN fin_rate_card_versions v ON v.rate_card_id=c.id
          LEFT JOIN fin_rate_card_items i ON i.rate_card_version_id=v.id
          ORDER BY c.created_at DESC,v.version_no DESC,i.content_type LIMIT 200`
