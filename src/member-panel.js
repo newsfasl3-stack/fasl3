@@ -137,7 +137,7 @@ async function presentMember(env, actor, row, { includePending = false } = {}) {
     user_id: row.user_id, display_name: row.display_name, email: row.email, username: row.username,
     user_status: row.user_status, father_name: row.father_name || null,
     gender: row.gender || null, gender_label: row.gender === "male" ? "آقا" : row.gender === "female" ? "خانم" : null,
-    greeting_name: (row.gender === "male" ? "آقای " : row.gender === "female" ? "خانم " : "") + row.display_name,
+    greeting_name: (row.gender === "male" ? "جناب آقای " : row.gender === "female" ? "سرکار خانم " : "") + row.display_name,
     first_name_en: row.first_name_en || null, last_name_en: row.last_name_en || null,
     full_name_en: [row.first_name_en, row.last_name_en].filter(Boolean).join(" ") || null,
     national_code: national, national_code_masked: row.national_code_masked || null,
@@ -707,10 +707,11 @@ function render(){
  var ibanPanel='<div class="welcome-panel" id="iban-card"'+(openPanel==="iban"?'':' hidden')+'><h3>شبای بانکی من</h3><p>'+(m.iban_masked?'شبای ثبت‌شده: <span dir="ltr">'+esc(m.iban_masked)+'</span> ـ '+(m.iban_verified?'<span class="badge gold">تأییدشده</span>':'<span class="badge warn">در انتظار تأیید مستقل مدیر مالی</span>'):"شبایی ثبت نشده است.")+'</p>'+
  '<form id="iban-form"><label class="span2">شماره شبا (با IR شروع می‌شود)<input name="iban" dir="ltr" inputmode="text" autocomplete="off" placeholder="IR00 0000 0000 0000 0000 0000 00" required></label><button class="primary span2" type="submit">ثبت یا ویرایش شبا</button></form>'+
  '<p class="muted">'+esc(m.iban_note)+' شبا با اعتبارسنجی و به‌صورت رمزنگاری‌شده در خزانه نگه داشته و فقط ماسک‌شده نمایش داده می‌شود؛ ویرایش شبا تأیید قبلی را باطل می‌کند و تأیید مستقل تازه می‌خواهد.</p></div>';
+ var tehranHour=Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Tehran',hour:'numeric',hourCycle:'h23'}).format(new Date()));var timeGreeting=tehranHour>=5&&tehranHour<12?'صبح بخیر':tehranHour>=12&&tehranHour<19?'عصر بخیر':'شب بخیر';
  var welcome='<section class="card welcome"><div class="member-head">'+photo+'<div>'+
- '<h2>خوش آمدید، '+esc(m.greeting_name||m.display_name)+'</h2>'+
+ '<h2>'+timeGreeting+'، '+esc(m.greeting_name||m.display_name)+'</h2>'+
  '<div class="muted">'+esc(m.display_title||"عضو فصل سوم")+(m.desk_title?" ـ "+esc(m.desk_title):"")+' ـ '+esc(m.employment_label)+'</div>'+
- '<div class="muted">به پیشخوان اعضای فصل سوم خوش آمدید. از اینجا مشخصاتتان را کامل کنید، مطالب و مبالغ و فیش‌هایتان را ببینید و درخواست هزینه ثبت کنید.</div>'+
+ '<div class="muted">از اینجا مشخصاتتان را کامل کنید، مطالب و مبالغ و فیش‌هایتان را ببینید و درخواست هزینه ثبت کنید.</div>'+
  '</div></div>'+
  (missing.length?'<div class="welcome-missing"><strong>اقلام ناقص شما:</strong> '+esc(missing.join("، "))+' ـ برای تکمیل، از پیوندهای زیر شروع کنید.</div>'
   :'<div class="welcome-missing">مشخصات اصلی شما کامل است؛ سپاس از همراهی‌تان با فصل سوم.</div>')+

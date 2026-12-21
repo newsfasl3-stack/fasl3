@@ -236,12 +236,12 @@ test("member edit: senior manager edits any member fully, self edits own, others
   r = await call("/api/members/me", "PUT", { gender: "female" }, member);
   assert.equal(r.status, 200, r.text);
   assert.equal(r.data.member.gender_label, "خانم");
-  assert.match(r.data.member.greeting_name, /^خانم /);
+  assert.match(r.data.member.greeting_name, /^سرکار خانم /);
 });
 
 test("welcome card greets member with photo, title, missing items and guide links", async () => {
   const { MEMBER_PANEL_HTML } = await import("../src/member-panel.js");
-  assert.match(MEMBER_PANEL_HTML, /خوش آمدید، /);
+  assert.match(MEMBER_PANEL_HTML, /صبح بخیر/); assert.match(MEMBER_PANEL_HTML, /عصر بخیر/); assert.match(MEMBER_PANEL_HTML, /شب بخیر/); assert.doesNotMatch(MEMBER_PANEL_HTML, /به پیشخوان اعضای فصل سوم خوش آمدید/);
   assert.match(MEMBER_PANEL_HTML, /اقلام ناقص شما/);
   assert.match(MEMBER_PANEL_HTML, /مطالب و مبالغ و فیش‌های من/);
   assert.match(MEMBER_PANEL_HTML, /ثبت هزینه و درخواست/);
