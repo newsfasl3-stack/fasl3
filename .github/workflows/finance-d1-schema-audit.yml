@@ -71,9 +71,9 @@ jobs:
             const table = row.name;
             const safe = table.replace(/[^A-Za-z0-9_]/g, '_');
             const quoted = table.replace(/"/g, '""');
-            fs.writeFileSync(`${dir}/table_info_${safe}.sql`, `PRAGMA table_info("${quoted}");\\n`);
-            fs.writeFileSync(`${dir}/foreign_key_list_${safe}.sql`, `PRAGMA foreign_key_list("${quoted}");\\n`);
-            fs.writeFileSync(`${dir}/index_list_${safe}.sql`, `PRAGMA index_list("${quoted}");\\n`);
+            fs.writeFileSync(`${dir}/table_info_${safe}.sql`, `PRAGMA table_info("${quoted}");\n`);
+            fs.writeFileSync(`${dir}/foreign_key_list_${safe}.sql`, `PRAGMA foreign_key_list("${quoted}");\n`);
+            fs.writeFileSync(`${dir}/index_list_${safe}.sql`, `PRAGMA index_list("${quoted}");\n`);
           }
           fs.writeFileSync(`${dir}/table_inventory_count.txt`, String(rows.length));
           NODE
@@ -108,7 +108,7 @@ jobs:
               const index = row.name;
               const safe = index.replace(/[^A-Za-z0-9_]/g, '_');
               const quoted = index.replace(/"/g, '""');
-              fs.writeFileSync(`${path}/index_xinfo_${safe}.sql`, `PRAGMA index_xinfo("${quoted}");\\n`);
+              fs.writeFileSync(`${path}/index_xinfo_${safe}.sql`, `PRAGMA index_xinfo("${quoted}");\n`);
               count++;
             }
           }
@@ -138,7 +138,7 @@ jobs:
             return [];
           }
           const appliedRows = findRows(parsed);
-          const normalize = value => String(value || '').replace(/\\.sql$/i, '');
+          const normalize = value => String(value || '').replace(/\.sql$/i, '');
           const applied = appliedRows.map(row => normalize(row.name)).filter(Boolean);
           const repoFiles = fs.readdirSync('migrations', { withFileTypes: true })
             .filter(entry => entry.isFile() && entry.name.toLowerCase().endsWith('.sql'))
@@ -158,7 +158,7 @@ jobs:
               [...appliedSet].every(x => repoSet.has(x)) &&
               [...repoSet].every(x => appliedSet.has(x))
           };
-          fs.writeFileSync(`${path}/migration_reconciliation.json`, JSON.stringify(report, null, 2) + '\\n');
+          fs.writeFileSync(`${path}/migration_reconciliation.json`, JSON.stringify(report, null, 2) + '\n');
           NODE
 
           cat > finance-d1-schema-audit/README.txt <<'EOF'
@@ -173,7 +173,7 @@ jobs:
           DELETE, DDL, export, or any other database write operation.
           Each query is saved as a separate JSON file in the artifact.
           EOF
-          printf '\\nGenerated at (UTC): %s\\n' "$(date -u +%FT%TZ)" >> finance-d1-schema-audit/README.txt
+          printf '\nGenerated at (UTC): %s\n' "$(date -u +%FT%TZ)" >> finance-d1-schema-audit/README.txt
 
       - name: Publish audit results in Actions run summary
         if: success()
@@ -195,22 +195,22 @@ jobs:
             `تعداد خروجی‌های JSON: **${files.length}**`,
             ''
           ];
-          let total = chunks.join('\\n').length;
+          let total = chunks.join('\n').length;
           const maxSummaryChars = 850000;
           for (const name of files) {
             const raw = fs.readFileSync(`${path}/${name}`, 'utf8');
             let rendered;
             try { rendered = JSON.stringify(JSON.parse(raw), null, 2); }
             catch { rendered = raw; }
-            const section = [`## ${name.replace(/\\.json$/, '')}`, '', '```json', rendered, '```', ''].join('\\n');
+            const section = [`## ${name.replace(/\.json$/, '')}`, '', '```json', rendered, '```', ''].join('\n');
             if (total + section.length > maxSummaryChars) {
-              chunks.push(`## ${name.replace(/\\.json$/, '')}`, '', '_ادامه خروجی به‌دلیل محدودیت حجم در Artifact موجود است._', '');
+              chunks.push(`## ${name.replace(/\.json$/, '')}`, '', '_ادامه خروجی به‌دلیل محدودیت حجم در Artifact موجود است._', '');
               break;
             }
             chunks.push(section);
             total += section.length;
           }
-          fs.appendFileSync(summaryFile, chunks.join('\\n'));
+          fs.appendFileSync(summaryFile, chunks.join('\n'));
           NODE
 
       - name: Upload read-only audit results
