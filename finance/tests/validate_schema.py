@@ -170,6 +170,28 @@ def main():
       VALUES ('c2','b2','contract','c-2',801,'requested','u1','Over budget')""")
     must_fail(conn, "UPDATE fin_commitments SET status='approved',approved_by='u2',approved_at='2027-01-05' WHERE id='c2'", expected="FIN_BUDGET_LIMIT_EXCEEDED")
 
+    # Independent approval guards for budgets, contracts, rate versions, deduction rules and petty cash.
+    conn.execute("""INSERT INTO fin_budgets(id,code,title,fiscal_year,period_start,period_end,approved_amount_rial,status,created_by)
+      VALUES ('b3','B-2028','SOD Budget',2028,'2028-01-01','2028-12-31',1000,'draft','u1')""")
+    must_fail(conn, "UPDATE fin_budgets SET status='approved',approved_by='u1',approved_at='2028-01-02' WHERE id='b3'", expected="FIN_BUDGET_APPROVAL_SOD")
+    conn.execute("""INSERT INTO fin_contracts(id,contract_no,title,counterparty_name,subject,amount_rial,starts_on,document_ref,status,created_by)
+      VALUES ('contract-sod','C-SOD','SOD Contract','Counterparty','Subject',1000,'2028-01-01','contract-ref','draft','u1')""")
+    must_fail(conn, "UPDATE fin_contracts SET status='approved',approved_by='u1',approved_at='2028-01-02' WHERE id='contract-sod'", expected="FIN_CONTRACT_APPROVAL_SOD")
+    conn.execute("""INSERT INTO fin_rate_cards(id,code,title,scope_type,status,created_by)
+      VALUES ('rc2','R2','Second rate card','global','draft','u1')""")
+    conn.execute("""INSERT INTO fin_rate_card_versions(rate_card_id,version_no,effective_from,status,created_by)
+      VALUES ('rc2',1,'2028-01-01','draft','u1')""")
+    version4=conn.execute("SELECT id FROM fin_rate_card_versions WHERE rate_card_id='rc2' AND version_no=1").fetchone()[0]
+    conn.execute("""INSERT INTO fin_rate_card_items(id,rate_card_version_id,content_type,billing_unit,selection_basis,amount_rial)
+      VALUES ('ri4',?,'news','article','approved',1000)""",(version4,))
+    must_fail(conn, """UPDATE fin_rate_card_versions SET status='approved',approved_by='u1',approved_at='2028-01-02',
+      approved_document_ref='resolution-sod' WHERE id=?""",(version4,),"FIN_RATE_APPROVAL_SOD")
+    conn.execute("""INSERT INTO fin_deduction_rules(id,code,title,rule_type,value_integer,effective_from,legal_basis,status,created_by)
+      VALUES ('dr1','TAX','Tax','percentage',500,'2028-01-01','Legal basis','draft','u1')""")
+    must_fail(conn, "UPDATE fin_deduction_rules SET status='approved',approved_by='u1',approved_at='2028-01-02' WHERE id='dr1'", expected="FIN_DEDUCTION_APPROVAL_SOD")
+    must_fail(conn, """INSERT INTO fin_petty_cash(id,custodian_user_id,budget_id,allocated_amount_rial,balance_amount_rial,status,approved_by,approved_at)
+      VALUES ('pc-sod','u1','b2',100,100,'active','u1','2027-01-03')""", expected="FIN_PETTY_CASH_APPROVAL_SOD")
+
     # Disputes cannot be closed without a documented resolution.
     conn.execute("""INSERT INTO fin_disputes(id,dispute_type,document_type,document_id,opened_by,subject,description)
       VALUES ('dis1','royalty','royalty','roy1','u1','Amount','Dispute')""")
