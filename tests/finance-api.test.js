@@ -91,3 +91,13 @@ test("finance panel exposes masked contributor details, deduction approval and i
   assert.match(ui, /deduction-form/);
   assert.match(ui, /revision-form/);
 });
+
+test("article publication creates a reviewable finance event, never an automatic payment", () => {
+  const index = read("../src/index.js");
+  const finance = read("../src/finance.js");
+  assert.match(index, /recordFinancePublishEvent\(env\.DB/);
+  assert.match(finance, /INSERT OR IGNORE INTO fin_publish_events/);
+  assert.match(finance, /processing_status='needs_review'/);
+  assert.match(finance, /publish_event_id/);
+  assert.match(finance, /ابتدا رویداد انتشار خبر/);
+});
