@@ -529,6 +529,37 @@ CREATE TRIGGER IF NOT EXISTS trg_fin_workflow_append_only_delete
 BEFORE DELETE ON fin_workflow_events
 BEGIN SELECT RAISE(ABORT,'FIN_WORKFLOW_APPEND_ONLY'); END;
 
+CREATE TRIGGER IF NOT EXISTS trg_fin_rate_version_approve_guard
+BEFORE UPDATE OF status ON fin_rate_card_versions
+WHEN NEW.status='approved' AND OLD.status<>'approved'
+BEGIN
+  SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM fin_rate_card_items WHERE rate_card_version_id=OLD.id AND amount_rial>0)
+    THEN RAISE(ABORT,'FIN_RATE_VERSION_REQUIRES_ITEMS') END;
+  SELECT CASE WHEN EXISTS (
+    SELECT 1 FROM fin_rate_card_versions v
+    WHERE v.rate_card_id=OLD.rate_card_id AND v.id<>OLD.id AND v.status='approved'
+      AND (NEW.effective_to IS NULL OR v.effective_from<NEW.effective_to)
+      AND (v.effective_to IS NULL OR v.effective_to>NEW.effective_from)
+  ) THEN RAISE(ABORT,'FIN_RATE_VERSION_OVERLAP') END;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_fin_rate_version_approved_fields_immutable
+BEFORE UPDATE OF rate_card_id,version_no,effective_from,effective_to,approved_by,approved_at,approved_document_ref,notes,created_by
+ON fin_rate_card_versions
+WHEN OLD.status='approved'
+BEGIN SELECT RAISE(ABORT,'FIN_APPROVED_RATE_VERSION_IMMUTABLE'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_fin_rate_item_requires_draft_insert
+BEFORE INSERT ON fin_rate_card_items
+WHEN (SELECT status FROM fin_rate_card_versions WHERE id=NEW.rate_card_version_id)<>'draft'
+BEGIN SELECT RAISE(ABORT,'FIN_RATE_VERSION_NOT_DRAFT'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_fin_rate_item_requires_draft_update
+BEFORE UPDATE ON fin_rate_card_items
+WHEN (SELECT status FROM fin_rate_card_versions WHERE id=OLD.rate_card_version_id)<>'draft'
+ AND NOT EXISTS (SELECT 1 FROM fin_royalty_items WHERE rate_card_item_id=OLD.id)
+BEGIN SELECT RAISE(ABORT,'FIN_RATE_VERSION_NOT_DRAFT'); END;
+
 -- Once a royalty calculation references a rate version, that version is immutable.
 CREATE TRIGGER IF NOT EXISTS trg_fin_rate_version_immutable_update
 BEFORE UPDATE ON fin_rate_card_versions
