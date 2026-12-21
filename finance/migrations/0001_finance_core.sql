@@ -86,6 +86,7 @@ CREATE TABLE IF NOT EXISTS fin_rate_card_items (
   billing_unit TEXT NOT NULL,
   selection_basis TEXT NOT NULL,
   amount_rial INTEGER NOT NULL CHECK (amount_rial >= 0),
+  multiplier_ppm INTEGER NOT NULL DEFAULT 1000000 CHECK (multiplier_ppm > 0),
   min_units INTEGER NOT NULL DEFAULT 1 CHECK (min_units > 0),
   max_units INTEGER CHECK (max_units IS NULL OR max_units >= min_units),
   multiplier_basis TEXT NOT NULL DEFAULT 'none',
