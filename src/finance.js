@@ -236,6 +236,76 @@ async function paymentDesk(db, payment) {
   return null;
 }
 
+async function hashPayload(value) {
+  const bytes=new TextEncoder().encode(JSON.stringify(value));
+  const digest=await crypto.subtle.digest("SHA-256",bytes);
+  return Array.from(new Uint8Array(digest)).map(x=>x.toString(16).padStart(2,"0")).join("");
+}
+
+async function createPaymentBatch(req,db,actor){
+  const body=await req.json(),start=clean(body.period_start,10),end=clean(body.period_end,10);
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(start)||!/^\d{4}-\d{2}-\d{2}$/.test(end)||end<start)return json({error:"بازه تسویه معتبر لازم است."},400);
+  const key=clean(req.headers.get("Idempotency-Key"),120);
+  if(key.length<12)return json({error:"برای ساخت دسته پرداخت، کلید یکتای Idempotency-Key با حداقل ۱۲ نویسه لازم است."},400);
+  const requestHash=await hashPayload({period_start:start,period_end:end});
+  const now=nowIso(),lockedUntil=new Date(Date.now()+30000).toISOString();
+  const existing=await db.prepare("SELECT id,request_hash,status,locked_until,response_body_json FROM fin_idempotency_keys WHERE actor_id=? AND operation_type='payment_batch.create' AND idempotency_key=?")
+    .bind(actor.id,key).first();
+  if(existing){
+    if(existing.request_hash!==requestHash)return json({error:"این کلید یکتا قبلاً برای درخواست دیگری استفاده شده است."},409);
+    if(existing.status==="completed"&&existing.response_body_json){try{return json(JSON.parse(existing.response_body_json))}catch{}}
+    if(existing.status==="processing"&&existing.locked_until&&existing.locked_until>now)return json({error:"درخواست هم‌اکنون در حال پردازش است."},409);
+    await db.prepare("UPDATE fin_idempotency_keys SET status='processing',locked_until=?,updated_at=? WHERE id=?")
+      .bind(lockedUntil,now,existing.id).run();
+  }else{
+    await db.prepare("INSERT INTO fin_idempotency_keys(actor_id,operation_type,idempotency_key,request_hash,status,locked_until,created_at,updated_at) VALUES(?,'payment_batch.create',?,?,'processing',?,?,?)")
+      .bind(actor.id,key,requestHash,lockedUntil,now,now).run();
+  }
+  const idem=await db.prepare("SELECT id FROM fin_idempotency_keys WHERE actor_id=? AND operation_type='payment_batch.create' AND idempotency_key=?").bind(actor.id,key).first();
+  const royalties=await db.prepare(
+    "SELECT id,contributor_user_id,desk_id,net_amount_rial FROM fin_royalty_items WHERE status='approved' AND published_at>=? AND published_at<=? ORDER BY published_at,id LIMIT 21"
+  ).bind(start,end+"T23:59:59.999Z").all();
+  const items=royalties.results||[];
+  if(!items.length)return json({error:"در بازه انتخاب‌شده پرونده حق‌التحریر تأییدشده‌ای برای تسویه وجود ندارد."},409);
+  if(items.length>20)return json({error:"هر دسته پرداخت حداکثر ۲۰ پرونده دارد؛ بازه را محدودتر کنید."},409);
+  let total=0;
+  for(const item of items){
+    const value=Number(item.net_amount_rial);
+    if(!Number.isSafeInteger(value)||value<=0)return json({error:"مبلغ خالص یکی از پرونده‌ها برای پرداخت معتبر نیست."},409);
+    const denied=await requirePermission(db,actor,"fin.payment.request",item.desk_id,value);
+    if(denied)return denied;
+    total+=value;
+    if(!Number.isSafeInteger(total))return json({error:"مجموع دسته پرداخت از محدوده امن مبلغ عبور می‌کند."},409);
+  }
+  const batchId=uid(),at=nowIso(),batchNo="PB-"+at.slice(0,10).replace(/-/g,"")+"-"+batchId.slice(0,8).toUpperCase();
+  const response={ok:true,id:batchId,batch_no:batchNo,item_count:items.length,total_amount_rial:total,status:"under_review"};
+  const statements=[
+    db.prepare("INSERT INTO fin_payment_batches(id,batch_no,period_start,period_end,total_amount_rial,item_count,status,created_by,created_at) VALUES(?,?,?,?,?,?,'under_review',?,?)")
+      .bind(batchId,batchNo,start,end,total,items.length,actor.id,at)
+  ];
+  for(const item of items){
+    const paymentId=uid(),amountRial=Number(item.net_amount_rial);
+    statements.push(db.prepare("INSERT INTO fin_payments(id,batch_id,payee_user_id,source_document_type,source_document_id,amount_rial,status,requested_by,currency_input,created_at) VALUES(?,?,?,'royalty',?,?,'requested',?,'IRR',?)")
+      .bind(paymentId,batchId,item.contributor_user_id,item.id,amountRial,actor.id,at));
+    statements.push(db.prepare("INSERT INTO fin_payment_batch_items(batch_id,payment_id,amount_rial) VALUES(?,?,?)").bind(batchId,paymentId,amountRial));
+    statements.push(db.prepare("UPDATE fin_royalty_items SET status='in_batch' WHERE id=? AND status='approved'").bind(item.id));
+  }
+  statements.push(db.prepare("UPDATE fin_idempotency_keys SET status='completed',locked_until=NULL,response_status=201,response_body_json=?,updated_at=? WHERE id=?")
+    .bind(JSON.stringify(response),at,idem.id));
+  await db.batch(statements);
+  await audit(db,actor,"payment_batch_created","payment_batch",batchId,{batch_no:batchNo,item_count:items.length,total_amount_rial:total,period_start:start,period_end:end});
+  return json(response,201);
+}
+
+async function syncPaymentBatch(db,batchId){
+  if(!batchId)return;
+  const counts=await db.prepare("SELECT COUNT(*) total,SUM(CASE WHEN status='paid' THEN 1 ELSE 0 END) paid,SUM(CASE WHEN status IN ('approved','processing','paid') THEN 1 ELSE 0 END) approved FROM fin_payments WHERE batch_id=?").bind(batchId).first();
+  if(!counts||!Number(counts.total))return;
+  if(Number(counts.paid)===Number(counts.total))await db.prepare("UPDATE fin_payment_batches SET status='paid' WHERE id=?").bind(batchId).run();
+  else if(Number(counts.approved)===Number(counts.total))await db.prepare("UPDATE fin_payment_batches SET status='approved' WHERE id=?").bind(batchId).run();
+  else if(Number(counts.approved)>0)await db.prepare("UPDATE fin_payment_batches SET status='partially_paid' WHERE id=?").bind(batchId).run();
+}
+
 async function approvePayment(db, actor, id, body) {
   const payment = await db.prepare("SELECT * FROM fin_payments WHERE id=?").bind(id).first();
   if (!payment) return json({ error: "درخواست پرداخت پیدا نشد." }, 404);
