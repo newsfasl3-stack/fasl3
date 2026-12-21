@@ -286,7 +286,7 @@ export const DUAL_APPROVAL_SLOTS = Object.freeze({
 export function evaluateDualApproval({ queue = {}, actorId = null, roles = [], decision = "approve", requestedSlot = null } = {}) {
   const roleList = Array.isArray(roles) ? roles : [];
   // مدیر رسانه و مدیر ارشد توسعه با نقش مدیر سایت هم‌سطح‌اند و جایگاه «مدیر سایت» را پر می‌کنند.
-  const allowedSlots = Object.keys(DUAL_APPROVAL_SLOTS).filter((slot) => roleList.includes(DUAL_APPROVAL_SLOTS[slot].role) || (slot === "site_manager" && (roleList.includes("media_manager") || roleList.includes("development_manager"))));
+  const allowedSlots = Object.keys(DUAL_APPROVAL_SLOTS).filter((slot) => roleList.includes("admin") || roleList.includes(DUAL_APPROVAL_SLOTS[slot].role) || (slot === "site_manager" && (roleList.includes("media_manager") || roleList.includes("development_manager"))));
   if (!allowedSlots.length) {
     return { ok: false, status: 403, error: "فقط سردبیر، مدیر رسانه و مدیر سایت می‌توانند درباره خبر حساس تصمیم بگیرند." };
   }
