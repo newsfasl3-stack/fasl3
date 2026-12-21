@@ -178,7 +178,9 @@ async function audit(db, actor, action, entityType, entityId, details = {}) {
     db.prepare("INSERT INTO fin_audit_logs(id,actor_user_id,action,entity_type,entity_id,after_json,created_at) VALUES(?,?,?,?,?,?,?)")
       .bind(id, actor?.id || null, action, entityType, entityId || null, payload, at),
     db.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
-      .bind(uid(), actor?.id || null, `finance:${action}`, entityType, entityId || null, payload)
+      .bind(uid(), actor?.id || null, `finance:${action}`, entityType, entityId || null, payload),
+    db.prepare("INSERT INTO fin_workflow_events(id,document_type,document_id,to_status,actor_user_id,metadata_json,created_at) VALUES(?,?,?,?,?,?,?)")
+      .bind(uid(),entityType,entityId||"finance",action,actor?.id||null,payload,at)
   ]);
 }
 
