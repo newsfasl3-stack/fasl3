@@ -751,6 +751,35 @@ async function revokeRolePermission(req, db, actor) {
   return json({ ok: true, revoked: true });
 }
 
+async function createDelegation(req,db,actor){
+  const body=await req.json(),granteeId=clean(body.grantee_id,100),permissionCode=clean(body.permission_code,100);
+  const scopeDesk=clean(body.scope_desk_id,100)||null;
+  const maxAmount=Number(body.max_amount_rial),startsAt=clean(body.starts_at,40)||nowIso(),expiresAt=clean(body.expires_at,40);
+  if(!granteeId||!permissionCode||!expiresAt||!Number.isSafeInteger(maxAmount)||maxAmount<=0||!Number.isFinite(Date.parse(startsAt))||!Number.isFinite(Date.parse(expiresAt))||Date.parse(expiresAt)<=Date.parse(startsAt))
+    return json({error:"کاربر مقصد، مجوز، سقف مثبت و بازه زمانی معتبر لازم است."},400);
+  if(granteeId===actor.id)return json({error:"تفویض اختیار به خود مجاز نیست."},400);
+  const user=await db.prepare("SELECT id FROM users WHERE id=? AND status='active'").bind(granteeId).first();
+  if(!user)return json({error:"کاربر فعال مقصد پیدا نشد."},404);
+  const permitted=await permissionGranted(db,actor,permissionCode,scopeDesk,maxAmount);
+  if(!permitted)return json({error:"نمی‌توانید اختیاری بیش از مجوز مؤثر خود تفویض کنید."},403);
+  const id=uid();
+  await db.prepare("INSERT INTO fin_permission_delegations(id,grantor_id,grantee_id,permission_code,scope_desk_id,max_amount_rial,starts_at,expires_at,grantor_can_delegate,created_at) VALUES(?,?,?,?,?,?,?,?,0,?)")
+    .bind(id,actor.id,granteeId,permissionCode,scopeDesk,maxAmount,startsAt,expiresAt,nowIso()).run();
+  await audit(db,actor,"permission_delegated","permission_delegation",id,{grantee_id:granteeId,permission_code:permissionCode,max_amount_rial:maxAmount,expires_at:expiresAt});
+  return json({ok:true,id,grantee_id:granteeId,permission_code:permissionCode,max_amount_rial:maxAmount,expires_at:expiresAt},201);
+}
+
+async function revokeDelegation(db,actor,id){
+  const row=await db.prepare("SELECT id,grantor_id,grantee_id,permission_code FROM fin_permission_delegations WHERE id=?").bind(id).first();
+  if(!row)return json({error:"تفویض پیدا نشد."},404);
+  const manager=await permissionGranted(db,actor,"fin.permissions.manage");
+  if(row.grantor_id!==actor.id&&!manager)return json({error:"فقط تفویض‌کننده یا مدیر مجوزهای مالی می‌تواند تفویض را لغو کند."},403);
+  const at=nowIso();
+  await db.prepare("UPDATE fin_permission_delegations SET revoked_at=? WHERE id=? AND revoked_at IS NULL").bind(at,id).run();
+  await audit(db,actor,"permission_delegation_revoked","permission_delegation",id,{grantee_id:row.grantee_id,permission_code:row.permission_code});
+  return json({ok:true,revoked:true});
+}
+
 async function bootstrapPermissions(req, db, actor, env) {
   if (!(actor.roles || []).includes("admin")) return json({ error: "فقط مدیر سامانه می‌تواند راه‌اندازی اولیه مجوزهای مالی را آغاز کند." }, 403);
   const expected = typeof env.FINANCE_BOOTSTRAP_TOKEN === "string" && env.FINANCE_BOOTSTRAP_TOKEN.length >= 32 ? env.FINANCE_BOOTSTRAP_TOKEN : (typeof env.BOOTSTRAP_TOKEN === "string" ? env.BOOTSTRAP_TOKEN : "");
@@ -823,6 +852,13 @@ export async function financeFetch(req, env, actor) {
       ]);
       return json({ ok: true, roles: roles.results || [], desks: desks.results || [], catalog: catalog.results || [] });
     }
+    if(path==="/api/finance/permissions/delegations"&&method==="POST")return createDelegation(req,db,actor);
+    if(path==="/api/finance/permissions/delegations"&&method==="GET"){
+      const rows=await db.prepare("SELECT id,grantor_id,grantee_id,permission_code,scope_desk_id,max_amount_rial,starts_at,expires_at,revoked_at FROM fin_permission_delegations WHERE grantor_id=? OR grantee_id=? ORDER BY created_at DESC LIMIT 200").bind(actor.id,actor.id).all();
+      return json({ok:true,items:rows.results||[]});
+    }
+    const revokeDelegationMatch=path.match(/^\/api\/finance\/permissions\/delegations\/([^/]+)$/);
+    if(revokeDelegationMatch&&method==="DELETE")return revokeDelegation(db,actor,decodeURIComponent(revokeDelegationMatch[1]));
     if (path === "/api/finance/permissions/grants" && method === "GET") {
       const denied = await requirePermission(db, actor, "fin.permissions.manage");
       if (denied) return denied;
