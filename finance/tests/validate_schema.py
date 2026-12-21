@@ -89,6 +89,22 @@ def main():
     must_fail(conn, "UPDATE fin_rate_card_versions SET notes='changed' WHERE id=?", (version_id,), "FIN_RATE_VERSION_IN_USE_IMMUTABLE")
     must_fail(conn, "DELETE FROM fin_rate_card_items WHERE id='ri1'", expected="FIN_RATE_ITEM_IN_USE_IMMUTABLE")
 
+    # Approved rate versions cannot overlap and cannot be approved without rate rows.
+    conn.execute("""INSERT INTO fin_rate_card_versions(rate_card_id,version_no,effective_from,status,created_by)
+      VALUES ('rc1',2,'2026-12-02','draft','u1')""")
+    version2=conn.execute("SELECT id FROM fin_rate_card_versions WHERE version_no=2").fetchone()[0]
+    conn.execute("""INSERT INTO fin_rate_card_items(id,rate_card_version_id,content_type,billing_unit,selection_basis,amount_rial,is_enabled)
+      VALUES ('ri2',?,'report','word','approved',500,0)""",(version2,))
+    must_fail(conn, """UPDATE fin_rate_card_versions SET status='approved',approved_by='u2',approved_at='2026-12-05',
+      approved_document_ref='resolution-2' WHERE id=?""",(version2,),"FIN_RATE_VERSION_OVERLAP")
+    conn.execute("""INSERT INTO fin_rate_card_versions(rate_card_id,version_no,effective_from,status,created_by)
+      VALUES ('rc1',3,'2027-01-01','draft','u1')""")
+    version3=conn.execute("SELECT id FROM fin_rate_card_versions WHERE version_no=3").fetchone()[0]
+    must_fail(conn, """UPDATE fin_rate_card_versions SET status='approved',approved_by='u2',approved_at='2026-12-05',
+      approved_document_ref='resolution-3' WHERE id=?""",(version3,),"FIN_RATE_VERSION_REQUIRES_ITEMS")
+    must_fail(conn, """INSERT INTO fin_rate_card_items(id,rate_card_version_id,content_type,billing_unit,selection_basis,amount_rial,is_enabled)
+      VALUES ('ri3',?,'report','item','approved',700,0)""",(version_id,),"FIN_RATE_VERSION_NOT_DRAFT")
+
     # Idempotency key is unique on actor + operation + key.
     conn.execute("""INSERT INTO fin_idempotency_keys(actor_id,operation_type,idempotency_key,request_hash)
       VALUES ('u1','payment.request','k1','hash1')""")
