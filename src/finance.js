@@ -288,10 +288,11 @@ async function openDispute(req, db, actor) {
   if (documentType === "royalty") owned = await db.prepare("SELECT id FROM fin_royalty_items WHERE id=? AND contributor_user_id=?").bind(documentId, actor.id).first();
   if (documentType === "payment") owned = await db.prepare("SELECT id FROM fin_payments WHERE id=? AND payee_user_id=?").bind(documentId, actor.id).first();
   if (!owned) return json({ error: "فقط ذی‌نفع سند می‌تواند برای آن اعتراض ثبت کند." }, 403);
-  const id = uid(), at = nowIso();
+  const id = uid(), at = nowIso(), dueAt = await businessDueDate(db, at.slice(0,10), 5);
+  if (!dueAt) return json({ error: "تقویم کاری برای تعیین مهلت اعتراض کامل نیست." }, 409);
   await db.prepare(
-    "INSERT INTO fin_disputes(id,dispute_type,document_type,document_id,opened_by,subject,description,status,created_at) VALUES(?,?,?,?,?,?,?,'open',?)"
-  ).bind(id, documentType, documentType, documentId, actor.id, subject, description, at).run();
+    "INSERT INTO fin_disputes(id,dispute_type,document_type,document_id,opened_by,subject,description,status,due_at,created_at) VALUES(?,?,?,?,?,?,?,'open',?,?)"
+  ).bind(id, documentType, documentType, documentId, actor.id, subject, description, dueAt, at).run();
   await audit(db, actor, "dispute_opened", "dispute", id, { document_type: documentType, document_id: documentId });
   return json({ ok: true, id, status: "open" }, 201);
 }
@@ -490,6 +491,40 @@ async function resolveDispute(db, actor, id, body) {
   if(!Number(result.meta?.changes||0))return json({error:"اعتراض پیدا نشد یا قبلاً تعیین تکلیف شده است."},409);
   await audit(db,actor,"dispute_resolved","dispute",id,{resolution_note:note});
   return json({ok:true,status:"resolved"});
+}
+
+async function saveHoliday(req, db, actor) {
+  const body=await req.json(), date=clean(body.holiday_date,10), title=clean(body.title,180);
+  const isWorking=body.is_working_day===true||body.is_working_day===1?1:0;
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!title)return json({error:"تاریخ و عنوان معتبر لازم است."},400);
+  const denied=await requirePermission(db,actor,"fin.calendar.manage");if(denied)return denied;
+  await db.prepare("INSERT INTO fin_holiday_calendar(holiday_date,title,is_working_day,source_ref,updated_by,updated_at) VALUES(?,?,?,?,?,?) ON CONFLICT(holiday_date) DO UPDATE SET title=excluded.title,is_working_day=excluded.is_working_day,source_ref=excluded.source_ref,updated_by=excluded.updated_by,updated_at=excluded.updated_at")
+    .bind(date,title,isWorking,clean(body.source_ref,500)||null,actor.id,nowIso()).run();
+  await audit(db,actor,"calendar_holiday_saved","calendar",date,{title,is_working_day:isWorking});
+  return json({ok:true,holiday_date:date,is_working_day:isWorking});
+}
+
+async function saveWorkweek(req, db, actor) {
+  const body=await req.json(), days=body.non_working_weekdays;
+  if(!Array.isArray(days)||!days.length||days.length>6||!days.every(x=>Number.isInteger(x)&&x>=0&&x<=6)||new Set(days).size!==days.length)
+    return json({error:"روزهای تعطیل هفتگی باید آرایه‌ای یکتا از اعداد ۰ تا ۶ باشد."},400);
+  const denied=await requirePermission(db,actor,"fin.calendar.manage");if(denied)return denied;
+  await db.prepare("INSERT INTO fin_system_settings(setting_key,setting_value,description,updated_by,updated_at) VALUES('non_working_weekdays',?,'روزهای تعطیل هفتگی بر اساس شماره روز UTC',?,?) ON CONFLICT(setting_key) DO UPDATE SET setting_value=excluded.setting_value,updated_by=excluded.updated_by,updated_at=excluded.updated_at")
+    .bind(JSON.stringify(days),actor.id,nowIso()).run();
+  await audit(db,actor,"calendar_workweek_saved","calendar","non_working_weekdays",{days});
+  return json({ok:true,non_working_weekdays:days});
+}
+
+async function assignDispute(req, db, actor, id) {
+  const body=await req.json(), assignedTo=clean(body.assigned_to,100);
+  if(!assignedTo)return json({error:"شناسه مسئول رسیدگی لازم است."},400);
+  const denied=await requirePermission(db,actor,"fin.dispute.manage");if(denied)return denied;
+  const user=await db.prepare("SELECT id FROM users WHERE id=? AND status='active'").bind(assignedTo).first();
+  if(!user)return json({error:"کاربر فعال برای ارجاع پیدا نشد."},404);
+  const result=await db.prepare("UPDATE fin_disputes SET assigned_to=?,status='assigned' WHERE id=? AND status IN ('open','assigned')").bind(assignedTo,id).run();
+  if(!Number(result.meta?.changes||0))return json({error:"اعتراض پیدا نشد یا در وضعیت قابل ارجاع نیست."},409);
+  await audit(db,actor,"dispute_assigned","dispute",id,{assigned_to:assignedTo});
+  return json({ok:true,status:"assigned",assigned_to:assignedTo});
 }
 
 async function grantRolePermission(req, db, actor) {
