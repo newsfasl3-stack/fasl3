@@ -698,7 +698,71 @@ export async function financeFetch(req, env, actor) {
         ? approvePayment(db, actor, decodeURIComponent(paymentAction[1]), body)
         : recordPayment(db, actor, decodeURIComponent(paymentAction[1]), body);
     }
+    if (path === "/api/finance/budgets" && method === "GET") {
+      const denied=await requirePermission(db,actor,"fin.view.summary");if(denied)return denied;
+      const result=await listRows(db,"fin_budgets","id,code,title,fiscal_year,period_start,period_end,desk_id,approved_amount_rial,status,approved_by,created_at",url.searchParams.get("status"),Number(url.searchParams.get("limit")||50));
+      return json({ok:true,items:result.results||[]});
+    }
+    if (path === "/api/finance/budgets" && method === "POST") return createBudget(req,db,actor);
+    const budgetApprove=path.match(/^\/api\/finance\/budgets\/([^/]+)\/approve$/);
+    if(budgetApprove&&method==="POST")return approveBudget(db,actor,decodeURIComponent(budgetApprove[1]));
+
+    if (path === "/api/finance/expenses" && method === "GET") {
+      const denied=await requirePermission(db,actor,"fin.view.summary");if(denied)return denied;
+      const result=await listRows(db,"fin_expenses","id,budget_id,desk_id,expense_type,description,amount_rial,incurred_on,receipt_ref,status,requested_by,reviewed_by,approved_by,created_at",url.searchParams.get("status"),Number(url.searchParams.get("limit")||50));
+      return json({ok:true,items:result.results||[]});
+    }
+    if (path === "/api/finance/expenses" && method === "POST") return createExpense(req,db,actor);
+    const expenseAction=path.match(/^\/api\/finance\/expenses\/([^/]+)\/(review|approve)$/);
+    if(expenseAction&&method==="POST")return transitionExpense(db,actor,decodeURIComponent(expenseAction[1]),expenseAction[2]);
+
+    if (path === "/api/finance/revenues" && method === "GET") {
+      const denied=await requirePermission(db,actor,"fin.view.summary");if(denied)return denied;
+      const result=await listRows(db,"fin_revenues","id,revenue_type,payer_name,description,amount_rial,received_at,document_ref,status,created_by,verified_by,created_at",url.searchParams.get("status"),Number(url.searchParams.get("limit")||50));
+      return json({ok:true,items:result.results||[]});
+    }
+    if (path === "/api/finance/revenues" && method === "POST") return createRevenue(req,db,actor);
+    const revenueVerify=path.match(/^\/api\/finance\/revenues\/([^/]+)\/verify$/);
+    if(revenueVerify&&method==="POST")return verifyRevenue(db,actor,decodeURIComponent(revenueVerify[1]));
+
+    if (path === "/api/finance/contracts" && method === "GET") {
+      const denied=await requirePermission(db,actor,"fin.view.summary");if(denied)return denied;
+      const result=await listRows(db,"fin_contracts","id,contract_no,title,counterparty_name,subject,amount_rial,starts_on,ends_on,status,approved_by,created_at",url.searchParams.get("status"),Number(url.searchParams.get("limit")||50));
+      return json({ok:true,items:result.results||[]});
+    }
+    if (path === "/api/finance/contracts" && method === "POST") return createContract(req,db,actor);
+    const contractApprove=path.match(/^\/api\/finance\/contracts\/([^/]+)\/approve$/);
+    if(contractApprove&&method==="POST")return approveContract(db,actor,decodeURIComponent(contractApprove[1]));
+
+    if (path === "/api/finance/commitments" && method === "GET") {
+      const denied=await requirePermission(db,actor,"fin.view.summary");if(denied)return denied;
+      const result=await listRows(db,"fin_commitments","id,budget_id,contract_id,desk_id,document_type,document_id,amount_rial,status,requested_by,approved_by,created_at",url.searchParams.get("status"),Number(url.searchParams.get("limit")||50));
+      return json({ok:true,items:result.results||[]});
+    }
+    if (path === "/api/finance/commitments" && method === "POST") return createCommitment(req,db,actor);
+    const commitmentApprove=path.match(/^\/api\/finance\/commitments\/([^/]+)\/approve$/);
+    if(commitmentApprove&&method==="POST")return approveCommitment(db,actor,decodeURIComponent(commitmentApprove[1]));
+
+    if (path === "/api/finance/calendar/holidays" && method === "POST") return saveHoliday(req,db,actor);
+    if (path === "/api/finance/calendar/workweek" && method === "PUT") return saveWorkweek(req,db,actor);
+    if (path === "/api/finance/calendar" && method === "GET") {
+      const denied=await requirePermission(db,actor,"fin.calendar.manage");if(denied)return denied;
+      const [holidays,workweek]=await Promise.all([
+        db.prepare("SELECT holiday_date,title,is_working_day,source_ref FROM fin_holiday_calendar ORDER BY holiday_date DESC LIMIT 200").all(),
+        db.prepare("SELECT setting_value FROM fin_system_settings WHERE setting_key='non_working_weekdays'").first()
+      ]);
+      let weekdays=[5];if(workweek?.setting_value){try{weekdays=JSON.parse(workweek.setting_value)}catch{}}
+      return json({ok:true,holidays:holidays.results||[],non_working_weekdays:weekdays});
+    }
+
     if (path === "/api/finance/disputes" && method === "POST") return openDispute(req, db, actor);
+    const disputeAction=path.match(/^\/api\/finance\/disputes\/([^/]+)\/(assign|extend|resolve)$/);
+    if(disputeAction&&method==="POST"){
+      const id=decodeURIComponent(disputeAction[1]),body=await req.json();
+      if(disputeAction[2]==="assign")return assignDispute(new Request(req.url,{method:"POST",headers:req.headers,body:JSON.stringify(body)}),db,actor,id);
+      if(disputeAction[2]==="extend")return extendDispute(db,actor,id,body);
+      return resolveDispute(db,actor,id,body);
+    }
     if (path === "/api/finance/disputes" && method === "GET") {
       const denied = await requirePermission(db, actor, "fin.dispute.manage");
       if (denied) return denied;
