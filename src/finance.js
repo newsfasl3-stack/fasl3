@@ -137,8 +137,8 @@ export async function recordFinancePublishEvent(db,articleId,eventType=null,occu
     if(!article||!article.published_at||!["published","corrected"].includes(article.status))return null;
     const type=eventType==="corrected"||article.status==="corrected"?"corrected":"published";
     const at=occurredAt||article.published_at;
-    const eventKey=article.id+":"+type+":"+article.published_at;
     const payloadHash=await sha256Hex(JSON.stringify({id:article.id,title:article.title,lead:article.lead,body:article.body,author_id:article.author_id,desk_id:article.desk_id,published_at:article.published_at,status:article.status}));
+    const eventKey=article.id+":"+type+":"+payloadHash;
     const eventId=uid();
     await db.prepare("INSERT OR IGNORE INTO fin_publish_events(id,article_id,event_type,event_key,occurred_at,payload_hash,processing_status,created_at) VALUES(?,?,?,?,?,?,'needs_review',?)")
       .bind(eventId,article.id,type,eventKey,at,payloadHash,nowIso()).run();
@@ -222,11 +222,16 @@ async function createRoyaltyFromArticle(req, db, actor) {
   const articleId = clean(body.article_id, 100);
   const rateItemId = clean(body.rate_card_item_id, 100);
   const units = Number(body.units ?? 1);
+  const publishEventId=clean(body.publish_event_id,100);
   if (!articleId || !rateItemId || !Number.isSafeInteger(units) || units < 1) {
     return json({ error: "شناسه خبر، ردیف نرخ و تعداد معتبر لازم است." }, 400);
   }
-  const article = await db.prepare("SELECT id,desk_id,author_id,status,published_at,title FROM articles WHERE id=?").bind(articleId).first();
+  const article = await db.prepare("SELECT id,desk_id,author_id,status,published_at,title,content_type FROM articles WHERE id=?").bind(articleId).first();
   if (!article) return json({ error: "خبر پیدا نشد." }, 404);
+  if(publishEventId){
+    const event=await db.prepare("SELECT id,article_id,processing_status FROM fin_publish_events WHERE id=?").bind(publishEventId).first();
+    if(!event||event.article_id!==article.id||event.processing_status!=="needs_review")return json({error:"رویداد انتشار برای این خبر وجود ندارد یا قبلاً تعیین تکلیف شده است."},409);
+  }
   if (article.status !== "published" || !article.published_at || !article.author_id) {
     return json({ error: "فقط خبر منتشرشده با نویسنده متصل به حساب کاربری وارد بررسی حق‌التحریر می‌شود." }, 409);
   }
@@ -235,10 +240,10 @@ async function createRoyaltyFromArticle(req, db, actor) {
             v.effective_from,v.effective_to,v.status version_status
      FROM fin_rate_card_items i JOIN fin_rate_card_versions v ON v.id=i.rate_card_version_id
      JOIN fin_rate_cards c ON c.id=v.rate_card_id
-     WHERE i.id=? AND i.is_enabled=1 AND v.status='approved' AND c.status='approved'
+     WHERE i.id=? AND i.is_enabled=1 AND i.content_type=? AND v.status='approved' AND c.status='approved'
        AND (c.scope_type='global' OR c.scope_desk_id=?)
        AND v.effective_from<=? AND (v.effective_to IS NULL OR v.effective_to>?)`
-  ).bind(rateItemId, article.desk_id || "", article.published_at, article.published_at).first();
+  ).bind(rateItemId, article.content_type || "news", article.desk_id || "", article.published_at, article.published_at).first();
   if (!rate) return json({ error: "برای این خبر، نرخ‌نامه مصوب و معتبر پیدا نشد؛ نرخ ساختگی یا پیش‌فرض اعمال نمی‌شود." }, 409);
   if(units<Number(rate.min_units||1)||(rate.max_units!==null&&rate.max_units!==undefined&&units>Number(rate.max_units)))return json({error:"تعداد واحد خارج از دامنه مصوب ردیف نرخ است."},400);
   const approvedMultiplier=Number(rate.multiplier_ppm||1000000);
@@ -256,7 +261,10 @@ async function createRoyaltyFromArticle(req, db, actor) {
   const denied = await requirePermission(db, actor, "fin.royalty.create", article.desk_id, netAmount);
   if (denied) return denied;
   const existing = await db.prepare("SELECT id,status FROM fin_royalty_items WHERE article_id=? AND contributor_user_id=? AND rate_card_item_id=?").bind(article.id, article.author_id, rate.id).first();
-  if (existing) return json({ ok: true, duplicate: true, item: existing }, 200);
+  if (existing) {
+    if(publishEventId)await db.prepare("UPDATE fin_publish_events SET processing_status='processed',processed_at=? WHERE id=? AND processing_status='needs_review'").bind(nowIso(),publishEventId).run();
+    return json({ ok: true, duplicate: true, item: existing }, 200);
+  }
   const id = uid(), at = nowIso();
   const snapshot = {
     article_id: article.id, article_title: article.title, published_at: article.published_at,
@@ -278,6 +286,7 @@ async function createRoyaltyFromArticle(req, db, actor) {
     JSON.stringify(deductionSnapshot), deductionsAmount, netAmount, "IRR", JSON.stringify(snapshot), article.published_at, article.published_at,
     "pending_review", actor.id, at
   ).run();
+  if(publishEventId)await db.prepare("UPDATE fin_publish_events SET processing_status='processed',processed_at=? WHERE id=? AND processing_status='needs_review'").bind(at,publishEventId).run();
   await audit(db, actor, "royalty_item_created", "royalty", id, { article_id: article.id, gross_amount_rial: gross, deductions_amount_rial: deductionsAmount, net_amount_rial: netAmount, rate_card_version_id: Number(rate.rate_card_version_id) });
   return json({ ok: true, id, status: "pending_review", gross_amount_rial: gross, deductions_amount_rial: deductionsAmount, net_amount_rial: netAmount }, 201);
 }
@@ -1122,7 +1131,7 @@ export async function financeFetch(req, env, actor) {
     }
     if(path==="/api/finance/publish-events"&&method==="GET"){
       const denied=await requirePermission(db,actor,"fin.view.summary");if(denied)return denied;
-      const rows=await db.prepare("SELECT id,article_id,event_type,event_key,occurred_at,processing_status,created_at FROM fin_publish_events ORDER BY occurred_at DESC LIMIT 200").all();
+      const rows=await db.prepare("SELECT e.id,e.article_id,e.event_type,e.event_key,e.occurred_at,e.processing_status,e.created_at,a.title,a.author_id,u.display_name author_name,d.title desk_title FROM fin_publish_events e JOIN articles a ON a.id=e.article_id LEFT JOIN users u ON u.id=a.author_id LEFT JOIN desks d ON d.id=a.desk_id ORDER BY e.occurred_at DESC LIMIT 200").all();
       return json({ok:true,items:rows.results||[]});
     }
     if(path==="/api/finance/contributor-profile"&&method==="GET"){
