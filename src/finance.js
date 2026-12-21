@@ -859,6 +859,12 @@ export async function financeFetch(req, env, actor) {
     if (path === "/api/finance/royalties/from-article" && method === "POST") return createRoyaltyFromArticle(req, db, actor);
     const royaltyAction = path.match(/^\/api\/finance\/royalties\/([^/]+)\/(review|approve)$/);
     if (royaltyAction && method === "POST") return transitionRoyalty(db, actor, decodeURIComponent(royaltyAction[1]), royaltyAction[2]);
+    if(path==="/api/finance/payment-batches"&&method==="GET"){
+      const denied=await requirePermission(db,actor,"fin.view.summary");if(denied)return denied;
+      const rows=await listRows(db,"fin_payment_batches","id,batch_no,period_start,period_end,total_amount_rial,item_count,status,created_by,approved_by,created_at",url.searchParams.get("status"),Number(url.searchParams.get("limit")||50));
+      return json({ok:true,items:rows.results||[]});
+    }
+    if(path==="/api/finance/payment-batches"&&method==="POST")return createPaymentBatch(req,db,actor);
     if (path === "/api/finance/payments/request" && method === "POST") return requestPayment(req, db, actor);
     if (path === "/api/finance/payments" && method === "GET") {
       const denied = await requirePermission(db, actor, "fin.view.summary");
