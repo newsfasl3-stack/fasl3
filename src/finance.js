@@ -1,5 +1,6 @@
 import { RATE_CARD_1405_DRAFT, calculateContentFee } from "./finance-rates.js";
 import { financeOpsFetch, notifyFinance } from "./finance-ops.js";
+import { financeStaffFetch, recordPayrollPaymentJournal, recordExpenseJournal, recordExpensePaymentJournal, issueExpenseSettlementReceipt } from "./finance-staff.js";
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" };
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: JSON_HEADERS });
 const nowIso = () => new Date().toISOString();
@@ -32,7 +33,9 @@ const PERMISSION_CATALOG = [
   ["fin.self.request","ثبت درخواست حق‌التحریر خود","ثبت درخواست برای مطلب منتشرشده خود و اعتراض به سند خود",0],
   ["fin.self.view","مشاهده مطالب و مبالغ خود","مشاهده پرونده‌ها، پرداخت‌ها، فیش و اعلان‌های خود",0],
   ["fin.documents.archive","بایگانی مستندات مالی","بارگذاری و مشاهده مستندات بایگانی مالی",1],
-  ["fin.backup.manage","پشتیبان و بازیابی مالی","ساخت پشتیبان و آزمون بازیابی",1]
+  ["fin.backup.manage","پشتیبان و بازیابی مالی","ساخت پشتیبان و آزمون بازیابی",1],
+  ["fin.payroll.manage","مدیریت حقوق و دستمزد","ثبت کارمند و خبرنگار، قرارداد و حکم حقوق، کارکرد ماهانه، محاسبه حقوق، وام و مساعده و سند حسابداری حقوق",1],
+  ["fin.expense.self.request","ثبت هزینه مأموریت و ایاب‌وذهاب خود","درخواست تسویه هزینه‌های ایاب‌وذهاب، مأموریت، اقامت و خوراک با تأیید قبلی و مستندات؛ جدا از حق‌الزحمه",0]
 ];
 
 function amount(value, field) {
@@ -119,6 +122,14 @@ export async function financeWebhookFetch(req,env){
     if(String(error?.message||error).includes("UNIQUE constraint failed"))return json({error:"این شناسه رویداد قبلاً دریافت شده است."},409);
     if(String(error?.message||error).includes("FIN_PAYMENT_SOD_RECORD"))return json({error:"تأییدکننده و عامل ثبت تراکنش یکی هستند؛ رویداد برای بررسی دستی نگه داشته شد."},409);
     throw error;
+  }
+  if(processPayment){
+    try{
+      const paidRow=await db.prepare("SELECT * FROM fin_payments WHERE id=?").bind(paymentId).first();
+      const systemActor={id:systemUserId,roles:[]};
+      await recordPayrollPaymentJournal(db,systemActor,paidRow);
+      await recordExpensePaymentJournal(db,systemActor,paidRow);
+    }catch{}
   }
   if(processPayment&&payment?.batch_id)await syncPaymentBatch(db,payment.batch_id);
   const status=processPayment?"processed":"needs_review";
@@ -215,7 +226,17 @@ async function summary(db) {
     db.prepare("SELECT status,COUNT(*) count,COALESCE(SUM(approved_amount_rial),0) amount_rial FROM fin_budgets GROUP BY status").all(),
     db.prepare("SELECT status,COUNT(*) count FROM fin_disputes GROUP BY status").all()
   ]);
-  return { royalties: royalties.results || [], expenses: expenses.results || [], payments: payments.results || [], budgets: budgets.results || [], disputes: disputes.results || [] };
+  let payroll = [], staff = { reporters: 0, employees: 0, honorary_expenses: 0 };
+  try {
+    const pr = await db.prepare("SELECT status,COUNT(*) count,COALESCE(SUM(net_amount_rial),0) amount_rial FROM fin_payroll_items WHERE status<>'cancelled' GROUP BY status").all();
+    payroll = pr.results || [];
+    const st = await db.prepare(`SELECT
+      (SELECT COUNT(DISTINCT ur.user_id) FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE r.code IN ('reporter','provincial_reporter')) reporters,
+      (SELECT COUNT(*) FROM fin_contributor_profiles WHERE is_employee=1 AND employee_status='active') employees,
+      (SELECT COUNT(*) FROM fin_expenses WHERE expense_type LIKE 'honorary_%') honorary_expenses`).first();
+    if (st) staff = { reporters: Number(st.reporters || 0), employees: Number(st.employees || 0), honorary_expenses: Number(st.honorary_expenses || 0) };
+  } catch {}
+  return { royalties: royalties.results || [], expenses: expenses.results || [], payments: payments.results || [], budgets: budgets.results || [], disputes: disputes.results || [], payroll, staff };
 }
 
 async function listRows(db, table, columns, status, limit) {
@@ -294,7 +315,7 @@ async function createRoyaltyFromArticle(req, db, actor) {
   const gross = (approvedToman??computedToman)*10*units;
   if(capToman&&gross>capToman*10*units)return json({error:"سقف قطعی نرخ‌نامه قابل عبور نیست."},400);
   if (!Number.isSafeInteger(gross) || gross <= 0) return json({ error: "مبلغ محاسبه‌شده خارج از محدوده امن است." }, 400);
-  const ruleRows = await db.prepare("SELECT id,code,title,rule_type,value_integer,legal_basis FROM fin_deduction_rules WHERE status='approved' AND effective_from<=? AND (effective_to IS NULL OR effective_to>?) ORDER BY code")
+  const ruleRows = await db.prepare("SELECT id,code,title,rule_type,value_integer,legal_basis FROM fin_deduction_rules WHERE status='approved' AND applies_to IN ('all','royalty') AND effective_from<=? AND (effective_to IS NULL OR effective_to>?) ORDER BY code")
     .bind(article.published_at,article.published_at).all();
   const deductionSnapshot = (ruleRows.results || []).map(rule => {
     const raw = rule.rule_type === "fixed_rial" ? Number(rule.value_integer) : Math.round(gross * Number(rule.value_integer) / 10000);
@@ -372,6 +393,7 @@ async function requestPayment(req, db, actor) {
   let source;
   if (sourceType === "royalty") source = await db.prepare("SELECT id,contributor_user_id AS payee_user_id,net_amount_rial AS amount_rial,status,desk_id FROM fin_royalty_items WHERE id=?").bind(sourceId).first();
   else if (sourceType === "expense") source = await db.prepare("SELECT id,requested_by AS payee_user_id,amount_rial,status,desk_id FROM fin_expenses WHERE id=?").bind(sourceId).first();
+  else if (sourceType === "payroll") source = await db.prepare("SELECT id,user_id AS payee_user_id,net_amount_rial AS amount_rial,status,NULL AS desk_id FROM fin_payroll_items WHERE id=?").bind(sourceId).first();
   else return json({ error: "نوع سند مبدأ پشتیبانی نمی‌شود." }, 400);
   if (!source) return json({ error: "سند مبدأ پیدا نشد." }, 404);
   if (source.status !== "approved") return json({ error: "فقط سند تأییدشده می‌تواند وارد درخواست پرداخت شود." }, 409);
@@ -468,6 +490,12 @@ async function syncPaymentBatch(db,batchId){
   if(Number(counts.paid)===Number(counts.total))await db.prepare("UPDATE fin_payment_batches SET status='paid' WHERE id=?").bind(batchId).run();
   else if(Number(counts.paid)>0)await db.prepare("UPDATE fin_payment_batches SET status='partially_paid' WHERE id=?").bind(batchId).run();
   else if(Number(counts.approved)===Number(counts.total))await db.prepare("UPDATE fin_payment_batches SET status='approved' WHERE id=?").bind(batchId).run();
+  try {
+    await db.prepare(`UPDATE fin_payslips SET
+      paid_amount_rial=COALESCE((SELECT SUM(p.amount_rial) FROM fin_payments p WHERE p.batch_id=fin_payslips.batch_id AND p.payee_user_id=fin_payslips.user_id AND p.status='paid'),0),
+      status=CASE WHEN COALESCE((SELECT SUM(p.amount_rial) FROM fin_payments p WHERE p.batch_id=fin_payslips.batch_id AND p.payee_user_id=fin_payslips.user_id AND p.status='paid'),0)>=net_amount_rial AND net_amount_rial>0 THEN 'paid' ELSE 'issued' END
+      WHERE batch_id=? AND status<>'cancelled'`).bind(batchId).run();
+  } catch {}
 }
 
 async function approvePayment(db, actor, id, body) {
@@ -519,7 +547,18 @@ async function recordPayment(db, actor, id, body) {
     "UPDATE fin_payments SET status='paid',recorded_by=?,recorded_at=?,transaction_reference=?,bank_reference_masked=?,sod_override_by=?,sod_override_reason=? WHERE id=? AND status='approved'"
   ).bind(actor.id, at, reference, clean(body.bank_reference_masked, 80) || null, overrideBy, overrideReason, id).run();
   if (!Number(result.meta?.changes || 0)) return json({ error: "وضعیت پرداخت هم‌زمان تغییر کرده است." }, 409);
-  await notifyFinance(db, payment.payee_user_id, "payment_paid", "تسویه حق‌التحریر انجام شد", "شماره پیگیری: " + reference, "payment", id);
+  const paidPayment = { ...payment, status: "paid" };
+  try { await recordPayrollPaymentJournal(db, actor, paidPayment); } catch {}
+  try { await recordExpensePaymentJournal(db, actor, paidPayment); } catch {}
+  if (payment.source_document_type === "expense") {
+    await db.prepare("UPDATE fin_expenses SET status='paid' WHERE id=? AND status='approved'").bind(payment.source_document_id).run();
+    try {
+      await db.prepare(`UPDATE fin_payslips SET paid_amount_rial=net_amount_rial,status='paid'
+        WHERE kind='expense_settlement' AND user_id=? AND snapshot_json LIKE ?`)
+        .bind(payment.payee_user_id, '%"expense_id":"' + payment.source_document_id + '"%').run();
+    } catch {}
+  }
+  await notifyFinance(db, payment.payee_user_id, "payment_paid", "تسویه مالی انجام شد", "شماره پیگیری: " + reference, "payment", id);
   await audit(db, actor, "payment_recorded", "payment", id, { amount_rial: Number(payment.amount_rial), transaction_reference: reference, sod_override: Boolean(overrideBy) });
   await syncPaymentBatch(db,payment.batch_id);
   return json({ ok: true, status: "paid" });
@@ -535,12 +574,15 @@ async function openDispute(req, db, actor) {
   let owned = null;
   if (documentType === "royalty") owned = await db.prepare("SELECT id FROM fin_royalty_items WHERE id=? AND contributor_user_id=?").bind(documentId, actor.id).first();
   if (documentType === "payment") owned = await db.prepare("SELECT id FROM fin_payments WHERE id=? AND payee_user_id=?").bind(documentId, actor.id).first();
+  if (documentType === "payroll") owned = await db.prepare("SELECT id FROM fin_payroll_items WHERE id=? AND user_id=?").bind(documentId, actor.id).first();
+  if (documentType === "payslip") owned = await db.prepare("SELECT id FROM fin_payslips WHERE id=? AND user_id=?").bind(documentId, actor.id).first();
+  if (documentType === "expense") owned = await db.prepare("SELECT id FROM fin_expenses WHERE id=? AND requested_by=?").bind(documentId, actor.id).first();
   if (!owned) return json({ error: "فقط ذی‌نفع سند می‌تواند برای آن اعتراض ثبت کند." }, 403);
   const id = uid(), at = nowIso(), dueAt = await businessDueDate(db, tehranBusinessDate(), 5);
   if (!dueAt) return json({ error: "تقویم کاری برای تعیین مهلت اعتراض کامل نیست." }, 409);
   await db.prepare(
     "INSERT INTO fin_disputes(id,dispute_type,document_type,document_id,opened_by,subject,description,status,due_at,created_at) VALUES(?,?,?,?,?,?,?,'open',?,?)"
-  ).bind(id, documentType, documentType, documentId, actor.id, subject, description, dueAt, at).run();
+  ).bind(id, ["royalty","expense","payment"].includes(documentType) ? documentType : "other", documentType, documentId, actor.id, subject, description, dueAt, at).run();
   await audit(db, actor, "dispute_opened", "dispute", id, { document_type: documentType, document_id: documentId });
   return json({ ok: true, id, status: "open" }, 201);
 }
@@ -559,7 +601,7 @@ async function createBudget(req, db, actor) {
   const body=await req.json(), title=clean(body.title,180), code=clean(body.code,60);
   const fiscalYear=Number(body.fiscal_year), start=clean(body.period_start,10), end=clean(body.period_end,10);
   const approvedAmount=Number(body.approved_amount_rial);
-  if(!title||!code||!Number.isInteger(fiscalYear)||!/^\d{4}$/.test(start)||!/^\d{4}$/.test(end)||end<start||!isSafeAmount(approvedAmount)||approvedAmount<=0)
+  if(!title||!code||!Number.isInteger(fiscalYear)||!/^\d{4}-\d{2}-\d{2}$/.test(start)||!/^\d{4}-\d{2}-\d{2}$/.test(end)||end<start||!isSafeAmount(approvedAmount)||approvedAmount<=0)
     return json({error:"عنوان، کد، سال مالی، بازه معتبر و مبلغ مصوب بر حسب ریال لازم است."},400);
   const deskId=clean(body.desk_id,100)||null, id=uid(), at=nowIso();
   await db.prepare("INSERT INTO fin_budgets(id,code,title,fiscal_year,period_start,period_end,desk_id,approved_amount_rial,status,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,'draft',?,?)")
@@ -618,11 +660,17 @@ async function transitionExpense(db, actor, id, action) {
   if(denied)return denied;
   if(expense.status!=="reviewed")return json({error:"ابتدا هزینه باید توسط بررسی‌کننده مستقل بررسی شود."},409);
   if(expense.requested_by===actor.id||expense.reviewed_by===actor.id)return json({error:"درخواست‌کننده یا بررسی‌کننده نمی‌تواند همان هزینه را تصویب کند."},403);
-  const remaining=await budgetRemaining(db,expense.budget_id);
-  if(!remaining.budget||!remaining.ok||amountRial>remaining.remaining)return json({error:"اعتبار بودجه برای تصویب این هزینه کافی نیست."},409);
+  if(expense.budget_id){
+    const remaining=await budgetRemaining(db,expense.budget_id);
+    if(!remaining.budget||!remaining.ok||amountRial>remaining.remaining)return json({error:"اعتبار بودجه برای تصویب این هزینه کافی نیست."},409);
+  }
   const result=await db.prepare("UPDATE fin_expenses SET status='approved',approved_by=?,approved_at=? WHERE id=? AND status='reviewed'").bind(actor.id,at,id).run();
   if(!Number(result.meta?.changes||0))return json({error:"وضعیت هزینه تغییر کرده است."},409);
-  await audit(db,actor,"expense_approved","expense",id,{amount_rial:amountRial});
+  let journalEntryNo=null,receiptId=null;
+  try { journalEntryNo=(await recordExpenseJournal(db,actor,{...expense,status:"approved"}))?.entry_no||null; } catch {}
+  try { receiptId=await issueExpenseSettlementReceipt(db,actor,{...expense,status:"approved"}); } catch {}
+  await notifyFinance(db,expense.requested_by,"expense_approved","هزینه مأموریت شما تأیید شد","رسید تسویه صادر شد؛ پرداخت واقعی هنوز انجام نشده است.","expense",id);
+  await audit(db,actor,"expense_approved","expense",id,{amount_rial:amountRial,journal_entry_no:journalEntryNo,receipt_id:receiptId});
   return json({ok:true,status:"approved"});
 }
 
@@ -992,8 +1040,9 @@ async function createDeductionRule(req,db,actor){
     return json({error:"مشخصات قاعده کسور معتبر نیست؛ درصد بر مبنای واحد پایه ۱۰۰۰۰ ثبت می‌شود."},400);
   const denied=await requirePermission(db,actor,"fin.rates.manage");if(denied)return denied;
   const id=uid(),at=nowIso();
-  await db.prepare("INSERT INTO fin_deduction_rules(id,code,title,rule_type,value_integer,effective_from,effective_to,legal_basis,status,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,'draft',?,?)")
-    .bind(id,code,title,type,value,from,to,legal,actor.id,at).run();
+  const appliesTo=["all","royalty","payroll"].includes(body.applies_to)?body.applies_to:"all";
+  await db.prepare("INSERT INTO fin_deduction_rules(id,code,title,rule_type,value_integer,effective_from,effective_to,legal_basis,status,created_by,created_at,applies_to) VALUES(?,?,?,?,?,?,?,?,'draft',?,?,?)")
+    .bind(id,code,title,type,value,from,to,legal,actor.id,at,appliesTo).run();
   await audit(db,actor,"deduction_rule_created","deduction_rule",id,{code,rule_type:type,value_integer:value});
   return json({ok:true,id,status:"draft"},201);
 }
@@ -1238,7 +1287,10 @@ export async function financeFetch(req, env, actor) {
     if(path==="/api/finance/contributor-profile"&&method==="POST")return saveContributorProfile(req,db,actor);
     if(path==="/api/finance/contributors"&&method==="GET"){
       const denied=await requirePermission(db,actor,"fin.view.summary");if(denied)return denied;
-      const rows=await db.prepare("SELECT user_id,contributor_type,employment_status,employment_basis,bank_name,bank_account_last4,bank_account_verified_at,bank_account_verified_by,status,updated_at FROM fin_contributor_profiles ORDER BY updated_at DESC LIMIT 200").all();
+      const rows=await db.prepare(`SELECT p.user_id,u.display_name,u.status user_status,p.contributor_type,p.employment_status,p.employment_basis,
+        p.is_employee,p.employee_status,p.personnel_code,p.job_title,p.bank_name,p.bank_account_last4,p.bank_account_verified_at,p.bank_account_verified_by,p.status,p.updated_at,
+        (SELECT GROUP_CONCAT(r.title) FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=p.user_id) role_titles
+        FROM fin_contributor_profiles p JOIN users u ON u.id=p.user_id ORDER BY p.updated_at DESC LIMIT 200`).all();
       return json({ok:true,items:rows.results||[]});
     }
     const employmentRoute=path.match(/^\/api\/finance\/contributors\/([^/]+)\/employment$/);
@@ -1433,7 +1485,7 @@ export async function financeFetch(req, env, actor) {
     if(rateVersionApprove&&method==="POST")return approveRateVersion(db,actor,Number(decodeURIComponent(rateVersionApprove[1])),await req.json());
     if(path==="/api/finance/deductions"&&method==="GET"){
       const denied=await requirePermission(db,actor,"fin.view.summary");if(denied)return denied;
-      const rows=await db.prepare("SELECT id,code,title,rule_type,value_integer,effective_from,effective_to,legal_basis,status,approved_by,created_by,created_at FROM fin_deduction_rules ORDER BY effective_from DESC LIMIT 200").all();
+      const rows=await db.prepare("SELECT id,code,title,rule_type,value_integer,effective_from,effective_to,legal_basis,status,approved_by,created_by,created_at,applies_to FROM fin_deduction_rules ORDER BY effective_from DESC LIMIT 200").all();
       return json({ok:true,items:rows.results||[]});
     }
     if(path==="/api/finance/deductions"&&method==="POST")return createDeductionRule(req,db,actor);
@@ -1450,6 +1502,8 @@ export async function financeFetch(req, env, actor) {
       ).all();
       return json({ ok: true, items: result.results || [] });
     }
+    const staff = await financeStaffFetch(req, env, actor, { db, json, permissionGranted, requirePermission, audit });
+    if (staff) return staff;
     const ops = await financeOpsFetch(req, env, actor, { db, json, permissionGranted, requirePermission, audit });
     if (ops) return ops;
     return json({ error: "مسیر مالی پیدا نشد." }, 404);

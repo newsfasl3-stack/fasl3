@@ -1,6 +1,7 @@
 import app from "./index.js";
 import { PANEL_HTML } from "./panel.js";
 import { FINANCE_PANEL_HTML } from "./finance-panel.js";
+import { MEMBER_PANEL_HTML } from "./member-panel.js";
 import { runScheduledFinanceBackup } from "./finance-ops.js";
 import { renderHome, renderArticle, renderArticles, renderDesk, renderAbout, renderChapterThree, renderPopular } from "./home.js";
 import { radarFetch, runRadar, telegramWebhook } from "./radar.js";
@@ -17,7 +18,7 @@ const PANEL_HEADERS = {
   "x-content-type-options": "nosniff",
   "x-frame-options": "DENY",
   "referrer-policy": "no-referrer",
-  "content-security-policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+  "content-security-policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 };
 const SITE = "https://faslesevom.ir";
 // ربات‌های پیش‌نمایش پیوند (واتساپ، تلگرام، فیسبوک و...)؛ این‌ها تغییرمسیر ۳۰۱ را
@@ -238,6 +239,9 @@ export default {
     }
     if (pathname === "/panel/finance" && (request.method === "GET" || request.method === "HEAD")) {
       return new Response(request.method === "HEAD" ? null : FINANCE_PANEL_HTML, { headers: PANEL_HEADERS });
+    }
+    if (pathname === "/panel/members" && (request.method === "GET" || request.method === "HEAD")) {
+      return new Response(request.method === "HEAD" ? null : MEMBER_PANEL_HTML, { headers: PANEL_HEADERS });
     }
     if ((pathname === "/panel" || pathname.startsWith("/panel/")) && (request.method === "GET" || request.method === "HEAD")) {
       return new Response(request.method === "HEAD" ? null : PANEL_HTML, { headers: PANEL_HEADERS });

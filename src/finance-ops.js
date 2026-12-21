@@ -103,7 +103,7 @@ export function buildXlsx(rows) {
   ]);
 }
 
-const BACKUP_TABLES = ["fin_permissions","fin_role_permissions","fin_rate_cards","fin_rate_card_versions","fin_rate_card_items","fin_deduction_rules","fin_contributor_profiles","fin_budgets","fin_contracts","fin_commitments","fin_royalty_items","fin_revenues","fin_expenses","fin_payment_batches","fin_payments","fin_disputes","fin_document_revisions","fin_publish_events","fin_payslips","fin_audit_logs"];
+const BACKUP_TABLES = ["fin_permissions","fin_role_permissions","fin_rate_cards","fin_rate_card_versions","fin_rate_card_items","fin_deduction_rules","fin_contributor_profiles","fin_budgets","fin_contracts","fin_commitments","fin_royalty_items","fin_revenues","fin_expenses","fin_payment_batches","fin_payments","fin_disputes","fin_document_revisions","fin_publish_events","fin_payslips","fin_salary_decrees","fin_payroll_inputs","fin_payroll_loans","fin_payroll_items","fin_payroll_lines","fin_journal_entries","fin_journal_lines","fin_audit_logs"];
 export async function createFinanceBackup(db, actorId, kind = "manual") {
   const snapshot = {}; const counts = {};
   for (const table of BACKUP_TABLES) {
@@ -143,22 +143,31 @@ export async function financeOpsFetch(req, env, actor, ctx) {
       db.prepare("SELECT id,batch_id,source_document_id,amount_rial,status,transaction_reference,created_at,approved_at,recorded_at FROM fin_payments WHERE payee_user_id=? ORDER BY created_at DESC LIMIT 100").bind(actor.id).all(),
       db.prepare("SELECT id,document_type,document_id,subject,status,due_at,created_at FROM fin_disputes WHERE opened_by=? ORDER BY created_at DESC LIMIT 50").bind(actor.id).all(),
       db.prepare("SELECT id,kind,title,body,entity_type,entity_id,read_at,created_at FROM fin_notifications WHERE user_id=? ORDER BY created_at DESC LIMIT 50").bind(actor.id).all(),
-      db.prepare("SELECT id,period,batch_id,item_count,gross_amount_rial,deductions_amount_rial,net_amount_rial,paid_amount_rial,status,created_at FROM fin_payslips WHERE user_id=? ORDER BY period DESC,created_at DESC LIMIT 24").bind(actor.id).all(),
-      db.prepare("SELECT employment_status,employment_basis,bank_name,bank_account_last4,bank_account_verified_at,national_code_masked,insurance_no_masked,insurance_status,status FROM fin_contributor_profiles WHERE user_id=?").bind(actor.id).first(),
+      db.prepare("SELECT id,period,batch_id,item_count,gross_amount_rial,deductions_amount_rial,net_amount_rial,paid_amount_rial,status,kind,snapshot_json,created_at FROM fin_payslips WHERE user_id=? AND status<>'cancelled' ORDER BY period DESC,created_at DESC LIMIT 36").bind(actor.id).all(),
+      db.prepare("SELECT employment_status,employment_basis,is_employee,employee_status,personnel_code,job_title,monthly_salary_rial,bank_name,bank_account_last4,bank_account_verified_at,national_code_masked,insurance_no_masked,insurance_status,status FROM fin_contributor_profiles WHERE user_id=?").bind(actor.id).first(),
       db.prepare("SELECT iban_masked,iban_last4,bank_code,verified_at,updated_at FROM fin_bank_vault WHERE user_id=?").bind(actor.id).first(),
       db.prepare(`SELECT i.item_code,i.title_fa,i.amount_rial,i.max_cap_rial FROM fin_rate_card_items i
         JOIN fin_rate_card_versions v ON v.id=i.rate_card_version_id JOIN fin_rate_cards c ON c.id=v.rate_card_id
         WHERE i.is_enabled=1 AND v.status='approved' AND c.status='approved' ORDER BY i.amount_rial`).all()
     ]);
     const deduction = await db.prepare("SELECT COUNT(*) count FROM fin_deduction_rules WHERE status='approved'").first();
+    let payrollItems = [], myExpenses = [];
+    try {
+      payrollItems = (await db.prepare("SELECT id,period,gross_amount_rial,deductions_amount_rial,net_amount_rial,status FROM fin_payroll_items WHERE user_id=? AND status<>'cancelled' ORDER BY period DESC LIMIT 24").bind(actor.id).all()).results || [];
+      myExpenses = (await db.prepare(`SELECT id,expense_group_id,expense_type,description,amount_rial,incurred_on,status,prior_approval_ref,archive_document_id,document_type,no_document_explanation
+        FROM fin_expenses WHERE requested_by=? AND expense_type LIKE 'honorary_%' ORDER BY created_at DESC LIMIT 100`).bind(actor.id).all()).results || [];
+    } catch {}
     return json({ ok: true, articles: articles.results || [], royalties: royalties.results || [], payments: payments.results || [],
       disputes: disputes.results || [], notifications: notifications.results || [], payslips: payslips.results || [],
+      payroll: payrollItems, honorary_expenses: myExpenses,
       profile: profile || null, bank_vault: vault || null, rates: rates.results || [],
       employment: { status: profile?.employment_status === "paid" ? "paid" : "honorary",
         eligible: profile?.employment_status === "paid",
-        label: profile?.employment_status === "paid" ? "خبرنگار/کارکنان مشمول حق‌الزحمه" : "همکار افتخاری و رایگان",
+        label: profile?.is_employee ? "کارکنان فصل سوم ـ حقوق ماهانه" : profile?.employment_status === "paid" ? "خبرنگار مشمول حق‌الزحمه بر اساس اثر" : "همکار افتخاری و رایگان",
         basis: profile?.employment_basis || null,
-        note: profile?.employment_status === "paid" ? "برای مطالب منتشرشده خود می‌توانید درخواست حق‌التحریر ثبت کنید." : "همکاری شما افتخاری و رایگان است؛ برای مطالب شما پرونده حق‌التحریر و درخواست مبلغ ساخته نمی‌شود و مبلغ صفر ثبت می‌شود." },
+        note: profile?.is_employee ? "فیش حقوقی ماهانه شما پس از تصویب در همین صفحه دیده می‌شود."
+          : profile?.employment_status === "paid" ? "برای مطالب منتشرشده خود می‌توانید درخواست حق‌التحریر ثبت کنید."
+          : "همکاری شما افتخاری و رایگان است؛ برای مطالب شما پرونده حق‌التحریر ساخته نمی‌شود، اما هزینه ایاب‌وذهاب و مأموریت با تأیید قبلی و مستندات قابل تسویه است." },
       deductions_active: Number(deduction?.count || 0) > 0,
       deductions_note: Number(deduction?.count || 0) > 0 ? "قاعده کسور مصوب فعال است." : "بیمه و مالیات تکلیفی: سازوکار آماده است ولی بدون مصوبه هیچ کسوری اعمال نمی‌شود." });
   }
@@ -179,10 +188,21 @@ export async function financeOpsFetch(req, env, actor, ctx) {
     const totals = rows.reduce((t, r) => ({ gross: t.gross + Number(r.gross_amount_rial), deductions: t.deductions + Number(r.deductions_amount_rial),
       net: t.net + Number(r.net_amount_rial), paid: t.paid + (r.payment_status === "paid" ? Number(r.net_amount_rial) : 0) }),
       { gross: 0, deductions: 0, net: 0, paid: 0 });
-    return json({ ok: true, period, items: rows, totals_rial: totals });
+    let payroll = null, payrollLines = [], slip = null;
+    try {
+      payroll = await db.prepare("SELECT id,period,gross_amount_rial,deductions_amount_rial,net_amount_rial,status FROM fin_payroll_items WHERE user_id=? AND period=? AND status<>'cancelled'")
+        .bind(actor.id, period).first();
+      if (payroll) payrollLines = (await db.prepare("SELECT line_kind,code,title,quantity,unit,amount_rial FROM fin_payroll_lines WHERE payroll_item_id=? ORDER BY line_kind DESC,code")
+        .bind(payroll.id).all()).results || [];
+      slip = await db.prepare("SELECT id,kind,status,paid_amount_rial FROM fin_payslips WHERE user_id=? AND period=? AND status<>'cancelled' ORDER BY created_at DESC LIMIT 1")
+        .bind(actor.id, period).first();
+    } catch {}
+    return json({ ok: true, period, items: rows, totals_rial: totals, payroll, payroll_lines: payrollLines, payslip: slip,
+      print_path: slip ? "/api/finance/payslips/" + slip.id + "/print" : null });
   }
   if (path === "/api/finance/my/bank-iban" && method === "POST") {
-    if (!await permissionGranted(db, actor, "fin.self.request") && !await permissionGranted(db, actor, "fin.view.summary"))
+    if (!await permissionGranted(db, actor, "fin.self.request") && !await permissionGranted(db, actor, "fin.self.view") &&
+        !await permissionGranted(db, actor, "fin.expense.self.request") && !await permissionGranted(db, actor, "fin.view.summary"))
       return json({ error: "برای ثبت شبای خود مجوز لازم است." }, 403);
     const body = await req.json();
     const iban = validIban(body.iban);
@@ -239,12 +259,20 @@ export async function financeOpsFetch(req, env, actor, ctx) {
       SUM(p.amount_rial) net,SUM(CASE WHEN p.status='paid' THEN p.amount_rial ELSE 0 END) paid
       FROM fin_payments p JOIN fin_royalty_items r ON r.id=p.source_document_id
       WHERE p.batch_id=? AND p.source_document_type='royalty' GROUP BY p.payee_user_id`).bind(batchId).all();
+    const detailRows = await db.prepare(`SELECT p.payee_user_id,a.title,r.gross_amount_rial,r.deductions_amount_rial,r.net_amount_rial,r.published_at
+      FROM fin_payments p JOIN fin_royalty_items r ON r.id=p.source_document_id LEFT JOIN articles a ON a.id=r.article_id
+      WHERE p.batch_id=? AND p.source_document_type='royalty' ORDER BY r.published_at`).bind(batchId).all();
     let created = 0;
     for (const row of rows.results || []) {
-      const result = await db.prepare(`INSERT OR IGNORE INTO fin_payslips(id,user_id,period,batch_id,item_count,gross_amount_rial,deductions_amount_rial,net_amount_rial,paid_amount_rial,snapshot_json,status,created_by,created_at)
-        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(uid(), row.payee_user_id, period, batchId, Number(row.item_count), Number(row.gross),
-        Number(row.deductions), Number(row.net), Number(row.paid), JSON.stringify({ batch_no: batch.batch_no }),
-        Number(row.paid) >= Number(row.net) && Number(row.net) > 0 ? "paid" : "issued", actor.id, nowIso()).run();
+      const items = (detailRows.results || []).filter(x => x.payee_user_id === row.payee_user_id)
+        .map(x => ({ title: x.title, published_at: x.published_at, gross_amount_rial: Number(x.gross_amount_rial),
+          deductions_amount_rial: Number(x.deductions_amount_rial), net_amount_rial: Number(x.net_amount_rial) }));
+      const result = await db.prepare(`INSERT OR IGNORE INTO fin_payslips(id,user_id,period,batch_id,item_count,gross_amount_rial,deductions_amount_rial,net_amount_rial,paid_amount_rial,snapshot_json,status,kind,created_by,created_at)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(uid(), row.payee_user_id, period, batchId, Number(row.item_count), Number(row.gross),
+        Number(row.deductions), Number(row.net), Number(row.paid),
+        JSON.stringify({ kind: "royalty", batch_no: batch.batch_no, items,
+          deductions_note: Number(row.deductions) > 0 ? "کسورات فقط طبق قواعد مصوب اعمال شده است." : "بدون مصوبه کسورات بیمه و مالیات صفر است." }),
+        Number(row.paid) >= Number(row.net) && Number(row.net) > 0 ? "paid" : "issued", "royalty", actor.id, nowIso()).run();
       if (Number(result.meta?.changes || 0)) {
         created++;
         await notifyFinance(db, row.payee_user_id, "payslip_issued", "فیش تسویه ماهانه صادر شد", "دوره " + period, "payslip", batchId);
@@ -272,7 +300,7 @@ export async function financeOpsFetch(req, env, actor, ctx) {
   if (bankFile && method === "GET") {
     const denied = await requirePermission(db, actor, "fin.payment.record_tx"); if (denied) return denied;
     const batchId = decodeURIComponent(bankFile[1]);
-    const rows = await db.prepare(`SELECT p.id,p.amount_rial,p.status,u.display_name,v.iban_ciphertext,v.iban_iv,v.iban_masked,v.verified_at
+    const rows = await db.prepare(`SELECT p.id,p.amount_rial,p.status,p.source_document_type,u.display_name,v.iban_ciphertext,v.iban_iv,v.iban_masked,v.verified_at
       FROM fin_payments p JOIN users u ON u.id=p.payee_user_id LEFT JOIN fin_bank_vault v ON v.user_id=p.payee_user_id
       WHERE p.batch_id=? ORDER BY u.display_name`).bind(batchId).all();
     if (!(rows.results || []).length) return json({ error: "دسته پرداخت پیدا نشد یا پرداختی ندارد." }, 404);
@@ -280,7 +308,7 @@ export async function financeOpsFetch(req, env, actor, ctx) {
     for (const row of rows.results) {
       const iban = row.verified_at ? await decryptIban(env, row) : null;
       lines.push([row.display_name, iban || row.iban_masked || "ثبت نشده", Math.round(Number(row.amount_rial) / 10),
-        "حق‌التحریر فصل سوم"].map(v => '"' + String(v).replace(/"/g, '""') + '"').join(","));
+        row.source_document_type === "payroll" ? "حقوق ماهانه فصل سوم" : row.source_document_type === "expense" ? "تسویه هزینه مأموریت فصل سوم" : "حق‌التحریر فصل سوم"].map(v => '"' + String(v).replace(/"/g, '""') + '"').join(","));
     }
     await audit(db, actor, "bank_payment_file_exported", "payment_batch", batchId, { rows: rows.results.length, payment_executed: false });
     return new Response("\uFEFF" + lines.join("\r\n"), { headers: { "content-type": "text/csv; charset=utf-8",
@@ -293,7 +321,7 @@ export async function financeOpsFetch(req, env, actor, ctx) {
     let bytes; try { bytes = unb64(content); } catch { return json({ error: "محتوای فایل معتبر نیست." }, 400); }
     if (bytes.length > 2 * 1024 * 1024) return json({ error: "حجم سند بایگانی حداکثر ۲ مگابایت است." }, 413);
     const archivePerm = await permissionGranted(db, actor, "fin.documents.archive");
-    if (!archivePerm && !await permissionGranted(db, actor, "fin.self.request"))
+    if (!archivePerm && !await permissionGranted(db, actor, "fin.self.request") && !await permissionGranted(db, actor, "fin.expense.self.request"))
       return json({ error: "برای بارگذاری سند مجوز لازم است." }, 403);
     const retentionYears = Math.min(30, Math.max(1, Number(body.retention_years || 10) || 10));
     const retentionUntil = new Date(Date.now() + retentionYears * 365.25 * 86400000).toISOString();

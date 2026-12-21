@@ -56,6 +56,7 @@ function setup() {
     db.prepare("INSERT INTO user_roles(user_id,role_id) SELECT ?,id FROM roles WHERE code=?").run(id, role);
   }
   db.exec(read("../migrations/0177_finance_honorary_collaboration.sql"));
+  db.exec(read("../migrations/0179_finance_staff_payroll.sql"));
   // مدیر مالی نمونه همه مجوزهای مدیریتی را دارد (مثل نقش‌های مدیر در Production)
   db.exec(`INSERT OR IGNORE INTO fin_role_permissions(role_id,permission_code,scope_type,scope_key)
     SELECT r.id,p.code,'global','*' FROM roles r CROSS JOIN fin_permissions p WHERE r.code='finance_support_manager'`);

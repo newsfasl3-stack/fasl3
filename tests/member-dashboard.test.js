@@ -1,0 +1,150 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import { memberFetch, MEMBER_PANEL_HTML } from "../src/member-panel.js";
+import { financeFetch } from "../src/finance.js";
+
+const read = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
+function d1(db) {
+  const wrap = (sql, binds = []) => ({
+    bind: (...args) => wrap(sql, args),
+    async first() { return db.prepare(sql).get(...binds) ?? null; },
+    async all() { return { results: db.prepare(sql).all(...binds) }; },
+    async run() { const r = db.prepare(sql).run(...binds); return { meta: { changes: Number(r.changes) } }; }
+  });
+  return { prepare: (sql) => wrap(sql),
+    async batch(statements) { const out = []; db.exec("BEGIN");
+      try { for (const st of statements) out.push(await st.run()); db.exec("COMMIT"); }
+      catch (e) { db.exec("ROLLBACK"); throw e; } return out; } };
+}
+function setup() {
+  const db = new DatabaseSync(":memory:");
+  db.exec(read("../migrations/0001_editorial_core.sql"));
+  db.exec(read("../migrations/0011_organization_structure.sql"));
+  db.exec(read("../migrations/0066_department_editor_invitations.sql"));
+  db.exec(read("../finance/migrations/0001_finance_core.sql"));
+  db.exec(read("../migrations/0172_finance_rate_card_1405_draft.sql").split("\n").filter(l => !l.startsWith("ALTER TABLE")).join("\n"));
+  const now = new Date().toISOString();
+  db.prepare("INSERT INTO users(id,display_name,email,status,created_at,updated_at) VALUES('49041eae-6a2f-4a83-96e4-97320c1a9e4a','مدیر ارشد نمونه','admin@example.ir','active',?,?)").run(now, now);
+  db.prepare("INSERT INTO user_roles(user_id,role_id) SELECT '49041eae-6a2f-4a83-96e4-97320c1a9e4a',id FROM roles WHERE code='admin'").run();
+  db.exec(read("../migrations/0173_finance_rate_card_1405_approved.sql"));
+  db.exec(read("../migrations/0174_finance_full_access_managers.sql"));
+  db.exec(read("../migrations/0176_finance_operational_completion.sql"));
+  for (const [id, name, role] of [
+    ["u-member", "عضو نمونه", "desk_editor"],
+    ["u-other", "عضو دیگر", "reporter"],
+    ["u-finmgr", "مدیر مالی نمونه", "finance_manager"]
+  ]) {
+    db.prepare("INSERT INTO users(id,display_name,email,status,created_at,updated_at) VALUES(?,?,?,'active',?,?)")
+      .run(id, name, id + "@example.ir", now, now);
+    db.prepare("INSERT INTO user_roles(user_id,role_id) SELECT ?,id FROM roles WHERE code=?").run(id, role);
+  }
+  db.exec(read("../migrations/0177_finance_honorary_collaboration.sql"));
+  db.exec(read("../migrations/0179_finance_staff_payroll.sql"));
+  db.exec(read("../migrations/0180_member_dashboard.sql"));
+  const env = { DB: d1(db), FINANCE_VAULT_KEY: "test-vault-key-at-least-32-characters-long" };
+  const actor = (id, roles) => ({ id, roles });
+  const call = async (path, method, body, who) => {
+    const req = new Request("https://faslesevom.ir" + path, { method,
+      headers: { "content-type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body) });
+    const res = path.startsWith("/api/members") ? await memberFetch(req, env, who) : await financeFetch(req, env, who);
+    const text = await res.text();
+    let data = null; try { data = JSON.parse(text); } catch {}
+    return { status: res.status, data, text, headers: res.headers };
+  };
+  return { db, env, actor, call };
+}
+
+test("member dashboard: profile, sensitive approval, national masking, photo, iban, card readiness", async () => {
+  const { db, actor, call } = setup();
+  const admin = actor("49041eae-6a2f-4a83-96e4-97320c1a9e4a", ["admin"]);
+  const member = actor("u-member", ["desk_editor"]);
+  const other = actor("u-other", ["reporter"]);
+  const finmgr = actor("u-finmgr", ["finance_manager"]);
+
+  // فیلدها خالی‌اند و داده‌ای ساخته نشده است
+  let r = await call("/api/members/me", "GET", undefined, member);
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.data.member.father_name, null);
+  assert.equal(r.data.member.national_code, null);
+  assert.equal(r.data.member.card_status, "not_issued");
+  assert.match(MEMBER_PANEL_HTML, /پیشخوان اعضای فصل سوم/);
+  assert.match(MEMBER_PANEL_HTML, /شبای بانکی من/);
+
+  // ویرایش عمومی بی‌درنگ و فیلد حساس در انتظار تأیید مدیر
+  r = await call("/api/members/me", "PUT",
+    { display_name: "عضو نمونه", father_name: "پدر نمونه", national_code: "0499370899",
+      birth_date: "1990-01-01", mobile: "09123456789", phone: "02112345678", address: "نشانی نمونه" }, member);
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.data.pending_approval, true);
+  assert.equal(r.data.member.mobile, "09123456789");
+  assert.equal(r.data.member.father_name, null);
+  assert.ok(r.data.member.pending_changes);
+  // شماره ملی خام در دیتابیس نیست
+  const stored = db.prepare("SELECT pending_changes_json FROM member_profiles WHERE user_id='u-member'").get();
+  assert.ok(!stored.pending_changes_json.includes("0499370899"));
+
+  // عضو دیگر مشخصات و فهرست را نمی‌بیند
+  r = await call("/api/members/u-member", "GET", undefined, other);
+  assert.equal(r.status, 404);
+  r = await call("/api/members", "GET", undefined, other);
+  assert.equal(r.status, 403);
+
+  // مدیر ارشد فهرست و جست‌وجو و تأیید تغییرات حساس
+  r = await call("/api/members?q=" + encodeURIComponent("عضو نمونه"), "GET", undefined, admin);
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.data.count, 1);
+  assert.equal(r.data.items[0].national_code_masked, null);
+  r = await call("/api/members/u-member/approve-changes", "POST", { decision: "approve" }, member);
+  assert.equal(r.status, 403);
+  r = await call("/api/members/u-member/approve-changes", "POST", { decision: "approve" }, admin);
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.data.member.father_name, "پدر نمونه");
+  assert.equal(r.data.member.national_code, "0499370899");
+  assert.equal(r.data.member.national_code_masked, "049****899");
+  // مدیر مالی هم شماره ملی را می‌بیند
+  r = await call("/api/members/u-member", "GET", undefined, finmgr);
+  assert.equal(r.data.member.national_code, "0499370899");
+
+  // عکس امن
+  const photo = Buffer.from([0xff, 0xd8, 0xff, 0xd9]).toString("base64");
+  r = await call("/api/members/me/photo", "POST", { mime_type: "image/jpeg", content_base64: photo }, member);
+  assert.equal(r.status, 200, r.text);
+  r = await call("/api/members/u-member/photo", "GET", undefined, member);
+  assert.equal(r.status, 200);
+  r = await call("/api/members/u-member/photo", "GET", undefined, other);
+  assert.equal(r.status, 404);
+
+  // شبا در پیشخوان خودش: ثبت، ماسک، تأیید مستقل مدیر مالی
+  r = await call("/api/finance/my/bank-iban", "POST", { iban: "IR062960000000100324200001" }, member);
+  assert.equal(r.status, 200, r.text);
+  r = await call("/api/members/me", "GET", undefined, member);
+  assert.match(r.data.member.iban_masked, /\*\*/);
+  assert.equal(r.data.member.iban_verified, false);
+  assert.ok(!r.text.includes("2960000000100324200001"));
+  r = await call("/api/finance/contributors/u-member/verify-iban", "POST", {}, finmgr);
+  assert.equal(r.status, 200, r.text);
+  r = await call("/api/members/me", "GET", undefined, member);
+  assert.equal(r.data.member.iban_verified, true);
+
+  // سمت توسط مدیر ارشد و آماده‌سازی کارت شناسایی بدون صدور
+  r = await call("/api/members/u-member/position", "POST", { position_title: "دبیر دپارتمان نمونه" }, admin);
+  assert.equal(r.status, 200, r.text);
+  r = await call("/api/members/u-member/card/prepare", "POST", {}, member);
+  assert.equal(r.status, 403);
+  r = await call("/api/members/u-member/card/prepare", "POST", {}, admin);
+  assert.equal(r.status, 200, r.text);
+  assert.match(r.data.membership_number, /^FASL3-\d{4}$/);
+  assert.equal(r.data.card_status, "ready");
+  assert.match(r.data.note, /هنوز صادر نشده/);
+  const firstNumber = r.data.membership_number;
+  r = await call("/api/members/u-member/card/prepare", "POST", {}, admin);
+  assert.equal(r.data.membership_number, firstNumber);
+  r = await call("/api/members/u-member/card/preview", "GET", undefined, member);
+  assert.equal(r.status, 200);
+  assert.match(r.text, /نمونه ـ صادر نشده/);
+  assert.match(r.text, /عضو نمونه/);
+  assert.equal(db.prepare("SELECT card_issued_at FROM member_profiles WHERE user_id='u-member'").get().card_issued_at, null);
+});

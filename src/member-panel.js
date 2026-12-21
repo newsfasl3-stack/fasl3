@@ -1,0 +1,468 @@
+// پیشخوان اعضای فصل سوم: مشخصات کامل هر عضو با سمت و عکس و شبا
+// شماره ملی و شبا رمزنگاری‌شده و ماسک‌شده‌اند؛ فیلدهای حساس با تأیید مدیر اعمال می‌شوند.
+import { validNationalCode } from "./finance-ops.js";
+
+const json = (body, status = 200) => new Response(JSON.stringify(body), {
+  status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" }
+});
+const nowIso = () => new Date().toISOString();
+const clean = (v, max = 500) => typeof v === "string" ? v.trim().slice(0, max) : "";
+const b64 = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes)));
+const unb64 = (s) => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const SENSITIVE_FIELDS = ["display_name", "father_name", "national_code", "birth_date"];
+
+async function vaultKey(env) {
+  const secret = env?.FINANCE_VAULT_KEY;
+  if (typeof secret !== "string" || secret.length < 32) return null;
+  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(secret));
+  return crypto.subtle.importKey("raw", hash, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+}
+async function encryptText(env, text) {
+  const key = await vaultKey(env);
+  if (!key) return null;
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const cipher = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(text));
+  return { ciphertext: b64(cipher), iv: b64(iv) };
+}
+async function decryptText(env, ciphertext, iv) {
+  const key = await vaultKey(env);
+  if (!key || !ciphertext || !iv) return null;
+  try {
+    const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(iv) }, key, unb64(ciphertext));
+    return new TextDecoder().decode(plain);
+  } catch { return null; }
+}
+async function sha256Hex(value) {
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return [...new Uint8Array(d)].map(x => x.toString(16).padStart(2, "0")).join("");
+}
+const isManager = (actor) => (actor.roles || []).includes("admin");
+const canSeeNational = (actor, userId) => actor.id === userId || isManager(actor) || (actor.roles || []).includes("finance_manager");
+
+async function memberRow(db, userId) {
+  return db.prepare(`SELECT u.id user_id,u.display_name,u.email,u.username,u.status user_status,
+    m.father_name,m.national_code_masked,m.national_code_ciphertext,m.national_code_iv,m.birth_date,
+    m.mobile,m.phone,m.address,m.position_title,m.desk_id,m.photo_mime,m.membership_number,m.card_status,m.card_prepared_at,m.card_issued_at,
+    (m.photo_base64 IS NOT NULL) has_photo,m.pending_changes_json,m.pending_submitted_at,m.updated_at,
+    d.title desk_title,
+    (SELECT GROUP_CONCAT(r.title) FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=u.id) role_titles,
+    (SELECT GROUP_CONCAT(r.code) FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=u.id) role_codes,
+    p.employment_status,p.is_employee,p.employee_status,p.personnel_code,p.job_title,
+    v.iban_masked,v.verified_at iban_verified_at
+    FROM users u LEFT JOIN member_profiles m ON m.user_id=u.id
+    LEFT JOIN desks d ON d.id=m.desk_id
+    LEFT JOIN fin_contributor_profiles p ON p.user_id=u.id
+    LEFT JOIN fin_bank_vault v ON v.user_id=u.id
+    WHERE u.id=?`).bind(userId).first();
+}
+async function presentMember(env, actor, row, { includePending = false } = {}) {
+  if (!row) return null;
+  const seeNational = canSeeNational(actor, row.user_id);
+  const national = seeNational && row.national_code_ciphertext
+    ? await decryptText(env, row.national_code_ciphertext, row.national_code_iv) : null;
+  const pending = row.pending_changes_json ? (() => { try { return JSON.parse(row.pending_changes_json); } catch { return null; } })() : null;
+  return {
+    user_id: row.user_id, display_name: row.display_name, email: row.email, username: row.username,
+    user_status: row.user_status, father_name: row.father_name || null,
+    national_code: national, national_code_masked: row.national_code_masked || null,
+    birth_date: row.birth_date || null, mobile: row.mobile || null, phone: row.phone || null,
+    address: row.address || null, position_title: row.position_title || row.job_title || null,
+    role_titles: row.role_titles || null, role_codes: row.role_codes || null,
+    desk_id: row.desk_id || null, desk_title: row.desk_title || null,
+    personnel_code: row.personnel_code || null,
+    employment_status: row.is_employee ? "employee" : (row.employment_status || "honorary"),
+    employment_label: row.is_employee ? "کارکنان فصل سوم" : row.employment_status === "paid" ? "خبرنگار مشمول حق‌الزحمه" : "همکار افتخاری و رایگان",
+    employee_status: row.employee_status || null,
+    has_photo: Boolean(row.has_photo), photo_path: row.has_photo ? "/api/members/" + row.user_id + "/photo" : null,
+    membership_number: row.membership_number || null,
+    card_status: row.card_status || "not_issued",
+    card_status_label: { not_issued: "کارت صادر نشده", incomplete: "مشخصات کارت ناقص است", ready: "آماده صدور کارت", issued: "کارت صادر شده", revoked: "کارت باطل شده" }[row.card_status || "not_issued"],
+    card_ready: Boolean(row.has_photo && (row.position_title || row.role_titles) && row.national_code_masked && row.mobile),
+    card_missing: [
+      ...(!row.has_photo ? ["عکس"] : []),
+      ...(!(row.position_title || row.role_titles) ? ["سمت"] : []),
+      ...(!row.national_code_masked ? ["شماره ملی"] : []),
+      ...(!row.mobile ? ["تلفن همراه"] : [])
+    ],
+    card_prepared_at: row.card_prepared_at || null, card_issued_at: row.card_issued_at || null,
+    iban_masked: row.iban_masked || null, iban_verified: Boolean(row.iban_verified_at),
+    iban_note: row.iban_masked
+      ? (row.iban_verified_at ? "شبای شما تأیید مستقل شده و در پرداخت قابل استفاده است." : "شبا ثبت شده و در انتظار تأیید مستقل مدیر مالی است؛ پیش از تأیید در پرداخت استفاده نمی‌شود.")
+      : "شبایی ثبت نشده است.",
+    pending_changes: includePending && pending ? {
+      fields: Object.keys(pending).filter(k => k !== "national_code_ciphertext" && k !== "national_code_iv"),
+      submitted_at: row.pending_submitted_at,
+      values: Object.fromEntries(Object.entries(pending).filter(([k]) =>
+        !["national_code", "national_code_ciphertext", "national_code_iv", "national_code_hash"].includes(k))),
+      national_code_masked: pending.national_code_masked || null
+    } : null,
+    updated_at: row.updated_at || null
+  };
+}
+async function auditMember(db, actor, action, userId, details = {}) {
+  try {
+    await db.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
+      .bind(crypto.randomUUID(), actor.id, "member:" + action, "member_profile", userId, JSON.stringify(details)).run();
+  } catch {}
+}
+
+export async function memberFetch(req, env, actor) {
+  const url = new URL(req.url), path = url.pathname, method = req.method;
+  if (!path.startsWith("/api/members")) return null;
+  const db = env?.DB;
+  if (!db) return json({ error: "پایگاه داده در دسترس نیست." }, 503);
+  const body = async () => { try { return await req.json(); } catch { return {}; } };
+  try {
+    if (path === "/api/members/me" && method === "GET") {
+      await db.prepare("INSERT OR IGNORE INTO member_profiles(user_id,updated_at) VALUES(?,?)").bind(actor.id, nowIso()).run();
+      const row = await memberRow(db, actor.id);
+      return json({ ok: true, member: await presentMember(env, actor, row, { includePending: true }),
+        is_manager: isManager(actor),
+        sensitive_fields_note: "نام، نام پدر، شماره ملی و تاریخ تولد فیلد حساس‌اند و تغییرشان پس از تأیید مدیر اعمال می‌شود." });
+    }
+    if (path === "/api/members/me" && method === "PUT") {
+      const b = await body();
+      await db.prepare("INSERT OR IGNORE INTO member_profiles(user_id,updated_at) VALUES(?,?)").bind(actor.id, nowIso()).run();
+      const current = await memberRow(db, actor.id);
+      const mobile = clean(b.mobile, 20).replace(/[\s-]/g, "");
+      if (mobile && !/^09\d{9}$/.test(mobile)) return json({ error: "شماره تلفن همراه معتبر نیست." }, 400);
+      const phone = clean(b.phone, 30);
+      const address = clean(b.address, 1000);
+      // فیلدهای غیرحساس بی‌درنگ اعمال می‌شوند
+      await db.prepare("UPDATE member_profiles SET mobile=?,phone=?,address=?,updated_by=?,updated_at=? WHERE user_id=?")
+        .bind(mobile || null, phone || null, address || null, actor.id, nowIso(), actor.id).run();
+      // فیلدهای حساس در صف تأیید مدیر می‌نشینند
+      const pending = {};
+      const displayName = clean(b.display_name, 180);
+      if (displayName && displayName !== current.display_name) pending.display_name = displayName;
+      const fatherName = clean(b.father_name, 180);
+      if (fatherName && fatherName !== (current.father_name || "")) pending.father_name = fatherName;
+      const birthDate = clean(b.birth_date, 10);
+      if (birthDate) {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(birthDate)) return json({ error: "تاریخ تولد معتبر نیست." }, 400);
+        if (birthDate !== (current.birth_date || "")) pending.birth_date = birthDate;
+      }
+      const nationalRaw = clean(b.national_code, 20);
+      if (nationalRaw) {
+        const national = validNationalCode(nationalRaw);
+        if (!national) return json({ error: "شماره ملی معتبر نیست." }, 400);
+        const currentNational = current.national_code_ciphertext
+          ? await decryptText(env, current.national_code_ciphertext, current.national_code_iv) : null;
+        if (national !== currentNational) {
+          const encrypted = await encryptText(env, national);
+          if (!encrypted) return json({ error: "کلید خزانه در Worker تنظیم نشده است." }, 503);
+          pending.national_code_masked = national.slice(0, 3) + "****" + national.slice(-3);
+          pending.national_code_hash = await sha256Hex("national:" + national);
+          pending.national_code_ciphertext = encrypted.ciphertext;
+          pending.national_code_iv = encrypted.iv;
+        }
+      }
+      let pendingApplied = false;
+      if (Object.keys(pending).length) {
+        if (isManager(actor)) {
+          await applyPending(db, actor, actor.id, pending);
+          pendingApplied = true;
+        } else {
+          await db.prepare("UPDATE member_profiles SET pending_changes_json=?,pending_submitted_at=?,updated_by=?,updated_at=? WHERE user_id=?")
+            .bind(JSON.stringify(pending), nowIso(), actor.id, nowIso(), actor.id).run();
+        }
+      }
+      await auditMember(db, actor, "profile_updated", actor.id,
+        { sensitive_fields: Object.keys(pending).filter(k => SENSITIVE_FIELDS.includes(k) || k.startsWith("national_code")),
+          pending_approval: Object.keys(pending).length > 0 && !pendingApplied });
+      const row = await memberRow(db, actor.id);
+      return json({ ok: true, member: await presentMember(env, actor, row, { includePending: true }),
+        pending_approval: Object.keys(pending).length > 0 && !pendingApplied,
+        message: Object.keys(pending).length && !pendingApplied
+          ? "مشخصات عمومی ذخیره شد؛ تغییر فیلدهای حساس پس از تأیید مدیر اعمال می‌شود."
+          : "مشخصات شما ذخیره شد." });
+    }
+    if (path === "/api/members/me/photo" && method === "POST") {
+      const b = await body();
+      const mime = clean(b.mime_type, 60), content = clean(b.content_base64, 3000000);
+      if (!/^image\/(jpeg|png|webp)$/.test(mime) || !content)
+        return json({ error: "عکس باید تصویر JPG یا PNG یا WebP باشد." }, 400);
+      let bytes; try { bytes = unb64(content); } catch { return json({ error: "محتوای عکس معتبر نیست." }, 400); }
+      if (bytes.length > 1500 * 1024) return json({ error: "حجم عکس حداکثر ۱٫۵ مگابایت است." }, 413);
+      await db.prepare("INSERT OR IGNORE INTO member_profiles(user_id,updated_at) VALUES(?,?)").bind(actor.id, nowIso()).run();
+      await db.prepare("UPDATE member_profiles SET photo_mime=?,photo_base64=?,updated_by=?,updated_at=? WHERE user_id=?")
+        .bind(mime, content, actor.id, nowIso(), actor.id).run();
+      await auditMember(db, actor, "photo_updated", actor.id, { mime_type: mime, size_bytes: bytes.length });
+      return json({ ok: true, has_photo: true, photo_path: "/api/members/" + actor.id + "/photo" });
+    }
+    const photoMatch = path.match(/^\/api\/members\/([^/]+)\/photo$/);
+    if (photoMatch && method === "GET") {
+      const userId = decodeURIComponent(photoMatch[1]);
+      if (!canSeeNational(actor, userId) && !isManager(actor)) return json({ error: "عکس عضو پیدا نشد." }, 404);
+      const row = await db.prepare("SELECT photo_mime,photo_base64 FROM member_profiles WHERE user_id=?").bind(userId).first();
+      if (!row?.photo_base64) return json({ error: "عکسی ثبت نشده است." }, 404);
+      return new Response(unb64(row.photo_base64), { headers: {
+        "content-type": row.photo_mime || "image/jpeg", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
+    }
+    if (path === "/api/members" && method === "GET") {
+      if (!isManager(actor) && !(actor.roles || []).includes("finance_manager"))
+        return json({ error: "فهرست اعضا فقط برای مدیر ارشد و مدیر مالی است." }, 403);
+      const q = clean(url.searchParams.get("q"), 120);
+      const rows = await db.prepare(`SELECT u.id FROM users u
+        LEFT JOIN member_profiles m ON m.user_id=u.id
+        LEFT JOIN fin_contributor_profiles p ON p.user_id=u.id
+        WHERE (?='' OR u.display_name LIKE '%'||?||'%' OR u.email LIKE '%'||?||'%'
+          OR COALESCE(m.position_title,'') LIKE '%'||?||'%' OR COALESCE(p.job_title,'') LIKE '%'||?||'%'
+          OR COALESCE(p.personnel_code,'') LIKE '%'||?||'%'
+          OR EXISTS (SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=u.id AND r.title LIKE '%'||?||'%'))
+        ORDER BY u.display_name LIMIT 300`).bind(q, q, q, q, q, q, q).all();
+      const items = [];
+      for (const r of rows.results || []) {
+        items.push(await presentMember(env, actor, await memberRow(db, r.id), { includePending: true }));
+      }
+      return json({ ok: true, items, count: items.length });
+    }
+    const approveMatch = path.match(/^\/api\/members\/([^/]+)\/approve-changes$/);
+    if (approveMatch && method === "POST") {
+      if (!isManager(actor)) return json({ error: "تأیید تغییر فیلدهای حساس فقط با مدیر ارشد است." }, 403);
+      const userId = decodeURIComponent(approveMatch[1]), b = await body();
+      const row = await db.prepare("SELECT pending_changes_json FROM member_profiles WHERE user_id=?").bind(userId).first();
+      if (!row?.pending_changes_json) return json({ error: "تغییر در انتظار تأییدی برای این عضو نیست." }, 404);
+      const pending = JSON.parse(row.pending_changes_json);
+      if (b.decision === "reject") {
+        await db.prepare("UPDATE member_profiles SET pending_changes_json=NULL,pending_submitted_at=NULL,updated_by=?,updated_at=? WHERE user_id=?")
+          .bind(actor.id, nowIso(), userId).run();
+        await auditMember(db, actor, "sensitive_changes_rejected", userId, {});
+        return json({ ok: true, status: "rejected" });
+      }
+      await applyPending(db, actor, userId, pending);
+      await auditMember(db, actor, "sensitive_changes_approved", userId,
+        { fields: Object.keys(pending).filter(k => !k.includes("ciphertext") && !k.includes("_iv")) });
+      return json({ ok: true, status: "approved",
+        member: await presentMember(env, actor, await memberRow(db, userId), { includePending: true }) });
+    }
+    const positionMatch = path.match(/^\/api\/members\/([^/]+)\/position$/);
+    if (positionMatch && method === "POST") {
+      if (!isManager(actor)) return json({ error: "ثبت سمت و بخش فقط با مدیر ارشد است." }, 403);
+      const userId = decodeURIComponent(positionMatch[1]), b = await body();
+      await db.prepare("INSERT OR IGNORE INTO member_profiles(user_id,updated_at) VALUES(?,?)").bind(userId, nowIso()).run();
+      await db.prepare("UPDATE member_profiles SET position_title=?,desk_id=?,updated_by=?,updated_at=? WHERE user_id=?")
+        .bind(clean(b.position_title, 180) || null, clean(b.desk_id, 100) || null, actor.id, nowIso(), userId).run();
+      await db.prepare("UPDATE fin_contributor_profiles SET job_title=COALESCE(?,job_title),desk_id=COALESCE(?,desk_id),updated_at=? WHERE user_id=?")
+        .bind(clean(b.position_title, 180) || null, clean(b.desk_id, 100) || null, nowIso(), userId).run();
+      await auditMember(db, actor, "position_updated", userId, { position_title: clean(b.position_title, 180) });
+      return json({ ok: true, member: await presentMember(env, actor, await memberRow(db, userId)) });
+    }
+    const cardPrepare = path.match(/^\/api\/members\/([^/]+)\/card\/prepare$/);
+    if (cardPrepare && method === "POST") {
+      if (!isManager(actor)) return json({ error: "آماده‌سازی کارت شناسایی فقط با مدیر ارشد است." }, 403);
+      const userId = decodeURIComponent(cardPrepare[1]);
+      await db.prepare("INSERT OR IGNORE INTO member_profiles(user_id,updated_at) VALUES(?,?)").bind(userId, nowIso()).run();
+      let row = await memberRow(db, userId);
+      if (!row) return json({ error: "عضو پیدا نشد." }, 404);
+      if (!row.membership_number) {
+        const count = await db.prepare("SELECT COUNT(*) count FROM member_profiles WHERE membership_number IS NOT NULL").first();
+        let seq = Number(count?.count || 0) + 1, number = null;
+        for (let attempt = 0; attempt < 20 && !number; attempt++, seq++) {
+          const candidate = "FASL3-" + String(seq).padStart(4, "0");
+          const taken = await db.prepare("SELECT user_id FROM member_profiles WHERE membership_number=?").bind(candidate).first();
+          if (!taken) number = candidate;
+        }
+        await db.prepare("UPDATE member_profiles SET membership_number=? WHERE user_id=? AND membership_number IS NULL")
+          .bind(number, userId).run();
+        row = await memberRow(db, userId);
+      }
+      const presented = await presentMember(env, actor, row);
+      const status = row.card_status === "issued" ? "issued" : presented.card_ready ? "ready" : "incomplete";
+      await db.prepare("UPDATE member_profiles SET card_status=?,card_prepared_at=?,card_prepared_by=?,updated_by=?,updated_at=? WHERE user_id=?")
+        .bind(status, nowIso(), actor.id, actor.id, nowIso(), userId).run();
+      await auditMember(db, actor, "card_prepared", userId, { membership_number: row.membership_number, card_status: status });
+      return json({ ok: true, membership_number: row.membership_number, card_status: status,
+        card_missing: presented.card_missing,
+        note: "شماره عضویت و وضعیت آماده‌سازی کارت ثبت شد؛ کارت شناسایی هنوز صادر نشده است." });
+    }
+    const cardPreview = path.match(/^\/api\/members\/([^/]+)\/card\/preview$/);
+    if (cardPreview && method === "GET") {
+      const userId = decodeURIComponent(cardPreview[1]);
+      if (userId !== actor.id && !isManager(actor)) return json({ error: "پیش‌نمایش کارت پیدا نشد." }, 404);
+      const row = await memberRow(db, userId);
+      if (!row) return json({ error: "عضو پیدا نشد." }, 404);
+      const m = await presentMember(env, actor, row);
+      const html = `<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><title>پیش‌نمایش کارت شناسایی فصل سوم</title>
+<style>body{font-family:Tahoma,sans-serif;background:#eef2f7;display:flex;justify-content:center;padding:32px}
+.card{width:420px;background:linear-gradient(135deg,#013765,#0b4d86);color:#fff;border-radius:20px;padding:24px;position:relative;overflow:hidden}
+.card::after{content:"نمونه ـ صادر نشده";position:absolute;inset:auto -30px 18px auto;transform:rotate(-18deg);background:#daa521;color:#2c2100;padding:4px 44px;font-weight:bold}
+h1{font-size:18px;margin:0 0 4px}.muted{color:#cfe0ef;font-size:12px}.row{display:flex;gap:16px;align-items:center;margin-top:16px}
+.photo{width:96px;height:96px;border-radius:14px;object-fit:cover;background:#ffffff22;border:2px solid #daa521}
+.empty{width:96px;height:96px;border-radius:14px;border:2px dashed #ffffff66;display:flex;align-items:center;justify-content:center;font-size:12px;text-align:center}
+table{margin-top:14px;border-collapse:collapse}td{padding:3px 0 3px 14px}</style></head><body>
+<div class="card"><h1>پایگاه خبری فصل سوم</h1><div class="muted">کارت شناسایی عضو ـ پیش‌نمایش آماده‌سازی</div>
+<div class="row">${m.has_photo ? '<img class="photo" id="card-photo" alt="عکس عضو">' : '<div class="empty">عکس ثبت نشده</div>'}
+<div><strong style="font-size:18px">${esc(m.display_name)}</strong><div>${esc(m.position_title || m.role_titles || "سمت ثبت نشده")}</div>
+<div class="muted">شماره عضویت: ${m.membership_number || "هنوز اختصاص نیافته"}</div></div></div>
+<table><tr><td>شماره ملی</td><td>${m.national_code_masked || "ثبت نشده"}</td></tr>
+<tr><td>تلفن همراه</td><td>${m.mobile || "ثبت نشده"}</td></tr>
+<tr><td>وضعیت همکاری</td><td>${esc(m.employment_label)}</td></tr>
+<tr><td>وضعیت کارت</td><td>${esc(m.card_status_label)}</td></tr></table></div>
+<script>var t=null;try{t=sessionStorage.getItem("t")}catch(e){}
+var img=document.getElementById("card-photo");
+if(img&&t)fetch("${m.photo_path || ""}",{headers:{Authorization:"Bearer "+t}}).then(function(r){return r.blob()}).then(function(b){img.src=URL.createObjectURL(b)});</script>
+</body></html>`;
+      return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+    }
+    const memberMatch = path.match(/^\/api\/members\/([^/]+)$/);
+    if (memberMatch && method === "GET") {
+      const userId = decodeURIComponent(memberMatch[1]);
+      if (userId !== actor.id && !isManager(actor) && !(actor.roles || []).includes("finance_manager"))
+        return json({ error: "مشخصات عضو پیدا نشد." }, 404);
+      const row = await memberRow(db, userId);
+      if (!row) return json({ error: "عضو پیدا نشد." }, 404);
+      return json({ ok: true, member: await presentMember(env, actor, row, { includePending: true }) });
+    }
+    return json({ error: "مسیر پیشخوان اعضا پیدا نشد." }, 404);
+  } catch (error) {
+    console.error("Member API failure", String(error?.message || error).slice(0, 300));
+    return json({ error: "خطای داخلی در پیشخوان اعضا رخ داد." }, 500);
+  }
+}
+async function applyPending(db, actor, userId, pending) {
+  if (pending.display_name) {
+    await db.prepare("UPDATE users SET display_name=?,updated_at=? WHERE id=?")
+      .bind(pending.display_name, nowIso(), userId).run();
+  }
+  await db.prepare(`UPDATE member_profiles SET
+    father_name=COALESCE(?,father_name),birth_date=COALESCE(?,birth_date),
+    national_code_masked=COALESCE(?,national_code_masked),national_code_hash=COALESCE(?,national_code_hash),
+    national_code_ciphertext=COALESCE(?,national_code_ciphertext),national_code_iv=COALESCE(?,national_code_iv),
+    pending_changes_json=NULL,pending_submitted_at=NULL,updated_by=?,updated_at=? WHERE user_id=?`)
+    .bind(pending.father_name || null, pending.birth_date || null, pending.national_code_masked || null,
+      pending.national_code_hash || null, pending.national_code_ciphertext || null, pending.national_code_iv || null,
+      actor.id, nowIso(), userId).run();
+  if (pending.national_code_masked) {
+    try {
+      await db.prepare(`UPDATE fin_contributor_profiles SET national_code_masked=?,national_code_hash=?,updated_at=? WHERE user_id=?`)
+        .bind(pending.national_code_masked, pending.national_code_hash || null, nowIso(), userId).run();
+    } catch {}
+  }
+}
+
+export const MEMBER_PANEL_HTML = String.raw`<!doctype html>
+<html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>پیشخوان اعضای فصل سوم</title>
+<style>
+@font-face{font-family:"Vazirmatn";src:url("/fonts/Vazirmatn.ttf") format("truetype");font-weight:100 900;font-display:swap}
+:root{--blue:#013765;--gold:#daa521;--line:#dbe4ef;--muted:#64748c;--ink:#16283f}
+*{box-sizing:border-box}body{margin:0;background:#eef2f7;color:var(--ink);font:14px/1.9 Vazirmatn,Tahoma,sans-serif;overflow-x:hidden}
+header{background:linear-gradient(135deg,#01294e,var(--blue));color:#fff;padding:20px max(16px,calc((100vw - 1120px)/2));border-bottom:3px solid var(--gold);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center}
+h1{font-size:21px;margin:0}header p{margin:2px 0 0;color:#cfe0ef;font-size:12.5px}
+main{max-width:1120px;margin:18px auto;padding:0 14px 44px}
+.card{background:#fff;border:1px solid var(--line);border-radius:16px;padding:18px;margin-bottom:14px;box-shadow:0 4px 18px #0137650f}
+.card h2{font-size:16px;margin:0 0 12px;color:var(--blue)}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px}
+label{display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:var(--muted);font-weight:600}
+input,textarea{width:100%;border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px;font:inherit;background:#fff;color:var(--ink)}
+textarea{min-height:76px}.span2{grid-column:1/-1}
+button,.btn{border:1px solid var(--line);border-radius:11px;padding:9px 15px;min-height:42px;background:#fff;color:var(--blue);font:inherit;font-weight:700;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
+button.primary{background:var(--gold);border-color:var(--gold);color:#2c2100}
+.notice{padding:11px 15px;border:1px solid #ecd9a8;background:#fbf3dd;border-radius:13px;margin-bottom:14px;font-size:13px}
+.muted{color:var(--muted);font-size:12.5px}.member-head{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+.photo{width:112px;height:112px;border-radius:18px;object-fit:cover;background:#e7edf5;border:2px solid var(--gold)}
+.photo-empty{width:112px;height:112px;border-radius:18px;background:#e7edf5;border:2px dashed var(--line);display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:12px;text-align:center;padding:8px}
+.badge{display:inline-block;border-radius:999px;background:#eef3f8;color:#31506b;padding:2px 10px;font-size:11.5px;font-weight:700}
+.badge.gold{background:#e7f4ec;color:#1e7a4c}.badge.warn{background:#fbf3dd;color:#76551c}
+.table-wrap{overflow:auto;border:1px solid var(--line);border-radius:13px}table{width:100%;border-collapse:collapse;min-width:760px}
+th,td{text-align:right;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}thead th{background:#f2f6fb;font-size:12px;color:var(--muted)}
+.thumb{width:44px;height:44px;border-radius:10px;object-fit:cover;background:#e7edf5}
+@media(max-width:700px){.grid,form{grid-template-columns:1fr}.span2{grid-column:auto}main{padding:0 10px 40px}}
+</style></head><body>
+<header><div><h1>پیشخوان اعضای فصل سوم</h1><p>مشخصات کامل، سمت، عکس و شبای هر عضو</p></div>
+<div><a class="btn" href="/panel">بازگشت به پنل</a> <a class="btn" href="/panel/finance">مدیریت مالی</a></div></header>
+<main><div id="notice" class="notice">در حال بارگذاری مشخصات شما…</div><section id="content"></section></main>
+<script>
+(function(){
+"use strict";
+var root=document.getElementById("content"),notice=document.getElementById("notice"),token=null,me=null;
+try{token=sessionStorage.getItem("t")}catch(e){}
+function esc(v){return String(v==null?"":v).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
+function fa(v){return String(v==null?"":v).replace(/[0-9]/g,function(d){return "۰۱۲۳۴۵۶۷۸۹"[Number(d)]})}
+function api(path,method,body){var headers={"Content-Type":"application/json"};if(token)headers.Authorization="Bearer "+token;
+ return fetch(path,{method:method||"GET",headers:headers,body:body?JSON.stringify(body):undefined}).then(function(r){
+  return r.json().catch(function(){return {}}).then(function(d){if(!r.ok)throw new Error(d.error||"خطا در دریافت اطلاعات");return d})})}
+function showError(e){notice.textContent=e.message||"خطای نامشخص"}
+function card(title,body){return '<div class="card"><h2>'+esc(title)+'</h2>'+body+'</div>'}
+function loadPhoto(img,path){if(!path)return;fetch(path,{headers:{Authorization:"Bearer "+token}}).then(function(r){return r.blob()}).then(function(b){img.src=URL.createObjectURL(b)}).catch(function(){})}
+function render(){
+ var m=me.member;
+ var photo=m.has_photo?'<img class="photo" id="my-photo" alt="عکس عضو">':'<div class="photo-empty">عکس ثبت نشده است</div>';
+ var pending=m.pending_changes?'<p><span class="badge warn">تغییر فیلدهای حساس در انتظار تأیید مدیر است</span></p>':"";
+ root.innerHTML=
+ card("مشخصات من",'<div class="member-head">'+photo+'<div><strong style="font-size:18px">'+esc(m.display_name)+'</strong><div class="muted">'+esc(m.position_title||m.role_titles||"سمت ثبت نشده")+(m.desk_title?" ـ "+esc(m.desk_title):"")+'</div><span class="badge gold">'+esc(m.employment_label)+'</span> <span class="badge">'+esc(m.user_status)+'</span>'+pending+'</div></div>'+
+ '<form id="profile-form" style="margin-top:16px">'+
+ '<label>نام و نام خانوادگی<input name="display_name" value="'+esc(m.display_name)+'" required></label>'+
+ '<label>نام پدر<input name="father_name" value="'+esc(m.father_name||"")+'"></label>'+
+ '<label>شماره ملی<input name="national_code" dir="ltr" inputmode="numeric" value="'+esc(m.national_code||"")+'" placeholder="'+esc(m.national_code_masked||"")+'"></label>'+
+ '<label>تاریخ تولد<input name="birth_date" type="date" value="'+esc(m.birth_date||"")+'"></label>'+
+ '<label>تلفن همراه<input name="mobile" dir="ltr" inputmode="tel" value="'+esc(m.mobile||"")+'" placeholder="09xxxxxxxxx"></label>'+
+ '<label>تلفن ثابت<input name="phone" dir="ltr" inputmode="tel" value="'+esc(m.phone||"")+'"></label>'+
+ '<label>ایمیل<input value="'+esc(m.email)+'" readonly></label>'+
+ '<label>سمت<input value="'+esc(m.position_title||m.role_titles||"")+'" readonly></label>'+
+ '<label class="span2">نشانی<textarea name="address">'+esc(m.address||"")+'</textarea></label>'+
+ '<button class="primary span2" type="submit">ذخیره مشخصات</button></form>'+
+ '<p class="muted">نام، نام پدر، شماره ملی و تاریخ تولد فیلد حساس‌اند و تغییرشان پس از تأیید مدیر اعمال می‌شود. شماره ملی رمزنگاری‌شده و ماسک‌شده نگه داشته می‌شود و فقط برای خودتان، مدیر ارشد و مدیر مالی قابل مشاهده است.</p>')+
+ '<div class="grid">'+
+ card("عکس من",'<form id="photo-form"><label>بارگذاری عکس<input name="file" type="file" accept="image/jpeg,image/png,image/webp" required></label><button class="primary span2" type="submit">ثبت عکس</button></form><p class="muted">عکس JPG یا PNG یا WebP، حداکثر ۱٫۵ مگابایت؛ فقط برای خودتان و مدیران مجاز قابل مشاهده است.</p>')+
+ card("شبای بانکی من",'<p>'+(m.iban_masked?'شبای ثبت‌شده: <span dir="ltr">'+esc(m.iban_masked)+'</span> ـ '+(m.iban_verified?'<span class="badge gold">تأییدشده</span>':'<span class="badge warn">در انتظار تأیید مستقل مدیر مالی</span>'):"شبایی ثبت نشده است.")+'</p>'+
+ '<form id="iban-form"><label class="span2">شماره شبا<input name="iban" dir="ltr" placeholder="IR..." required></label><button class="primary span2" type="submit">ثبت یا ویرایش شبا</button></form>'+
+ '<p class="muted">'+esc(m.iban_note)+' شبا با اعتبارسنجی و به‌صورت رمزنگاری‌شده در خزانه نگه داشته و فقط ماسک‌شده نمایش داده می‌شود؛ ویرایش شبا تأیید قبلی را باطل می‌کند و تأیید مستقل تازه می‌خواهد.</p>')+
+ '</div>'+
+ (me.is_manager?card("فهرست همه اعضای فصل سوم",'<form id="search-form"><label class="span2">جست‌وجو با نام، سمت، بخش یا کد پرسنلی<input name="q"></label><button class="primary" type="submit">جست‌وجو</button></form><div id="members-list" style="margin-top:12px"></div>'):"");
+ loadPhoto(document.getElementById("my-photo"),m.photo_path);
+ if(me.is_manager)loadMembers("");
+}
+function loadMembers(q){
+ api("/api/members"+(q?"?q="+encodeURIComponent(q):"")).then(function(d){
+  var el=document.getElementById("members-list");if(!el)return;
+  if(!d.items.length){el.innerHTML='<p class="muted">عضوی پیدا نشد.</p>';return}
+  el.innerHTML='<div class="table-wrap"><table><thead><tr><th>عکس</th><th>نام و سمت</th><th>مشخصات</th><th>تماس و نشانی</th><th>وضعیت همکاری و شبا</th><th>عملیات</th></tr></thead><tbody>'+
+  d.items.map(function(m){
+   var acts="";
+   if(m.pending_changes)acts+='<button data-action="approve-changes" data-id="'+esc(m.user_id)+'">تأیید تغییرات حساس</button> <button data-action="reject-changes" data-id="'+esc(m.user_id)+'">رد</button> ';
+   acts+='<button data-action="set-position" data-id="'+esc(m.user_id)+'">ثبت سمت</button> <button data-action="prepare-card" data-id="'+esc(m.user_id)+'">آماده‌سازی کارت</button> <button data-action="preview-card" data-id="'+esc(m.user_id)+'">پیش‌نمایش کارت</button>';
+   return '<tr><td>'+(m.has_photo?'<img class="thumb" data-photo="'+esc(m.photo_path)+'" alt="">':"—")+'</td>'+
+   '<td><strong>'+esc(m.display_name)+'</strong><div class="muted">'+esc(m.position_title||m.role_titles||"")+(m.desk_title?" ـ "+esc(m.desk_title):"")+'</div></td>'+
+   '<td>نام پدر: '+esc(m.father_name||"—")+'<br>شماره ملی: '+esc(m.national_code_masked||"—")+'<br>تولد: '+fa(m.birth_date||"—")+'</td>'+
+   '<td>'+fa(m.mobile||"—")+'<br>'+esc(m.email)+'<div class="muted">'+esc(m.address||"")+'</div></td>'+
+   '<td>'+esc(m.employment_label)+'<br>کارت: '+esc(m.card_status_label)+(m.membership_number?' ـ '+esc(m.membership_number):'')+(m.card_missing&&m.card_missing.length?'<div class="muted">ناقص: '+esc(m.card_missing.join('، '))+'</div>':'')+'<br>'+(m.iban_masked?'<span dir="ltr">'+esc(m.iban_masked)+'</span> '+(m.iban_verified?"تأییدشده":"در انتظار تأیید"):"شبا ثبت نشده")+(m.pending_changes?'<br><span class="badge warn">تغییر حساس در انتظار تأیید</span>':"")+'</td>'+
+   '<td>'+acts+'</td></tr>'}).join("")+'</tbody></table></div>';
+  Array.prototype.forEach.call(el.querySelectorAll("img[data-photo]"),function(img){loadPhoto(img,img.dataset.photo)});
+ }).catch(showError);
+}
+function load(){
+ if(!token){notice.textContent="نشست ورود پیدا نشد؛ از پنل اصلی وارد شوید.";root.innerHTML='<div class="card"><a class="btn" href="/panel">ورود به پنل</a></div>';return}
+ api("/api/members/me").then(function(d){me=d;notice.textContent=d.sensitive_fields_note;render()}).catch(showError);
+}
+root.addEventListener("submit",function(e){
+ var f=e.target;
+ if(f.id==="profile-form"){e.preventDefault();api("/api/members/me","PUT",Object.fromEntries(new FormData(f).entries()))
+  .then(function(d){notice.textContent=d.message;load()}).catch(showError);return}
+ if(f.id==="iban-form"){e.preventDefault();api("/api/finance/my/bank-iban","POST",{iban:new FormData(f).get("iban")})
+  .then(function(){notice.textContent="شبا به‌صورت امن ثبت شد و در انتظار تأیید مستقل مدیر مالی است.";load()}).catch(showError);return}
+ if(f.id==="photo-form"){e.preventDefault();var file=new FormData(f).get("file");var reader=new FileReader();
+  reader.onload=function(){api("/api/members/me/photo","POST",{mime_type:file.type,content_base64:String(reader.result).split(",")[1]||""})
+   .then(function(){notice.textContent="عکس شما ثبت شد.";load()}).catch(showError)};reader.readAsDataURL(file);return}
+ if(f.id==="search-form"){e.preventDefault();loadMembers(new FormData(f).get("q")||"");return}
+});
+root.addEventListener("click",function(e){
+ var b=e.target.closest("button[data-action]");if(!b)return;
+ if(b.dataset.action==="approve-changes"||b.dataset.action==="reject-changes"){
+  api("/api/members/"+encodeURIComponent(b.dataset.id)+"/approve-changes","POST",
+   {decision:b.dataset.action==="reject-changes"?"reject":"approve"})
+  .then(function(){notice.textContent="تغییرات حساس تعیین تکلیف شد.";load()}).catch(showError);return}
+ if(b.dataset.action==="prepare-card"){api("/api/members/"+encodeURIComponent(b.dataset.id)+"/card/prepare","POST",{})
+  .then(function(d){notice.textContent=d.note+" شماره عضویت: "+d.membership_number;load()}).catch(showError);return}
+ if(b.dataset.action==="preview-card"){fetch("/api/members/"+encodeURIComponent(b.dataset.id)+"/card/preview",{headers:{Authorization:"Bearer "+token}})
+  .then(function(r){return r.text()}).then(function(html){var w=window.open("","_blank");w.document.write(html);w.document.close()}).catch(showError);return}
+ if(b.dataset.action==="set-position"){var pos=prompt("سمت عضو را وارد کنید:");if(pos===null)return;
+  api("/api/members/"+encodeURIComponent(b.dataset.id)+"/position","POST",{position_title:pos})
+  .then(function(){notice.textContent="سمت عضو ثبت شد.";load()}).catch(showError);return}
+});
+load();
+})();
+</script></body></html>`;
