@@ -43,6 +43,7 @@ function setup() {
   db.exec(read("../migrations/0177_finance_honorary_collaboration.sql"));
   db.exec(read("../migrations/0179_finance_staff_payroll.sql"));
   db.exec(read("../migrations/0180_member_dashboard.sql"));
+  db.exec(read("../migrations/0181_member_english_name.sql"));
   const env = { DB: d1(db), FINANCE_VAULT_KEY: "test-vault-key-at-least-32-characters-long" };
   const actor = (id, roles) => ({ id, roles });
   const call = async (path, method, body, who) => {
@@ -78,7 +79,7 @@ test("member dashboard: profile, sensitive approval, national masking, photo, ib
 
   // ویرایش عمومی بی‌درنگ و فیلد حساس در انتظار تأیید مدیر
   r = await call("/api/members/me", "PUT",
-    { display_name: "عضو نمونه", father_name: "پدر نمونه", national_code: "0499370899",
+    { display_name: "عضو نمونه", first_name_en: "Sample", last_name_en: "Member", father_name: "پدر نمونه", national_code: "0499370899",
       birth_date: "1990-01-01", mobile: "09123456789", phone: "02112345678", address: "نشانی نمونه" }, member);
   assert.equal(r.status, 200, r.text);
   assert.equal(r.data.pending_approval, true);
@@ -105,6 +106,7 @@ test("member dashboard: profile, sensitive approval, national masking, photo, ib
   r = await call("/api/members/u-member/approve-changes", "POST", { decision: "approve" }, admin);
   assert.equal(r.status, 200, r.text);
   assert.equal(r.data.member.father_name, "پدر نمونه");
+  assert.equal(r.data.member.full_name_en, "Sample Member");
   assert.equal(r.data.member.national_code, "0499370899");
   assert.equal(r.data.member.national_code_masked, "049****899");
   // مدیر مالی هم شماره ملی را می‌بیند
@@ -149,5 +151,6 @@ test("member dashboard: profile, sensitive approval, national masking, photo, ib
   assert.equal(r.status, 200);
   assert.match(r.text, /نمونه ـ صادر نشده/);
   assert.match(r.text, /عضو نمونه/);
+  assert.match(r.text, /Sample Member/);
   assert.equal(db.prepare("SELECT card_issued_at FROM member_profiles WHERE user_id='u-member'").get().card_issued_at, null);
 });

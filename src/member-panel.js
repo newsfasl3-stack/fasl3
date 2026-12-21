@@ -10,7 +10,7 @@ const clean = (v, max = 500) => typeof v === "string" ? v.trim().slice(0, max) :
 const b64 = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes)));
 const unb64 = (s) => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const SENSITIVE_FIELDS = ["display_name", "father_name", "national_code", "birth_date"];
+const SENSITIVE_FIELDS = ["display_name", "first_name_en", "last_name_en", "father_name", "national_code", "birth_date"];
 
 async function vaultKey(env) {
   const secret = env?.FINANCE_VAULT_KEY;
@@ -42,7 +42,7 @@ const canSeeNational = (actor, userId) => actor.id === userId || isManager(actor
 
 async function memberRow(db, userId) {
   return db.prepare(`SELECT u.id user_id,u.display_name,u.email,u.username,u.status user_status,
-    m.father_name,m.national_code_masked,m.national_code_ciphertext,m.national_code_iv,m.birth_date,
+    m.father_name,m.first_name_en,m.last_name_en,m.national_code_masked,m.national_code_ciphertext,m.national_code_iv,m.birth_date,
     m.mobile,m.phone,m.address,m.position_title,m.desk_id,m.photo_mime,m.membership_number,m.card_status,m.card_prepared_at,m.card_issued_at,
     (m.photo_base64 IS NOT NULL) has_photo,m.pending_changes_json,m.pending_submitted_at,m.updated_at,
     d.title desk_title,
@@ -76,6 +76,8 @@ async function presentMember(env, actor, row, { includePending = false } = {}) {
   return {
     user_id: row.user_id, display_name: row.display_name, email: row.email, username: row.username,
     user_status: row.user_status, father_name: row.father_name || null,
+    first_name_en: row.first_name_en || null, last_name_en: row.last_name_en || null,
+    full_name_en: [row.first_name_en, row.last_name_en].filter(Boolean).join(" ") || null,
     national_code: national, national_code_masked: row.national_code_masked || null,
     birth_date: row.birth_date || null, mobile: row.mobile || null, phone: row.phone || null,
     address: row.address || null, position_title: row.position_title || row.job_title || null,
@@ -93,12 +95,13 @@ async function presentMember(env, actor, row, { includePending = false } = {}) {
     membership_number: row.membership_number || null,
     card_status: row.card_status || "not_issued",
     card_status_label: { not_issued: "کارت صادر نشده", incomplete: "مشخصات کارت ناقص است", ready: "آماده صدور کارت", issued: "کارت صادر شده", revoked: "کارت باطل شده" }[row.card_status || "not_issued"],
-    card_ready: Boolean(row.has_photo && displayTitle && row.national_code_masked && row.mobile),
+    card_ready: Boolean(row.has_photo && displayTitle && row.national_code_masked && row.mobile && row.first_name_en && row.last_name_en),
     card_missing: [
       ...(!row.has_photo ? ["عکس"] : []),
       ...(!displayTitle ? ["سمت"] : []),
       ...(!row.national_code_masked ? ["شماره ملی"] : []),
-      ...(!row.mobile ? ["تلفن همراه"] : [])
+      ...(!row.mobile ? ["تلفن همراه"] : []),
+      ...(!(row.first_name_en && row.last_name_en) ? ["نام و نام خانوادگی انگلیسی"] : [])
     ],
     card_prepared_at: row.card_prepared_at || null, card_issued_at: row.card_issued_at || null,
     iban_masked: row.iban_masked || null, iban_verified: Boolean(row.iban_verified_at),
@@ -134,7 +137,7 @@ export async function memberFetch(req, env, actor) {
       const row = await memberRow(db, actor.id);
       return json({ ok: true, member: await presentMember(env, actor, row, { includePending: true }),
         is_manager: isManager(actor),
-        sensitive_fields_note: "نام، نام پدر، شماره ملی و تاریخ تولد فیلد حساس‌اند و تغییرشان پس از تأیید مدیر اعمال می‌شود." });
+        sensitive_fields_note: "نام فارسی و انگلیسی، نام پدر، شماره ملی و تاریخ تولد فیلد حساس‌اند و تغییرشان پس از تأیید مدیر اعمال می‌شود." });
     }
     if (path === "/api/members/me" && method === "PUT") {
       const b = await body();
@@ -151,6 +154,12 @@ export async function memberFetch(req, env, actor) {
       const pending = {};
       const displayName = clean(b.display_name, 180);
       if (displayName && displayName !== current.display_name) pending.display_name = displayName;
+      for (const key of ["first_name_en", "last_name_en"]) {
+        const value = clean(b[key], 120);
+        if (value && !/^[A-Za-z][A-Za-z .'-]*$/.test(value))
+          return json({ error: "نام و نام خانوادگی انگلیسی باید با حروف لاتین نوشته شود." }, 400);
+        if (value && value !== (current[key] || "")) pending[key] = value;
+      }
       const fatherName = clean(b.father_name, 180);
       if (fatherName && fatherName !== (current.father_name || "")) pending.father_name = fatherName;
       const birthDate = clean(b.birth_date, 10);
@@ -225,8 +234,9 @@ export async function memberFetch(req, env, actor) {
         WHERE (?='' OR u.display_name LIKE '%'||?||'%' OR u.email LIKE '%'||?||'%'
           OR COALESCE(m.position_title,'') LIKE '%'||?||'%' OR COALESCE(p.job_title,'') LIKE '%'||?||'%'
           OR COALESCE(p.personnel_code,'') LIKE '%'||?||'%'
+          OR COALESCE(m.first_name_en,'') LIKE '%'||?||'%' OR COALESCE(m.last_name_en,'') LIKE '%'||?||'%'
           OR EXISTS (SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=u.id AND r.title LIKE '%'||?||'%'))
-        ORDER BY u.display_name LIMIT 300`).bind(q, q, q, q, q, q, q).all();
+        ORDER BY u.display_name LIMIT 300`).bind(q, q, q, q, q, q, q, q, q).all();
       const items = [];
       for (const r of rows.results || []) {
         items.push(await presentMember(env, actor, await memberRow(db, r.id), { includePending: true }));
@@ -309,7 +319,7 @@ h1{font-size:18px;margin:0 0 4px}.muted{color:#cfe0ef;font-size:12px}.row{displa
 table{margin-top:14px;border-collapse:collapse}td{padding:3px 0 3px 14px}</style></head><body>
 <div class="card"><h1>پایگاه خبری فصل سوم</h1><div class="muted">کارت شناسایی عضو ـ پیش‌نمایش آماده‌سازی</div>
 <div class="row">${m.has_photo ? '<img class="photo" id="card-photo" alt="عکس عضو">' : '<div class="empty">عکس ثبت نشده</div>'}
-<div><strong style="font-size:18px">${esc(m.display_name)}</strong><div>${esc(m.display_title || "سمت ثبت نشده")}</div>
+<div><strong style="font-size:18px">${esc(m.display_name)}</strong>${m.full_name_en ? `<div dir="ltr" style="text-align:right">${esc(m.full_name_en)}</div>` : ""}<div>${esc(m.display_title || "سمت ثبت نشده")}</div>
 <div class="muted">شماره عضویت: ${m.membership_number || "هنوز اختصاص نیافته"}</div></div></div>
 <table><tr><td>شماره ملی</td><td>${m.national_code_masked || "ثبت نشده"}</td></tr>
 <tr><td>تلفن همراه</td><td>${m.mobile || "ثبت نشده"}</td></tr>
@@ -342,11 +352,11 @@ async function applyPending(db, actor, userId, pending) {
       .bind(pending.display_name, nowIso(), userId).run();
   }
   await db.prepare(`UPDATE member_profiles SET
-    father_name=COALESCE(?,father_name),birth_date=COALESCE(?,birth_date),
+    father_name=COALESCE(?,father_name),first_name_en=COALESCE(?,first_name_en),last_name_en=COALESCE(?,last_name_en),birth_date=COALESCE(?,birth_date),
     national_code_masked=COALESCE(?,national_code_masked),national_code_hash=COALESCE(?,national_code_hash),
     national_code_ciphertext=COALESCE(?,national_code_ciphertext),national_code_iv=COALESCE(?,national_code_iv),
     pending_changes_json=NULL,pending_submitted_at=NULL,updated_by=?,updated_at=? WHERE user_id=?`)
-    .bind(pending.father_name || null, pending.birth_date || null, pending.national_code_masked || null,
+    .bind(pending.father_name || null, pending.first_name_en || null, pending.last_name_en || null, pending.birth_date || null, pending.national_code_masked || null,
       pending.national_code_hash || null, pending.national_code_ciphertext || null, pending.national_code_iv || null,
       actor.id, nowIso(), userId).run();
   if (pending.national_code_masked) {
@@ -408,9 +418,11 @@ function render(){
  var photo=m.has_photo?'<img class="photo" id="my-photo" alt="عکس عضو">':'<div class="photo-empty">عکس ثبت نشده است</div>';
  var pending=m.pending_changes?'<p><span class="badge warn">تغییر فیلدهای حساس در انتظار تأیید مدیر است</span></p>':"";
  root.innerHTML=
- card("مشخصات من",'<div class="member-head">'+photo+'<div><strong style="font-size:18px">'+esc(m.display_name)+'</strong><div class="muted">'+esc(m.display_title||"سمت ثبت نشده")+(m.desk_title?" ـ "+esc(m.desk_title):"")+'</div><span class="badge gold">'+esc(m.employment_label)+'</span> <span class="badge">'+esc(m.user_status)+'</span>'+pending+'</div></div>'+
+ card("مشخصات من",'<div class="member-head">'+photo+'<div><strong style="font-size:18px">'+esc(m.display_name)+'</strong>'+(m.full_name_en?'<div class="muted" dir="ltr" style="text-align:right">'+esc(m.full_name_en)+'</div>':'')+'<div class="muted">'+esc(m.display_title||"سمت ثبت نشده")+(m.desk_title?" ـ "+esc(m.desk_title):"")+'</div><span class="badge gold">'+esc(m.employment_label)+'</span> <span class="badge">'+esc(m.user_status)+'</span>'+pending+'</div></div>'+
  '<form id="profile-form" style="margin-top:16px">'+
  '<label>نام و نام خانوادگی<input name="display_name" value="'+esc(m.display_name)+'" required></label>'+
+ '<label>نام (انگلیسی)<input name="first_name_en" dir="ltr" value="'+esc(m.first_name_en||"")+'" placeholder="First name"></label>'+
+ '<label>نام خانوادگی (انگلیسی)<input name="last_name_en" dir="ltr" value="'+esc(m.last_name_en||"")+'" placeholder="Last name"></label>'+
  '<label>نام پدر<input name="father_name" value="'+esc(m.father_name||"")+'"></label>'+
  '<label>شماره ملی<input name="national_code" dir="ltr" inputmode="numeric" value="'+esc(m.national_code||"")+'" placeholder="'+esc(m.national_code_masked||"")+'"></label>'+
  '<label>تاریخ تولد<input name="birth_date" type="date" value="'+esc(m.birth_date||"")+'"></label>'+
@@ -420,7 +432,7 @@ function render(){
  '<label>سمت<input value="'+esc(m.display_title||"")+'" readonly></label>'+
  '<label class="span2">نشانی<textarea name="address">'+esc(m.address||"")+'</textarea></label>'+
  '<button class="primary span2" type="submit">ذخیره مشخصات</button></form>'+
- '<p class="muted">نام، نام پدر، شماره ملی و تاریخ تولد فیلد حساس‌اند و تغییرشان پس از تأیید مدیر اعمال می‌شود. شماره ملی رمزنگاری‌شده و ماسک‌شده نگه داشته می‌شود و فقط برای خودتان، مدیر ارشد و مدیر مالی قابل مشاهده است.</p>')+
+ '<p class="muted">نام فارسی و انگلیسی، نام پدر، شماره ملی و تاریخ تولد فیلد حساس‌اند و تغییرشان پس از تأیید مدیر اعمال می‌شود. شماره ملی رمزنگاری‌شده و ماسک‌شده نگه داشته می‌شود و فقط برای خودتان، مدیر ارشد و مدیر مالی قابل مشاهده است.</p>')+
  '<div class="grid">'+
  card("عکس من",'<form id="photo-form"><label>بارگذاری عکس<input name="file" type="file" accept="image/jpeg,image/png,image/webp" required></label><button class="primary span2" type="submit">ثبت عکس</button></form><p class="muted">عکس JPG یا PNG یا WebP، حداکثر ۱٫۵ مگابایت؛ فقط برای خودتان و مدیران مجاز قابل مشاهده است.</p>')+
  card("شبای بانکی من",'<p>'+(m.iban_masked?'شبای ثبت‌شده: <span dir="ltr">'+esc(m.iban_masked)+'</span> ـ '+(m.iban_verified?'<span class="badge gold">تأییدشده</span>':'<span class="badge warn">در انتظار تأیید مستقل مدیر مالی</span>'):"شبایی ثبت نشده است.")+'</p>'+
@@ -441,7 +453,7 @@ function loadMembers(q){
    if(m.pending_changes)acts+='<button data-action="approve-changes" data-id="'+esc(m.user_id)+'">تأیید تغییرات حساس</button> <button data-action="reject-changes" data-id="'+esc(m.user_id)+'">رد</button> ';
    acts+='<button data-action="set-position" data-id="'+esc(m.user_id)+'">ثبت سمت</button> <button data-action="prepare-card" data-id="'+esc(m.user_id)+'">آماده‌سازی کارت</button> <button data-action="preview-card" data-id="'+esc(m.user_id)+'">پیش‌نمایش کارت</button>';
    return '<tr><td>'+(m.has_photo?'<img class="thumb" data-photo="'+esc(m.photo_path)+'" alt="">':"—")+'</td>'+
-   '<td><strong>'+esc(m.display_name)+'</strong><div class="muted">'+esc(m.display_title||"")+(m.desk_title?" ـ "+esc(m.desk_title):"")+'</div></td>'+
+   '<td><strong>'+esc(m.display_name)+'</strong>'+(m.full_name_en?'<div class="muted" dir="ltr" style="text-align:right">'+esc(m.full_name_en)+'</div>':'')+'<div class="muted">'+esc(m.display_title||"")+(m.desk_title?" ـ "+esc(m.desk_title):"")+'</div></td>'+
    '<td>نام پدر: '+esc(m.father_name||"—")+'<br>شماره ملی: '+esc(m.national_code_masked||"—")+'<br>تولد: '+fa(m.birth_date||"—")+'</td>'+
    '<td>'+fa(m.mobile||"—")+'<br>'+esc(m.email)+'<div class="muted">'+esc(m.address||"")+'</div></td>'+
    '<td>'+esc(m.employment_label)+'<br>کارت: '+esc(m.card_status_label)+(m.membership_number?' ـ '+esc(m.membership_number):'')+(m.card_missing&&m.card_missing.length?'<div class="muted">ناقص: '+esc(m.card_missing.join('، '))+'</div>':'')+'<br>'+(m.iban_masked?'<span dir="ltr">'+esc(m.iban_masked)+'</span> '+(m.iban_verified?"تأییدشده":"در انتظار تأیید"):"شبا ثبت نشده")+(m.pending_changes?'<br><span class="badge warn">تغییر حساس در انتظار تأیید</span>':"")+'</td>'+
