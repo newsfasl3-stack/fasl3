@@ -152,6 +152,24 @@ def main():
       VALUES ('e2','b1','travel','Small expense',200,'2026-12-01','receipt-2','reviewed','u1','u3')""")
     conn.execute("UPDATE fin_expenses SET status='approved',approved_by='u2',approved_at='2026-12-02' WHERE id='e2'")
 
+    # Petty cash allocations consume budget; accepted expenses and returns reconcile the balance.
+    conn.execute("""INSERT INTO fin_budgets(id,code,title,fiscal_year,period_start,period_end,approved_amount_rial,status,approved_by,approved_at,created_by)
+      VALUES ('b2','B-2027','Petty Budget',2027,'2027-01-01','2027-12-31',1000,'approved','u2','2027-01-01','u1')""")
+    conn.execute("""INSERT INTO fin_petty_cash(id,custodian_user_id,budget_id,allocated_amount_rial,balance_amount_rial,status,approved_by,approved_at)
+      VALUES ('pc1','u1','b2',500,500,'active','u2','2027-01-02')""")
+    conn.execute("""INSERT INTO fin_petty_cash_expenses(id,petty_cash_id,description,amount_rial,spent_on,receipt_ref,status,submitted_by)
+      VALUES ('pce1','pc1','Stationery',200,'2027-01-03','receipt-pc','submitted','u1')""")
+    conn.execute("UPDATE fin_petty_cash_expenses SET status='accepted',reviewed_by='u2' WHERE id='pce1'")
+    assert conn.execute("SELECT balance_amount_rial FROM fin_petty_cash WHERE id='pc1'").fetchone()[0] == 300
+    conn.execute("UPDATE fin_petty_cash SET status='reconciliation' WHERE id='pc1'")
+    conn.execute("""INSERT INTO fin_petty_cash_returns(id,petty_cash_id,amount_rial,receipt_ref,returned_at,recorded_by)
+      VALUES ('pcr1','pc1',300,'return-receipt','2027-01-04','u2')""")
+    assert conn.execute("SELECT balance_amount_rial FROM fin_petty_cash WHERE id='pc1'").fetchone()[0] == 0
+    conn.execute("UPDATE fin_petty_cash SET status='closed' WHERE id='pc1'")
+    conn.execute("""INSERT INTO fin_commitments(id,budget_id,document_type,document_id,amount_rial,status,requested_by,reason)
+      VALUES ('c2','b2','contract','c-2',801,'requested','u1','Over budget')""")
+    must_fail(conn, "UPDATE fin_commitments SET status='approved',approved_by='u2',approved_at='2027-01-05' WHERE id='c2'", expected="FIN_BUDGET_LIMIT_EXCEEDED")
+
     # Disputes cannot be closed without a documented resolution.
     conn.execute("""INSERT INTO fin_disputes(id,dispute_type,document_type,document_id,opened_by,subject,description)
       VALUES ('dis1','royalty','royalty','roy1','u1','Amount','Dispute')""")
