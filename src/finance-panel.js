@@ -92,6 +92,7 @@ if(tab==="summary")p.push(api("/api/finance/summary").then(function(d){cache.sum
 if(tab==="royalties")p.push(api("/api/finance/royalties").then(function(d){cache.royalties=d.items||[]}));
 if(tab==="payments")p.push(api("/api/finance/payments").then(function(d){cache.payments=d.items||[]}));
 if(tab==="rates")p.push(api("/api/finance/rates").then(function(d){cache.rates=d.items||[]}));
+if(tab==="permissions"&&requirePermission("fin.permissions.manage"))p.push(Promise.all([api("/api/finance/permissions/options"),api("/api/finance/permissions/grants")]).then(function(d){cache.permissionOptions=d[0];cache.grants=d[1].grants||[]}));
 if(tab==="disputes"&&requirePermission("fin.dispute.manage"))p.push(api("/api/finance/disputes").then(function(d){cache.disputes=d.items||[]}));
 return Promise.all(p).then(render).catch(function(e){showError(e);root.innerHTML='<div class="card error">'+esc(e.message)+'</div>'})
 }
