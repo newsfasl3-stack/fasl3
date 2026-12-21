@@ -1,6 +1,6 @@
 // پیشخوان اعضای فصل سوم: مشخصات کامل هر عضو با سمت و عکس و شبا
 // شماره ملی و شبا رمزنگاری‌شده و ماسک‌شده‌اند؛ فیلدهای حساس با تأیید مدیر اعمال می‌شوند.
-import { validNationalCode } from "./finance-ops.js";
+import { validNationalCode, buildXlsx } from "./finance-ops.js";
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" }
@@ -125,6 +125,72 @@ async function auditMember(db, actor, action, userId, details = {}) {
   } catch {}
 }
 
+// ستون‌های خروجی مشخصات اعضا؛ شماره ملی و شبا فقط ماسک‌شده در خروجی می‌آیند.
+export const MEMBER_EXPORT_COLUMNS = {
+  membership_number: ["شماره عضویت", m => m.membership_number || ""],
+  display_name: ["نام و نام خانوادگی", m => m.display_name || ""],
+  full_name_en: ["نام و نام خانوادگی (انگلیسی)", m => m.full_name_en || ""],
+  father_name: ["نام پدر", m => m.father_name || ""],
+  national_code_masked: ["شماره ملی (ماسک‌شده)", m => m.national_code_masked || ""],
+  birth_date: ["تاریخ تولد", m => m.birth_date || ""],
+  mobile: ["تلفن همراه", m => m.mobile || ""],
+  phone: ["تلفن ثابت", m => m.phone || ""],
+  email: ["ایمیل", m => m.email || ""],
+  address: ["نشانی", m => m.address || ""],
+  display_title: ["سمت", m => m.display_title || ""],
+  desk_title: ["بخش", m => m.desk_title || ""],
+  role_titles: ["نقش‌ها", m => m.role_titles || ""],
+  employment_label: ["وضعیت همکاری", m => m.employment_label || ""],
+  personnel_code: ["کد پرسنلی", m => m.personnel_code || ""],
+  iban_masked: ["شبا (ماسک‌شده)", m => m.iban_masked || ""],
+  iban_verified: ["وضعیت تأیید شبا", m => m.iban_masked ? (m.iban_verified ? "تأییدشده" : "در انتظار تأیید") : "ثبت نشده"],
+  card_status_label: ["وضعیت کارت شناسایی", m => m.card_status_label || ""],
+  user_status: ["وضعیت حساب", m => m.user_status || ""]
+};
+const canExportMembers = (actor) => isManager(actor) || (actor.roles || []).includes("finance_manager");
+async function memberList(env, actor, db, q) {
+  const rows = await db.prepare(`SELECT u.id FROM users u
+    LEFT JOIN member_profiles m ON m.user_id=u.id
+    LEFT JOIN fin_contributor_profiles p ON p.user_id=u.id
+    WHERE (?='' OR u.display_name LIKE '%'||?||'%' OR u.email LIKE '%'||?||'%'
+      OR COALESCE(m.position_title,'') LIKE '%'||?||'%' OR COALESCE(p.job_title,'') LIKE '%'||?||'%'
+      OR COALESCE(p.personnel_code,'') LIKE '%'||?||'%'
+      OR COALESCE(m.first_name_en,'') LIKE '%'||?||'%' OR COALESCE(m.last_name_en,'') LIKE '%'||?||'%'
+      OR EXISTS (SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=u.id AND r.title LIKE '%'||?||'%'))
+    ORDER BY u.display_name LIMIT 300`).bind(q, q, q, q, q, q, q, q, q).all();
+  const items = [];
+  for (const r of rows.results || []) items.push(await presentMember(env, actor, await memberRow(db, r.id), { includePending: true }));
+  return items;
+}
+function exportColumns(url) {
+  const asked = clean(url.searchParams.get("columns"), 600).split(",").map(x => x.trim()).filter(Boolean);
+  const keys = asked.filter(k => Object.hasOwn(MEMBER_EXPORT_COLUMNS, k));
+  return keys.length ? [...new Set(keys)] : Object.keys(MEMBER_EXPORT_COLUMNS);
+}
+function membersExportHtml(items, keys) {
+  const fa = (v) => String(v ?? "").replace(/[0-9]/g, d => "۰۱۲۳۴۵۶۷۸۹"[Number(d)]);
+  const head = keys.map(k => `<th>${esc(MEMBER_EXPORT_COLUMNS[k][0])}</th>`).join("");
+  const rows = items.map(m => "<tr>" + keys.map(k => `<td>${esc(fa(MEMBER_EXPORT_COLUMNS[k][1](m)))}</td>`).join("") + "</tr>").join("");
+  return `<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8">
+<title>مشخصات اعضای فصل سوم</title>
+<style>@font-face{font-family:"Vazirmatn";src:url("/fonts/Vazirmatn.ttf") format("truetype");font-weight:100 900}
+body{font-family:Vazirmatn,Tahoma,sans-serif;margin:24px;color:#16283f}
+header{background:linear-gradient(135deg,#01294e,#013765);color:#fff;border-bottom:3px solid #daa521;border-radius:14px;padding:16px 20px;margin-bottom:16px}
+header h1{margin:0;font-size:19px}header p{margin:4px 0 0;color:#cfe0ef;font-size:12px}
+.actions{margin-bottom:14px;display:flex;gap:10px}
+button{border:1px solid #dbe4ef;border-radius:11px;padding:9px 16px;background:#daa521;color:#2c2100;font:inherit;font-weight:700;cursor:pointer}
+button.ghost{background:#fff;color:#013765}
+table{width:100%;border-collapse:collapse;font-size:12px}th,td{border:1px solid #dbe4ef;padding:7px 9px;text-align:right;vertical-align:top}
+thead th{background:#013765;color:#fff}tbody tr:nth-child(even){background:#f2f6fb}
+.muted{color:#64748c;font-size:11.5px;margin-top:12px}
+@page{size:A4 landscape;margin:12mm}@media print{.actions{display:none}body{margin:0}}</style></head><body>
+<header><h1>پایگاه خبری فصل سوم</h1><p>مشخصات اعضای فصل سوم ـ ${fa(items.length)} عضو ـ شماره ملی و شبا فقط ماسک‌شده است.</p></header>
+<div class="actions"><button onclick="window.print()">چاپ</button><button class="ghost" onclick="window.print()">ذخیره PDF</button></div>
+<table><thead><tr>${head}</tr></thead><tbody>${rows || `<tr><td colspan="${keys.length}">عضوی پیدا نشد.</td></tr>`}</tbody></table>
+<p class="muted">این خروجی در پیشخوان اعضای فصل سوم و فقط برای مدیر ارشد و مدیر مالی تهیه شده است.</p>
+</body></html>`;
+}
+
 export async function memberFetch(req, env, actor) {
   const url = new URL(req.url), path = url.pathname, method = req.method;
   if (!path.startsWith("/api/members")) return null;
@@ -136,7 +202,7 @@ export async function memberFetch(req, env, actor) {
       await db.prepare("INSERT OR IGNORE INTO member_profiles(user_id,updated_at) VALUES(?,?)").bind(actor.id, nowIso()).run();
       const row = await memberRow(db, actor.id);
       return json({ ok: true, member: await presentMember(env, actor, row, { includePending: true }),
-        is_manager: isManager(actor),
+        is_manager: isManager(actor), can_manage_members: canExportMembers(actor),
         sensitive_fields_note: "نام فارسی و انگلیسی، نام پدر، شماره ملی و تاریخ تولد فیلد حساس‌اند و تغییرشان پس از تأیید مدیر اعمال می‌شود." });
     }
     if (path === "/api/members/me" && method === "PUT") {
@@ -224,24 +290,31 @@ export async function memberFetch(req, env, actor) {
       return new Response(unb64(row.photo_base64), { headers: {
         "content-type": row.photo_mime || "image/jpeg", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
     }
+    if ((path === "/api/members/export.xlsx" || path === "/api/members/export.pdf") && method === "GET") {
+      if (!canExportMembers(actor))
+        return json({ error: "خروجی مشخصات اعضا فقط برای مدیر ارشد و مدیر مالی است." }, 403);
+      const q = clean(url.searchParams.get("q"), 120);
+      const keys = exportColumns(url);
+      const items = await memberList(env, actor, db, q);
+      const format = path.endsWith(".xlsx") ? "xlsx" : "pdf";
+      await auditMember(db, actor, "members_exported", actor.id, { format, columns: keys, rows: items.length, query: q || null });
+      if (format === "xlsx") {
+        const sheet = [keys.map(k => MEMBER_EXPORT_COLUMNS[k][0]),
+          ...items.map(m => keys.map(k => MEMBER_EXPORT_COLUMNS[k][1](m)))];
+        return new Response(buildXlsx(sheet), { headers: {
+          "content-type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          "content-disposition": 'attachment; filename="fasl3-members.xlsx"', "cache-control": "no-store" } });
+      }
+      return new Response(membersExportHtml(items, keys), { headers: {
+        "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
+    }
     if (path === "/api/members" && method === "GET") {
-      if (!isManager(actor) && !(actor.roles || []).includes("finance_manager"))
+      if (!canExportMembers(actor))
         return json({ error: "فهرست اعضا فقط برای مدیر ارشد و مدیر مالی است." }, 403);
       const q = clean(url.searchParams.get("q"), 120);
-      const rows = await db.prepare(`SELECT u.id FROM users u
-        LEFT JOIN member_profiles m ON m.user_id=u.id
-        LEFT JOIN fin_contributor_profiles p ON p.user_id=u.id
-        WHERE (?='' OR u.display_name LIKE '%'||?||'%' OR u.email LIKE '%'||?||'%'
-          OR COALESCE(m.position_title,'') LIKE '%'||?||'%' OR COALESCE(p.job_title,'') LIKE '%'||?||'%'
-          OR COALESCE(p.personnel_code,'') LIKE '%'||?||'%'
-          OR COALESCE(m.first_name_en,'') LIKE '%'||?||'%' OR COALESCE(m.last_name_en,'') LIKE '%'||?||'%'
-          OR EXISTS (SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=u.id AND r.title LIKE '%'||?||'%'))
-        ORDER BY u.display_name LIMIT 300`).bind(q, q, q, q, q, q, q, q, q).all();
-      const items = [];
-      for (const r of rows.results || []) {
-        items.push(await presentMember(env, actor, await memberRow(db, r.id), { includePending: true }));
-      }
-      return json({ ok: true, items, count: items.length });
+      const items = await memberList(env, actor, db, q);
+      return json({ ok: true, items, count: items.length,
+        export_columns: Object.entries(MEMBER_EXPORT_COLUMNS).map(([key, [label]]) => ({ key, label })) });
     }
     const approveMatch = path.match(/^\/api\/members\/([^/]+)\/approve-changes$/);
     if (approveMatch && method === "POST") {
@@ -394,6 +467,7 @@ button.primary{background:var(--gold);border-color:var(--gold);color:#2c2100}
 .badge.gold{background:#e7f4ec;color:#1e7a4c}.badge.warn{background:#fbf3dd;color:#76551c}
 .table-wrap{overflow:auto;border:1px solid var(--line);border-radius:13px}table{width:100%;border-collapse:collapse;min-width:760px}
 th,td{text-align:right;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}thead th{background:#f2f6fb;font-size:12px;color:var(--muted)}
+.export-cols{display:flex;flex-wrap:wrap;gap:8px 16px;margin:10px 0}.export-cols label{flex-direction:row;align-items:center;gap:6px;font-weight:600;color:var(--ink)}.export-cols input{width:auto;min-height:auto}
 .thumb{width:44px;height:44px;border-radius:10px;object-fit:cover;background:#e7edf5}
 @media(max-width:700px){.grid,form{grid-template-columns:1fr}.span2{grid-column:auto}main{padding:0 10px 40px}}
 </style></head><body>
@@ -439,10 +513,30 @@ function render(){
  '<form id="iban-form"><label class="span2">شماره شبا<input name="iban" dir="ltr" placeholder="IR..." required></label><button class="primary span2" type="submit">ثبت یا ویرایش شبا</button></form>'+
  '<p class="muted">'+esc(m.iban_note)+' شبا با اعتبارسنجی و به‌صورت رمزنگاری‌شده در خزانه نگه داشته و فقط ماسک‌شده نمایش داده می‌شود؛ ویرایش شبا تأیید قبلی را باطل می‌کند و تأیید مستقل تازه می‌خواهد.</p>')+
  '</div>'+
- (me.is_manager?card("فهرست همه اعضای فصل سوم",'<form id="search-form"><label class="span2">جست‌وجو با نام، سمت، بخش یا کد پرسنلی<input name="q"></label><button class="primary" type="submit">جست‌وجو</button></form><div id="members-list" style="margin-top:12px"></div>'):"");
+ (me.can_manage_members?card("فهرست همه اعضای فصل سوم",'<form id="search-form"><label class="span2">جست‌وجو با نام، سمت، بخش یا کد پرسنلی<input name="q" id="members-q"></label><button class="primary" type="submit">جست‌وجو</button></form>'+
+ '<h3 style="margin:16px 0 4px;color:var(--blue);font-size:14px">خروجی مشخصات اعضا</h3><p class="muted">ستون‌های خروجی را انتخاب کنید؛ شماره ملی و شبا فقط ماسک‌شده در خروجی می‌آیند و خروجی فقط برای مدیر ارشد و مدیر مالی است.</p>'+
+ '<div class="export-cols" id="export-cols"></div>'+
+ '<div style="display:flex;gap:10px;flex-wrap:wrap"><button class="primary" data-action="export-members-xlsx">خروجی اکسل</button><button data-action="export-members-pdf">خروجی PDF و چاپ</button></div>'+
+ '<div id="members-list" style="margin-top:12px"></div>'):"");
  loadPhoto(document.getElementById("my-photo"),m.photo_path);
- if(me.is_manager)loadMembers("");
+ if(me.can_manage_members){renderExportColumns();loadMembers("");}
 }
+var EXPORT_COLUMNS=[["membership_number","شماره عضویت"],["display_name","نام و نام خانوادگی"],["full_name_en","نام انگلیسی"],["father_name","نام پدر"],["national_code_masked","شماره ملی (ماسک‌شده)"],["birth_date","تاریخ تولد"],["mobile","تلفن همراه"],["phone","تلفن ثابت"],["email","ایمیل"],["address","نشانی"],["display_title","سمت"],["desk_title","بخش"],["role_titles","نقش‌ها"],["employment_label","وضعیت همکاری"],["personnel_code","کد پرسنلی"],["iban_masked","شبا (ماسک‌شده)"],["iban_verified","وضعیت تأیید شبا"],["card_status_label","وضعیت کارت"],["user_status","وضعیت حساب"]];
+function renderExportColumns(){var el=document.getElementById("export-cols");if(!el)return;
+ el.innerHTML=EXPORT_COLUMNS.map(function(c){return '<label><input type="checkbox" value="'+c[0]+'" checked> '+esc(c[1])+'</label>'}).join("");}
+function exportMembers(format){
+ var cols=Array.prototype.map.call(document.querySelectorAll("#export-cols input:checked"),function(x){return x.value});
+ if(!cols.length){notice.textContent="دست‌کم یک ستون برای خروجی انتخاب کنید.";return}
+ var q=(document.getElementById("members-q")||{}).value||"";
+ var path="/api/members/export."+format+"?columns="+encodeURIComponent(cols.join(","))+(q?"&q="+encodeURIComponent(q):"");
+ fetch(path,{headers:{Authorization:"Bearer "+token}}).then(function(r){
+  if(!r.ok)return r.json().catch(function(){return {}}).then(function(d){throw new Error(d.error||"خروجی گرفته نشد")});
+  return format==="xlsx"?r.blob():r.text()}).then(function(out){
+  if(format==="xlsx"){var a=document.createElement("a");a.href=URL.createObjectURL(out);a.download="fasl3-members.xlsx";a.click();
+   notice.textContent="خروجی اکسل مشخصات اعضا آماده شد.";}
+  else{var w=window.open("","_blank");w.document.write(out);w.document.close();
+   notice.textContent="خروجی PDF مشخصات اعضا باز شد؛ از دکمه چاپ یا ذخیره PDF استفاده کنید.";}
+ }).catch(showError);}
 function loadMembers(q){
  api("/api/members"+(q?"?q="+encodeURIComponent(q):"")).then(function(d){
   var el=document.getElementById("members-list");if(!el)return;
@@ -450,8 +544,8 @@ function loadMembers(q){
   el.innerHTML='<div class="table-wrap"><table><thead><tr><th>عکس</th><th>نام و سمت</th><th>مشخصات</th><th>تماس و نشانی</th><th>وضعیت همکاری و شبا</th><th>عملیات</th></tr></thead><tbody>'+
   d.items.map(function(m){
    var acts="";
-   if(m.pending_changes)acts+='<button data-action="approve-changes" data-id="'+esc(m.user_id)+'">تأیید تغییرات حساس</button> <button data-action="reject-changes" data-id="'+esc(m.user_id)+'">رد</button> ';
-   acts+='<button data-action="set-position" data-id="'+esc(m.user_id)+'">ثبت سمت</button> <button data-action="prepare-card" data-id="'+esc(m.user_id)+'">آماده‌سازی کارت</button> <button data-action="preview-card" data-id="'+esc(m.user_id)+'">پیش‌نمایش کارت</button>';
+   if(me.is_manager&&m.pending_changes)acts+='<button data-action="approve-changes" data-id="'+esc(m.user_id)+'">تأیید تغییرات حساس</button> <button data-action="reject-changes" data-id="'+esc(m.user_id)+'">رد</button> ';
+   if(me.is_manager)acts+='<button data-action="set-position" data-id="'+esc(m.user_id)+'">ثبت سمت</button> <button data-action="prepare-card" data-id="'+esc(m.user_id)+'">آماده‌سازی کارت</button> <button data-action="preview-card" data-id="'+esc(m.user_id)+'">پیش‌نمایش کارت</button>';
    return '<tr><td>'+(m.has_photo?'<img class="thumb" data-photo="'+esc(m.photo_path)+'" alt="">':"—")+'</td>'+
    '<td><strong>'+esc(m.display_name)+'</strong>'+(m.full_name_en?'<div class="muted" dir="ltr" style="text-align:right">'+esc(m.full_name_en)+'</div>':'')+'<div class="muted">'+esc(m.display_title||"")+(m.desk_title?" ـ "+esc(m.desk_title):"")+'</div></td>'+
    '<td>نام پدر: '+esc(m.father_name||"—")+'<br>شماره ملی: '+esc(m.national_code_masked||"—")+'<br>تولد: '+fa(m.birth_date||"—")+'</td>'+
@@ -478,6 +572,8 @@ root.addEventListener("submit",function(e){
 });
 root.addEventListener("click",function(e){
  var b=e.target.closest("button[data-action]");if(!b)return;
+ if(b.dataset.action==="export-members-xlsx"){exportMembers("xlsx");return}
+ if(b.dataset.action==="export-members-pdf"){exportMembers("pdf");return}
  if(b.dataset.action==="approve-changes"||b.dataset.action==="reject-changes"){
   api("/api/members/"+encodeURIComponent(b.dataset.id)+"/approve-changes","POST",
    {decision:b.dataset.action==="reject-changes"?"reject":"approve"})

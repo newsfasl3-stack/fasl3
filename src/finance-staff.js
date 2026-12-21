@@ -1093,20 +1093,36 @@ export async function financeStaffFetch(req, env, actor, ctx) {
     const snapshot = (() => { try { return JSON.parse(slip.snapshot_json || "{}"); } catch { return {}; } })();
     const kindTitle = slip.kind === "payroll" ? "فیش حقوقی کارمند"
       : slip.kind === "expense_settlement" ? "رسید تسویه هزینه مأموریت عضو افتخاری" : "فیش تسویه حق‌التحریر خبرنگار";
+    const faDigits = (v) => String(v ?? "").replace(/[0-9]/g, d => "۰۱۲۳۴۵۶۷۸۹"[Number(d)]);
+    const statusFa = { issued: "صادرشده", paid: "پرداخت‌شده", approved: "تصویب‌شده", calculated: "محاسبه‌شده",
+      reviewed: "بررسی‌شده", cancelled: "لغوشده", pending: "در انتظار" }[slip.status] || slip.status;
     const lines = Array.isArray(snapshot.lines) ? snapshot.lines : [];
     const lineRows = lines.map(l => `<tr><td>${esc(l.title)}</td><td>${l.line_kind === "deduction" ? "کسورات" : "مزایا و حقوق"}</td><td>${esc(toman(l.amount_rial))}</td></tr>`).join("");
+    const items = Array.isArray(snapshot.items) ? snapshot.items : [];
+    const itemRows = items.map(x => `<tr><td>${esc(x.title || "مطلب منتشرشده")}</td><td>${esc(faDigits(String(x.published_at || "").slice(0, 10)))}</td><td>${esc(toman(x.gross_amount_rial))}</td><td>${esc(toman(x.deductions_amount_rial))}</td><td>${esc(toman(x.net_amount_rial))}</td></tr>`).join("");
     const html = `<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8">
-<title>${esc(kindTitle)} ـ ${esc(slip.period)}</title>
-<style>body{font-family:Tahoma,sans-serif;margin:32px;color:#16283f}h1{color:#013765;font-size:20px}
-table{width:100%;border-collapse:collapse;margin:16px 0}th,td{border:1px solid #dbe4ef;padding:9px;text-align:right}
-th{background:#f2f6fb}.total{font-weight:bold}.muted{color:#64748c;font-size:12px}
-@media print{button{display:none}}</style></head><body>
-<h1>فصل سوم ـ ${esc(kindTitle)}</h1>
-<p>نام: <strong>${esc(slip.display_name)}</strong> ـ دوره: ${esc(slip.period)} ـ وضعیت: ${esc(slip.status)}
-${snapshot.personnel_code ? " ـ کد پرسنلی: " + esc(snapshot.personnel_code) : ""}
-${snapshot.job_title ? " ـ سمت: " + esc(snapshot.job_title) : ""}</p>
+<title>${esc(kindTitle)} ـ ${esc(faDigits(slip.period))}</title>
+<style>@font-face{font-family:"Vazirmatn";src:url("/fonts/Vazirmatn.ttf") format("truetype");font-weight:100 900}
+body{font-family:Vazirmatn,Tahoma,sans-serif;margin:28px;color:#16283f}
+header{background:linear-gradient(135deg,#01294e,#013765);color:#fff;border-bottom:3px solid #daa521;border-radius:14px;padding:16px 20px;margin-bottom:18px}
+header h1{margin:0;font-size:19px}header p{margin:4px 0 0;color:#cfe0ef;font-size:12px}
+.actions{margin-bottom:14px;display:flex;gap:10px}
+button{border:1px solid #dbe4ef;border-radius:11px;padding:9px 18px;background:#daa521;color:#2c2100;font:inherit;font-weight:700;cursor:pointer}
+button.ghost{background:#fff;color:#013765}
+table{width:100%;border-collapse:collapse;margin:14px 0}th,td{border:1px solid #dbe4ef;padding:9px;text-align:right}
+thead th{background:#013765;color:#fff}.total{font-weight:bold;background:#f2f6fb}.muted{color:#64748c;font-size:12px}
+.meta{display:flex;gap:18px;flex-wrap:wrap}.meta div{background:#f2f6fb;border:1px solid #dbe4ef;border-radius:11px;padding:8px 14px}
+@page{size:A4;margin:14mm}@media print{.actions{display:none}body{margin:0}}</style></head><body>
+<header><h1>پایگاه خبری فصل سوم</h1><p>مدیریت مالی ـ ${esc(kindTitle)}</p></header>
+<div class="actions"><button onclick="window.print()">چاپ فیش</button><button class="ghost" onclick="window.print()">ذخیره PDF</button></div>
+<div class="meta"><div>نام: <strong>${esc(slip.display_name)}</strong></div><div>دوره: ${esc(faDigits(slip.period))}</div>
+<div>وضعیت: ${esc(statusFa)}</div><div>تعداد قلم: ${esc(faDigits(slip.item_count))}</div>
+${snapshot.personnel_code ? `<div>کد پرسنلی: ${esc(faDigits(snapshot.personnel_code))}</div>` : ""}
+${snapshot.job_title ? `<div>سمت: ${esc(snapshot.job_title)}</div>` : ""}
+${snapshot.batch_no ? `<div>شماره دسته تسویه: ${esc(faDigits(snapshot.batch_no))}</div>` : ""}</div>
 ${snapshot.category_title ? `<p>${esc(snapshot.category_title)} ـ ${esc(snapshot.description || "")}</p>` : ""}
 ${lineRows ? `<table><thead><tr><th>قلم</th><th>نوع</th><th>مبلغ</th></tr></thead><tbody>${lineRows}</tbody></table>` : ""}
+${itemRows ? `<table><thead><tr><th>مطلب منتشرشده</th><th>تاریخ انتشار</th><th>ناخالص</th><th>کسورات</th><th>خالص</th></tr></thead><tbody>${itemRows}</tbody></table>` : ""}
 <table><tbody>
 <tr><td>ناخالص</td><td>${esc(toman(slip.gross_amount_rial))}</td></tr>
 <tr><td>کسورات</td><td>${esc(toman(slip.deductions_amount_rial))}</td></tr>
@@ -1115,7 +1131,6 @@ ${lineRows ? `<table><thead><tr><th>قلم</th><th>نوع</th><th>مبلغ</th><
 </tbody></table>
 <p class="muted">${esc(snapshot.deductions_note || snapshot.note || "")}</p>
 <p class="muted">این فیش در سامانه مدیریت مالی فصل سوم صادر شده است؛ پرداخت واقعی فقط با تراکنش بانکی و شماره پیگیری ثبت می‌شود.</p>
-<button onclick="window.print()">چاپ فیش</button>
 </body></html>`;
     return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
   }
