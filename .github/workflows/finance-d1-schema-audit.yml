@@ -42,8 +42,8 @@ jobs:
 
           # Database inventory and global integrity checks.
           run_query migrations "SELECT id, name, applied_at FROM d1_migrations ORDER BY id"
-          run_query tables "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
-          run_query schema_objects "SELECT type, name, tbl_name, sql FROM sqlite_master WHERE type IN ('table','index','view','trigger') AND name NOT LIKE 'sqlite_%' ORDER BY type, tbl_name, name"
+          run_query tables "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT GLOB '_cf_*' ORDER BY name"
+          run_query schema_objects "SELECT type, name, tbl_name, sql FROM sqlite_master WHERE type IN ('table','index','view','trigger') AND name NOT LIKE 'sqlite_%' AND name NOT GLOB '_cf_*' AND tbl_name NOT GLOB '_cf_*' ORDER BY type, tbl_name, name"
           run_query foreign_keys_runtime "PRAGMA foreign_keys"
           run_query foreign_key_check "PRAGMA foreign_key_check"
           run_query all_triggers "SELECT name, tbl_name, sql FROM sqlite_master WHERE type='trigger' ORDER BY tbl_name, name"
