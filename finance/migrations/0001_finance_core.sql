@@ -476,6 +476,7 @@ WHEN NEW.status IN ('approved','settled')
    AND (b.status<>'approved' OR
      COALESCE((SELECT SUM(c.amount_rial) FROM fin_commitments c WHERE c.budget_id=NEW.budget_id AND c.status IN ('approved','settled') AND c.id<>NEW.id),0)
      + COALESCE((SELECT SUM(e.amount_rial) FROM fin_expenses e WHERE e.budget_id=NEW.budget_id AND e.status IN ('approved','paid')),0)
+     + COALESCE((SELECT SUM(p.allocated_amount_rial) FROM fin_petty_cash p WHERE p.budget_id=NEW.budget_id AND p.status IN ('active','reconciliation')),0)
      + NEW.amount_rial > b.approved_amount_rial)
  )
 BEGIN SELECT RAISE(ABORT,'FIN_BUDGET_LIMIT_EXCEEDED'); END;
@@ -488,6 +489,7 @@ WHEN NEW.status IN ('approved','paid')
    AND (b.status<>'approved' OR
      COALESCE((SELECT SUM(c.amount_rial) FROM fin_commitments c WHERE c.budget_id=NEW.budget_id AND c.status IN ('approved','settled')),0)
      + COALESCE((SELECT SUM(e.amount_rial) FROM fin_expenses e WHERE e.budget_id=NEW.budget_id AND e.status IN ('approved','paid') AND e.id<>NEW.id),0)
+     + COALESCE((SELECT SUM(p.allocated_amount_rial) FROM fin_petty_cash p WHERE p.budget_id=NEW.budget_id AND p.status IN ('active','reconciliation')),0)
      + NEW.amount_rial > b.approved_amount_rial)
  )
 BEGIN SELECT RAISE(ABORT,'FIN_BUDGET_LIMIT_EXCEEDED'); END;
@@ -497,6 +499,7 @@ BEFORE UPDATE OF approved_amount_rial ON fin_budgets
 WHEN NEW.approved_amount_rial < (
   COALESCE((SELECT SUM(amount_rial) FROM fin_commitments WHERE budget_id=OLD.id AND status IN ('approved','settled')),0)
   + COALESCE((SELECT SUM(amount_rial) FROM fin_expenses WHERE budget_id=OLD.id AND status IN ('approved','paid')),0)
+  + COALESCE((SELECT SUM(allocated_amount_rial) FROM fin_petty_cash WHERE budget_id=OLD.id AND status IN ('active','reconciliation')),0)
 )
 BEGIN SELECT RAISE(ABORT,'FIN_BUDGET_ALREADY_COMMITTED'); END;
 
@@ -581,6 +584,30 @@ BEFORE UPDATE ON fin_rate_card_items
 WHEN (SELECT status FROM fin_rate_card_versions WHERE id=OLD.rate_card_version_id)<>'draft'
  AND NOT EXISTS (SELECT 1 FROM fin_royalty_items WHERE rate_card_item_id=OLD.id)
 BEGIN SELECT RAISE(ABORT,'FIN_RATE_VERSION_NOT_DRAFT'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_fin_petty_cash_budget_limit
+BEFORE INSERT ON fin_petty_cash
+WHEN NOT EXISTS (
+  SELECT 1 FROM fin_budgets b WHERE b.id=NEW.budget_id AND b.status='approved'
+  AND COALESCE((SELECT SUM(c.amount_rial) FROM fin_commitments c WHERE c.budget_id=NEW.budget_id AND c.status IN ('approved','settled')),0)
+    + COALESCE((SELECT SUM(e.amount_rial) FROM fin_expenses e WHERE e.budget_id=NEW.budget_id AND e.status IN ('approved','paid')),0)
+    + COALESCE((SELECT SUM(p.allocated_amount_rial) FROM fin_petty_cash p WHERE p.budget_id=NEW.budget_id AND p.status IN ('active','reconciliation')),0)
+    + NEW.allocated_amount_rial <= b.approved_amount_rial
+)
+BEGIN SELECT RAISE(ABORT,'FIN_BUDGET_LIMIT_EXCEEDED'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_fin_petty_cash_expense_balance_guard
+BEFORE UPDATE OF status ON fin_petty_cash_expenses
+WHEN NEW.status='accepted' AND OLD.status<>'accepted'
+ AND NOT EXISTS (SELECT 1 FROM fin_petty_cash p WHERE p.id=NEW.petty_cash_id AND p.status='active' AND p.balance_amount_rial>=NEW.amount_rial)
+BEGIN SELECT RAISE(ABORT,'FIN_PETTY_CASH_INSUFFICIENT_BALANCE'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_fin_petty_cash_expense_balance_apply
+AFTER UPDATE OF status ON fin_petty_cash_expenses
+WHEN NEW.status='accepted' AND OLD.status<>'accepted'
+BEGIN
+  UPDATE fin_petty_cash SET balance_amount_rial=balance_amount_rial-NEW.amount_rial WHERE id=NEW.petty_cash_id AND status='active';
+END;
 
 -- Once a royalty calculation references a rate version, that version is immutable.
 CREATE TRIGGER IF NOT EXISTS trg_fin_rate_version_immutable_update
