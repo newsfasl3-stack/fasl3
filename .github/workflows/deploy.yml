@@ -79,6 +79,8 @@ jobs:
             ["protected manager review API", "https://faslesevom.ir/api/radar/editorial-review", 401],
             ["protected dashboard API", "https://faslesevom.ir/api/dashboard/summary", 401],
             ["protected analytics API", "https://faslesevom.ir/api/analytics/summary", 401],
+            ["finance panel", "https://faslesevom.ir/panel/finance", 200],
+            ["protected finance API", "https://faslesevom.ir/api/finance", 401],
             ["protected article quality API", "https://faslesevom.ir/api/articles/sample/quality", 401],
             ["protected article claims API", "https://faslesevom.ir/api/articles/sample/claims", 401],
             ["protected claim API", "https://faslesevom.ir/api/claims/sample", 401],
