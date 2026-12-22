@@ -1,4 +1,5 @@
 // International radar translation deployment trigger.
+import { sessionTokenOf } from "./session.js";
 import { classifyEditorialRisk, evaluateDualApproval, DUAL_APPROVAL_SLOTS, normalizeProductionFormat, isSeniorManager, isApprovalManager, canOverrideProhibited, SENIOR_APPROVAL_REASON } from "./editorial-policy.js";
 import { startRadarSubjectSelection, beginRadarSubjectDrafting } from "./subject-selection.js";
 import { resolveFinalUrl, runDrafts } from "./drafts.js";
@@ -36,10 +37,10 @@ async function withRadarExecution(env,executionType,work,details={}){
  }
 }
 async function auth(req,env){
- const h=req.headers.get("Authorization")||"";
- if(!h.startsWith("Bearer ")||!env.AUTH_SECRET)return null;
+ const sessionToken=sessionTokenOf(req);
+ if(!sessionToken||!env.AUTH_SECRET)return null;
  try{
-  const p=h.slice(7).split(".");if(p.length!==3)return null;
+  const p=sessionToken.split(".");if(p.length!==3)return null;
   const key=await crypto.subtle.importKey("raw",enc.encode(env.AUTH_SECRET),{name:"HMAC",hash:"SHA-256"},false,["verify"]);
   if(!await crypto.subtle.verify("HMAC",key,unb64(p[2]),enc.encode(p[0]+"."+p[1])))return null;
   const payload=JSON.parse(new TextDecoder().decode(unb64(p[1])));

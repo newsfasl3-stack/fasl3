@@ -1,4 +1,5 @@
 // افزودن خودکار تصویر آرشیوی با مجوز آزاد به خبرهای منتشرشده فاقد تصویر.
+import { sessionTokenOf } from "./session.js";
 // فقط مطالبی که در IMAGE_PLAN آمده‌اند بررسی می‌شوند؛ منبع تصویر Wikimedia Commons است و فقط مجوزهای آزاد پذیرفته می‌شوند.
 // ورودی پین‌شده ({pin, alt}) فایل دقیق و از پیش بررسی‌شده را فقط برای خبر بی‌عکس (یا دارای تصویر عمومی جای‌نگهدار) می‌گیرد؛
 // عکس موجود — دستی دبیر یا اصلاح‌شده — هرگز با پین قدیمی جایگزین نمی‌شود. برای پین‌ها جست‌وجوی جایگزین (FALLBACK) انجام نمی‌شود.
@@ -1259,10 +1260,10 @@ export async function runImagePlan(env, opts = {}) {
 }
 
 async function auth(req, env) {
-  const h = req.headers.get("Authorization") || "";
-  if (!h.startsWith("Bearer ") || !env.AUTH_SECRET) return null;
+  const sessionToken = sessionTokenOf(req);
+  if (!sessionToken || !env.AUTH_SECRET) return null;
   try {
-    const p = h.slice(7).split(".");
+    const p = sessionToken.split(".");
     if (p.length !== 3) return null;
     const key = await crypto.subtle.importKey("raw", enc.encode(env.AUTH_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
     if (!(await crypto.subtle.verify("HMAC", key, unb64(p[2]), enc.encode(p[0] + "." + p[1])))) return null;

@@ -513,7 +513,7 @@ table{margin-top:14px;border-collapse:collapse}td{padding:3px 0 3px 14px}</style
 <tr><td>وضعیت کارت</td><td>${esc(m.card_status_label)}</td></tr></table></div>
 <script>var t=null;try{t=sessionStorage.getItem("t")}catch(e){}
 var img=document.getElementById("card-photo");
-if(img&&t)fetch("${m.photo_path || ""}",{headers:{Authorization:"Bearer "+t}}).then(function(r){return r.blob()}).then(function(b){img.src=URL.createObjectURL(b)});</script>
+if(img)fetch("${m.photo_path || ""}",{credentials:"same-origin",headers:t?{Authorization:"Bearer "+t}:{}}).then(function(r){return r.blob()}).then(function(b){img.src=URL.createObjectURL(b)});</script>
 </body></html>`;
       return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
     }
@@ -663,12 +663,12 @@ try{token=sessionStorage.getItem("t")}catch(e){}
 function esc(v){return String(v==null?"":v).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
 function fa(v){return String(v==null?"":v).replace(/[0-9]/g,function(d){return "۰۱۲۳۴۵۶۷۸۹"[Number(d)]})}
 function api(path,method,body){var headers={"Content-Type":"application/json"};if(token)headers.Authorization="Bearer "+token;
- return fetch(path,{method:method||"GET",headers:headers,body:body?JSON.stringify(body):undefined}).then(function(r){
-  return r.json().catch(function(){return {}}).then(function(d){if(!r.ok)throw new Error(d.error||"خطا در دریافت اطلاعات");return d})})}
+ return fetch(path,{method:method||"GET",credentials:"same-origin",headers:headers,body:body?JSON.stringify(body):undefined}).then(function(r){
+  return r.json().catch(function(){return {}}).then(function(d){if(!r.ok){var e=new Error(d.error||"خطا در دریافت اطلاعات");e.status=r.status;throw e}return d})})}
 function showError(e){notice.textContent=e.message||"خطای نامشخص"}
 var openCard=null,openPanel=null;
 function card(title,body){var isOpen=openCard===title;return '<section class="card acc'+(isOpen?' open':'')+'"><h2><button type="button" class="acc-head" data-acc="'+esc(title)+'" aria-expanded="'+isOpen+'"><span>'+esc(title)+'</span><span class="chev" aria-hidden="true">▾</span></button></h2><div class="acc-body"'+(isOpen?'':' hidden')+'>'+body+'</div></section>'}
-function loadPhoto(img,path){if(!path)return;fetch(path,{headers:{Authorization:"Bearer "+token}}).then(function(r){return r.blob()}).then(function(b){img.src=URL.createObjectURL(b)}).catch(function(){})}
+function loadPhoto(img,path){if(!path)return;fetch(path,{credentials:"same-origin",headers:token?{Authorization:"Bearer "+token}:{}}).then(function(r){return r.blob()}).then(function(b){img.src=URL.createObjectURL(b)}).catch(function(){})}
 function render(){
  var m=me.member;
  var photo=m.has_photo?'<img class="photo" id="my-photo" alt="عکس عضو">':'<div class="photo-empty">عکس ثبت نشده است</div>';
@@ -741,7 +741,7 @@ function exportMembers(format){
  if(!cols.length){notice.textContent="دست‌کم یک ستون برای خروجی انتخاب کنید.";return}
  var q=(document.getElementById("members-q")||{}).value||"";
  var path="/api/members/export."+format+"?columns="+encodeURIComponent(cols.join(","))+(q?"&q="+encodeURIComponent(q):"");
- fetch(path,{headers:{Authorization:"Bearer "+token}}).then(function(r){
+ fetch(path,{credentials:"same-origin",headers:token?{Authorization:"Bearer "+token}:{}}).then(function(r){
   if(!r.ok)return r.json().catch(function(){return {}}).then(function(d){throw new Error(d.error||"خروجی گرفته نشد")});
   return format==="xlsx"?r.blob():r.text()}).then(function(out){
   if(format==="xlsx"){var a=document.createElement("a");a.href=URL.createObjectURL(out);a.download="fasl3-members.xlsx";a.click();
@@ -784,8 +784,9 @@ function loadMembers(q){
  }).catch(showError);
 }
 function load(){
- if(!token){notice.textContent="نشست ورود پیدا نشد؛ از پنل اصلی وارد شوید.";root.innerHTML='<div class="card"><a class="btn" href="/panel">ورود به پنل</a></div>';return}
- api("/api/members/me").then(function(d){me=d;notice.textContent=d.sensitive_fields_note;render()}).catch(showError);
+ api("/api/members/me").then(function(d){me=d;notice.textContent=d.sensitive_fields_note;render()}).catch(function(e){
+  if(e.status===401){notice.textContent="برای مشاهده پیشخوان نخست وارد پنل شوید؛ پس از ورود، همین صفحه نشست شما را می‌شناسد.";
+   root.innerHTML='<div class="card"><a class="btn" href="/panel">ورود به پنل</a></div>'}else showError(e)});
 }
 function preparePhoto(file){
  return new Promise(function(resolve,reject){
@@ -940,7 +941,7 @@ root.addEventListener("click",function(e){
   .then(function(){notice.textContent="تغییرات حساس تعیین تکلیف شد.";load()}).catch(showError);return}
  if(b.dataset.action==="prepare-card"){api("/api/members/"+encodeURIComponent(b.dataset.id)+"/card/prepare","POST",{})
   .then(function(d){notice.textContent=d.note+" شماره عضویت: "+d.membership_number;load()}).catch(showError);return}
- if(b.dataset.action==="preview-card"){fetch("/api/members/"+encodeURIComponent(b.dataset.id)+"/card/preview",{headers:{Authorization:"Bearer "+token}})
+ if(b.dataset.action==="preview-card"){fetch("/api/members/"+encodeURIComponent(b.dataset.id)+"/card/preview",{credentials:"same-origin",headers:token?{Authorization:"Bearer "+token}:{}})
   .then(function(r){return r.text()}).then(function(html){var w=window.open("","_blank");w.document.write(html);w.document.close()}).catch(showError);return}
  if(b.dataset.action==="set-position"){var pos=prompt("سمت عضو را وارد کنید:");if(pos===null)return;
   api("/api/members/"+encodeURIComponent(b.dataset.id)+"/position","POST",{position_title:pos})

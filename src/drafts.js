@@ -1,4 +1,5 @@
 import { ANALYTICAL_REPORT_PROMPT } from "./analytical-report-prompt.js";
+import { sessionTokenOf } from "./session.js";
 import { LEGAL_CITATION_POLICY_NEWS } from "./legal-citation-policy.js";
 import { EDITORIAL_WRITING_STANDARD } from "./editorial-writing-standard.js";
 import { classifyEditorialRisk, countEditorialWords, countPublicationWords, AUTO_DRAFT_BANNER, stripInternalDraftNotice, trustedSourceAssessment, editorialApprovalEligibility, normalizeProductionFormat, productionFormatSpec } from "./editorial-policy.js";
@@ -224,10 +225,10 @@ export async function resolveFinalUrl(rawUrl) {
 }
 
 async function auth(req, env) {
-  const h=req.headers.get("Authorization")||"";
-  if(!h.startsWith("Bearer ")||!env.AUTH_SECRET)return null;
+  const sessionToken=sessionTokenOf(req);
+  if(!sessionToken||!env.AUTH_SECRET)return null;
   try{
-    const p=h.slice(7).split(".");if(p.length!==3)return null;
+    const p=sessionToken.split(".");if(p.length!==3)return null;
     const key=await crypto.subtle.importKey("raw",enc.encode(env.AUTH_SECRET),{name:"HMAC",hash:"SHA-256"},false,["verify"]);
     if(!await crypto.subtle.verify("HMAC",key,unb64(p[2]),enc.encode(p[0]+"."+p[1])))return null;
     const payload=JSON.parse(new TextDecoder().decode(unb64(p[1])));if(!payload.sub||payload.exp<=Math.floor(Date.now()/1000))return null;

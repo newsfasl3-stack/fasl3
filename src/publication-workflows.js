@@ -1,4 +1,5 @@
 import { attachRelevantImage } from "./images.js";
+import { sessionTokenOf } from "./session.js";
 import { generate, verifyArticleClaims, resolveFinalUrl } from "./drafts.js";
 import { classifyEditorialRisk, countEditorialWords, trustedSourceAssessment } from "./editorial-policy.js";
 import { publishAutomaticArticle } from "./index.js";
@@ -10,10 +11,10 @@ const clean=(v,n=2000)=>typeof v==="string"?v.trim().slice(0,n):"";
 const b64=s=>btoa(String.fromCharCode(...enc.encode(s))).replace(/=/g,"").replace(/\+/g,"-").replace(/\//g,"_");
 const unb64=s=>Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/")+"=".repeat((4-s.length%4)%4)),c=>c.charCodeAt(0));
 async function actorOf(req,env){
- const h=req.headers.get("Authorization")||"";
- if(!h.startsWith("Bearer ")||!env.AUTH_SECRET)return null;
+ const sessionToken=sessionTokenOf(req);
+ if(!sessionToken||!env.AUTH_SECRET)return null;
  try{
-  const p=h.slice(7).split(".");if(p.length!==3)return null;
+  const p=sessionToken.split(".");if(p.length!==3)return null;
   const key=await crypto.subtle.importKey("raw",enc.encode(env.AUTH_SECRET),{name:"HMAC",hash:"SHA-256"},false,["verify"]);
   if(!await crypto.subtle.verify("HMAC",key,unb64(p[2]),enc.encode(p[0]+"."+p[1])))return null;
   const payload=JSON.parse(new TextDecoder().decode(unb64(p[1])));

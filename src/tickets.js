@@ -381,8 +381,8 @@ function esc(v){return String(v==null?"":v).replace(/[&<>"']/g,function(c){retur
 function fa(v){return String(v==null?"":v).replace(/[0-9]/g,function(d){return "۰۱۲۳۴۵۶۷۸۹"[Number(d)]})}
 function faDate(v){try{return new Intl.DateTimeFormat("fa-IR-u-ca-persian",{calendar:"persian",timeZone:"Asia/Tehran",dateStyle:"medium",timeStyle:"short"}).format(new Date(v))}catch(e){return fa(String(v||"").slice(0,16))}}
 function api(path,method,body){var headers={"Content-Type":"application/json"};if(token)headers.Authorization="Bearer "+token;
- return fetch(path,{method:method||"GET",headers:headers,body:body?JSON.stringify(body):undefined}).then(function(r){
-  return r.json().catch(function(){return {}}).then(function(d){if(!r.ok)throw new Error(d.error||"خطا در دریافت اطلاعات");return d})})}
+ return fetch(path,{method:method||"GET",credentials:"same-origin",headers:headers,body:body?JSON.stringify(body):undefined}).then(function(r){
+  return r.json().catch(function(){return {}}).then(function(d){if(!r.ok){var e=new Error(d.error||"خطا در دریافت اطلاعات");e.status=r.status;throw e}return d})})}
 function showError(e){notice.textContent=e.message||"خطای نامشخص"}
 function statusBadge(t){var cls=t.status==="answered"?"gold":t.status==="closed"?"closed":"warn";
  return '<span class="badge '+cls+'">'+esc(t.status_label)+'</span>'}
@@ -453,12 +453,11 @@ function loadAdmin(q,status){
  }).catch(function(e){box.innerHTML='<p class="muted">'+esc(e.message)+'</p>'});
 }
 function load(){
- if(!token){notice.textContent="نشست ورود پیدا نشد؛ از پنل اصلی وارد شوید.";
-  root.innerHTML='<div class="card"><a class="btn" href="/panel">ورود به پنل</a></div>';return}
  api("/api/tickets/me").then(function(d){state=d;
   notice.textContent=d.unread?("شما "+fa(d.unread)+" اعلان تازه تیکت دارید؛ نتیجه بررسی در تیکت‌های شما ثبت شده است."):
    "درخواست فنی یا اشکال خود را ثبت کنید؛ نتیجه پس از بررسی به اطلاع شما می‌رسد.";
-  render()}).catch(showError);
+  render()}).catch(function(e){if(e.status===401){notice.textContent="برای ثبت تیکت نخست وارد پنل شوید؛ پس از ورود، همین صفحه نشست شما را می‌شناسد.";
+   root.innerHTML='<div class="card"><a class="btn" href="/panel">ورود به پنل</a></div>'}else showError(e)});
 }
 function readAttachment(file){
  return new Promise(function(resolve,reject){
@@ -502,7 +501,7 @@ root.addEventListener("click",function(e){
    .then(function(d){notice.textContent=d.message;load()}).catch(showError);return}
  if(b.dataset.action==="download"){
   fetch("/api/tickets/attachments/"+encodeURIComponent(b.dataset.id),
-   {headers:{Authorization:"Bearer "+token}}).then(function(r){
+   {credentials:"same-origin",headers:token?{Authorization:"Bearer "+token}:{}}).then(function(r){
     if(!r.ok)throw new Error("پیوست دریافت نشد.");return r.blob()}).then(function(blob){
     var a=document.createElement("a");a.href=URL.createObjectURL(blob);
     a.download=b.dataset.name||"attachment";a.click()}).catch(showError);return}

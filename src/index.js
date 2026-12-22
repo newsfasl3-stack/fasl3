@@ -15,6 +15,7 @@ import { memberFetch } from "./member-panel.js";
 import { ticketsFetch } from "./tickets.js";
 import { normalizeBodyHtml } from "./paragraphs.js";
 import { timingSafeEqualStr } from "./security.js";
+import { sessionTokenOf, sessionCookieHeader, clearSessionCookieHeader } from "./session.js";
 const HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" };
 const json = (data, status = 200, extra = {}) => new Response(JSON.stringify(data), { status, headers: { ...HEADERS, ...extra } });
 const uid = () => crypto.randomUUID();
@@ -176,9 +177,9 @@ async function deleteUnpublishedArticle(env, actor, id, options = {}) {
   return { ok: true, id, title: article.title, workflows_cancelled: Number(workflows.meta?.changes || 0) };
 }
 async function actorOf(req, env) {
-  const auth = req.headers.get("Authorization") || "";
-  if (!auth.startsWith("Bearer ") || !env.AUTH_SECRET || env.AUTH_SECRET.length < 32) return null;
-  const p = await readToken(auth.slice(7), env.AUTH_SECRET);
+  const sessionToken = sessionTokenOf(req);
+  if (!sessionToken || !env.AUTH_SECRET || env.AUTH_SECRET.length < 32) return null;
+  const p = await readToken(sessionToken, env.AUTH_SECRET);
   if (!p) return null;
   const user = await env.DB.prepare("SELECT id, display_name, email, username, status FROM users WHERE id = ?").bind(p.sub).first();
   if (!user || user.status !== "active") return null;
@@ -498,7 +499,7 @@ async function api(req, env, ctx) {
       const a = { id: userId, display_name: name, email, roles: ["admin"] };
       stage = "issue_session";
       const sessionToken = await issue(a, env);
-      return json({ ok: true, user: a, token: sessionToken }, 201);
+      return json({ ok: true, user: a, token: sessionToken }, 201, { "set-cookie": sessionCookieHeader(sessionToken) });
     } catch (e) {
       console.error("bootstrap failed", { stage, error: String(e && e.message || "unknown").slice(0, 180) });
       return json({ error: "راه‌اندازی مدیر در مرحله «" + stage + "» ناموفق بود. لطفاً گزارش این مرحله را ارسال کنید.", code: "BOOTSTRAP_FAILED", stage }, 500);
@@ -532,14 +533,22 @@ async function api(req, env, ctx) {
     }
     const token = await issue(u, env);
     const currentActor = await actorOf(new Request(req.url, { headers: { Authorization: "Bearer " + token } }), env);
-    return json({ ok: true, user: currentActor || { id: u.id, display_name: u.display_name, email: u.email, username: u.username || null, roles: [] }, token });
+    return json({ ok: true, user: currentActor || { id: u.id, display_name: u.display_name, email: u.email, username: u.username || null, roles: [] }, token }, 200, { "set-cookie": sessionCookieHeader(token) });
   }
 
   // The session probe is intentionally public: an expired or missing session
   // must return a clean unauthenticated state so the panel can render its login form.
   if (path === "/api/auth/me" && method === "GET") {
     const currentActor = await actorOf(req, env);
-    return json({ user: currentActor || null });
+    const bearer = (req.headers.get("Authorization") || "").startsWith("Bearer ")
+      ? sessionTokenOf(req) : "";
+    // نشست قدیمی پنل که فقط در حافظه زبانه بود با همین بررسی به کوکی
+    // مشترک منتقل می‌شود تا تیکتینگ و بخش‌های خواهر آن را بشناسند.
+    return json({ user: currentActor || null }, 200,
+      currentActor && bearer ? { "set-cookie": sessionCookieHeader(bearer) } : {});
+  }
+  if (path === "/api/auth/logout" && method === "POST") {
+    return json({ ok: true }, 200, { "set-cookie": clearSessionCookieHeader() });
   }
 
   // دعوت‌نامه دبیر دپارتمان: پیش‌نمایش و پذیرش با توکن یک‌بارمصرف پیوند
@@ -568,7 +577,8 @@ async function api(req, env, ctx) {
     });
     const currentActor = await actorOf(new Request(req.url, { headers: { Authorization: "Bearer " + await issue(result.user, env) } }), env);
     const sessionUser = currentActor || result.user;
-    return json({ ok: true, user: sessionUser, token: await issue(sessionUser, env), invite: result.invite }, 201);
+    const inviteSessionToken = await issue(sessionUser, env);
+    return json({ ok: true, user: sessionUser, token: inviteSessionToken, invite: result.invite }, 201, { "set-cookie": sessionCookieHeader(inviteSessionToken) });
   }
 
   // وضعیت انتشار اینستاگرام @faslsevom برای صفحه «اینستاگرام» در
