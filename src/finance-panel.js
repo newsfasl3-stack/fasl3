@@ -21,7 +21,7 @@ main{max-width:1120px;margin:18px auto;padding:0 14px 44px}
 .tab-items{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,190px));gap:8px;justify-content:start}
 .tabs button{width:100%;background:#f2f6fb;border-color:#d7e2ee;color:var(--blue);font-size:13px;padding:9px 8px}
 .tabs button:hover{background:#e8eff7}
-.tabs button[aria-current="page"]{background:var(--blue);border-color:var(--blue);color:#fff;box-shadow:inset 0 -3px 0 var(--gold)}
+.tabs button[aria-current="page"]{background:var(--gold);border-color:var(--gold);color:#2c2100;box-shadow:inset 0 -3px 0 #b98a12}
 .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
 #content>.card,#content>.grid{margin-bottom:14px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;min-width:0;box-shadow:0 4px 18px #0137650f}
@@ -44,7 +44,7 @@ form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px}label{d
 .acc{padding:0}.acc h2{margin:0}.acc h2::before{display:none}
 .acc-head{width:100%;border:0;border-radius:16px;background:#fff;justify-content:space-between;padding:15px 18px;min-height:54px;font-size:15px;color:var(--blue);text-align:right}
 .acc-head:hover{background:#f2f6fb}.acc-head .chev{transition:transform .2s;color:var(--gold);font-size:18px}
-.acc.open .acc-head{background:#f2f6fb;box-shadow:inset 0 -3px 0 var(--gold)}
+.acc.open .acc-head{background:var(--gold);color:#2c2100;box-shadow:inset 0 -3px 0 var(--gold)}
 .acc.open .acc-head .chev{transform:rotate(180deg)}
 .acc-body{padding:16px 18px 18px}
 .tabs button .chev{color:var(--gold)}
@@ -76,7 +76,7 @@ footer{color:var(--muted);font-size:11.5px;text-align:center;margin:26px 0}
 @media(max-width:380px){.summary-grid{grid-template-columns:1fr}.tab-items{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style></head>
 <body>
-<header><div><h1>مدیریت مالی فصل سوم</h1><p>حق‌التحریر، هزینه‌ها، بودجه و پرداخت‌ها</p></div><div class="header-actions"><a class="btn" href="/panel">بازگشت به پنل</a><button id="refresh" class="primary">به‌روزرسانی</button></div></header>
+<header><div><h1>مدیریت مالی فصل سوم</h1><p>حق‌التحریر، هزینه‌ها، بودجه و پرداخت‌ها</p></div><div class="header-actions"><a class="btn" href="/panel/members" aria-label="بازگشت به پیشخوان" title="بازگشت به پیشخوان">⌂ بازگشت به پیشخوان</a><button id="refresh" class="primary">به‌روزرسانی</button></div></header>
 <main>
 <div id="notice" class="notice">در حال بررسی دسترسی مالی…</div>
 <nav id="tabs" class="tabs" hidden aria-label="بخش‌های مدیریت مالی">
@@ -286,7 +286,7 @@ if(!active){root.innerHTML='<div class="card empty">همه بخش‌ها بست�
 if(active==="my")renderMy();else if(active==="summary")renderSummary();else if(active==="reports")renderReports();else if(active==="royalties")renderRoyalties();else if(active==="records")renderRecords();else if(active==="payments")renderPayments();else if(active==="staff")renderStaff();else if(active==="rates")renderRates();else if(active==="permissions")renderPermissions();else if(active==="admin")renderAdmin();else renderDisputes();
 }
 function load(){
-api("/api/finance/me").then(function(d){me=d;notice.textContent=d.bootstrap_required&&d.is_admin?"راه‌اندازی اولیه مجوزهای مالی لازم است.":"دسترسی مالی بر اساس مجوزهای صریح حساب شما کنترل می‌شود.";notice.className="notice";if(d.bootstrap_required&&d.is_admin)return api("/api/finance/bootstrap/options").then(function(options){cache.bootstrapOptions=options;render()});if(!requirePermission("fin.view.summary")&&requirePermission("fin.self.view")){Array.prototype.forEach.call(tabs.querySelectorAll("button"),function(b){if(b.dataset.tab!=="my"&&b.dataset.tab!=="rates")b.hidden=true})}render();var h=(location.hash||"").replace("#","");if(["my","summary","royalties","payments","staff","records","rates","disputes","admin"].indexOf(h)>-1)loadTab(h)}).catch(function(e){if(e.status===401){me=null;render();notice.textContent="برای مشاهده مدیریت مالی نخست وارد پنل شوید؛ پس از ورود، همین صفحه نشست شما را می‌شناسد."}else showError(e)})
+api("/api/finance/me").then(function(d){me=d;notice.textContent=d.bootstrap_required&&d.is_admin?"راه‌اندازی اولیه مجوزهای مالی لازم است.":"دسترسی مالی بر اساس مجوزهای صریح حساب شما کنترل می‌شود.";notice.className="notice";if(d.bootstrap_required&&d.is_admin)return api("/api/finance/bootstrap/options").then(function(options){cache.bootstrapOptions=options;render()});if(!requirePermission("fin.view.summary")&&requirePermission("fin.self.view")){Array.prototype.forEach.call(tabs.querySelectorAll("button"),function(b){if(b.dataset.tab!=="my"&&b.dataset.tab!=="rates")b.hidden=true})}render();var h=(location.hash||"").replace("#","");if(h==="my-articles"){openCard="مطالب منتشرشده من";loadTab("my")}else if(h==="my-expense"){openCard="هزینه‌های ایاب‌وذهاب و مأموریت من";loadTab("my")}else if(["my","summary","royalties","payments","staff","records","rates","disputes","admin"].indexOf(h)>-1)loadTab(h)}).catch(function(e){if(e.status===401){me=null;render();notice.textContent="برای مشاهده مدیریت مالی نخست وارد پنل شوید؛ پس از ورود، همین صفحه نشست شما را می‌شناسد."}else showError(e)})
 }
 function loadTab(tab){
 active=tab;var p=[];
@@ -305,7 +305,7 @@ if(tab==="rates")p.push(Promise.all([api("/api/finance/rates"),api("/api/finance
 if(tab==="permissions"&&requirePermission("fin.permissions.manage"))p.push(Promise.all([api("/api/finance/permissions/options"),api("/api/finance/permissions/grants"),api("/api/finance/permissions/delegations"),api("/api/finance/webhook-secrets")]).then(function(d){cache.permissionOptions=d[0];cache.grants=d[1].grants||[];cache.delegations=d[2].items||[];cache.webhookSecrets=d[3].items||[]}));
 if(tab==="disputes"&&requirePermission("fin.dispute.manage"))p.push(api("/api/finance/disputes").then(function(d){cache.disputes=d.items||[]}));
 if(tab==="disputes"&&requirePermission("fin.calendar.manage"))p.push(api("/api/finance/calendar").then(function(d){cache.calendar=d}));
-return Promise.all(p).then(render).catch(function(e){showError(e);root.innerHTML='<div class="card error">'+esc(e.message)+'</div>'})
+return Promise.all(p).then(function(){render();if(openCard){var el=root.querySelector(".acc.open");if(el)el.scrollIntoView({behavior:"smooth",block:"start"})}}).catch(function(e){showError(e);root.innerHTML='<div class="card error">'+esc(e.message)+'</div>'})
 }
 tabs.addEventListener("click",function(e){var b=e.target.closest("button[data-tab]");if(!b)return;if(b.dataset.tab===active){active=null;openCard=null;render()}else{openCard=null;loadTab(b.dataset.tab)}});
 document.getElementById("refresh").addEventListener("click",function(){if(active)loadTab(active);else load()});

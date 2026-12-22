@@ -370,7 +370,7 @@ button:disabled{opacity:.6;cursor:wait}
 @media(max-width:700px){form{grid-template-columns:1fr}.span2{grid-column:auto}main{padding:0 10px 40px}.card{padding:14px}.search{grid-template-columns:1fr}.search button{width:100%}input,textarea,select{font-size:16px}}
 </style></head><body>
 <header><div><h1>تیکتینگ فصل سوم</h1><p>درخواست فنی و اشکال‌های استفاده از امکانات سایت</p></div>
-<div><a class="btn" href="/panel/members">پیشخوان اعضا</a> <a class="btn" href="/panel">پنل تحریریه</a></div></header>
+<div><a class="btn" href="/panel/members" aria-label="بازگشت به پیشخوان" title="بازگشت به پیشخوان">⌂ بازگشت به پیشخوان</a></div></header>
 <main><div id="notice" class="notice">در حال بارگذاری…</div><section id="content"></section></main>
 <script>
 (function(){

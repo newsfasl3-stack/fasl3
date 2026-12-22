@@ -623,7 +623,7 @@ button.primary{background:var(--gold);border-color:var(--gold);color:#2c2100}
 .acc{padding:0}.acc h2{margin:0}
 .acc-head{width:100%;border:0;border-radius:16px;background:#fff;justify-content:space-between;padding:15px 18px;min-height:54px;font-size:15px;color:var(--blue);text-align:right}
 .acc-head:hover{background:#f2f6fb}.acc-head .chev{transition:transform .2s;color:var(--gold);font-size:18px}
-.acc.open .acc-head{background:#f2f6fb;box-shadow:inset 0 -3px 0 var(--gold)}
+.acc.open .acc-head{background:var(--gold);color:#2c2100;box-shadow:inset 0 -3px 0 #b98a12}
 .acc.open .acc-head .chev{transform:rotate(180deg)}
 .acc-body{padding:16px 18px 18px}
 .cal-wrap{position:relative}
@@ -660,7 +660,7 @@ button.primary{background:var(--gold);border-color:var(--gold);color:#2c2100}
 .welcome .photo{width:84px;height:84px;border-radius:50%}
 .welcome .photo-empty{width:84px;height:84px;border-radius:50%;background:#ffffff22;border-color:#ffffff55;color:#fff}
 .welcome-steps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:14px}
-.welcome-steps a,.welcome-steps button{min-height:50px;text-align:center;line-height:1.7}
+.welcome-steps a,.welcome-steps button{min-height:50px;text-align:center;line-height:1.7;background:#fff;color:var(--blue)}.welcome-steps a.active,.welcome-steps button.active{background:var(--gold);border-color:var(--gold);color:#2c2100}
 .welcome-panel{background:#fff;color:#17324f;border-radius:14px;padding:16px;margin-top:14px;text-align:right}.welcome-panel h3{margin:0 0 10px;color:var(--blue);font-size:16px}.welcome-missing{margin-top:12px;background:#ffffff1a;border:1px solid #ffffff33;border-radius:12px;padding:10px 13px;font-size:13px}
 @media(max-width:700px){.welcome-steps{grid-template-columns:1fr}.welcome .member-head{flex-direction:column;text-align:center;justify-content:center}}
 .thumb{width:44px;height:44px;border-radius:10px;object-fit:cover;background:#e7edf5}
@@ -668,7 +668,7 @@ button.primary{background:var(--gold);border-color:var(--gold);color:#2c2100}
 @media(max-width:420px){.member-actions{grid-template-columns:1fr 1fr}.member-actions button:last-child:nth-child(odd){grid-column:1/-1}}
 </style></head><body>
 <header><div><h1>پیشخوان اعضای فصل سوم</h1><p>مشخصات کامل، سمت، عکس و شبای هر عضو</p></div>
-<div><a class="btn" id="editorial-back" href="/panel" hidden>بازگشت به پنل</a></div></header>
+</header>
 <main><div id="notice" class="notice">در حال بارگذاری مشخصات شما…</div><section id="content"></section></main>
 <script>
 (function(){
@@ -684,7 +684,7 @@ function showError(e){notice.textContent=e.message||"خطای نامشخص"}
 var openCard=null,openPanel=null;
 function card(title,body){var isOpen=openCard===title;return '<section class="card acc'+(isOpen?' open':'')+'"><h2><button type="button" class="acc-head" data-acc="'+esc(title)+'" aria-expanded="'+isOpen+'"><span>'+esc(title)+'</span><span class="chev" aria-hidden="true">▾</span></button></h2><div class="acc-body"'+(isOpen?'':' hidden')+'>'+body+'</div></section>'}
 function loadPhoto(img,path){if(!path)return;fetch(path,{credentials:"same-origin",headers:token?{Authorization:"Bearer "+token}:{}}).then(function(r){return r.blob()}).then(function(b){img.src=URL.createObjectURL(b)}).catch(function(){})}
-function render(){var eb=document.getElementById("editorial-back");if(eb)eb.hidden=!me.can_access_editorial;
+function render(){
  var m=me.member;
  var photo=m.has_photo?'<img class="photo" id="my-photo" alt="عکس عضو">':'<div class="photo-empty">عکس ثبت نشده است</div>';
  var pending=m.pending_changes?'<p><span class="badge warn">تغییر فیلدهای حساس در انتظار تأیید مدیر است</span></p>':"";
@@ -731,14 +731,14 @@ function render(){var eb=document.getElementById("editorial-back");if(eb)eb.hidd
  (missing.length?'<div class="welcome-missing"><strong>اقلام ناقص شما:</strong> '+esc(missing.join("، "))+' ـ برای تکمیل، از پیوندهای زیر شروع کنید.</div>'
   :'<div class="welcome-missing">مشخصات اصلی شما کامل است؛ سپاس از همراهی‌تان با فصل سوم.</div>')+
  '<nav class="welcome-steps" aria-label="راهنمای قدم‌های بعدی">'+
- '<button type="button" class="primary" data-action="edit-my-profile">۱. ویرایش مشخصات من</button>'+
- '<button type="button" data-action="goto-photo">۲. بارگذاری عکس</button>'+
- '<button type="button" data-action="goto-iban">۳. ثبت یا ویرایش شبا</button>'+
- '<a class="btn" href="/panel/finance#my">۴. مطالب و مبالغ و فیش‌های من</a>'+
- '<a class="btn" href="/panel/finance#my">۵. ثبت هزینه و درخواست</a>'+
- (me.can_access_finance_management?'<a class="btn" href="/panel/finance">۶. مدیریت مالی</a>':'')+
+  '<button type="button" class="'+(openPanel==="profile"?'active':'')+'" data-action="edit-my-profile">۱. ویرایش مشخصات من</button>'+
+  '<button type="button" class="'+(openPanel==="photo"?'active':'')+'" data-action="goto-photo">۲. بارگذاری عکس</button>'+
+  '<button type="button" class="'+(openPanel==="iban"?'active':'')+'" data-action="goto-iban">۳. ثبت یا ویرایش شبا</button>'+
+ '<a class="btn" href="/panel/finance#my-articles">۴. مطالب و مبالغ و فیش‌های من</a>'+
+ '<a class="btn" href="/panel/finance#my-expense">۵. ثبت هزینه و درخواست</a>'+
+ (me.can_access_finance_management?'<a class="btn" href="/panel/finance#summary">۶. مدیریت مالی</a>':'')+
  '<a class="btn" href="/panel/tickets">'+(me.can_access_finance_management?'۷':'۶')+'. تیکتینگ و درخواست فنی</a>'+
- (me.can_access_editorial?'<a class="btn" href="/panel">بازگشت به پنل تحریریه</a>':'')+
+ (me.can_access_editorial?'<a class="btn" href="/panel">بخش تحریریه</a>':'')+
  '</nav>'+profilePanel+photoPanel+ibanPanel+'</section>';
  root.innerHTML=welcome+
  (me.can_manage_members?card("فهرست همه اعضای فصل سوم",'<form id="search-form"><label class="span2">جست‌وجو با نام، سمت، بخش یا کد پرسنلی<input name="q" id="members-q"></label><button class="primary" type="submit">جست‌وجو</button></form>'+
@@ -926,6 +926,7 @@ root.addEventListener("submit",function(e){
  if(f.id==="search-form"){e.preventDefault();loadMembers(new FormData(f).get("q")||"");return}
 });
 root.addEventListener("click",function(e){
+ var step=e.target.closest(".welcome-steps a,.welcome-steps button");if(step){Array.prototype.forEach.call(root.querySelectorAll(".welcome-steps .active"),function(x){x.classList.remove("active")});step.classList.add("active")}
  var calBtn=e.target.closest("button[data-cal],button[data-cal-day]");
  if(calBtn){
   var pf=calBtn.dataset.calPrefix||"";

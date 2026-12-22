@@ -173,7 +173,7 @@ test("ticketing page and panel links are wired and mobile friendly", () => {
   assert.match(index, /path\.startsWith\("\/api\/tickets"\)/);
   const members = readFileSync(new URL("../src/member-panel.js", import.meta.url), "utf8");
   assert.doesNotMatch(members, /href="\/panel\/(?:tickets|finance)">(?:تیکتینگ|مدیریت مالی)<\/a><\/div><\/header>/);
-  assert.match(members, /can_access_finance_management.*href="\/panel\/finance">۶\. مدیریت مالی/);
+  assert.match(members, /can_access_finance_management.*href="\/panel\/finance#summary">۶\. مدیریت مالی/);
   assert.match(members, /href="\/panel\/tickets">.*تیکتینگ و درخواست فنی/);
   const panel = readFileSync(new URL("../src/panel.js", import.meta.url), "utf8");
   assert.match(panel, /href:"\/panel\/tickets"/);
