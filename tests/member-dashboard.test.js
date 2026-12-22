@@ -285,3 +285,17 @@ test("open headers are mustard and open subsections a distinct blue", () => {
   assert.match(MEMBER_PANEL_HTML, /\.acc\.open \.acc-body\{background:#e8f1fb/);
   assert.match(MEMBER_PANEL_HTML, /\.welcome-panel\{background:#e8f1fb/);
 });
+
+test("logout is a numbered header in members dashboard and editorial section, not in either page header", () => {
+  const panel = read("../src/panel.js");
+  assert.doesNotMatch(panel, /top-nav-logout/);
+  assert.ok(panel.includes('class:"logout-nav",type:"button",onclick:logout},[fa(navNo)+". خروج"]'));
+  assert.ok(MEMBER_PANEL_HTML.includes('data-action="logout"'));
+  assert.ok(MEMBER_PANEL_HTML.includes("fa(logoutStep)"));
+  assert.ok(MEMBER_PANEL_HTML.includes(". خروج"));
+  assert.match(MEMBER_PANEL_HTML, /fetch\("\/api\/auth\/logout",\{method:"POST",credentials:"same-origin"/);
+  assert.match(MEMBER_PANEL_HTML, /sessionStorage\.removeItem\("t"\)/);
+  assert.match(MEMBER_PANEL_HTML, /sessionStorage\.removeItem\("active-role"\)/);
+  const memberHeader = MEMBER_PANEL_HTML.slice(MEMBER_PANEL_HTML.indexOf("<header>"), MEMBER_PANEL_HTML.indexOf("</header>"));
+  assert.doesNotMatch(memberHeader, /خروج|logout/);
+});

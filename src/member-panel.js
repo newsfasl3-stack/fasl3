@@ -681,6 +681,7 @@ function api(path,method,body){var headers={"Content-Type":"application/json"};i
  return fetch(path,{method:method||"GET",credentials:"same-origin",headers:headers,body:body?JSON.stringify(body):undefined}).then(function(r){
   return r.json().catch(function(){return {}}).then(function(d){if(!r.ok){var e=new Error(d.error||"خطا در دریافت اطلاعات");e.status=r.status;throw e}return d})})}
 function showError(e){notice.textContent=e.message||"خطای نامشخص"}
+function logout(){fetch("/api/auth/logout",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:"{}"}).catch(function(){}).then(function(){try{sessionStorage.removeItem("t");sessionStorage.removeItem("active-role")}catch(e){}token=null;window.location.assign("/panel")})}
 var openCard=null,openPanel=null;
 function card(title,body){var isOpen=openCard===title;return '<section class="card acc'+(isOpen?' open':'')+'"><h2><button type="button" class="acc-head" data-acc="'+esc(title)+'" aria-expanded="'+isOpen+'"><span>'+esc(title)+'</span><span class="chev" aria-hidden="true">▾</span></button></h2><div class="acc-body"'+(isOpen?'':' hidden')+'>'+body+'</div></section>'}
 function loadPhoto(img,path){if(!path)return;fetch(path,{credentials:"same-origin",headers:token?{Authorization:"Bearer "+token}:{}}).then(function(r){return r.blob()}).then(function(b){img.src=URL.createObjectURL(b)}).catch(function(){})}
@@ -723,6 +724,7 @@ function render(){
  '<form id="iban-form"><label class="span2">شماره شبا (با IR شروع می‌شود)<input name="iban" dir="ltr" inputmode="text" autocomplete="off" placeholder="IR00 0000 0000 0000 0000 0000 00" required></label><button class="primary span2" type="submit">ثبت یا ویرایش شبا</button></form>'+
  '<p class="muted">'+esc(m.iban_note)+' شبا با اعتبارسنجی و به‌صورت رمزنگاری‌شده در خزانه نگه داشته و فقط ماسک‌شده نمایش داده می‌شود؛ ویرایش شبا تأیید قبلی را باطل می‌کند و تأیید مستقل تازه می‌خواهد.</p></div>';
  var tehranHour=Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Tehran',hour:'numeric',hourCycle:'h23'}).format(new Date()));var timeGreeting=tehranHour>=5&&tehranHour<12?'صبح بخیر':tehranHour>=12&&tehranHour<19?'عصر بخیر':'شب بخیر';
+ var stepNo=5,financeStep=me.can_access_finance_management?++stepNo:null,ticketStep=++stepNo,editorialStep=me.can_access_editorial?++stepNo:null,logoutStep=++stepNo;
  var welcome='<section class="card welcome"><div class="member-head">'+photo+'<div>'+
  '<h2>'+esc(m.greeting_name||m.display_name)+'، '+timeGreeting+'</h2>'+
  '<div class="muted">'+esc(m.display_title||"عضو فصل سوم")+(m.desk_title?" ـ "+esc(m.desk_title):"")+' ـ '+esc(m.employment_label)+'</div>'+
@@ -736,9 +738,10 @@ function render(){
   '<button type="button" class="'+(openPanel==="iban"?'active':'')+'" data-action="goto-iban">۳. ثبت یا ویرایش شبا</button>'+
  '<a class="btn" href="/panel/finance#my-articles">۴. مطالب و مبالغ و فیش‌های من</a>'+
  '<a class="btn" href="/panel/finance#my-expense">۵. ثبت هزینه و درخواست</a>'+
- (me.can_access_finance_management?'<a class="btn" href="/panel/finance#summary">۶. مدیریت مالی</a>':'')+
- '<a class="btn" href="/panel/tickets">'+(me.can_access_finance_management?'۷':'۶')+'. تیکتینگ و درخواست فنی</a>'+
- (me.can_access_editorial?'<a class="btn" href="/panel">بخش تحریریه</a>':'')+
+ (financeStep?'<a class="btn" href="/panel/finance#summary">'+fa(financeStep)+'. مدیریت مالی</a>':'')+
+ '<a class="btn" href="/panel/tickets">'+fa(ticketStep)+'. تیکتینگ و درخواست فنی</a>'+
+ (editorialStep?'<a class="btn" href="/panel">'+fa(editorialStep)+'. بخش تحریریه</a>':'')+
+ '<button type="button" data-action="logout">'+fa(logoutStep)+'. خروج</button>'+
  '</nav>'+profilePanel+photoPanel+ibanPanel+'</section>';
  root.innerHTML=welcome+
  (me.can_manage_members?card("فهرست همه اعضای فصل سوم",'<form id="search-form"><label class="span2">جست‌وجو با نام، سمت، بخش یا کد پرسنلی<input name="q" id="members-q"></label><button class="primary" type="submit">جست‌وجو</button></form>'+
@@ -943,6 +946,7 @@ root.addEventListener("click",function(e){
    if(openCard==="فهرست همه اعضای فصل سوم")loadMembers((document.getElementById("members-q")||{}).value||"");}
   else openCard=null;return}
  var b=e.target.closest("button[data-action]");if(!b)return;
+ if(b.dataset.action==="logout"){logout();return}
  if(b.dataset.action==="goto-photo"||b.dataset.action==="goto-iban"||b.dataset.action==="edit-my-profile"){
   var panelName=b.dataset.action==="goto-photo"?"photo":b.dataset.action==="goto-iban"?"iban":"profile";
   openPanel=openPanel===panelName?null:panelName;render();

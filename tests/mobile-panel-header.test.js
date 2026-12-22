@@ -19,7 +19,7 @@ test("role switcher takes its own full-width row on mobile", () => {
   assert.ok(panel.includes(".role-view-select{flex:1 1 auto;min-width:0;width:auto}"));
 });
 
-test("header wraps instead of overflowing and logout stays visible", () => {
+test("header wraps instead of overflowing", () => {
   assert.ok(panel.includes("header{display:flex;flex-wrap:wrap;"));
   assert.ok(panel.includes(".header-actions .btn{flex:0 0 auto;white-space:nowrap}"));
   assert.ok(panel.includes(".header-actions{display:flex;align-items:center;gap:10px;flex:1 1 auto;min-width:0;justify-content:flex-end;flex-wrap:wrap}"));
