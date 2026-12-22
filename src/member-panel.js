@@ -97,7 +97,8 @@ async function sha256Hex(value) {
   return [...new Uint8Array(d)].map(x => x.toString(16).padStart(2, "0")).join("");
 }
 const isManager = (actor) => (actor.roles || []).includes("admin");
-const canSeeNational = (actor, userId) => actor.id === userId || isManager(actor) || (actor.roles || []).includes("finance_manager");
+const hasMembersAccess = (actor) => isManager(actor) || (actor.panelAccess || []).includes("members");
+const canSeeNational = (actor, userId) => actor.id === userId || hasMembersAccess(actor);
 
 async function memberRow(db, userId) {
   return db.prepare(`SELECT u.id user_id,u.display_name,u.email,u.username,u.status user_status,
@@ -209,7 +210,20 @@ export const MEMBER_EXPORT_COLUMNS = {
   card_status_label: ["وضعیت کارت شناسایی", m => m.card_status_label || ""],
   user_status: ["وضعیت حساب", m => m.user_status || ""]
 };
-const canExportMembers = (actor) => isManager(actor) || (actor.roles || []).includes("finance_manager");
+const canExportMembers = (actor) => hasMembersAccess(actor);
+async function canAccessFinanceManagement(db, actor) {
+  if ((actor.roles || []).includes("finance_manager")) return true;
+  const roles = (actor.roles || []).filter(Boolean);
+  if (!roles.length) return false;
+  try {
+    const now = nowIso();
+    const row = await db.prepare(`SELECT 1 ok FROM fin_role_permissions rp JOIN roles r ON r.id=rp.role_id
+      WHERE r.code IN (${roles.map(() => "?").join(",")}) AND rp.permission_code<>'fin.self.view'
+      AND (rp.starts_at IS NULL OR rp.starts_at<=?) AND (rp.expires_at IS NULL OR rp.expires_at>?) LIMIT 1`)
+      .bind(...roles, now, now).first();
+    return Boolean(row);
+  } catch { return false; }
+}
 async function memberList(env, actor, db, q) {
   const rows = await db.prepare(`SELECT u.id FROM users u
     LEFT JOIN member_profiles m ON m.user_id=u.id
@@ -249,7 +263,7 @@ thead th{background:#013765;color:#fff}tbody tr:nth-child(even){background:#f2f6
 <header><h1>پایگاه خبری فصل سوم</h1><p>مشخصات اعضای فصل سوم ـ ${fa(items.length)} عضو ـ شماره ملی و شبا فقط ماسک‌شده است.</p></header>
 <div class="actions"><button onclick="window.print()">چاپ</button><button class="ghost" onclick="window.print()">ذخیره PDF</button></div>
 <table><thead><tr>${head}</tr></thead><tbody>${rows || `<tr><td colspan="${keys.length}">عضوی پیدا نشد.</td></tr>`}</tbody></table>
-<p class="muted">این خروجی در پیشخوان اعضای فصل سوم و فقط برای مدیر ارشد و مدیر مالی تهیه شده است.</p>
+<p class="muted">این خروجی در پیشخوان اعضای فصل سوم و فقط برای مدیر ارشد و افراد دارای دسترسی اعطایی پیشخوان اعضا تهیه شده است.</p>
 </body></html>`;
 }
 
@@ -369,7 +383,8 @@ export async function memberFetch(req, env, actor) {
       await db.prepare("INSERT OR IGNORE INTO member_profiles(user_id,updated_at) VALUES(?,?)").bind(actor.id, nowIso()).run();
       const row = await memberRow(db, actor.id);
       return json({ ok: true, member: await presentMember(env, actor, row, { includePending: true }),
-        is_manager: isManager(actor), can_manage_members: canExportMembers(actor), desks: await deskList(db),
+        is_manager: isManager(actor), can_manage_members: canExportMembers(actor), can_access_finance_management: await canAccessFinanceManagement(db, actor),
+        can_access_editorial: !((actor.roles || []).length === 1 && (actor.roles || []).includes("finance_manager") && !(actor.panelAccess || []).some(code => code !== "members")), desks: await deskList(db),
         sensitive_fields_note: "نام فارسی و انگلیسی، نام پدر، شماره ملی و تاریخ تولد فیلد حساس‌اند و تغییرشان پس از تأیید مدیر اعمال می‌شود." });
     }
     if (path === "/api/members/me" && method === "PUT") {
@@ -404,7 +419,7 @@ export async function memberFetch(req, env, actor) {
     }
     if ((path === "/api/members/export.xlsx" || path === "/api/members/export.pdf") && method === "GET") {
       if (!canExportMembers(actor))
-        return json({ error: "خروجی مشخصات اعضا فقط برای مدیر ارشد و مدیر مالی است." }, 403);
+        return json({ error: "خروجی مشخصات اعضا فقط برای مدیر ارشد و افراد دارای دسترسی اعطایی پیشخوان اعضاست." }, 403);
       const q = clean(url.searchParams.get("q"), 120);
       const keys = exportColumns(url);
       const items = await memberList(env, actor, db, q);
@@ -422,7 +437,7 @@ export async function memberFetch(req, env, actor) {
     }
     if (path === "/api/members" && method === "GET") {
       if (!canExportMembers(actor))
-        return json({ error: "فهرست اعضا فقط برای مدیر ارشد و مدیر مالی است." }, 403);
+        return json({ error: "فهرست اعضا فقط برای مدیر ارشد و افراد دارای دسترسی اعطایی پیشخوان اعضاست." }, 403);
       const q = clean(url.searchParams.get("q"), 120);
       const items = await memberList(env, actor, db, q);
       return json({ ok: true, items, count: items.length,
@@ -547,7 +562,7 @@ if(img)fetch("${m.photo_path || ""}",{credentials:"same-origin",headers:t?{Autho
     const memberMatch = path.match(/^\/api\/members\/([^/]+)$/);
     if (memberMatch && method === "GET") {
       const userId = decodeURIComponent(memberMatch[1]);
-      if (userId !== actor.id && !isManager(actor) && !(actor.roles || []).includes("finance_manager"))
+      if (userId !== actor.id && !hasMembersAccess(actor))
         return json({ error: "مشخصات عضو پیدا نشد." }, 404);
       const row = await memberRow(db, userId);
       if (!row) return json({ error: "عضو پیدا نشد." }, 404);
@@ -653,7 +668,7 @@ button.primary{background:var(--gold);border-color:var(--gold);color:#2c2100}
 @media(max-width:420px){.member-actions{grid-template-columns:1fr 1fr}.member-actions button:last-child:nth-child(odd){grid-column:1/-1}}
 </style></head><body>
 <header><div><h1>پیشخوان اعضای فصل سوم</h1><p>مشخصات کامل، سمت، عکس و شبای هر عضو</p></div>
-<div><a class="btn" href="/panel">بازگشت به پنل</a> <a class="btn" href="/panel/finance">مدیریت مالی</a></div></header>
+<div><a class="btn" id="editorial-back" href="/panel" hidden>بازگشت به پنل</a></div></header>
 <main><div id="notice" class="notice">در حال بارگذاری مشخصات شما…</div><section id="content"></section></main>
 <script>
 (function(){
@@ -669,7 +684,7 @@ function showError(e){notice.textContent=e.message||"خطای نامشخص"}
 var openCard=null,openPanel=null;
 function card(title,body){var isOpen=openCard===title;return '<section class="card acc'+(isOpen?' open':'')+'"><h2><button type="button" class="acc-head" data-acc="'+esc(title)+'" aria-expanded="'+isOpen+'"><span>'+esc(title)+'</span><span class="chev" aria-hidden="true">▾</span></button></h2><div class="acc-body"'+(isOpen?'':' hidden')+'>'+body+'</div></section>'}
 function loadPhoto(img,path){if(!path)return;fetch(path,{credentials:"same-origin",headers:token?{Authorization:"Bearer "+token}:{}}).then(function(r){return r.blob()}).then(function(b){img.src=URL.createObjectURL(b)}).catch(function(){})}
-function render(){
+function render(){var eb=document.getElementById("editorial-back");if(eb)eb.hidden=!me.can_access_editorial;
  var m=me.member;
  var photo=m.has_photo?'<img class="photo" id="my-photo" alt="عکس عضو">':'<div class="photo-empty">عکس ثبت نشده است</div>';
  var pending=m.pending_changes?'<p><span class="badge warn">تغییر فیلدهای حساس در انتظار تأیید مدیر است</span></p>':"";
@@ -702,7 +717,7 @@ function render(){
  (me.is_manager?'<label class="span2">مستند مصوبه مشمول حق‌الزحمه یا حقوق (در صورت تغییر وضعیت)<input name="employment_approval_ref" placeholder="شماره یا تاریخ مصوبه"></label>':'')+
  '<label class="span2">نشانی<textarea name="address">'+esc(m.address||"")+'</textarea></label>'+
  '<button class="primary span2" type="submit">ذخیره مشخصات</button></form>'+
- '<p class="muted">نام فارسی و انگلیسی، نام پدر، شماره ملی و تاریخ تولد فیلد حساس‌اند و تغییرشان پس از تأیید مدیر اعمال می‌شود. شماره ملی رمزنگاری‌شده و ماسک‌شده نگه داشته می‌شود و فقط برای خودتان، مدیر ارشد و مدیر مالی قابل مشاهده است.</p></div>';
+ '<p class="muted">نام فارسی و انگلیسی، نام پدر، شماره ملی و تاریخ تولد فیلد حساس‌اند و تغییرشان پس از تأیید مدیر اعمال می‌شود. شماره ملی رمزنگاری‌شده و ماسک‌شده نگه داشته می‌شود و فقط برای خودتان، مدیر ارشد و افراد دارای دسترسی اعطایی پیشخوان اعضا قابل مشاهده است.</p></div>';
  var photoPanel='<div class="welcome-panel" id="photo-card"'+(openPanel==="photo"?'':' hidden')+'><h3>عکس من</h3><form id="photo-form"><div id="photo-preview-wrap" style="text-align:center;margin-bottom:10px">'+(m.has_photo?'<img class="photo" id="photo-preview" alt="پیش‌نمایش عکس">':'<div class="photo-empty" id="photo-preview-empty" style="margin:auto">هنوز عکسی انتخاب نشده است</div>')+'</div><label class="btn primary span2" style="cursor:pointer">انتخاب عکس از گوشی<input name="file" id="photo-file" type="file" accept="image/*,.heic,.heif" style="display:none"></label><div id="photo-status" class="muted" style="text-align:center"></div><button class="primary span2" type="submit" id="photo-save">ذخیره عکس</button></form><p class="muted">از گوشی عکس انتخاب کنید؛ پیش‌نمایش نشان داده می‌شود و عکس پیش از ذخیره خودکار کوچک و به JPG تبدیل می‌شود. فقط برای خودتان و مدیران مجاز قابل مشاهده است.</p></div>';
  var ibanPanel='<div class="welcome-panel" id="iban-card"'+(openPanel==="iban"?'':' hidden')+'><h3>شبای بانکی من</h3><p>'+(m.iban_masked?'شبای ثبت‌شده: <span dir="ltr">'+esc(m.iban_masked)+'</span> ـ '+(m.iban_verified?'<span class="badge gold">تأییدشده</span>':'<span class="badge warn">در انتظار تأیید مستقل مدیر مالی</span>'):"شبایی ثبت نشده است.")+'</p>'+
  '<form id="iban-form"><label class="span2">شماره شبا (با IR شروع می‌شود)<input name="iban" dir="ltr" inputmode="text" autocomplete="off" placeholder="IR00 0000 0000 0000 0000 0000 00" required></label><button class="primary span2" type="submit">ثبت یا ویرایش شبا</button></form>'+
@@ -721,12 +736,13 @@ function render(){
  '<button type="button" data-action="goto-iban">۳. ثبت یا ویرایش شبا</button>'+
  '<a class="btn" href="/panel/finance#my">۴. مطالب و مبالغ و فیش‌های من</a>'+
  '<a class="btn" href="/panel/finance#my">۵. ثبت هزینه و درخواست</a>'+
- '<a class="btn" href="/panel/tickets">۶. تیکتینگ و درخواست فنی</a>'+
- '<a class="btn" href="/panel">بازگشت به پنل تحریریه</a>'+
+ (me.can_access_finance_management?'<a class="btn" href="/panel/finance">۶. مدیریت مالی</a>':'')+
+ '<a class="btn" href="/panel/tickets">'+(me.can_access_finance_management?'۷':'۶')+'. تیکتینگ و درخواست فنی</a>'+
+ (me.can_access_editorial?'<a class="btn" href="/panel">بازگشت به پنل تحریریه</a>':'')+
  '</nav>'+profilePanel+photoPanel+ibanPanel+'</section>';
  root.innerHTML=welcome+
  (me.can_manage_members?card("فهرست همه اعضای فصل سوم",'<form id="search-form"><label class="span2">جست‌وجو با نام، سمت، بخش یا کد پرسنلی<input name="q" id="members-q"></label><button class="primary" type="submit">جست‌وجو</button></form>'+
- '<h3 style="margin:16px 0 4px;color:var(--blue);font-size:14px">خروجی مشخصات اعضا</h3><p class="muted">ستون‌های خروجی را انتخاب کنید؛ شماره ملی و شبا فقط ماسک‌شده در خروجی می‌آیند و خروجی فقط برای مدیر ارشد و مدیر مالی است.</p>'+
+ '<h3 style="margin:16px 0 4px;color:var(--blue);font-size:14px">خروجی مشخصات اعضا</h3><p class="muted">ستون‌های خروجی را انتخاب کنید؛ شماره ملی و شبا فقط ماسک‌شده در خروجی می‌آیند و خروجی فقط برای مدیر ارشد و افراد دارای دسترسی اعطایی پیشخوان اعضاست.</p>'+
  '<div class="export-cols" id="export-cols"></div>'+
  '<div class="export-actions"><button class="primary" data-action="export-members-xlsx">خروجی اکسل</button><button data-action="export-members-pdf">خروجی PDF و چاپ</button></div>'+
  '<div id="member-editor"></div><div id="members-list" style="margin-top:12px"></div>'):"");

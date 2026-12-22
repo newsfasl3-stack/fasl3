@@ -4,9 +4,10 @@ import { readFileSync } from "node:fs";
 
 const index = readFileSync(new URL("../src/index.js", import.meta.url), "utf8");
 const panel = readFileSync(new URL("../src/panel.js", import.meta.url), "utf8");
+const dashboardStart = index.indexOf('path === "/api/dashboard/summary"');
 const dashboardApi = index.slice(
-  index.indexOf('path === "/api/dashboard/summary"'),
-  index.indexOf('path === "/api/auth/change-password"')
+  dashboardStart,
+  index.indexOf('path === "/api/auth/change-password"', dashboardStart)
 );
 const dashboardView = panel.slice(
   panel.indexOf("function dashboardView"),

@@ -778,7 +778,7 @@ export async function radarFetch(request,env,ctx){
  const actor=await auth(request,env);if(!actor)return json({error:"برای دسترسی باید وارد شوید."},401);
  if(!canRead(actor))return json({error:"اجازه دسترسی ندارید."},403);
  const url=new URL(request.url),path=url.pathname,method=request.method;
- const auditorRestricted=actor.roles.includes("auditor")&&!actor.roles.some(x=>["admin","development_manager","media_manager","chief_editor","managing_director","finance_manager"].includes(x));
+ const auditorRestricted=actor.roles.includes("auditor")&&!actor.roles.some(x=>["admin","development_manager","media_manager","chief_editor","managing_director" ].includes(x));
  if(auditorRestricted&&["/api/radar/organization","/api/radar/telegram","/api/radar/sources","/api/radar/editorial-review","/api/editorial-review"].some(prefix=>path.startsWith(prefix)))return json({error:"این بخش مدیریتی یا فنی برای بازرس بسته است."},403);
  // جست‌وجوی خبر برای یک دپارتمان (دستور شهرام): همان چرخه رادار با
  // خوراک موضوعی همان دپارتمان و منابعش اجرا می‌شود؛ قفل چرخه، حذف

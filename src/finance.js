@@ -166,6 +166,9 @@ export async function recordFinancePublishEvent(db,articleId,eventType=null,occu
 
 async function permissionGranted(db, actor, permissionCode, scopeDeskId = null, amountRial = null) {
   const roles = Array.isArray(actor?.roles) ? actor.roles.filter(Boolean) : [];
+  // مدیر مالی به‌صورت پیش‌فرض به همه بخش‌های مالی دسترسی دارد؛ این نقش به‌خودی‌خود
+  // دسترسی بیرون از مالی نمی‌سازد و دسترسی بیشتر فقط با اعطای مدیر ارشد افزوده می‌شود.
+  if (roles.includes("finance_manager")) return true;
   const now = nowIso();
   if (roles.length) {
     const placeholders = roles.map(() => "?").join(",");

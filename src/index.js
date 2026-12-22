@@ -601,7 +601,8 @@ async function api(req, env, ctx) {
     if (method === "GET") {
       const reader = await actorOf(req, env);
       if (!reader) return json({ error: "برای دسترسی به این بخش باید وارد شوید." }, 401);
-      if (hasRole(reader, ["auditor"]) && !hasRole(reader, ["admin", "development_manager", "media_manager", "chief_editor", "managing_director", "finance_manager"])) {
+      const readerFinanceOnly = (reader.roles || []).length === 1 && hasRole(reader, ["finance_manager"]) && !(reader.panelAccess || []).includes("instagram");
+      if (readerFinanceOnly || (hasRole(reader, ["auditor"]) && !hasRole(reader, ["admin", "development_manager", "media_manager", "chief_editor", "managing_director"]))) {
         return json({ error: "این بخش مدیریتی یا فنی برای بازرس بسته است." }, 403);
       }
       return json({ ok: true, instagram: await instagramState() });
@@ -661,9 +662,19 @@ async function api(req, env, ctx) {
   // بازرس فقط پنل تحریریه را می‌بیند و خبر خودش را ارسال می‌کند؛
   // بخش‌های مدیریتی و فنی (کاربران، تنظیمات، مالی، تیکت مدیریتی،
   // کانال‌ها، منابع، تحلیل و ساختار سازمانی) برای او بسته است.
-  const auditorRestricted = hasRole(actor, ["auditor"]) && !hasRole(actor, ["admin", "development_manager", "media_manager", "chief_editor", "managing_director", "finance_manager"]);
+  const auditorRestricted = hasRole(actor, ["auditor"]) && !hasRole(actor, ["admin", "development_manager", "media_manager", "chief_editor", "managing_director"]);
+  // مدیر مالی به‌تنهایی فقط مالی، پیشخوان و تیکت خودش را دارد؛ بخش افزوده فقط با
+  // دسترسی بخشی یا نقش دیگری که مدیر ارشد اعطا کند باز می‌شود.
+  const financeOnly = (actor.roles || []).length === 1 && hasRole(actor, ["finance_manager"]);
+  if (financeOnly) {
+    const grantedSection = panelSectionForPath(path);
+    const allowed = path.startsWith("/api/finance") || path.startsWith("/api/members") || path.startsWith("/api/tickets") ||
+      path === "/api/auth/me" || path === "/api/auth/logout" || path === "/api/auth/change-password" ||
+      (grantedSection && (actor.panelAccess || []).includes(grantedSection));
+    if (!allowed) return json({ error: "دسترسی مدیر مالی به بخش‌های مالی محدود است؛ دسترسی بیشتر را مدیر ارشد اعطا می‌کند." }, 403);
+  }
   if (auditorRestricted) {
-    const blockedPrefixes = ["/api/finance", "/api/tickets/admin", "/api/users", "/api/invitations", "/api/roles", "/api/analytics", "/api/instagram", "/api/telegram", "/api/sources", "/api/assignments", "/api/editorial-review", "/api/members/export"];
+    const blockedPrefixes = [...(hasRole(actor, ["finance_manager"]) ? [] : ["/api/finance"]), "/api/tickets/admin", "/api/users", "/api/invitations", "/api/roles", "/api/analytics", "/api/instagram", "/api/telegram", "/api/sources", "/api/assignments", "/api/editorial-review", "/api/members/export"];
     if (blockedPrefixes.some(prefix => path.startsWith(prefix)) || (path === "/api/members" && method === "GET") || (path.startsWith("/api/desks") && method !== "GET")) {
       return json({ error: "این بخش مدیریتی یا فنی برای بازرس بسته است." }, 403);
     }
@@ -931,7 +942,7 @@ async function api(req, env, ctx) {
     const userId = decodeURIComponent(userAccessMatch[1]);
     if (!(await env.DB.prepare("SELECT id FROM users WHERE id=?").bind(userId).first())) return json({ error: "کاربر پیدا نشد." }, 404);
     const b = await bodyOf(req);
-    const allowedSections = ["dashboard","publication","ideas","radar","articles","factcheck","finalapproval","editorialreview","telegram","instagram","assignments","sources","desks","analytics","organization","chat"];
+    const allowedSections = ["dashboard","publication","ideas","radar","articles","factcheck","finalapproval","editorialreview","telegram","instagram","assignments","sources","desks","analytics","organization","chat","members"];
     const accessInput = b.access && typeof b.access === "object" && !Array.isArray(b.access)
       ? b.access
       : Array.isArray(b.sections) ? Object.fromEntries(b.sections.map(section => [section, "standard"])) : null;

@@ -125,9 +125,20 @@ test("member dashboard: profile, sensitive approval, national masking, photo, ib
   assert.equal(r.data.member.birth_date_jalali, "۱۳۶۸/۱۰/۱۱");
   assert.equal(r.data.member.national_code, "0499370899");
   assert.equal(r.data.member.national_code_masked, "049****899");
-  // مدیر مالی هم شماره ملی را می‌بیند
+  // مدیر مالی به‌تنهایی مشخصات و شماره ملی عضو دیگر را نمی‌بیند؛
+  // فقط با دسترسی اعطایی مدیر ارشد به پیشخوان اعضا می‌بیند.
   r = await call("/api/members/u-member", "GET", undefined, finmgr);
+  assert.equal(r.status, 404);
+  r = await call("/api/members/u-member", "GET", undefined, { ...finmgr, panelAccess: ["members"] });
+  assert.equal(r.status, 200, r.text);
   assert.equal(r.data.member.national_code, "0499370899");
+  r = await call("/api/members/me", "GET", undefined, finmgr);
+  assert.equal(r.data.can_access_finance_management, true);
+  assert.equal(r.data.can_manage_members, false);
+  db.prepare("DELETE FROM fin_role_permissions WHERE role_id=(SELECT id FROM roles WHERE code='finance_manager')").run();
+  r = await call("/api/finance/me", "GET", undefined, finmgr);
+  assert.equal(r.status, 200, r.text);
+  assert.ok(Object.values(r.data.permissions).every(Boolean), "مدیر مالی پیش‌فرض همه مجوزهای مالی را دارد");
 
   // عکس امن
   const photo = Buffer.from([0xff, 0xd8, 0xff, 0xd9]).toString("base64");
@@ -258,4 +269,9 @@ test("welcome card greets member with photo, title, missing items and guide link
 test("display title is reporter plus a single position, never the role list", async () => {
   const { MEMBER_PANEL_HTML } = await import("../src/member-panel.js");
   assert.doesNotMatch(MEMBER_PANEL_HTML, /نقش‌ها/);
+});
+
+test("login lands on members dashboard by default", () => {
+  const panel = read("../src/panel.js");
+  assert.match(panel, /window\.location\.assign\("\/panel\/members"\)/);
 });

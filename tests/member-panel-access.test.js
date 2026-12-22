@@ -7,6 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 const migration = readFileSync(new URL("../migrations/0152_member_panel_access.sql", import.meta.url), "utf8");
 const accessLevelMigration = readFileSync(new URL("../migrations/0153_member_panel_access_levels.sql", import.meta.url), "utf8");
 const actionPermissionMigration = readFileSync(new URL("../migrations/0154_member_panel_action_permissions.sql", import.meta.url), "utf8");
+const membersAccessMigration = readFileSync(new URL("../migrations/0198_members_panel_access_grant.sql", import.meta.url), "utf8");
 const indexSource = readFileSync(new URL("../src/index.js", import.meta.url), "utf8");
 const panelSource = readFileSync(new URL("../src/panel.js", import.meta.url), "utf8");
 
@@ -24,6 +25,9 @@ test("member panel access migration stores only known sections and ties grants t
   assert.throws(() => db.prepare("UPDATE user_panel_access SET access_level='root' WHERE user_id='u1'").run());
   assert.throws(() => db.prepare("INSERT INTO user_panel_access (user_id,section_code,can_view) VALUES (?,?,1)").run("u1","super_admin"));
   assert.throws(() => db.prepare("INSERT INTO user_panel_access (user_id,section_code,can_view) VALUES (?,?,1)").run("missing","articles"));
+  db.exec(membersAccessMigration);
+  db.prepare("INSERT INTO user_panel_access (user_id,section_code,can_view,access_level) VALUES (?,?,1,?)").run("u1","members","manager");
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM user_panel_access WHERE user_id='u1'").get().n, 2);
   db.close();
 });
 
@@ -42,6 +46,10 @@ test("section access levels stay separate from roles and admin-only APIs remain 
   assert.ok(indexSource.includes("فقط مدیر ارشد می‌تواند دسترسی پنل اعضا را تغییر دهد"));
   assert.ok(indexSource.includes("INSERT OR IGNORE INTO user_roles"));
   assert.ok(indexSource.includes("user_panel_access_changed"));
+  assert.ok(indexSource.includes("financeOnly"));
+  assert.ok(indexSource.includes("دسترسی مدیر مالی به بخش‌های مالی محدود است"));
+  assert.ok(panelSource.includes("financeOnly"));
+  assert.ok(panelSource.includes("پیشخوان اعضا و خروجی مشخصات"));
 });
 
 test("admin user table exposes additive role assignment and per-member panel section controls", () => {

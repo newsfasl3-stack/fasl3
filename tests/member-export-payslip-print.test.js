@@ -85,8 +85,10 @@ test("members export: xlsx and pdf with column selection, masked only, managers 
   r = await call("/api/members/export.pdf", "GET", undefined, member);
   assert.equal(r.status, 403);
 
-  // اکسل مدیر مالی با ستون‌های انتخابی و فقط ماسک‌شده
-  r = await call("/api/members/export.xlsx?columns=display_name,national_code_masked,iban_masked,bogus", "GET", undefined, finmgr);
+  // مدیر مالی به‌تنهایی خروجی اعضا نمی‌گیرد؛ با دسترسی اعطایی مدیر ارشد می‌گیرد.
+  r = await call("/api/members/export.xlsx", "GET", undefined, finmgr);
+  assert.equal(r.status, 403);
+  r = await call("/api/members/export.xlsx?columns=display_name,national_code_masked,iban_masked,bogus", "GET", undefined, { ...finmgr, panelAccess: ["members"] });
   assert.equal(r.status, 200, r.text);
   assert.match(r.headers.get("content-type"), /spreadsheetml/);
   assert.equal(r.buf.subarray(0, 2).toString(), "PK");
