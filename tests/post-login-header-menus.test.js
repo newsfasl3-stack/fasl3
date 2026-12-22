@@ -45,3 +45,28 @@ test("منوی تحریریه بر اساس نقش فعال کامل و محدو
 
   assert.deepEqual(editorialMenuFor({ roles: ["finance_manager"], departmentDeskIds: [], panelAccess: [] }), []);
 });
+
+test("همه نقش‌ها یک‌به‌یک منوی درست خود را می‌گیرند", () => {
+  const editorial = ["admin","auditor","chief_editor","dept_business_editor","dept_citizenship_editor","dept_education_editor","dept_international_editor","dept_multimedia_editor","dept_other_editor","dept_society_editor","desk_editor","development_manager","fact_checker","managing_director","media_manager","multimedia_producer","provincial_coordinator","provincial_reporter","reporter","research_evaluation_manager","researcher","scientific_collaborator","seo_editor","volunteer_writer"];
+  for (const role of editorial) {
+    const menu = editorialMenuFor({ roles: [role], departmentDeskIds: [], panelAccess: [] });
+    assert.ok(menu.length >= 4, role);
+    assert.ok(menu.flatMap(g => g.items.map(i => i.label)).includes("تولید خبر"), role);
+  }
+  for (const role of ["finance_manager","employee","finance_officer","finance_support_manager","technical_support"]) {
+    assert.deepEqual(editorialMenuFor({ roles: [role], departmentDeskIds: [], panelAccess: [] }), [], role);
+  }
+  const development = editorialMenuFor({ roles: ["development_manager"], departmentDeskIds: [], panelAccess: [] });
+  assert.equal(development.length, 8);
+  assert.ok(development.flatMap(g => g.items.map(i => i.label)).includes("کاربران"));
+  const reporter = editorialMenuFor({ roles: ["reporter"], departmentDeskIds: [], panelAccess: [] });
+  const reporterLabels = reporter.flatMap(g => g.items.map(i => i.label));
+  assert.ok(!reporterLabels.includes("تلگرام") && !reporterLabels.includes("کاربران"));
+  assert.ok(reporterLabels.includes("ثبت هزینه ایاب‌وذهاب و مأموریت"));
+});
+
+test("دو دسته در موبایل تک‌ستونه و پاسخ کهنه استفاده نمی‌شود", () => {
+  assert.match(MEMBER_PANEL_HTML, /\.menu-categories\{display:grid;grid-template-columns:1fr/);
+  assert.match(MEMBER_PANEL_HTML, /cache:"no-store"/);
+  assert.match(MEMBER_PANEL_HTML, /editorialGroups/);
+});
