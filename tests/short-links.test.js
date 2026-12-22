@@ -54,6 +54,12 @@ test("مسیر /n/<code> با ریدایرکت ۳۰۱ به نشانی اصلی �
   assert.equal(article.headers.get("location"), "https://faslesevom.ir/articles/azady-aradh-dr-ghrardadhay-vkalt");
 });
 
+test("لینک کوتاه فراخوان همکاری به صفحه فراخوان می‌رود", async () => {
+  const r = await worker.fetch(new Request("https://faslesevom.ir/n/2qefi7"), mockEnv([]), ctx);
+  assert.equal(r.status, 301);
+  assert.equal(r.headers.get("location"), "https://faslesevom.ir/cooperation");
+});
+
 test("کد ناموجود، نامعتبر و مبهم ۴۰۴ فارسی می‌دهد و به مطلب اشتباه نمی‌رود", async () => {
   const env = mockEnv([
     { slug: "test-slug-118490", content_type: "news" },

@@ -12,6 +12,7 @@
 
 import { pageShell } from "./home.js";
 import { emailConfigured } from "./email.js";
+import { COOPERATION_SHORT_URL } from "./slug.js";
 
 export const COOPERATION_EMAIL = "news.fasl3@gmail.com";
 export const COOPERATION_PATH = "/cooperation";
@@ -334,10 +335,21 @@ if(out.j.ok)form.reset();
 })();
 </script>`;
 
+const shareHtml = `
+<section class="article coop-share" aria-label="اشتراک‌گذاری فراخوان">
+<p>لینک کوتاه فراخوان همکاری: <a href="${COOPERATION_SHORT_URL}" dir="ltr">${COOPERATION_SHORT_URL}</a></p>
+<div class="article-actions">
+<button type="button" class="share-article" data-title="فراخوان همکاری با پایگاه خبری فصل سوم" data-url="${COOPERATION_SHORT_URL}">اشتراک‌گذاری فراخوان</button>
+<button type="button" class="copy-article-link" data-url="${COOPERATION_SHORT_URL}">کپی پیوند فراخوان</button>
+</div>
+</section>
+<style>.coop-share{margin-top:0}.coop-share p{font-size:13.5px;line-height:2}.coop-share a{font-weight:800;color:#013765;word-break:break-all}</style>
+<script>(function(){var s=document.querySelector(".coop-share .share-article"),c=document.querySelector(".coop-share .copy-article-link");if(s)s.addEventListener("click",async function(){var data={title:s.dataset.title,text:"فراخوان همکاری با پایگاه خبری فصل سوم؛ دعوت از وکلای جوان و کارآموزان وکالت",url:s.dataset.url};try{if(navigator.share)await navigator.share(data);else{await navigator.clipboard.writeText(data.url);s.textContent="پیوند کپی شد";}}catch(e){}});if(c)c.addEventListener("click",async function(){try{await navigator.clipboard.writeText(c.dataset.url);c.textContent="پیوند کپی شد";}catch(e){c.textContent="کپی پیوند ممکن نشد";}});})();</script>`;
+
 export function renderCooperation(request) {
   const url = new URL(request.url);
   const canonical = url.origin + COOPERATION_PATH;
-  const body = `<main class="wrap"><nav class="article-topline"><a class="back" href="/" data-home-link>← بازگشت به صفحه اصلی</a></nav>${callText}${formHtml}</main>`;
+  const body = `<main class="wrap"><nav class="article-topline"><a class="back" href="/" data-home-link>← بازگشت به صفحه اصلی</a></nav>${callText}${shareHtml}${formHtml}</main>`;
   return new Response(pageShell(
     "فراخوان همکاری با پایگاه خبری فصل سوم | فصل سوم",
     "فراخوان همکاری فصل سوم از وکلای جوان و کارآموزان وکالت سراسر کشور؛ فرم درخواست همکاری را پر کنید تا به ایمیل فصل سوم برسد.",

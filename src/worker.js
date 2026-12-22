@@ -8,7 +8,7 @@ import { radarFetch, runRadar, telegramWebhook } from "./radar.js";
 import { runDrafts, draftsFetch } from "./drafts.js";
 import { downloadImageFile, bytesToArrayBuffer, storedImageToBytes, commonsFileUrl, loadStoredImageBytes, articleImageInsertStatements, articleImageDeleteStatements } from "./images.js";
 import { publicationWorkflowFetch } from "./publication-workflows.js";
-import { shortCode } from "./slug.js";
+import { shortCode, PAGE_SHORT_LINKS } from "./slug.js";
 import { handleImageProxy } from "./image-proxy.js";
 import { handleShareImage, handleShareCardText } from "./share-image.js";
 import { renderCooperation, handleCooperationSubmit } from "./cooperation.js";
@@ -285,6 +285,7 @@ export default {
       const code = pathname.slice("/n/".length).replace(/\/$/, "");
       const notFound = () => new Response("پیوند کوتاه پیدا نشد.", { status: 404, headers: { "content-type": "text/plain; charset=utf-8", "x-content-type-options": "nosniff" } });
       if (!/^[0-9a-z]{6,12}$/.test(code)) return notFound();
+      if (PAGE_SHORT_LINKS[code]) return Response.redirect(new URL(PAGE_SHORT_LINKS[code], url).toString(), 301);
       let rows;
       try {
         rows = await env.DB.prepare("SELECT slug,content_type FROM articles WHERE status='published' LIMIT 5000").all();

@@ -32,6 +32,12 @@ export function uniqueShortCode(slug, allSlugs = []) {
 export function shortUrl(slug, allSlugs = [], origin = "https://faslesevom.ir") {
   return `${origin}/n/${uniqueShortCode(slug, allSlugs)}`;
 }
+// صفحه‌های ثابت هم لینک کوتاه پایدار دارند؛ کد فراخوان همکاری از همان
+// الگوریتم قطعی روی «cooperation» ساخته می‌شود و در مسیر /n/ پیش از
+// جست‌وجوی خبرها به صفحه فراخوان می‌رود.
+export const COOPERATION_SHORT_CODE = shortCode("cooperation");
+export const COOPERATION_SHORT_URL = `https://faslesevom.ir/n/${COOPERATION_SHORT_CODE}`;
+export const PAGE_SHORT_LINKS = { [COOPERATION_SHORT_CODE]: "/cooperation" };
 export function meaningfulSlug(title, suffix = "") {
   const slug = Array.from(String(title || "").toLowerCase()).map((ch) => MAP[ch] === undefined ? ch : MAP[ch]).join("")
     .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 90).replace(/-+$/g, "");

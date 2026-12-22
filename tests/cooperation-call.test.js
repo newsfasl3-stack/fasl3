@@ -40,6 +40,11 @@ test("cooperation page carries the full call text and the form fields", async ()
   ]) assert.ok(html.includes(phrase), "missing: " + phrase);
   assert.ok(!html.includes("ارسال مستقیم به ایمیل فصل سوم"), "direct-send button must be gone");
   assert.ok(!html.includes("coopMailto"), "direct-send mailto wiring must be gone");
+  assert.ok(html.includes("https://faslesevom.ir/n/2qefi7"), "short link must be shown");
+  assert.equal((html.match(/data-url="https:\/\/faslesevom\.ir\/n\/2qefi7"/g) || []).length, 2);
+  assert.ok(html.includes("اشتراک‌گذاری فراخوان"));
+  assert.ok(html.includes("کپی پیوند فراخوان"));
+  assert.ok(html.includes('<link rel="canonical" href="https://faslesevom.ir/cooperation">'));
 });
 
 test("validation rejects incomplete requests with clear Persian errors", () => {
