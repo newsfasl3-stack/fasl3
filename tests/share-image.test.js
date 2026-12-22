@@ -155,3 +155,23 @@ test("تیتر بلند داخل بخش سرمه‌ای و زیرتیتر نثر
   assert.ok(lead.every((t) => t.y >= 370 && t.y <= 465), "زیرتیتر باید داخل باکس سفید بماند");
   assert.doesNotMatch(svg, /@Faslsevom/, "نشانی‌ها در خود قالب‌اند و روی آن تکرار نمی‌شوند");
 });
+
+test("صفحه ثابت فراخوان از قاب اشتراک با تیتر و لید استفاده می‌کند، نه لوگو", async () => {
+  const { STATIC_SHARE_PAGES, COOPERATION_SHARE_IMAGE_PATH } = await import("../src/share-image.js");
+  assert.equal(STATIC_SHARE_PAGES.cooperation.image_url, "/cover-cooperation-call.jpg");
+  assert.match(COOPERATION_SHARE_IMAGE_PATH, /^\/share\/cooperation\.jpg\?v=/);
+  const svg = shareCardTextSvg(STATIC_SHARE_PAGES.cooperation);
+  assert.match(svg, /فراخوان همکاری/);
+  assert.match(svg, /وکلای جوان/);
+  let requested = "";
+  const fetchImpl = async (url, init) => {
+    requested = String(url);
+    assert.match(JSON.stringify(init?.cf?.image?.draw || []), /cover-cooperation-call\.jpg/);
+    assert.match(JSON.stringify(init?.cf?.image?.draw || []), /share-text\/cooperation\.png/);
+    return new Response(fakeJpeg(1200, 630), { headers: { "content-type": "image/jpeg" } });
+  };
+  const response = await handleShareImage({ method: "GET" }, { DB: { prepare() { throw new Error("static page must not need DB"); } } }, "cooperation", fetchImpl);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("x-share-variant"), "card-draw");
+  assert.match(requested, /share-template-full\.jpg/);
+});

@@ -46,6 +46,11 @@ test("cooperation page carries the full call text and the form fields", async ()
   assert.ok(html.includes("اشتراک‌گذاری فراخوان"));
   assert.ok(html.includes("کپی پیوند فراخوان"));
   assert.ok(html.includes('<link rel="canonical" href="https://faslesevom.ir/cooperation">'));
+  assert.match(html, /<meta property="og:image" content="https:\/\/faslesevom\.ir\/share\/cooperation\.jpg\?v=[^"]+">/);
+  assert.match(html, /<meta name="twitter:image" content="https:\/\/faslesevom\.ir\/share\/cooperation\.jpg\?v=[^"]+">/);
+  assert.ok(!html.includes('og:image" content="https://faslesevom.ir/og-image.jpg'), "share preview must use the approved frame, not the logo");
+  assert.match(html, /<meta property="og:image:width" content="1200">/);
+  assert.match(html, /<meta property="og:image:height" content="630">/);
 });
 
 test("validation rejects incomplete requests with clear Persian errors", () => {

@@ -25,6 +25,22 @@ export const SHARE_CARD_VERSION = "fullwidth1";
 const SITE = "https://faslesevom.ir";
 const GENERIC_IMAGE = SITE + "/og-image.jpg";
 
+// صفحه‌های ثابت دارای عکس و تیتر/لید اختصاصی هم از همان قاب اشتراک
+// تأییدشده خبرها استفاده می‌کنند، نه لوگوی پیش‌فرض سایت. فراخوان
+// همکاری نمونه آن است؛ مسیر خواهر تازه را همین‌جا ثبت کنید.
+export const STATIC_SHARE_PAGES = {
+  cooperation: {
+    slug: "cooperation",
+    title: "فراخوان همکاری با پایگاه خبری «فصل سوم»",
+    lead: "دعوت از وکلای جوان و کارآموزان وکالت برای پیوستن به خانواده رسانه‌ای نهاد وکالت",
+    image_url: "/cover-cooperation-call.jpg",
+    desk_title: "فراخوان همکاری",
+    content_type: "page",
+    production_format: "news"
+  }
+};
+export const COOPERATION_SHARE_IMAGE_PATH = "/share/cooperation.jpg?v=" + SHARE_CARD_VERSION + "-coop1";
+
 // هش کوتاه و پایدار از نشانی عکس و زمان به‌روزرسانی خبر؛ با تغییر عکس
 // جلد، نشانی og:image عوض می‌شود و کش پیش‌نمایش‌ها تازه می‌گردد.
 export function shareImageVersion(imageUrl, updatedAt = "") {
@@ -188,8 +204,8 @@ async function renderShareTextPng(article) {
   return rendered.render().asPng();
 }
 export async function handleShareCardText(env, slug) {
-  let article=null;
-  try { article=await env.DB.prepare("SELECT a.title,a.slug,a.lead,a.body,a.meta_description,a.production_format,a.content_type,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id WHERE a.slug=? AND a.status='published' LIMIT 1").bind(slug).first(); } catch {}
+  let article=STATIC_SHARE_PAGES[slug] || null;
+  if (!article) try { article=await env.DB.prepare("SELECT a.title,a.slug,a.lead,a.body,a.meta_description,a.production_format,a.content_type,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id WHERE a.slug=? AND a.status='published' LIMIT 1").bind(slug).first(); } catch {}
   if(!article) return new Response("پیدا نشد.",{status:404});
   try {
     const png = await renderShareTextPng(article);
@@ -203,9 +219,9 @@ export async function handleShareCardText(env, slug) {
 // مسیر GET/HEAD /share/<slug>.jpg — فقط خبر منتشرشده.
 export async function handleShareImage(request, env, slug, fetchImpl = fetch) {
   const headOnly = request.method === "HEAD";
-  let article = null;
+  let article = STATIC_SHARE_PAGES[slug] || null;
   try {
-    article = await env.DB.prepare(
+    if (!article) article = await env.DB.prepare(
       "SELECT a.slug,a.image_url,a.title,a.lead,a.body,a.meta_description,a.production_format,a.content_type,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id WHERE a.slug=? AND a.status='published' LIMIT 1"
     ).bind(slug).first();
   } catch (error) {

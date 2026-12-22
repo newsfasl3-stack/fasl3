@@ -13,6 +13,7 @@
 import { pageShell } from "./home.js";
 import { emailConfigured } from "./email.js";
 import { COOPERATION_SHORT_URL } from "./slug.js";
+import { COOPERATION_SHARE_IMAGE_PATH } from "./share-image.js";
 
 export const COOPERATION_EMAIL = "news.fasl3@gmail.com";
 export const COOPERATION_PATH = "/cooperation";
@@ -358,8 +359,9 @@ export function renderCooperation(request) {
     "فراخوان همکاری با پایگاه خبری فصل سوم | فصل سوم",
     "فراخوان همکاری فصل سوم از وکلای جوان و کارآموزان وکالت سراسر کشور؛ فرم درخواست همکاری را پر کنید تا به ایمیل فصل سوم برسد.",
     body, canonical,
-    { "@context": "https://schema.org", "@type": "WebPage", name: "فراخوان همکاری با پایگاه خبری فصل سوم", url: canonical },
-    { label: "فراخوان همکاری", text: "دعوت از وکلای جوان و کارآموزان وکالت برای پیوستن به خانواده رسانه‌ای نهاد وکالت" }
+    { "@context": "https://schema.org", "@type": "WebPage", name: "فراخوان همکاری با پایگاه خبری فصل سوم", url: canonical, image: url.origin + COOPERATION_SHARE_IMAGE_PATH },
+    { label: "فراخوان همکاری", text: "دعوت از وکلای جوان و کارآموزان وکالت برای پیوستن به خانواده رسانه‌ای نهاد وکالت" },
+    "", false, COOPERATION_SHARE_IMAGE_PATH, "فراخوان همکاری با پایگاه خبری «فصل سوم»"
   ), {
     status: 200,
     headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=0, must-revalidate", "x-content-type-options": "nosniff", "referrer-policy": "strict-origin-when-cross-origin" }
