@@ -473,6 +473,25 @@ test("فهرست اعضا سربرگ شماره‌دار پیشخوان است �
   assert.match(MEMBER_PANEL_HTML, /fa\(membersGroupNo\)\+'. فهرست همه اعضای فصل سوم<\/button>'/);
   assert.match(MEMBER_PANEL_HTML, /me\.can_manage_members&&openCard==="فهرست همه اعضای فصل سوم"\?'<section class="card members-page">/);
   assert.doesNotMatch(MEMBER_PANEL_HTML, /card\("فهرست همه اعضای فصل سوم"/);
-  assert.ok(MEMBER_PANEL_HTML.includes('if(me.can_manage_members&&openCard==="فهرست همه اعضای فصل سوم"){renderExportColumns();loadMembers("");}'));
+  assert.ok(MEMBER_PANEL_HTML.includes('if(me.can_manage_members&&openCard==="فهرست همه اعضای فصل سوم")loadMembers("");'));
   assert.match(MEMBER_PANEL_HTML, /\.members-page\{padding:18px\}/);
+});
+
+test("خروجی مشخصات اعضا سربرگ و صفحه جدا دارد و بالای فهرست اعضا نیست", () => {
+  // سربرگ شماره‌دار جدا در پیشخوان من، پس از سربرگ فهرست اعضا
+  assert.match(MEMBER_PANEL_HTML, /data-action="open-members-export"/);
+  assert.match(MEMBER_PANEL_HTML, /fa\(exportGroupNo\)\+'. خروجی مشخصات اعضا<\/button>'/);
+  assert.ok(MEMBER_PANEL_HTML.indexOf('data-action="open-members-list"') <
+    MEMBER_PANEL_HTML.indexOf('data-action="open-members-export"'));
+  // صفحه جدا فقط با زدن همان سربرگ ساخته می‌شود و جست‌وجو و ستون و دکمه‌های خروجی آنجاست
+  assert.match(MEMBER_PANEL_HTML, /me\.can_manage_members&&openCard==="خروجی مشخصات اعضا"\?'<section class="card members-page export-page">/);
+  assert.match(MEMBER_PANEL_HTML, /id="export-q"/);
+  assert.ok(MEMBER_PANEL_HTML.includes('if(me.can_manage_members&&openCard==="خروجی مشخصات اعضا")renderExportColumns();'));
+  assert.match(MEMBER_PANEL_HTML, /document\.getElementById\("export-q"\)/);
+  // در صفحه فهرست اعضا دیگر بخش خروجی نیست
+  const listPage = MEMBER_PANEL_HTML.slice(
+    MEMBER_PANEL_HTML.indexOf('openCard==="فهرست همه اعضای فصل سوم"?'),
+    MEMBER_PANEL_HTML.indexOf('openCard==="خروجی مشخصات اعضا"?'));
+  assert.doesNotMatch(listPage, /export-cols|export-members|خروجی مشخصات اعضا/);
+  assert.match(listPage, /members-list/);
 });

@@ -857,7 +857,7 @@ function render(){
  var tehranHour=Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Tehran',hour:'numeric',hourCycle:'h23'}).format(new Date()));var timeGreeting=tehranHour>=5&&tehranHour<12?'صبح بخیر':tehranHour>=12&&tehranHour<19?'عصر بخیر':'شب بخیر';
  var selectedRole=(me.role_options||[]).find(function(o){return o.code===activeRole});var selectedRoleTitle=selectedRole?selectedRole.title:(m.display_title||"عضو فصل سوم");var financeSections=(me.is_finance_manager||me.is_manager||me.is_development_manager)?[["summary","مدیریت مالی ـ نمای کلی"],["royalties","حق‌التحریر"],["payments","پرداخت‌ها"],["staff","خبرنگاران و کارکنان"],["records","بودجه و اسناد"],["rates","نرخ‌نامه"],["disputes","اعتراض‌ها"],["admin","پروفایل و اسناد مالی"],["reports","گزارش محرمانه مالی"],["permissions","مجوزهای مالی"]]:[];
  var hasFinanceGroup=financeSections.length>0||me.can_access_finance_management;
- var financeGroupNo=hasFinanceGroup?3:null,membersGroupNo=me.can_manage_members?(hasFinanceGroup?4:3):null,assignmentGroupNo=me.can_use_assignments?(membersGroupNo||financeGroupNo||2)+1:null,ticketGroupNo=(assignmentGroupNo||membersGroupNo||financeGroupNo||2)+1,logoutGroupNo=ticketGroupNo+1;
+ var financeGroupNo=hasFinanceGroup?3:null,membersGroupNo=me.can_manage_members?(hasFinanceGroup?4:3):null,exportGroupNo=me.can_manage_members?membersGroupNo+1:null,assignmentGroupNo=me.can_use_assignments?(exportGroupNo||membersGroupNo||financeGroupNo||2)+1:null,ticketGroupNo=(assignmentGroupNo||exportGroupNo||membersGroupNo||financeGroupNo||2)+1,logoutGroupNo=ticketGroupNo+1;
  var editorialGroups=me.editorial_menu||[];
  if(!editorialGroups.length&&["finance_manager","employee","finance_officer","finance_support_manager","technical_support"].indexOf(activeRole)<0)editorialGroups=[{label:"نمای کلی",items:[{label:"نمای کلی",href:"/panel/dashboard"}]},{label:"تولید خبر",items:[{label:"تولید خبر",href:"/panel/publication"},{label:"مقالات",href:"/panel/essays"}]},{label:"صف‌های تحریریه",items:[{label:"فهرست خبرها",href:"/panel/articles"},{label:"سوژه‌ها",href:"/panel/ideas"},{label:"رادار خبری",href:"/panel/radar"}]},{label:"حساب و تنظیمات",items:[{label:"حساب کاربری",href:"/panel/account"}]}];
  var editorialMenu=editorialGroups.map(function(g,gi){return '<details class="welcome-group"><summary>'+fa(gi+1)+'. '+esc(g.label)+'</summary><div class="welcome-sub">'+g.items.map(function(x,i){return '<a class="btn" href="'+esc(x.href)+'">'+fa(gi+1)+'-'+fa(i+1)+'. '+esc(x.label)+'</a>'}).join("")+'</div></details>'}).join("");
@@ -879,6 +879,7 @@ function render(){
   '<a class="btn" href="/panel/finance#my-expense">۲-۲. ثبت هزینه ایاب‌وذهاب و مأموریت</a></div></details>'+
   (hasFinanceGroup?'<details class="welcome-group"><summary>'+fa(financeGroupNo)+'. مدیریت مالی</summary><div class="welcome-sub">'+financeLinks+'</div></details>':'')+
   (me.can_manage_members?'<button type="button" class="members-heading'+(openCard==="فهرست همه اعضای فصل سوم"?' active':'')+'" data-action="open-members-list">'+fa(membersGroupNo)+'. فهرست همه اعضای فصل سوم</button>':'')+
+  (me.can_manage_members?'<button type="button" class="members-heading'+(openCard==="خروجی مشخصات اعضا"?' active':'')+'" data-action="open-members-export">'+fa(exportGroupNo)+'. خروجی مشخصات اعضا</button>':'')+
   (me.can_use_assignments?'<details class="welcome-group"><summary>'+fa(assignmentGroupNo)+'. ارجاعات سردبیر</summary><div class="welcome-sub"><a class="btn" href="/panel/assignments?scope=reporters">'+fa(assignmentGroupNo)+'-۱. '+(me.can_assign_reporters?'ارجاع سردبیر به خبرنگاران حرفه‌ای و افتخاری و پیگیری':'مأموریت‌های من و پیگیری ارجاع‌های سردبیر')+'</a></div></details>':'')+
   '<details class="welcome-group"><summary>'+fa(ticketGroupNo)+'. تیکتینگ</summary><div class="welcome-sub"><a class="btn" href="/panel/tickets">'+fa(ticketGroupNo)+'-۱. تیکتینگ و درخواست فنی</a></div></details>'+
   '</nav></section>'+
@@ -886,13 +887,16 @@ function render(){
   '</div><nav class="welcome-steps" style="margin-top:14px"><button type="button" data-action="logout">'+fa(logoutGroupNo)+'. خروج</button></nav>'+profilePanel+photoPanel+ibanPanel+'</section>';
  root.innerHTML=welcome+
  (me.can_manage_members&&openCard==="فهرست همه اعضای فصل سوم"?'<section class="card members-page"><h2>'+fa(membersGroupNo)+'. فهرست همه اعضای فصل سوم</h2><form id="search-form"><label class="span2">جست‌وجو با نام، سمت، بخش یا کد پرسنلی<input name="q" id="members-q"></label><button class="primary" type="submit">جست‌وجو</button></form>'+
- '<h3 style="margin:16px 0 4px;color:var(--blue);font-size:14px">خروجی مشخصات اعضا</h3><p class="muted">ستون‌های خروجی را انتخاب کنید؛ شماره ملی و شبا فقط ماسک‌شده در خروجی می‌آیند و خروجی فقط برای مدیر ارشد و افراد دارای دسترسی اعطایی پیشخوان اعضاست.</p>'+
+ '<div id="member-editor"></div><div id="members-list" style="margin-top:12px"></div></section>':"")+
+ (me.can_manage_members&&openCard==="خروجی مشخصات اعضا"?'<section class="card members-page export-page"><h2>'+fa(exportGroupNo)+'. خروجی مشخصات اعضا</h2>'+
+ '<form id="export-search-form"><label class="span2">جست‌وجو برای محدودکردن خروجی با نام، سمت، بخش یا کد پرسنلی<input name="q" id="export-q" placeholder="خالی بگذارید تا همه اعضا در خروجی بیایند"></label></form>'+
+ '<p class="muted">ستون‌های خروجی را انتخاب کنید؛ شماره ملی و شبا فقط ماسک‌شده در خروجی می‌آیند و خروجی فقط برای مدیر ارشد و افراد دارای دسترسی اعطایی پیشخوان اعضاست.</p>'+
  '<div class="export-cols" id="export-cols"></div>'+
- '<div class="export-actions"><button class="primary" data-action="export-members-xlsx">خروجی اکسل</button><button data-action="export-members-pdf">خروجی PDF و چاپ</button></div>'+
- '<div id="member-editor"></div><div id="members-list" style="margin-top:12px"></div></section>':"");
+ '<div class="export-actions"><button class="primary" data-action="export-members-xlsx">خروجی اکسل</button><button data-action="export-members-pdf">خروجی PDF و چاپ</button></div></section>':"");
  loadPhoto(document.getElementById("my-photo"),m.photo_path);loadPhoto(document.getElementById("photo-preview"),m.photo_path);
  applyMemberSubpage();
- if(me.can_manage_members&&openCard==="فهرست همه اعضای فصل سوم"){renderExportColumns();loadMembers("");}
+ if(me.can_manage_members&&openCard==="فهرست همه اعضای فصل سوم")loadMembers("");
+ if(me.can_manage_members&&openCard==="خروجی مشخصات اعضا")renderExportColumns();
 }
 var EXPORT_COLUMNS=[["membership_number","شماره عضویت"],["display_name","نام و نام خانوادگی"],["full_name_en","نام انگلیسی"],["father_name","نام پدر"],["gender_label","جنسیت"],["national_code_masked","شماره ملی (ماسک‌شده)"],["birth_date","تاریخ تولد (شمسی)"],["mobile","تلفن همراه"],["phone","تلفن ثابت"],["email","ایمیل"],["address","نشانی"],["display_title","سمت"],["desk_title","بخش"],["employment_label","وضعیت همکاری"],["personnel_code","کد پرسنلی"],["iban_masked","شبا (ماسک‌شده)"],["iban_verified","وضعیت تأیید شبا"],["card_status_label","وضعیت کارت"],["user_status","وضعیت حساب"]];
 function renderExportColumns(){var el=document.getElementById("export-cols");if(!el)return;
@@ -900,7 +904,7 @@ function renderExportColumns(){var el=document.getElementById("export-cols");if(
 function exportMembers(format){
  var cols=Array.prototype.map.call(document.querySelectorAll("#export-cols input:checked"),function(x){return x.value});
  if(!cols.length){notice.textContent="دست‌کم یک ستون برای خروجی انتخاب کنید.";return}
- var q=(document.getElementById("members-q")||{}).value||"";
+ var q=(document.getElementById("export-q")||{}).value||"";
  var path="/api/members/export."+format+"?columns="+encodeURIComponent(cols.join(","))+(q?"&q="+encodeURIComponent(q):"");
  fetch(path,{credentials:"same-origin",headers:authHeaders()}).then(function(r){
   if(!r.ok)return r.json().catch(function(){return {}}).then(function(d){throw new Error(d.error||"خروجی گرفته نشد")});
@@ -1118,6 +1122,7 @@ root.addEventListener("click",function(e){
  var ah=e.target.closest("button[data-acc]");if(ah){openPanel=null;openCard=openCard===ah.dataset.acc?null:ah.dataset.acc;render();return}
  var b=e.target.closest("button[data-action]");if(!b)return;
  if(b.dataset.action==="open-members-list"){openPanel=null;openCard="فهرست همه اعضای فصل سوم";render();window.scrollTo({top:0,behavior:"smooth"});return}
+ if(b.dataset.action==="open-members-export"){openPanel=null;openCard="خروجی مشخصات اعضا";render();window.scrollTo({top:0,behavior:"smooth"});return}
  if(b.dataset.action==="logout"){logout();return}
  if(b.dataset.action==="goto-photo"||b.dataset.action==="goto-iban"||b.dataset.action==="edit-my-profile"){
   var panelName=b.dataset.action==="goto-photo"?"photo":b.dataset.action==="goto-iban"?"iban":"profile";
