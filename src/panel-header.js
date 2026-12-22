@@ -1,11 +1,8 @@
-// هدر مشترک صفحات پس از ورود، عین ساختار هدر صفحات اصلی سایت:
-// نوار بالای صفحه، سربرگ برند و جست‌وجو، نوار سفید دپارتمان‌ها؛
-// عنوان صفحه و ابزارهای نقش در نوار روشن زیر آن می‌آید.
+// هدر پنل مدیریت فصل سوم؛ جدا از قالب سایت خبری.
+// بدون جست‌وجوی خبر و منوی دپارتمان‌های خبری: نوار زیر برند فقط
+// بخش‌های قابل دسترس نقش فعال را نشان می‌دهد و نوار اضافه زیر هدر نیست.
 export const PANEL_HEADER_CSS = `
 .panel-site-header{margin:0 0 18px}
-.panel-utility{background:#013765;color:#e6f0f7;border-bottom:1px solid rgba(255,255,255,.15);font-size:11px}
-.panel-utility-inner{width:min(1200px,calc(100% - 40px));margin:auto;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:5px 0}
-.panel-utility a{color:#daa521;text-decoration:none}
 .site-masthead{background:#013765!important;color:#fff;border-bottom:3px solid #daa521;padding:0!important;display:block!important;overflow:hidden}
 .site-masthead-inner{width:min(1200px,calc(100% - 40px));margin:0 auto;padding:14px 0;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;box-sizing:border-box}
 .site-brand{display:flex;align-items:center;gap:6px;color:#fff;text-decoration:none;min-width:0}
@@ -13,57 +10,80 @@ export const PANEL_HEADER_CSS = `
 .site-brand-text{display:flex;flex-direction:column;line-height:1.4;min-width:0}
 .site-brand-text strong{font-size:16px;color:#fff;white-space:nowrap}
 .site-brand-text small{font-size:11px;color:#cfe0ee;white-space:nowrap}
-.site-brand-en{display:flex;flex-direction:column;line-height:1.4;direction:ltr;text-align:left;min-width:0}
-.site-brand-en strong{font-size:15px;color:#fff;white-space:nowrap}
-.site-brand-en small{font-size:10px;color:#cfe0ee;white-space:nowrap}
-.panel-site-search{display:flex;gap:6px;align-items:center;margin:0;padding:0;flex:1 1 100%}
-.panel-site-search input{flex:1;width:auto;min-width:0;background:#fff;border:1px solid #d8d2c4;border-radius:6px;padding:8px 12px;font:12px Vazirmatn,Tahoma,sans-serif;color:#172633;min-height:38px}
-.panel-site-search button{background:#daa521;color:#013765;border:0;border-radius:6px;padding:8px 14px;font:700 12px Vazirmatn,Tahoma,sans-serif;cursor:pointer;min-height:38px}
-.panel-navbar{background:#fff;color:#22668d;border-bottom:1px solid #e2e8eb}
-.panel-navbar-inner{width:min(1200px,calc(100% - 40px));margin:auto;display:flex;align-items:center;justify-content:center;min-height:46px;overflow-x:auto;scrollbar-width:none}
-.panel-navbar-inner::-webkit-scrollbar{display:none}
-.panel-navbar a{color:#22668d;font-size:13px;padding:10px 15px;border-left:1px solid #eef1f3;white-space:nowrap;text-decoration:none}
-.panel-navbar a:hover,.panel-navbar a:focus{background:#fffadd;color:#8a6d1b}
-.panel-pagebar{background:#f7f9fb;border-bottom:1px solid #dbe4ef}
-.panel-pagebar-inner{width:min(1200px,calc(100% - 40px));margin:auto;padding:12px 0;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
-.panel-pagebar .masthead-title{min-width:0}
-.panel-pagebar h1{font-size:17px;line-height:1.6;margin:0;color:#013765;overflow-wrap:anywhere}
-.panel-pagebar p{margin:0;color:#64748c;font-size:12px;line-height:1.8;overflow-wrap:anywhere}
-.panel-pagebar .header-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
-.panel-pagebar .header-actions>*{min-width:0}
-.panel-pagebar #role-switch{display:flex;align-items:center;gap:8px;min-width:0}
-.panel-pagebar #role-switch label{white-space:nowrap;color:#013765;font-weight:700}
-.panel-pagebar #role-switch select{min-width:0;max-width:100%;background:#fff;color:#172633;border:1px solid #dbe4ef}
+.panel-masthead-title{min-width:0;flex:1 1 220px}
+.panel-masthead-title h1{font-size:17px;line-height:1.6;margin:0;color:#fff;overflow-wrap:anywhere}
+.panel-masthead-title p{margin:0;color:#cfe0ee;font-size:12px;line-height:1.8;overflow-wrap:anywhere}
+.site-masthead .header-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+.site-masthead .header-actions>*{min-width:0}
+.site-masthead #role-switch{display:flex;align-items:center;gap:8px;min-width:0;color:#fff}
+.site-masthead #role-switch label{white-space:nowrap;color:#fff;font-weight:700}
+.site-masthead #role-switch select{min-width:0;max-width:100%;background:#fff;color:#172633;border:1px solid #dbe4ef}
+.panel-access-nav{background:#fff;color:#22668d;border-bottom:1px solid #e2e8eb}
+.panel-access-nav[hidden]{display:none}
+.panel-access-nav-inner{width:min(1200px,calc(100% - 40px));margin:auto;display:flex;align-items:center;justify-content:center;min-height:46px;overflow-x:auto;scrollbar-width:none}
+.panel-access-nav-inner::-webkit-scrollbar{display:none}
+.panel-access-nav a{color:#22668d;font-size:13px;padding:10px 15px;border-left:1px solid #eef1f3;white-space:nowrap;text-decoration:none}
+.panel-access-nav a:hover,.panel-access-nav a:focus{background:#fffadd;color:#8a6d1b}
+.panel-access-nav a[aria-current="page"]{background:#daa521;color:#013765;font-weight:800}
 @media(max-width:700px){
- .panel-utility-inner,.site-masthead-inner,.panel-navbar-inner,.panel-pagebar-inner{width:calc(100% - 28px)}
- .panel-utility{font-size:10px}
- .site-brand-en{display:none}
+ .site-masthead-inner,.panel-access-nav-inner{width:calc(100% - 28px)}
  .site-masthead-inner{gap:10px}
  .site-brand img{width:48px;height:48px;flex-basis:48px}
  .site-brand-text strong{font-size:14px}
- .panel-navbar-inner{justify-content:flex-start;min-height:44px}
- .panel-navbar a{font-size:12px;padding:9px 11px}
- .panel-pagebar-inner{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;align-items:stretch}
- .panel-pagebar h1{font-size:16px}
- .panel-pagebar .header-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;width:100%}
- .panel-pagebar .header-actions:empty{display:none}
- .panel-pagebar #role-switch{grid-column:1/-1;width:100%}
- .panel-pagebar #role-switch select{flex:1 1 auto;width:100%}
- .panel-pagebar .header-actions .btn,.panel-pagebar .header-actions button{width:100%;min-height:46px;padding-inline:8px;white-space:normal;text-align:center}
- .panel-pagebar .header-actions .user-chip{justify-content:center;min-height:46px;overflow-wrap:anywhere;text-align:center}
- .panel-pagebar .header-actions .role-view{display:flex;align-items:center;gap:8px;grid-column:1/-1;min-width:0}
- .panel-pagebar .header-actions .role-view select{flex:1 1 auto;min-width:0;width:100%}
+ .panel-masthead-title{flex:1 1 calc(100% - 150px)}
+ .panel-masthead-title h1{font-size:16px}
+ .site-masthead .header-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;width:100%}
+ .site-masthead .header-actions:empty{display:none}
+ .site-masthead #role-switch{grid-column:1/-1;width:100%}
+ .site-masthead #role-switch select{flex:1 1 auto;width:100%}
+ .site-masthead .header-actions .btn,.site-masthead .header-actions button{width:100%;min-height:46px;padding-inline:8px;white-space:normal;text-align:center}
+ .site-masthead .header-actions .user-chip{justify-content:center;min-height:46px;overflow-wrap:anywhere;text-align:center}
+ .site-masthead .header-actions .role-view{display:flex;align-items:center;gap:8px;grid-column:1/-1;min-width:0}
+ .site-masthead .header-actions .role-view select{flex:1 1 auto;min-width:0;width:100%}
+ .panel-access-nav-inner{justify-content:flex-start;min-height:44px}
+ .panel-access-nav a{font-size:12px;padding:9px 11px}
 }
 `;
+// بخش‌های قابل دسترس از داده واقعی نقش فعال (/api/members/me) ساخته
+// می‌شود تا هیچ نقشی بخش اضافه یا کم نبیند.
+export const PANEL_HEADER_JS = `<script>
+(function(){
+if(window.renderPanelAccessNav)return;
+window.renderPanelAccessNav=function(){
+ var nav=document.querySelector(".panel-access-nav");if(!nav)return;
+ var token=null,role=null;
+ try{token=sessionStorage.getItem("t");role=localStorage.getItem("fasl3-active-role")||sessionStorage.getItem("active-role")}catch(e){}
+ var headers={};if(token)headers.Authorization="Bearer "+token;if(role)headers["x-active-role"]=role;
+ fetch("/api/members/me",{credentials:"same-origin",cache:"no-store",headers:headers})
+ .then(function(r){return r.ok?r.json():null})
+ .then(function(d){
+  if(!d){nav.hidden=true;return}
+  var links=[["پیشخوان من","/panel/members"]];
+  if(d.can_access_editorial)links.push(["بخش تحریریه","/panel/dashboard"]);
+  if(d.is_finance_manager||d.is_manager||d.is_development_manager||d.can_access_finance_management)links.push(["مدیریت مالی","/panel/finance#summary"]);
+  links.push(["مالی من","/panel/finance#my-articles"]);
+  var labels=(d.editorial_menu||[]).reduce(function(a,g){return a.concat((g.items||[]).map(function(i){return i.label}))},[]);
+  if(labels.indexOf("ثبت هزینه ایاب‌وذهاب و مأموریت")>-1)links.push(["ثبت هزینه ایاب‌وذهاب و مأموریت","/panel/finance#my-expense"]);
+  links.push(["تیکتینگ","/panel/tickets"]);
+  var path=window.location.pathname;
+  nav.querySelector(".panel-access-nav-inner").innerHTML=links.map(function(l){
+   var current=path===l[1].split("#")[0]&&(l[1].indexOf("#summary")<0||path==="/panel/finance");
+   return '<a href="'+l[1]+'"'+(current?' aria-current="page"':'')+'>'+l[0]+"</a>";
+  }).join("");
+  nav.hidden=false;
+ }).catch(function(){nav.hidden=true});
+};
+if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",window.renderPanelAccessNav);
+else window.renderPanelAccessNav();
+})();
+</script>`;
 export function panelHeader(title, subtitle, actionsHtml = "") {
-  return `<div class="panel-site-header" data-header-version="main-site-20261222">
-<div class="panel-utility"><div class="panel-utility-inner"><span>رسانه‌ای برای حقوق ملت و جامعه</span><span>فصل سوم قانون اساسی؛ حقوق ملت <a href="/chapter-three">بیشتر بخوانید</a></span></div></div>
+  return `<div class="panel-site-header" data-header-version="management-20261222">
 <header class="site-masthead"><div class="site-masthead-inner">
-<a class="site-brand" href="/" aria-label="فصل سوم، صفحه اصلی"><img src="/advocate-scales.png" alt="ترازوی عدالت و کتاب — فصل سوم" width="52" height="52"><span class="site-brand-text"><strong>فصل سوم</strong><small>پایگاه خبری حقوق ملت</small></span></a>
-<span class="site-brand-en" dir="ltr"><strong>Third Chapter News Agency</strong><small>Voicing Civil Rights, Tracking Social Issues</small></span>
-<form class="panel-site-search" action="/" method="get" role="search"><input name="q" type="search" placeholder="جست‌وجو در خبرها" aria-label="جست‌وجو در خبرها"><button type="submit">جست‌وجو</button></form>
+<a class="site-brand" href="/panel/members" aria-label="فصل سوم، پیشخوان مدیریت"><img src="/advocate-scales.png" alt="ترازوی عدالت و کتاب — فصل سوم" width="52" height="52"><span class="site-brand-text"><strong>فصل سوم</strong><small>پنل مدیریت</small></span></a>
+<div class="panel-masthead-title"><h1>${title}</h1><p>${subtitle}</p></div>
+<div class="header-actions">${actionsHtml}</div>
 </div></header>
-<nav class="panel-navbar" aria-label="دپارتمان‌های خبری"><div class="panel-navbar-inner"><a href="/desk/rights">حقوق شهروندی</a><a href="/desk/society">حقوق و جامعه</a><a href="/desk/education-public">آموزش حقوقی</a><a href="/desk/economy">حقوق کسب‌وکار و اقتصاد</a><a href="/desk/multimedia">چندرسانه‌ای</a><a href="/desk/world">بین‌الملل</a><a href="/desk/daily-report">گزارش روز</a><a href="/articles">مقالات</a></div></nav>
-<div class="panel-pagebar"><div class="panel-pagebar-inner"><div class="masthead-title"><h1>${title}</h1><p>${subtitle}</p></div><div class="header-actions">${actionsHtml}</div></div></div>
-</div>`;
+<nav class="panel-access-nav" aria-label="بخش‌های قابل دسترس" hidden><div class="panel-access-nav-inner"></div></nav>
+</div>${PANEL_HEADER_JS}`;
 }

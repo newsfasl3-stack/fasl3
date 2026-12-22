@@ -8,20 +8,19 @@ import { PANEL_HTML } from "../src/panel.js";
 
 const memberSource = readFileSync(new URL("../src/member-panel.js", import.meta.url), "utf8");
 
-test("هدر صفحات پس از ورود عین هدر اصلی سایت است", () => {
+test("هدر پنل مدیریت جدا از سایت خبری و بدون جست‌وجو و منوی دپارتمان است", () => {
   for (const html of [MEMBER_PANEL_HTML, FINANCE_PANEL_HTML, TICKETS_PANEL_HTML, PANEL_HTML]) {
-    assert.ok(html.includes('data-header-version="main-site-20261222"') || html.includes('data-header-version=\\"main-site-20261222\\"'));
-    assert.match(html, /panel-utility/);
-    assert.match(html, /رسانه‌ای برای حقوق ملت و جامعه/);
-    assert.match(html, /site-masthead/);
-    assert.match(html, /پایگاه خبری حقوق ملت/);
-    assert.match(html, /Third Chapter News Agency/);
-    assert.match(html, /advocate-scales\.png/);
-    assert.match(html, /panel-site-search/);
-    assert.match(html, /جست‌وجو در خبرها/);
-    assert.match(html, /panel-navbar/);
-    for (const desk of ["حقوق شهروندی","حقوق و جامعه","آموزش حقوقی","حقوق کسب‌وکار و اقتصاد","چندرسانه‌ای","بین‌الملل","گزارش روز","مقالات"]) assert.ok(html.includes(desk), desk);
-    assert.match(html, /panel-pagebar/);
+    assert.ok(html.includes('data-header-version="management-20261222"') || html.includes('data-header-version=\\"management-20261222\\"'));
+    assert.match(html, /panel-access-nav/);
+    assert.match(html, /بخش‌های قابل دسترس/);
+    assert.match(html, /renderPanelAccessNav/);
+    assert.match(html, /\/api\/members\/me/);
+    assert.match(html, /can_access_editorial/);
+    assert.match(html, /can_access_finance_management/);
+    assert.doesNotMatch(html, /panel-site-search|panel-utility|panel-pagebar|panel-navbar/);
+    assert.doesNotMatch(html, /جست‌وجو در خبرها/);
+    assert.doesNotMatch(html, /aria-label="دپارتمان‌های خبری"/);
+    assert.doesNotMatch(html, /href="\/desk\/(rights|society|economy|world)"/);
   }
   const worker = readFileSync(new URL("../src/worker.js", import.meta.url), "utf8");
   assert.match(worker, /"cache-control": "no-store, no-cache, must-revalidate"/);
@@ -86,10 +85,9 @@ test("دو دسته در موبایل تک‌ستونه و پاسخ کهنه ا�
 test("هدر موبایل همه صفحات پس از ورود مرتب و بدون سرریز است", () => {
   for (const html of [MEMBER_PANEL_HTML, FINANCE_PANEL_HTML, TICKETS_PANEL_HTML, PANEL_HTML]) {
     assert.match(html, /\.site-masthead\{[^}]*padding:0!important/);
-    assert.match(html, /\.panel-navbar\{background:#fff/);
-    assert.match(html, /@media\(max-width:700px\)\{[\s\S]*\.panel-pagebar-inner\{display:grid;grid-template-columns:minmax\(0,1fr\)/);
-    assert.match(html, /\.panel-pagebar \.header-actions\{display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
-    assert.match(html, /\.panel-pagebar #role-switch\{grid-column:1\/-1;width:100%\}/);
-    assert.match(html, /masthead-title/);
+    assert.match(html, /\.panel-access-nav\{background:#fff/);
+    assert.match(html, /@media\(max-width:700px\)\{[\s\S]*\.site-masthead \.header-actions\{display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
+    assert.match(html, /\.site-masthead #role-switch\{grid-column:1\/-1;width:100%\}/);
+    assert.match(html, /panel-masthead-title/);
   }
 });
