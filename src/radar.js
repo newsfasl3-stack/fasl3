@@ -778,6 +778,8 @@ export async function radarFetch(request,env,ctx){
  const actor=await auth(request,env);if(!actor)return json({error:"برای دسترسی باید وارد شوید."},401);
  if(!canRead(actor))return json({error:"اجازه دسترسی ندارید."},403);
  const url=new URL(request.url),path=url.pathname,method=request.method;
+ const auditorRestricted=actor.roles.includes("auditor")&&!actor.roles.some(x=>["admin","development_manager","media_manager","chief_editor","managing_director","finance_manager"].includes(x));
+ if(auditorRestricted&&["/api/radar/organization","/api/radar/telegram","/api/radar/sources","/api/radar/editorial-review","/api/editorial-review"].some(prefix=>path.startsWith(prefix)))return json({error:"این بخش مدیریتی یا فنی برای بازرس بسته است."},403);
  // جست‌وجوی خبر برای یک دپارتمان (دستور شهرام): همان چرخه رادار با
  // خوراک موضوعی همان دپارتمان و منابعش اجرا می‌شود؛ قفل چرخه، حذف
  // تکراری، سقف هر خوراک، امتیازدهی و تریاژ با طبقه‌بندی دسته ممنوعه
@@ -993,12 +995,12 @@ export async function radarFetch(request,env,ctx){
   return json({ok:true,status:persistedNext,complete:true,slot:dual.slot,pending_slot:null,publication});
  }
  if(path==="/api/radar/organization"&&method==="GET"){
-  if(!actor.roles.some(x=>["admin","media_manager","chief_editor","auditor"].includes(x)))return json({error:"اجازه مشاهده ساختار سازمانی را ندارید."},403);
+  if(!actor.roles.some(x=>["admin","media_manager","chief_editor"].includes(x)))return json({error:"اجازه مشاهده ساختار سازمانی را ندارید."},403);
   const rows=await env.DB.prepare("SELECT o.*,p.title parent_title,d.title linked_desk_title,(SELECT COUNT(*) FROM org_unit_members m WHERE m.org_unit_id=o.id) member_count,(SELECT COUNT(*) FROM org_unit_telegram_groups g WHERE g.org_unit_id=o.id AND g.is_active=1) telegram_group_count FROM org_units o LEFT JOIN org_units p ON p.id=o.parent_id LEFT JOIN desks d ON d.id=o.linked_desk_id ORDER BY o.sort_order,o.title").all();
   return json({units:rows.results||[]});
  }
  if(path==="/api/radar/organization-members"&&method==="GET"){
-  if(!actor.roles.some(x=>["admin","media_manager","chief_editor","auditor"].includes(x)))return json({error:"اجازه مشاهده انتصاب‌ها را ندارید."},403);
+  if(!actor.roles.some(x=>["admin","media_manager","chief_editor"].includes(x)))return json({error:"اجازه مشاهده انتصاب‌ها را ندارید."},403);
   const rows=await env.DB.prepare("SELECT m.id,m.org_unit_id,m.user_id,m.role_id,m.note,m.created_at,u.display_name,u.email,r.code role_code,r.title role_title,o.title unit_title FROM org_unit_members m JOIN users u ON u.id=m.user_id JOIN roles r ON r.id=m.role_id JOIN org_units o ON o.id=m.org_unit_id ORDER BY o.sort_order,u.display_name").all();
   return json({members:rows.results||[]});
  }
@@ -1024,7 +1026,7 @@ export async function radarFetch(request,env,ctx){
   return json({ok:true});
  }
  if(path==="/api/radar/organization-telegram-groups"&&method==="GET"){
-  if(!actor.roles.some(x=>["admin","media_manager","chief_editor","auditor"].includes(x)))return json({error:"اجازه مشاهده گروه‌های سازمانی را ندارید."},403);
+  if(!actor.roles.some(x=>["admin","media_manager","chief_editor"].includes(x)))return json({error:"اجازه مشاهده گروه‌های سازمانی را ندارید."},403);
   const rows=await env.DB.prepare("SELECT g.id,g.org_unit_id,g.chat_id,g.chat_title,g.group_purpose,g.is_active,g.created_at,o.title unit_title FROM org_unit_telegram_groups g JOIN org_units o ON o.id=g.org_unit_id ORDER BY o.sort_order,o.title").all();
   return json({groups:rows.results||[]});
  }

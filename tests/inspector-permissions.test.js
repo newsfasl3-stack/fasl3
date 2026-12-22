@@ -13,6 +13,10 @@ const panel = readFileSync(new URL("../src/panel.js", import.meta.url), "utf8");
 test("panel shows inspector read-only final approval, no approve/reject buttons", () => {
   assert.ok(panel.includes("مشاهده بازرس؛ تأیید نهایی و انتشار در اختیار شما نیست."));
   assert.ok(panel.includes("if(canFinalApprove)bar.appendChild(reject)"));
+  // منوی بازرس بخش مدیریتی/فنی ندارد و پیوند مدیریت مالی هم نمی‌بیند
+  assert.ok(panel.includes("var auditorOnly="));
+  assert.ok(panel.includes("auditorOnly?null:h(\"a\",{class:\"btn ghost\",href:\"/panel/finance\"}"));
+  assert.ok(!panel.includes('has(["admin","media_manager","chief_editor","auditor"])'));
 });
 
 function makeEnv() {
@@ -127,4 +131,38 @@ test("inspector views panel and submits own news; delete/edit-others/approve ref
     password: "long-enough-password", roles: ["auditor"]
   });
   assert.equal(createUser.status, 403, await createUser.clone().text());
+
+  // بخش‌های مدیریتی و فنی برای بازرس بسته‌اند (دستور شهرام، ۱ دی ۱۴۰۵)
+  for (const [path, method] of [
+    ["/api/users", "GET"], ["/api/invitations", "GET"], ["/api/roles", "GET"],
+    ["/api/analytics/summary", "GET"], ["/api/finance/me", "GET"],
+    ["/api/tickets/admin", "GET"], ["/api/instagram/state", "GET"],
+    ["/api/sources", "GET"], ["/api/assignments", "GET"],
+    ["/api/members", "GET"], ["/api/members/export.xlsx", "GET"],
+    ["/api/radar/organization", "GET"], ["/api/radar/organization-members", "GET"],
+    ["/api/radar/telegram-channels", "GET"], ["/api/radar/sources", "GET"]
+  ]) {
+    const res = await call(path, method);
+    assert.equal(res.status, 403, path + " -> " + res.status + " " + await res.clone().text());
+  }
+  // تیکت و پیشخوان خودش باز می‌ماند
+  const ownTickets = await call("/api/tickets/me", "GET");
+  assert.equal(ownTickets.status, 200, await ownTickets.clone().text());
+
+  // مهاجرت ۰۱۹۵ هر نقش و دسترسی افزوده حساب او را برمی‌دارد
+  db.exec(`
+    INSERT OR IGNORE INTO user_roles (user_id, role_id)
+      SELECT 'user-alireza-hosseini', id FROM roles WHERE code IN ('admin','media_manager','finance_manager');
+    INSERT OR REPLACE INTO user_panel_access (user_id, section_code, can_view, access_level)
+      VALUES ('user-alireza-hosseini','analytics',1,'manager'),('user-alireza-hosseini','telegram',1,'manager');
+  `);
+  db.exec(`CREATE TABLE IF NOT EXISTS fin_role_permissions (role_id TEXT, permission_code TEXT);
+    CREATE TABLE IF NOT EXISTS fin_permission_delegations (grantee_id TEXT, revoked_at TEXT);`);
+  db.exec(readFileSync(new URL("../migrations/0195_restrict_inspector_access.sql", import.meta.url), "utf8"));
+  const roles = db.prepare(
+    "SELECT r.code FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id='user-alireza-hosseini'"
+  ).all().map((r) => r.code);
+  assert.deepEqual(roles, ["auditor"]);
+  assert.equal(
+    db.prepare("SELECT COUNT(*) n FROM user_panel_access WHERE user_id='user-alireza-hosseini'").get().n, 0);
 });

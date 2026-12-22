@@ -598,6 +598,9 @@ async function api(req, env, ctx) {
     if (method === "GET") {
       const reader = await actorOf(req, env);
       if (!reader) return json({ error: "برای دسترسی به این بخش باید وارد شوید." }, 401);
+      if (hasRole(reader, ["auditor"]) && !hasRole(reader, ["admin", "development_manager", "media_manager", "chief_editor", "managing_director", "finance_manager"])) {
+        return json({ error: "این بخش مدیریتی یا فنی برای بازرس بسته است." }, 403);
+      }
       return json({ ok: true, instagram: await instagramState() });
     }
     const syncToken = req.headers.get("X-Instagram-Sync-Token") || "";
@@ -652,6 +655,16 @@ async function api(req, env, ctx) {
 
   const actor = await actorOf(req, env);
   if (!actor) return json({ error: "برای دسترسی به این بخش باید وارد شوید." }, 401);
+  // بازرس فقط پنل تحریریه را می‌بیند و خبر خودش را ارسال می‌کند؛
+  // بخش‌های مدیریتی و فنی (کاربران، تنظیمات، مالی، تیکت مدیریتی،
+  // کانال‌ها، منابع، تحلیل و ساختار سازمانی) برای او بسته است.
+  const auditorRestricted = hasRole(actor, ["auditor"]) && !hasRole(actor, ["admin", "development_manager", "media_manager", "chief_editor", "managing_director", "finance_manager"]);
+  if (auditorRestricted) {
+    const blockedPrefixes = ["/api/finance", "/api/tickets/admin", "/api/users", "/api/invitations", "/api/roles", "/api/analytics", "/api/instagram", "/api/telegram", "/api/sources", "/api/assignments", "/api/editorial-review", "/api/members/export"];
+    if (blockedPrefixes.some(prefix => path.startsWith(prefix)) || (path === "/api/members" && method === "GET") || (path.startsWith("/api/desks") && method !== "GET")) {
+      return json({ error: "این بخش مدیریتی یا فنی برای بازرس بسته است." }, 403);
+    }
+  }
   if (path.startsWith("/api/members")) return memberFetch(req, env, actor);
   if (path.startsWith("/api/finance")) return financeFetch(req, env, actor);
   if (path.startsWith("/api/tickets")) return ticketsFetch(req, env, actor);
@@ -690,7 +703,7 @@ async function api(req, env, ctx) {
     return json({ ok: true, status: "rejected", message: "سوژه رد شد و از فهرست منتظر تأیید انتشار کنار رفت.", closed: result.closed });
   }
   if (path === "/api/analytics/summary" && method === "GET") {
-    if (!hasRole(actor, ["admin","media_manager","chief_editor","auditor"])) return json({ error: "گزارش تحلیل سایت فقط در اختیار مدیران مجاز است." }, 403);
+    if (!hasRole(actor, ["admin","media_manager","chief_editor"])) return json({ error: "گزارش تحلیل سایت فقط در اختیار مدیران مجاز است." }, 403);
     const requestedDays=Number(url.searchParams.get("days")||30);
     const days=Math.min(90,Math.max(1,Number.isFinite(requestedDays)?Math.floor(requestedDays):30));
     const since = new Date(Date.now() - days * 86400000).toISOString();
@@ -783,7 +796,7 @@ async function api(req, env, ctx) {
   }
 
   if (path === "/api/roles" && method === "GET") {
-    if (!hasRole(actor, ["admin", "media_manager", "chief_editor", "desk_editor", "auditor"])) return json({ error: "اجازه دسترسی ندارید." }, 403);
+    if (!hasRole(actor, ["admin", "media_manager", "chief_editor", "desk_editor"])) return json({ error: "اجازه دسترسی ندارید." }, 403);
     const rows = await env.DB.prepare("SELECT id,code,title FROM roles ORDER BY title").all();
     return json({ roles: rows.results || [] });
   }
