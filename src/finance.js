@@ -166,6 +166,10 @@ export async function recordFinancePublishEvent(db,articleId,eventType=null,occu
 
 async function permissionGranted(db, actor, permissionCode, scopeDeskId = null, amountRial = null) {
   const roles = Array.isArray(actor?.roles) ? actor.roles.filter(Boolean) : [];
+  // مشاهده مبالغ خود و ثبت هزینه ایاب‌وذهاب و مأموریت خود برای هر نقش فعال باز است؛
+  // دبیر و همه همکاران افتخاری بدون مجوز جداگانه فرم را می‌بینند و ارسال می‌کنند.
+  // این دسترسی فقط داده و درخواست خود شخص را پوشش می‌دهد و تأیید یا پرداخت نمی‌سازد.
+  if (actor?.id && roles.length && ["fin.self.view", "fin.expense.self.request"].includes(permissionCode)) return true;
   // مدیر مالی به‌صورت پیش‌فرض به همه بخش‌های مالی دسترسی دارد؛ این نقش به‌خودی‌خود
   // دسترسی بیرون از مالی نمی‌سازد و دسترسی بیشتر فقط با اعطای مدیر ارشد افزوده می‌شود.
   if (roles.includes("admin") || roles.includes("finance_manager")) return true;

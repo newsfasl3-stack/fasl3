@@ -412,3 +412,35 @@ test("honorary member expenses: document upload, no-document explanation, review
   r = await call("/api/finance/journal/balances", "GET", undefined, manager);
   assert.equal(r.data.items.find(x => x.account_code === "2110").balance_rial, -5000000);
 });
+
+test("every role can open personal finance and submit own travel expense", async () => {
+  const { db, actor, call } = setup();
+  const roles = ["admin","auditor","chief_editor","dept_business_editor","dept_citizenship_editor","dept_education_editor","dept_international_editor","dept_multimedia_editor","dept_other_editor","dept_society_editor","desk_editor","development_manager","fact_checker","managing_director","media_manager","multimedia_producer","provincial_coordinator","provincial_reporter","reporter","research_evaluation_manager","researcher","scientific_collaborator","seo_editor","volunteer_writer","finance_manager","employee","finance_officer","finance_support_manager","technical_support"];
+  const now = new Date().toISOString();
+  for (const role of roles) {
+    const id = "expense-" + role;
+    db.prepare("INSERT OR IGNORE INTO roles(id,code,title) VALUES(?,?,?)").run("role-" + role, role, role);
+    db.prepare("INSERT INTO users(id,display_name,email,status,created_at,updated_at) VALUES(?,?,?,'active',?,?)")
+      .run(id, role, id + "@example.ir", now, now);
+    assert.ok(db.prepare("SELECT id FROM users WHERE id=?").get(id), role + " user");
+    const who = actor(id, [role]);
+    let r = await call("/api/finance/me", "GET", undefined, who);
+    assert.equal(r.status, 200, role + " me: " + r.text);
+    assert.equal(r.data.permissions["fin.self.view"], true, role);
+    assert.equal(r.data.permissions["fin.expense.self.request"], true, role);
+    r = await call("/api/finance/my/overview", "GET", undefined, who);
+    assert.equal(r.status, 200, role + " overview: " + r.text);
+    r = await call("/api/finance/documents", "GET", undefined, who);
+    assert.equal(r.status, 200, role + " documents: " + r.text);
+    r = await call("/api/finance/my/expenses", "POST", {
+      prior_approval_ref: "تأیید مأموریت نمونه",
+      items: [{ category: "honorary_transport", amount_toman: 100000, incurred_on: "2026-12-22",
+        description: "ایاب‌وذهاب مأموریت نمونه",
+        no_document_explanation: "رسید کاغذی صادر نشد و هزینه طبق تأیید قبلی مأموریت است." }]
+    }, who);
+    assert.equal(r.status, 201, role + " expense: " + r.text);
+  }
+  const migration = read("../migrations/0201_honorary_expense_all_roles.sql");
+  assert.match(migration, /FROM roles r/);
+  assert.match(migration, /fin\.expense\.self\.request/);
+});
