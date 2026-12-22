@@ -394,7 +394,7 @@ export const ANALYSIS_ISSUE_LABELS_FA = {
   missing_exact_article: "اصل یا ماده دقیق قانون حاکم نیامده است؛ نام کلی قانون کافی نیست (فقط وقتی ماده در ورودی هست؛ در غیر این صورت شماره نسازید و بنویسید: برای ارزیابی قطعی، متن سند حقوقی مرتبط لازم است)",
   missing_specific_right: "حق مشخص شهروند یا ذی‌نفع نام برده نشده است",
   missing_responsible_authority: "نهاد مسئول با نام مشخص نیامده است؛ «نهادهای مسئول» کافی نیست",
-  missing_citizen_route: "راه عملی شهروند (مراجعه، درخواست، اعتراض، شکایت یا مطالبه) نیامده است",
+  missing_citizen_route: "راه عملی شهروند کامل نیست؛ چه کسی، کجا، با چه بررسی یا اقدامی و با چه مهلت یا پیامدی باید اقدام کند",
   forbidden_phrase: "قالب ممنوعه (مانند «پرسش اصلی این است که…») در متن است",
   source_name_in_text: "نام منبع در متن آمده است؛ نام منبع کاملاً حذف شود و پیوندش فقط در جعبه «منابع:» زیر خبر باشد",
   literal_translation: "ترجمه لفظی و تیتر بی‌معنا برای خواننده فارسی؛ خبر بین‌المللی مفهومی بازنویسی شود: تیتر روشن، ساختار حول معنا و اثر برای ایران، توضیح نهاد و اصطلاح خارجی",
@@ -404,7 +404,10 @@ export const ANALYSIS_ISSUE_LABELS_FA = {
   paragraph_count: "خبر باید پنج تا هفت پاراگراف جدا داشته باشد؛ هر پاراگراف یک کار روشن داشته باشد",
   repeated_sentence: "جمله یا نکته‌ای در متن تکرار شده است؛ تکرار را حذف و هر بند را پیش‌برنده روایت کن",
   long_sentences: "جمله‌های بلند و پیچیده خوانایی را گرفته‌اند؛ جمله‌ها را کوتاه، روشن و فارسی کن",
-  report_generic_subheading: "میان‌تیتر گزارش قالبی و قابل‌استفاده برای هر موضوع است؛ عنوان اختصاصی همان بخش را بنویس"
+  report_generic_subheading: "میان‌تیتر گزارش قالبی و قابل‌استفاده برای هر موضوع است؛ عنوان اختصاصی همان بخش را بنویس",
+  headline_missing_verb: "تیتر فعل خبری روشن ندارد؛ تیتر را جمله کامل با فاعل و فعل بنویس، نه عنوان اسمی",
+  lead_repeated_in_body: "بند نخست بدنه لید را تکرار کرده است؛ بند نخست باید جزئیات تازه، زمینه یا پیامد بیاورد",
+  dry_administrative_style: "نثر خشک و اداری است؛ عبارت‌های بخشنامه‌ای را به فارسی ساده و روزنامه‌نگارانه برگردان",
 };
 
 export const DRAFT_QUALITY_ISSUE_LABELS_FA = {
@@ -519,7 +522,9 @@ export function assessLegalAnalysisRelevance(body, options = {}) {
   if (!exactCitation && options.evidenceHasArticle !== false) issues.push("missing_exact_article");
   if (!/حق(?:ی)?\s+(?:همگانی|برخورداری|سلامت|بهداشت|درمان|مالکیت|سکونت|تمدید|تخلیه|مکتسبه|آموزش|کار|امنیت|آزادی|دادخواهی|اعتراض|جبران|مصرف‌کننده|بیمه|تأمین اجتماعی|دسترسی|اطلاع|حریم|زندگی|معیشت|بازنشستگی|دستمزد|حیات|کرامت|انتخاب|رأی|تجمع|تشکل|مطبوعات|بیان|حضور|دفاع|وکیل|محاکمه|برائت|حریم خصوصی|محیط زیست|مسکن|اشتغال|برابری)/.test(plain)) issues.push("missing_specific_right");
   if (!/(وزارت\s+[^\s،؛.]+|سازمان\s+[^\s،؛.]+|شورای عالی\s+[^\s،؛.]+|هیئت وزیران|دیوان عدالت اداری|دیوان عالی کشور|دادگاه\s+[^\s،؛.]+|شورای حل اختلاف|مجلس شورای اسلامی|بانک مرکزی|شهرداری\s+[^\s،؛.]+|نیروی انتظامی|اتاق اصناف|کمیسیون نظارت|قوه قضاییه|دادگستری\s+[^\s،؛.]+|شورای نگهبان|مجمع تشخیص مصلحت نظام|سازمان امور مالیاتی|سازمان تأمین اجتماعی|کانون وکلای دادگستری|اتحادیه سراسری کانون‌های وکلای دادگستری|شورای عالی کار|کمیسیون\s+[^\s،؛.]+|استانداری\s+[^\s،؛.]+|فرمانداری\s+[^\s،؛.]+)/.test(plain)) issues.push("missing_responsible_authority");
-  if (!/(شکایت|اعتراض|دادخواست|درخواست|مراجعه|ثبت کند|ثبت کنند|پیگیری|مطالبه|جبران خسارت|ابطال|استرداد|ارائه کند|ارائه کنند|اظهارنامه|تجدیدنظر|فرجام|اعاده دادرسی|ثبت نام|ثبت‌نام|سامانه|درگاه|مهلت)/.test(plain)) issues.push("missing_citizen_route");
+  const citizenAction = /(?:مراجعه (?:کند|کنند)|دادخواست[^.]{0,60}(?:ثبت|تقدیم) (?:کند|کنند)|درخواست[^.]{0,60}(?:ثبت|ارائه|تقدیم) (?:کند|کنند)|اعتراض[^.]{0,60}(?:ثبت|تقدیم) (?:کند|کنند)|شکایت[^.]{0,60}(?:ثبت|تقدیم) (?:کند|کنند)|پیگیری (?:کند|کنند|می‌شود)|شکایت کند|اعتراض کند|مطالبه (?:کند|کنند)|ارائه (?:کند|کنند)|ثبت‌نام (?:کند|کنند)|تجدیدنظرخواهی (?:کند|کنند)|قابل (?:شکایت|اعتراض|تجدیدنظرخواهی) است|می‌تواند[^.]{0,80}(?:شکایت|اعتراض|درخواست|مطالبه|مراجعه)|حق (?:شکایت|اعتراض|تجدیدنظرخواهی) دارد|بررسی کند[^.]{0,80}(?:مراجعه|ثبت|تقدیم|دادخواست)|پیش از (?:ثبت|تقدیم|مراجعه)[^.]{0,100}(?:بررسی|مشخص|کنترل) کند)/;
+  const citizenDestination = /(?:دادگاه|شورای حل اختلاف|دیوان عدالت اداری|سامانه|درگاه|سازمان|وزارت|شهرداری|بانک|اداره|مرجع صالح|شعبه|اتاق اصناف|کمیسیون نظارت)/;
+  if (!citizenAction.test(plain) || !citizenDestination.test(plain)) issues.push("missing_citizen_route");
   // «نهاد ناظر» مبهم به‌تنهایی تکلیف مشخص نیست؛ تکلیف باید به شخص یا
   // نهاد معین با فعل الزام یا مسیر اعتراض/جبران روشن گره بخورد.
   if (!/(موظف|مکلف|حق دارد|حق دارند|حق مالکیت|حق سکونت|حق تمدید|حق تخلیه|می‌تواند اعتراض|می‌توانند اعتراض|می‌تواند درخواست|دادخواست|مرجع رسیدگی|مرجع صالح|شورای حل اختلاف|دادگاه صلح|شکایت|جبران خسارت|دیوان عدالت اداری|ابطال آن تصمیم|استرداد|حق برخورداری|ارائه کند|اعتراض اداری)/.test(plain)) issues.push("missing_concrete_duty");
@@ -586,6 +591,17 @@ export function assessWritingQuality(out = {}, format = "news") {
   if (repeated || [...starts.values()].some((count) => count >= 3)) issues.push("repeated_sentence");
   const longSentences = sentences.filter((sentence) => sentence.split(" ").length > 42).length;
   if (longSentences >= 2) issues.push("long_sentences");
+  const headlineVerb = /(?:شد|می‌شود|می شود|کرد|می‌کند|می کند|دارد|ندارد|رسید|می‌رسد|گرفت|می‌گیرد|ماند|می‌ماند|آمد|می‌آید|رفت|می‌رود|داد|می‌دهد|یافت|می‌یابد|آغاز شد|آغاز می‌شود|اعلام شد|تصویب شد|ابلاغ شد|منتشر شد|برگزار شد|ثبت شد|پرداخت شد|افزایش یافت|کاهش یافت|رسیدگی می‌کند|برمی‌گردد|بازمی‌گردد|می‌خورد|نمی‌شود|نمی‌کند|است|هستند|بود|خواهد شد|خواهد کرد)(?:[؟.!]|$)/;
+  if (title && !headlineVerb.test(title)) issues.push("headline_missing_verb");
+  const leadText = line(out.lead, 600).replace(/^به گزارش فصل سوم،\s*/, "");
+  if (leadText && paragraphs[0]) {
+    const leadShingles = regenerateShingles(leadText);
+    const firstShingles = regenerateShingles(paragraphs[0]);
+    if (containmentSimilarity(leadShingles, firstShingles) >= 0.52) issues.push("lead_repeated_in_body");
+  }
+  const dryPatterns = [/بر این اساس/g, /همچنین بر پایه/g, /از دیدگاه حقوقی/g, /علاوه بر آن/g, /منحصراً/g, /الزام‌آور شده است/g, /در ابلاغیه‌ای خطاب به/g, /جهت تضمین/g, /صرف تغییر/g];
+  const dryCount = dryPatterns.reduce((sum, pattern) => sum + (plain.match(pattern) || []).length, 0);
+  if (dryCount >= 2) issues.push("dry_administrative_style");
   if (format === "analytical_report") {
     const headings = extractReportSubheadings(body);
     if (headings.some((heading) => GENERIC_REPORT_SUBHEADINGS.has(heading.trim()))) issues.push("report_generic_subheading");
@@ -607,7 +623,7 @@ export function assessDraftQuality(out = {}, item = {}) {
   const sourceTokens = new Set(normalizeFa(item.title).split(" ").filter((w) => w.length > 3));
   if (sourceTokens.size && ![...sourceTokens].some((w) => normalizeFa(title).includes(w))) issues.push("headline_not_specific");
   if (format === "news" && item.desk_id !== "desk-education-public" && !lead.startsWith("به گزارش فصل سوم")) issues.push("lead_missing_lead_in");
-  if (format === "news" && !/(اعلام کرد|گفت|خبر داد|به گفته|اظهار کرد|منتشر کرد|ابلاغ کرد)/.test(lead)) issues.push("lead_missing_source");
+  if (format === "news" && !/(اعلام کرد|گفت|خبر داد|به گفته|اظهار کرد|منتشر کرد|ابلاغ کرد|صادر کرد|دستور داد|تصویب کرد|مقرر کرد|اعلام شد|ابلاغ شد|تصویب شد|منتشر شد|در ابلاغیه|با بخشنامه|بر اساس بخشنامه)/.test(lead)) issues.push("lead_missing_source");
   if (format === "analytical_report") {
     if (!line(out.kicker, 120)) issues.push("report_missing_kicker");
     const headings = extractReportSubheadings(body);
@@ -620,9 +636,10 @@ export function assessDraftQuality(out = {}, item = {}) {
     if (headingKeys.some((heading) => recentHeadings.has(heading))) issues.push("report_reused_subheading");
   }
   const sentences = plain.split(/(?<=[.؟!])\s+/).filter(Boolean);
-  const attribution = /(به گفته|اعلام کرد|گفت|خبر داد|اظهار کرد|به نقل از|گزارش)/;
+  const attribution = /(به گفته|اعلام کرد|گفت|خبر داد|اظهار کرد|به نقل از|گزارش|صادر کرد|دستور داد|تصویب کرد|مقرر کرد|بر اساس (?:این )?(?:ابلاغیه|بخشنامه|مصوبه|دستور)|بر پایه (?:این )?(?:ابلاغیه|بخشنامه|مصوبه|دستور)|مطابق|طبق|بر این اساس|بنابراین|در نتیجه)/;
   sentences.forEach((sentence, index) => {
-    if (/[۰-۹0-9]/.test(sentence.replace(/(?:اصل|ماده|بند|تبصره)\s+[۰-۹0-9]+/g, "")) && !attribution.test(sentence) && !attribution.test(sentences[index - 1] || "")) {
+    const figureText = sentence.replace(/(?:اصل|ماده|بند|تبصره)\s+[۰-۹0-9]+/g, "").replace(/مصوب\s+[۰-۹0-9]{4}/g, "").replace(/[۰-۹0-9]+\s+(?:فروردین|اردیبهشت|خرداد|تیر|مرداد|شهریور|مهر|آبان|آذر|دی|بهمن|اسفند)(?:\s+ماه)?(?:\s+[۰-۹0-9]{4})?/g, "");
+    if (/[۰-۹0-9]/.test(figureText) && !attribution.test(sentence) && !attribution.test(sentences[index - 1] || "") && !attribution.test(sentences[index - 2] || "")) {
       if (!issues.includes("unattributed_figure")) issues.push("unattributed_figure");
     }
   });
