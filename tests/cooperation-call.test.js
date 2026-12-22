@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   COOPERATION_EMAIL, validateCooperationRequest, buildCooperationEmail,
-  sendCooperationEmail, cooperationMailto, handleCooperationSubmit, renderCooperation
+  sendCooperationEmail, handleCooperationSubmit, renderCooperation
 } from "../src/cooperation.js";
 
 const valid = {
@@ -38,6 +38,8 @@ test("cooperation page carries the full call text and the form fields", async ()
     'name="status"', 'name="licenseYear"', 'name="areas"', 'name="format"',
     'name="sample"', 'name="sampleLink"', 'name="note"', "/api/cooperation"
   ]) assert.ok(html.includes(phrase), "missing: " + phrase);
+  assert.ok(!html.includes("ارسال مستقیم به ایمیل فصل سوم"), "direct-send button must be gone");
+  assert.ok(!html.includes("coopMailto"), "direct-send mailto wiring must be gone");
 });
 
 test("validation rejects incomplete requests with clear Persian errors", () => {
@@ -63,7 +65,6 @@ test("cooperation email goes to the Fasl mailbox with reply-to the applicant", a
   assert.equal(sentBody.reply_to, "sara@example.com");
   const notConfigured = await sendCooperationEmail({}, data, fetchSpy);
   assert.deepEqual(notConfigured, { sent: false, status: "not_configured" });
-  assert.ok(cooperationMailto(data).startsWith("mailto:" + COOPERATION_EMAIL + "?subject="));
 });
 
 function fakeDb() {
@@ -92,8 +93,8 @@ test("submit stores the request and answers clearly when email is not configured
   assert.equal(res.status, 200);
   assert.equal(body.ok, true);
   assert.equal(body.emailSent, false);
-  assert.match(body.message, /ثبت شد/);
-  assert.ok(body.mailto.startsWith("mailto:" + COOPERATION_EMAIL));
+  assert.equal(body.message, "درخواست شما در فصل سوم ثبت شد و پس از بررسی نتیجه از طریق ایمیل به شما اعلام می‌گردد.");
+  assert.equal(body.mailto, undefined);
   assert.equal(db.rows.length, 1);
   assert.equal(db.rows[0].emailStatus, "not_configured");
 });

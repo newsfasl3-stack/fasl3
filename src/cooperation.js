@@ -7,9 +7,8 @@
 // ارسال ایمیل خودکار از مسیر Resend انجام می‌شود، به شرط آنکه سرّهای
 // RESEND_API_KEY و EMAIL_FROM روی Worker ثبت و دامنه فرستنده تأیید شده
 // باشد (src/email.js). تا آن زمان درخواست در پایگاه داده ثبت می‌شود و
-// متقاضی پیوند آماده ارسال مستقیم به همان ایمیل را می‌گیرد تا درخواستش
-// گم نشود؛ پیام نتیجه دقیقاً همین را روشن می‌گوید و موفقیت ایمیلیِ
-// انجام‌نشده ادعا نمی‌شود.
+// پیام نتیجه فقط ثبت درخواست و اعلام نتیجه پس از بررسی را می‌گوید؛
+// موفقیت ایمیلیِ انجام‌نشده ادعا نمی‌شود.
 
 import { pageShell } from "./home.js";
 import { emailConfigured } from "./email.js";
@@ -106,11 +105,6 @@ export async function sendCooperationEmail(env, data, fetchImpl = fetch) {
   return { sent: true, status: "sent" };
 }
 
-export function cooperationMailto(data) {
-  const message = buildCooperationEmail(data);
-  return "mailto:" + COOPERATION_EMAIL + "?subject=" + encodeURIComponent(message.subject) + "&body=" + encodeURIComponent(message.text);
-}
-
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" }
 });
@@ -129,7 +123,7 @@ export async function handleCooperationSubmit(request, env) {
     return json({ ok: false, message: "فرم خوانده نشد؛ دوباره تلاش کنید." }, 400);
   }
   // دام عسل ضد هرزنامه: انسان این فیلد پنهان را پر نمی‌کند.
-  if (clean(input.website, 200)) return json({ ok: true, message: "درخواست شما ثبت شد." });
+  if (clean(input.website, 200)) return json({ ok: true, message: "درخواست شما در فصل سوم ثبت شد و پس از بررسی نتیجه از طریق ایمیل به شما اعلام می‌گردد." });
   const { data, errors } = validateCooperationRequest(input);
   if (errors.length) return json({ ok: false, message: errors.join(" ") }, 400);
 
@@ -162,18 +156,15 @@ export async function handleCooperationSubmit(request, env) {
         .bind(email.sent ? "sent" : email.status, id).run();
     } catch {}
   }
-  if (email.sent) {
-    return json({ ok: true, emailSent: true, message: "درخواست همکاری شما با موفقیت به ایمیل فصل سوم ارسال شد. از همراهی شما سپاسگزاریم؛ نتیجه بررسی به ایمیل و شماره تماس شما اعلام می‌شود." });
-  }
-  if (stored) {
+  if (stored || email.sent) {
     return json({
-      ok: true, emailSent: false, mailto: cooperationMailto(data),
-      message: "درخواست شما در فصل سوم ثبت شد. برای رساندن آن به ایمیل ما، دکمه «ارسال مستقیم به ایمیل فصل سوم» را بزنید تا متن آماده درخواست با ایمیل خودتان فرستاده شود."
+      ok: true, emailSent: email.sent,
+      message: "درخواست شما در فصل سوم ثبت شد و پس از بررسی نتیجه از طریق ایمیل به شما اعلام می‌گردد."
     });
   }
   return json({
-    ok: false, emailSent: false, mailto: cooperationMailto(data),
-    message: "ثبت خودکار درخواست انجام نشد؛ دکمه «ارسال مستقیم به ایمیل فصل سوم» را بزنید تا درخواستتان با ایمیل خودتان به ما برسد."
+    ok: false, emailSent: false,
+    message: "ثبت درخواست انجام نشد؛ دوباره تلاش کنید."
   }, 503);
 }
 
@@ -256,7 +247,6 @@ ${COOPERATION_AREAS.map(a => `<label class="coop-check"><input type="checkbox" n
 <label class="coop-honeypot" aria-hidden="true">وب‌سایت<input name="website" tabindex="-1" autocomplete="off"></label>
 <button type="submit" class="coop-submit">ارسال درخواست همکاری</button>
 <p class="coop-result" id="coopResult" role="status" aria-live="polite"></p>
-<p class="coop-mailto" id="coopMailto" hidden><a id="coopMailtoLink" href="mailto:${COOPERATION_EMAIL}">ارسال مستقیم به ایمیل فصل سوم</a></p>
 </form>
 </section>
 <style>
@@ -278,17 +268,15 @@ ${COOPERATION_AREAS.map(a => `<label class="coop-check"><input type="checkbox" n
 .coop-result{margin:0;font-size:13.5px;line-height:2;border-radius:8px;padding:0}
 .coop-result.ok{background:#eef7ee;border:1px solid #9ccc9c;color:#1d5c1d;padding:12px 16px}
 .coop-result.err{background:#fdf0ef;border:1px solid #e0a49f;color:#7c241d;padding:12px 16px}
-.coop-mailto{margin:0;text-align:center}
-.coop-mailto a{display:inline-block;background:var(--gold);color:#013765;font-weight:900;border-radius:999px;padding:11px 22px}
 @media(max-width:600px){.coop-grid{grid-template-columns:1fr}.coop-form-card input,.coop-form-card select,.coop-form-card textarea{font-size:16px}.coop-submit{width:100%}}
 </style>
 <script>
 (function(){
-var form=document.getElementById("coopForm"),result=document.getElementById("coopResult"),mailBox=document.getElementById("coopMailto"),mailLink=document.getElementById("coopMailtoLink");
+var form=document.getElementById("coopForm"),result=document.getElementById("coopResult");
 form.addEventListener("submit",function(ev){
 ev.preventDefault();
 var btn=form.querySelector(".coop-submit");btn.disabled=true;btn.textContent="در حال ارسال…";
-result.className="coop-result";result.textContent="";mailBox.hidden=true;
+result.className="coop-result";result.textContent="";
 var fd=new FormData(form);
 var payload={fullName:fd.get("fullName"),phone:fd.get("phone"),email:fd.get("email"),bar:fd.get("bar"),status:fd.get("status"),licenseYear:fd.get("licenseYear"),areas:fd.getAll("areas"),format:fd.get("format"),sample:fd.get("sample"),sampleLink:fd.get("sampleLink"),note:fd.get("note"),website:fd.get("website")};
 fetch("/api/cooperation",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(payload)})
@@ -296,10 +284,9 @@ fetch("/api/cooperation",{method:"POST",headers:{"content-type":"application/jso
 .then(function(out){
 result.textContent=out.j.message||"نتیجه ارسال روشن نشد؛ دوباره تلاش کنید.";
 result.className="coop-result "+(out.j.ok?"ok":"err");
-if(out.j.mailto){mailLink.href=out.j.mailto;mailBox.hidden=false}
-if(out.j.ok&&out.j.emailSent)form.reset();
+if(out.j.ok)form.reset();
 })
-.catch(function(){result.textContent="اتصال برقرار نشد؛ اینترنت خود را بررسی و دوباره تلاش کنید، یا درخواست را مستقیم به ایمیل فصل سوم بفرستید.";result.className="coop-result err";mailBox.hidden=false})
+.catch(function(){result.textContent="اتصال برقرار نشد؛ اینترنت خود را بررسی و دوباره تلاش کنید.";result.className="coop-result err"})
 .finally(function(){btn.disabled=false;btn.textContent="ارسال درخواست همکاری"});
 });
 })();
