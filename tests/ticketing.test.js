@@ -172,8 +172,8 @@ test("ticketing page and panel links are wired and mobile friendly", () => {
   const index = readFileSync(new URL("../src/index.js", import.meta.url), "utf8");
   assert.match(index, /path\.startsWith\("\/api\/tickets"\)/);
   const members = readFileSync(new URL("../src/member-panel.js", import.meta.url), "utf8");
-  assert.match(members, /href="\/panel\/tickets">تیکتینگ/);
-  assert.match(members, /تیکتینگ و درخواست فنی/);
+  assert.doesNotMatch(members, /href="\/panel\/tickets">تیکتینگ<\/a><\/div><\/header>/);
+  assert.match(members, /href="\/panel\/tickets">۶\. تیکتینگ و درخواست فنی/);
   const panel = readFileSync(new URL("../src/panel.js", import.meta.url), "utf8");
   assert.match(panel, /href:"\/panel\/tickets"/);
   const migration = readFileSync(new URL("../migrations/0193_support_tickets.sql", import.meta.url), "utf8");

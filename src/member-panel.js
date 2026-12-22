@@ -653,7 +653,7 @@ button.primary{background:var(--gold);border-color:var(--gold);color:#2c2100}
 @media(max-width:420px){.member-actions{grid-template-columns:1fr 1fr}.member-actions button:last-child:nth-child(odd){grid-column:1/-1}}
 </style></head><body>
 <header><div><h1>پیشخوان اعضای فصل سوم</h1><p>مشخصات کامل، سمت، عکس و شبای هر عضو</p></div>
-<div><a class="btn" href="/panel">بازگشت به پنل</a> <a class="btn" href="/panel/finance">مدیریت مالی</a> <a class="btn" href="/panel/tickets">تیکتینگ</a></div></header>
+<div><a class="btn" href="/panel">بازگشت به پنل</a> <a class="btn" href="/panel/finance">مدیریت مالی</a></div></header>
 <main><div id="notice" class="notice">در حال بارگذاری مشخصات شما…</div><section id="content"></section></main>
 <script>
 (function(){
