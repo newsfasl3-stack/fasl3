@@ -10,7 +10,8 @@ const panel = readFileSync(new URL("../src/panel.js", import.meta.url), "utf8");
 test("panel brand mark is the site logo, not the letter ف", () => {
   assert.ok(panel.includes('src:"/advocate-scales.png",alt:"فصل سوم"'));
   assert.ok(!panel.includes('h("div",{class:"brand-mark"},["ف"])'));
-  assert.equal(panel.split("brandMark()").length - 1, 5); // تعریف + سربرگ + ورود + دعوت + انتخاب نقش
+  assert.equal(panel.split("brandMark()").length - 1, 4); // تعریف + ورود + دعوت + انتخاب نقش؛ سربرگ هدر اصلی سایت را دارد
+  assert.ok(panel.includes('<img src="/advocate-scales.png" alt="ترازوی عدالت و کتاب — فصل سوم"'));
 });
 
 test("white scales sit on the deep navy site tile, contained", () => {

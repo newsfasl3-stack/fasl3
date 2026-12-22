@@ -1,6 +1,7 @@
 // پیشخوان اعضای فصل سوم: مشخصات کامل هر عضو با سمت و عکس و شبا
 // شماره ملی و شبا رمزنگاری‌شده و ماسک‌شده‌اند؛ فیلدهای حساس با تأیید مدیر اعمال می‌شوند.
 import { validNationalCode, validIban, buildXlsx } from "./finance-ops.js";
+import { PANEL_HEADER_CSS, panelHeader } from "./panel-header.js";
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" }
@@ -152,7 +153,7 @@ async function presentMember(env, actor, row, { includePending = false } = {}) {
     desk_id: row.desk_id || null, desk_title: row.desk_title || null,
     personnel_code: row.personnel_code || null,
     employment_status: row.is_employee ? "employee" : (row.employment_status || "honorary"),
-    employment_label: row.is_employee ? "کارکنان فصل سوم" : row.employment_status === "paid" ? "خبرنگار مشمول حق‌الزحمه" : "همکار افتخاری و رایگان",
+    employment_label: row.is_employee ? "کارکنان فصل سوم" : row.employment_status === "paid" ? "خبرنگار مشمول حق‌الزحمه" : "همکار افتخاری",
     employee_status: row.employee_status || null,
     has_photo: Boolean(row.has_photo), photo_path: row.has_photo ? "/api/members/" + row.user_id + "/photo" : null,
     membership_number: row.membership_number || null,
@@ -373,6 +374,54 @@ async function updateMemberProfile(env, db, actor, targetId, b) {
       : (actor.id === targetId ? "مشخصات شما ذخیره شد." : "مشخصات عضو ذخیره شد.") } };
 }
 
+export function editorialMenuFor(actor) {
+  const roles = actor.roles || [];
+  const has = (list) => list.some(r => roles.includes(r));
+  const financeOnly = roles.length === 1 && has(["finance_manager"]);
+  if (financeOnly && !(actor.panelAccess || []).some(c => c !== "members")) return [];
+  const deptUser = (actor.departmentDeskIds || []).length > 0 && !has(["admin","media_manager","chief_editor","desk_editor"]);
+  const auditorOnly = has(["auditor"]) && !has(["admin","development_manager","media_manager","chief_editor","managing_director"]);
+  const queue = [["essays","مقالات"],["articles","فهرست خبرها"],["ideas","سوژه‌ها"],["radar","رادار خبری"],["factcheck","راستی‌آزمایی"],["finalapproval","منتظر تأیید انتشار"]];
+  if (has(["admin","media_manager","chief_editor"])) queue.push(["editorialreview","صف مدیر"]);
+  let tabs = auditorOnly
+    ? [["dashboard","نمای کلی"],["publication","تولید خبر"],...queue,["account","حساب کاربری"]]
+    : deptUser
+      ? [["dashboard","پیشخوان دپارتمان"],["publication","تولید خبر"],...queue,["assignments","ارجاعات سردبیر"],["chat","گفت‌وگو"],["account","حساب کاربری"]]
+      : [["dashboard","نمای کلی"],["publication","تولید خبر"],...queue,["telegram","تلگرام"],["instagram","اینستاگرام"],["assignments","ارجاعات سردبیر"],["sources","منابع"],["desks","بخش‌های خبری"],["account","حساب کاربری"]];
+  if (has(["admin","media_manager","chief_editor"])) tabs.push(["smart","تنظیمات انتشار هوشمند"]);
+  if (!deptUser && has(["admin","media_manager"])) tabs.push(["users","کاربران"]);
+  if (!deptUser && has(["admin","media_manager","chief_editor"])) tabs.push(["analytics","تحلیل سایت و اخبار"],["organization","ساختار سازمانی"]);
+  if ((deptUser || has(["admin","media_manager","chief_editor"])) && !tabs.some(t => t[0] === "chat")) tabs.push(["chat","گفت‌وگو"]);
+  const extra = {analytics:"تحلیل سایت و اخبار",organization:"ساختار سازمانی",telegram:"تلگرام",instagram:"اینستاگرام",assignments:"ارجاعات سردبیر",sources:"منابع",desks:"بخش‌های خبری",chat:"گفت‌وگو",radar:"رادار خبری",ideas:"سوژه‌ها",articles:"مدیریت مطالب",factcheck:"راستی‌آزمایی",finalapproval:"منتظر تأیید انتشار",editorialreview:"صف مدیر",publication:"تولید خبر",dashboard:"نمای کلی"};
+  if (!auditorOnly) for (const code of actor.panelAccess || []) {
+    if (extra[code] && !tabs.some(t => t[0] === code)) tabs.push([code, extra[code]]);
+  }
+  const href = (id, scope) => id === "smart" ? "/panel/workflow/smart" : "/panel/" + id + (scope ? "?scope=" + scope : "");
+  const groups = [
+    { label: "نمای کلی", items: ["dashboard"] },
+    { label: "تولید خبر", items: ["publication","essays","desks"] },
+    { label: "صف‌های تحریریه", items: ["articles","ideas","radar","factcheck","finalapproval","editorialreview"] },
+    { label: "منابع و پایش", items: ["sources"] },
+    { label: "ارجاعات سردبیر", items: [{id:"assignments",label:"ارجاع به دپارتمان",scope:"department"},{id:"assignments",label:"ارجاع به خبرنگاران و رابطان",scope:"reporters"}] },
+    { label: "ارتباطات و کانال‌ها", items: ["telegram","instagram","chat"] },
+    { label: "مدیریت و تحلیل", items: ["analytics","organization","smart"] },
+    { label: "حساب و تنظیمات", items: ["account","users"] }
+  ];
+  const out = [];
+  for (const g of groups) {
+    const items = [];
+    for (const item of g.items) {
+      if (typeof item === "string") {
+        const tab = tabs.find(t => t[0] === item);
+        if (tab) items.push({ label: tab[1], href: href(tab[0]) });
+      } else if (tabs.some(t => t[0] === item.id)) items.push({ label: item.label, href: href(item.id, item.scope) });
+    }
+    if (deptUser && g.label === "حساب و تنظیمات") items.unshift({ label: "ثبت هزینه ایاب‌وذهاب و مأموریت", href: "/panel/finance#my-expense" });
+    if (items.length) out.push({ label: g.label, items });
+  }
+  return out;
+}
+
 export async function memberFetch(req, env, actor) {
   const url = new URL(req.url), path = url.pathname, method = req.method;
   if (!path.startsWith("/api/members")) return null;
@@ -385,7 +434,7 @@ export async function memberFetch(req, env, actor) {
       const row = await memberRow(db, actor.id);
       return json({ ok: true, member: await presentMember(env, actor, row, { includePending: true }),
         is_manager: isManager(actor), can_manage_members: canExportMembers(actor), can_access_finance_management: await canAccessFinanceManagement(db, actor),
-        is_finance_manager: (actor.roles || []).includes("finance_manager"), is_development_manager: (actor.roles || []).includes("development_manager"), role_options: actor.roleOptions || [], active_role: actor.activeRole || null, can_access_editorial: !((actor.roles || []).length === 1 && (actor.roles || []).includes("finance_manager") && !(actor.panelAccess || []).some(code => code !== "members")), desks: await deskList(db),
+        is_finance_manager: (actor.roles || []).includes("finance_manager"), is_development_manager: (actor.roles || []).includes("development_manager"), role_options: actor.roleOptions || [], active_role: actor.activeRole || null, can_access_editorial: editorialMenuFor(actor).length > 0, editorial_menu: editorialMenuFor(actor), desks: await deskList(db),
         sensitive_fields_note: "نام فارسی و انگلیسی، نام پدر، شماره ملی و تاریخ تولد فیلد حساس‌اند و تغییرشان پس از تأیید مدیر اعمال می‌شود." });
     }
     if (path === "/api/members/me" && method === "PUT") {
@@ -667,8 +716,10 @@ button.primary{background:var(--gold);border-color:var(--gold);color:#2c2100}
 .thumb{width:44px;height:44px;border-radius:10px;object-fit:cover;background:#e7edf5}
 @media(max-width:700px){.grid,form,.member-list{grid-template-columns:1fr}.span2{grid-column:auto}main{padding:0 10px 40px}.card{padding:14px}.member-row{grid-template-columns:88px minmax(0,1fr)}.export-cols{grid-template-columns:1fr 1fr}#search-form{grid-template-columns:1fr}#search-form button{width:100%}}
 @media(max-width:420px){.member-actions{grid-template-columns:1fr 1fr}.member-actions button:last-child:nth-child(odd){grid-column:1/-1}}
+${PANEL_HEADER_CSS}
+.menu-categories{display:grid;grid-template-columns:1fr;gap:16px;margin-top:16px;text-align:right}.menu-category{background:#ffffff14;border:1px solid #ffffff33;border-radius:16px;padding:14px}.menu-category>h3{margin:0 0 12px;color:#fff;font-size:17px;text-align:center}.menu-category .welcome-steps{margin-top:0}@media(min-width:900px){.menu-categories{grid-template-columns:1fr 1fr;align-items:start}}
 </style></head><body>
-<header><div><h1>پیشخوان اعضای فصل سوم</h1><p>مشخصات کامل، سمت، عکس و شبای هر عضو</p></div><div id="role-switch"></div></header>
+${panelHeader("پیشخوان اعضای فصل سوم","مشخصات کامل، سمت، عکس و شبای هر عضو",'<div id="role-switch"></div>')}
 <main><div id="notice" class="notice">در حال بارگذاری مشخصات شما…</div><section id="content"></section></main>
 <script>
 (function(){
@@ -721,7 +772,7 @@ function render(){
  '<label>ایمیل<input name="email" dir="ltr" value="'+esc(m.email)+'"'+(me.is_manager?'':' readonly')+'></label>'+
  '<label>سمت<input name="position_title" value="'+esc(m.position_title||"")+'"'+(me.is_manager?'':' readonly')+'></label>'+
  '<label>بخش<select name="desk_id"'+(me.is_manager?'':' disabled')+'><option value="">بدون بخش</option>'+(me.desks||[]).map(function(d){return '<option value="'+esc(d.id)+'"'+(d.id===m.desk_id?' selected':'')+'>'+esc(d.title)+'</option>'}).join("")+'</select></label>'+
- '<label>وضعیت همکاری<select name="employment_status"'+(me.is_manager?'':' disabled')+'>'+[["honorary","همکار افتخاری و رایگان"],["paid","خبرنگار مشمول حق‌الزحمه"],["employee","کارکنان فصل سوم"]].map(function(o){return '<option value="'+o[0]+'"'+(o[0]===m.employment_status?' selected':'')+'>'+o[1]+'</option>'}).join("")+'</select></label>'+
+ '<label>وضعیت همکاری<select name="employment_status"'+(me.is_manager?'':' disabled')+'>'+[["honorary","همکار افتخاری"],["paid","خبرنگار مشمول حق‌الزحمه"],["employee","کارکنان فصل سوم"]].map(function(o){return '<option value="'+o[0]+'"'+(o[0]===m.employment_status?' selected':'')+'>'+o[1]+'</option>'}).join("")+'</select></label>'+
  (me.is_manager?'<label class="span2">مستند مصوبه مشمول حق‌الزحمه یا حقوق (در صورت تغییر وضعیت)<input name="employment_approval_ref" placeholder="شماره یا تاریخ مصوبه"></label>':'')+
  '<label class="span2">نشانی<textarea name="address">'+esc(m.address||"")+'</textarea></label>'+
  '<button class="primary span2" type="submit">ذخیره مشخصات</button></form>'+
@@ -733,7 +784,8 @@ function render(){
  var tehranHour=Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Tehran',hour:'numeric',hourCycle:'h23'}).format(new Date()));var timeGreeting=tehranHour>=5&&tehranHour<12?'صبح بخیر':tehranHour>=12&&tehranHour<19?'عصر بخیر':'شب بخیر';
  var selectedRole=(me.role_options||[]).find(function(o){return o.code===activeRole});var selectedRoleTitle=selectedRole?selectedRole.title:(m.display_title||"عضو فصل سوم");var financeSections=(me.is_finance_manager||me.is_manager||me.is_development_manager)?[["summary","مدیریت مالی ـ نمای کلی"],["royalties","حق‌التحریر"],["payments","پرداخت‌ها"],["staff","خبرنگاران و کارکنان"],["records","بودجه و اسناد"],["rates","نرخ‌نامه"],["disputes","اعتراض‌ها"],["admin","پروفایل و اسناد مالی"],["reports","گزارش محرمانه مالی"],["permissions","مجوزهای مالی"]]:[];
  var hasFinanceGroup=financeSections.length>0||me.can_access_finance_management;
- var financeGroupNo=hasFinanceGroup?3:null,ticketGroupNo=hasFinanceGroup?4:3,editorialGroupNo=me.can_access_editorial?ticketGroupNo+1:null,logoutGroupNo=(editorialGroupNo||ticketGroupNo)+1;
+ var financeGroupNo=hasFinanceGroup?3:null,ticketGroupNo=hasFinanceGroup?4:3,logoutGroupNo=ticketGroupNo+1;
+ var editorialMenu=(me.editorial_menu||[]).map(function(g,gi){return '<details class="welcome-group"><summary>'+fa(gi+1)+'. '+esc(g.label)+'</summary><div class="welcome-sub">'+g.items.map(function(x,i){return '<a class="btn" href="'+esc(x.href)+'">'+fa(gi+1)+'-'+fa(i+1)+'. '+esc(x.label)+'</a>'}).join("")+'</div></details>'}).join("");
  var financeLinks=financeSections.length?financeSections.map(function(x,i){return '<a class="btn" href="/panel/finance#'+x[0]+'">'+fa(financeGroupNo)+'-'+fa(i+1)+'. '+x[1]+'</a>'}).join(""):(hasFinanceGroup?'<a class="btn" href="/panel/finance#summary">'+fa(financeGroupNo)+'-۱. نمای کلی مالی</a>':'');
  var welcome='<section class="card welcome"><div class="member-head">'+photo+'<div>'+
  '<h2>'+esc(m.greeting_name||m.display_name)+'، '+timeGreeting+'</h2>'+
@@ -742,7 +794,7 @@ function render(){
  '</div></div>'+
  (missing.length?'<div class="welcome-missing"><strong>اقلام ناقص شما:</strong> '+esc(missing.join("، "))+' ـ برای تکمیل، از پیوندهای زیر شروع کنید.</div>'
   :'<div class="welcome-missing">مشخصات اصلی شما کامل است؛ سپاس از همراهی‌تان با فصل سوم.</div>')+
- '<nav class="welcome-steps" aria-label="سربرگ‌های پیشخوان">'+
+ '<div class="menu-categories"><section class="menu-category" aria-label="دسته پیشخوان من"><h3>پیشخوان من</h3><nav class="welcome-steps" aria-label="سربرگ‌های پیشخوان">'+
   '<details class="welcome-group"'+(openPanel?' open':'')+'><summary>۱. مشخصات من</summary><div class="welcome-sub">'+
   '<button type="button" class="'+(openPanel==="profile"?'active':'')+'" data-action="edit-my-profile">۱-۱. ویرایش مشخصات من</button>'+
   '<button type="button" class="'+(openPanel==="photo"?'active':'')+'" data-action="goto-photo">۱-۲. بارگذاری عکس</button>'+
@@ -752,9 +804,9 @@ function render(){
   '<a class="btn" href="/panel/finance#my-expense">۲-۲. ثبت هزینه ایاب‌وذهاب و مأموریت</a></div></details>'+
   (hasFinanceGroup?'<details class="welcome-group"><summary>'+fa(financeGroupNo)+'. مدیریت مالی</summary><div class="welcome-sub">'+financeLinks+'</div></details>':'')+
   '<details class="welcome-group"><summary>'+fa(ticketGroupNo)+'. تیکتینگ</summary><div class="welcome-sub"><a class="btn" href="/panel/tickets">'+fa(ticketGroupNo)+'-۱. تیکتینگ و درخواست فنی</a></div></details>'+
-  (editorialGroupNo?'<details class="welcome-group"><summary>'+fa(editorialGroupNo)+'. بخش تحریریه</summary><div class="welcome-sub"><a class="btn" href="/panel">'+fa(editorialGroupNo)+'-۱. ورود به بخش تحریریه</a></div></details>':'')+
-  '<button type="button" data-action="logout">'+fa(logoutGroupNo)+'. خروج</button>'+
- '</nav>'+profilePanel+photoPanel+ibanPanel+'</section>';
+  '</nav></section>'+
+  (editorialMenu?'<section class="menu-category" aria-label="دسته بخش تحریریه"><h3>بخش تحریریه</h3><nav class="welcome-steps" aria-label="سربرگ‌های تحریریه">'+editorialMenu+'</nav></section>':'')+
+  '</div><nav class="welcome-steps" style="margin-top:14px"><button type="button" data-action="logout">'+fa(logoutGroupNo)+'. خروج</button></nav>'+profilePanel+photoPanel+ibanPanel+'</section>';
  root.innerHTML=welcome+
  (me.can_manage_members?card("فهرست همه اعضای فصل سوم",'<form id="search-form"><label class="span2">جست‌وجو با نام، سمت، بخش یا کد پرسنلی<input name="q" id="members-q"></label><button class="primary" type="submit">جست‌وجو</button></form>'+
  '<h3 style="margin:16px 0 4px;color:var(--blue);font-size:14px">خروجی مشخصات اعضا</h3><p class="muted">ستون‌های خروجی را انتخاب کنید؛ شماره ملی و شبا فقط ماسک‌شده در خروجی می‌آیند و خروجی فقط برای مدیر ارشد و افراد دارای دسترسی اعطایی پیشخوان اعضاست.</p>'+
@@ -895,7 +947,7 @@ function renderMemberEditor(m){
  '<label>ایمیل<input name="email" dir="ltr" value="'+esc(m.email)+'"></label>'+
  '<label>سمت<input name="position_title" value="'+esc(m.position_title||"")+'"></label>'+
  '<label>بخش<select name="desk_id"><option value="">بدون بخش</option>'+(me.desks||[]).map(function(d){return '<option value="'+esc(d.id)+'"'+(d.id===m.desk_id?' selected':'')+'>'+esc(d.title)+'</option>'}).join("")+'</select></label>'+
- '<label>وضعیت همکاری<select name="employment_status">'+[["honorary","همکار افتخاری و رایگان"],["paid","خبرنگار مشمول حق‌الزحمه"],["employee","کارکنان فصل سوم"]].map(function(o){return '<option value="'+o[0]+'"'+(o[0]===m.employment_status?' selected':'')+'>'+o[1]+'</option>'}).join("")+'</select></label>'+
+ '<label>وضعیت همکاری<select name="employment_status">'+[["honorary","همکار افتخاری"],["paid","خبرنگار مشمول حق‌الزحمه"],["employee","کارکنان فصل سوم"]].map(function(o){return '<option value="'+o[0]+'"'+(o[0]===m.employment_status?' selected':'')+'>'+o[1]+'</option>'}).join("")+'</select></label>'+
  '<label class="span2">مستند مصوبه مشمول حق‌الزحمه یا حقوق (در صورت تغییر وضعیت)<input name="employment_approval_ref" placeholder="شماره یا تاریخ مصوبه"></label>'+
  '<label class="span2">نشانی<textarea name="address">'+esc(m.address||"")+'</textarea></label>'+
  '<button class="primary" type="submit">ذخیره مشخصات عضو</button>'+

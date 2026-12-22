@@ -12,6 +12,7 @@
 // پنل و اعلان داخلی کامل انجام می‌شود؛ موفقیت ایمیلیِ انجام‌نشده ادعا نمی‌شود.
 
 import { emailConfigured } from "./email.js";
+import { PANEL_HEADER_CSS, panelHeader } from "./panel-header.js";
 
 export const TICKET_CATEGORIES = [
   "اشکال فنی سایت",
@@ -368,9 +369,10 @@ button:disabled{opacity:.6;cursor:wait}
 .note.unread{border-color:var(--gold);background:#fffaf0}
 .search{display:grid;grid-template-columns:minmax(0,1fr) 180px auto;gap:9px;align-items:end;margin-bottom:14px}
 #role-switch{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700}#role-switch select{width:auto;min-height:46px}#role-switch label{color:#fff}@media(max-width:700px){#role-switch{width:100%}#role-switch select{flex:1}form{grid-template-columns:1fr}.span2{grid-column:auto}main{padding:0 10px 40px}.card{padding:14px}.search{grid-template-columns:1fr}.search button{width:100%}input,textarea,select{font-size:16px}}
+${PANEL_HEADER_CSS}
 </style></head><body>
-<header><div><h1>تیکتینگ فصل سوم</h1><p id="role-greeting">درخواست فنی و اشکال‌های استفاده از امکانات سایت</p></div>
-<div id="role-switch"></div><div><a class="btn" href="/panel/members" aria-label="بازگشت به پیشخوان" title="بازگشت به پیشخوان">⌂ بازگشت به پیشخوان</a></div></header>
+${panelHeader("تیکتینگ فصل سوم",'<span id="role-greeting">درخواست فنی و اشکال‌های استفاده از امکانات سایت</span>','<div id="role-switch"></div><a class="btn" href="/panel/members" aria-label="بازگشت به پیشخوان" title="بازگشت به پیشخوان">⌂ بازگشت به پیشخوان</a>')}
+
 <main><div id="notice" class="notice">در حال بارگذاری…</div><section id="content"></section></main>
 <script>
 (function(){

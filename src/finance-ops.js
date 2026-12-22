@@ -163,11 +163,11 @@ export async function financeOpsFetch(req, env, actor, ctx) {
       profile: profile || null, bank_vault: vault || null, rates: rates.results || [],
       employment: { status: profile?.employment_status === "paid" ? "paid" : "honorary",
         eligible: profile?.employment_status === "paid",
-        label: profile?.is_employee ? "کارکنان فصل سوم ـ حقوق ماهانه" : profile?.employment_status === "paid" ? "خبرنگار مشمول حق‌الزحمه بر اساس اثر" : "همکار افتخاری و رایگان",
+        label: profile?.is_employee ? "کارکنان فصل سوم ـ حقوق ماهانه" : profile?.employment_status === "paid" ? "خبرنگار مشمول حق‌الزحمه بر اساس اثر" : "همکار افتخاری",
         basis: profile?.employment_basis || null,
         note: profile?.is_employee ? "فیش حقوقی ماهانه شما پس از تصویب در همین صفحه دیده می‌شود."
           : profile?.employment_status === "paid" ? "برای مطالب منتشرشده خود می‌توانید درخواست حق‌التحریر ثبت کنید."
-          : "همکاری شما افتخاری و رایگان است؛ برای مطالب شما پرونده حق‌التحریر ساخته نمی‌شود، اما هزینه ایاب‌وذهاب و مأموریت با تأیید قبلی و مستندات قابل تسویه است." },
+          : "همکاری شما افتخاری است؛ برای مطالب شما پرونده حق‌التحریر ساخته نمی‌شود، اما هزینه ایاب‌وذهاب و مأموریت با تأیید قبلی و مستندات قابل تسویه است." },
       deductions_active: Number(deduction?.count || 0) > 0,
       deductions_note: Number(deduction?.count || 0) > 0 ? "قاعده کسور مصوب فعال است." : "بیمه و مالیات تکلیفی: سازوکار آماده است ولی بدون مصوبه هیچ کسوری اعمال نمی‌شود." });
   }

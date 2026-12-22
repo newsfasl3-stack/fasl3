@@ -253,9 +253,9 @@ export async function contributorEmployment(db, userId) {
     const profile = await db.prepare("SELECT employment_status,employment_basis FROM fin_contributor_profiles WHERE user_id=?").bind(userId).first();
     const status = profile?.employment_status === "paid" ? "paid" : "honorary";
     return { status, eligible: status === "paid", basis: profile?.employment_basis || null,
-      label: status === "paid" ? "خبرنگار/کارکنان مشمول حق‌الزحمه" : "همکار افتخاری و رایگان" };
+      label: status === "paid" ? "خبرنگار/کارکنان مشمول حق‌الزحمه" : "همکار افتخاری" };
   } catch {
-    return { status: "honorary", eligible: false, basis: null, label: "همکار افتخاری و رایگان" };
+    return { status: "honorary", eligible: false, basis: null, label: "همکار افتخاری" };
   }
 }
 
@@ -288,7 +288,7 @@ async function createRoyaltyFromArticle(req, db, actor) {
     if (publishEventId) await db.prepare("UPDATE fin_publish_events SET processing_status='processed',processed_at=? WHERE id=? AND processing_status='needs_review'").bind(nowIso(), publishEventId).run();
     await audit(db, actor, "royalty_honorary_zero", "article", article.id, { contributor_user_id: article.author_id, employment_status: employment.status, amount_toman: 0 });
     return json({ ok: true, honorary: true, amount_toman: 0, employment_status: employment.status,
-      message: "همکاری این شخص افتخاری و رایگان است؛ پرونده حق‌التحریر و درخواست مبلغ ساخته نمی‌شود و مبلغ صفر ثبت شد." }, 200);
+      message: "همکاری این شخص افتخاری است؛ پرونده حق‌التحریر و درخواست مبلغ ساخته نمی‌شود و مبلغ صفر ثبت شد." }, 200);
   }
   const contentCode=clean(body.content_code,60);
   const rate = await db.prepare(
