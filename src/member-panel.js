@@ -384,7 +384,7 @@ export async function memberFetch(req, env, actor) {
       const row = await memberRow(db, actor.id);
       return json({ ok: true, member: await presentMember(env, actor, row, { includePending: true }),
         is_manager: isManager(actor), can_manage_members: canExportMembers(actor), can_access_finance_management: await canAccessFinanceManagement(db, actor),
-        can_access_editorial: !((actor.roles || []).length === 1 && (actor.roles || []).includes("finance_manager") && !(actor.panelAccess || []).some(code => code !== "members")), desks: await deskList(db),
+        is_finance_manager: (actor.roles || []).includes("finance_manager"), can_access_editorial: !((actor.roles || []).length === 1 && (actor.roles || []).includes("finance_manager") && !(actor.panelAccess || []).some(code => code !== "members")), desks: await deskList(db),
         sensitive_fields_note: "نام فارسی و انگلیسی، نام پدر، شماره ملی و تاریخ تولد فیلد حساس‌اند و تغییرشان پس از تأیید مدیر اعمال می‌شود." });
     }
     if (path === "/api/members/me" && method === "PUT") {
@@ -724,7 +724,10 @@ function render(){
  '<form id="iban-form"><label class="span2">شماره شبا (با IR شروع می‌شود)<input name="iban" dir="ltr" inputmode="text" autocomplete="off" placeholder="IR00 0000 0000 0000 0000 0000 00" required></label><button class="primary span2" type="submit">ثبت یا ویرایش شبا</button></form>'+
  '<p class="muted">'+esc(m.iban_note)+' شبا با اعتبارسنجی و به‌صورت رمزنگاری‌شده در خزانه نگه داشته و فقط ماسک‌شده نمایش داده می‌شود؛ ویرایش شبا تأیید قبلی را باطل می‌کند و تأیید مستقل تازه می‌خواهد.</p></div>';
  var tehranHour=Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Tehran',hour:'numeric',hourCycle:'h23'}).format(new Date()));var timeGreeting=tehranHour>=5&&tehranHour<12?'صبح بخیر':tehranHour>=12&&tehranHour<19?'عصر بخیر':'شب بخیر';
- var stepNo=5,financeStep=me.can_access_finance_management?++stepNo:null,ticketStep=++stepNo,editorialStep=me.can_access_editorial?++stepNo:null,logoutStep=++stepNo;
+ var financeSections=me.is_finance_manager?[["summary","نمای کلی مالی"],["royalties","حق‌التحریر"],["payments","پرداخت‌ها"],["staff","خبرنگاران و کارکنان"],["records","بودجه و اسناد"],["rates","نرخ‌نامه"],["disputes","اعتراض‌ها"],["admin","پروفایل و اسناد مالی"],["reports","گزارش محرمانه مالی"],["permissions","مجوزهای مالی"]]:[];
+ var stepNo=5,financeStep=me.can_access_finance_management&&!me.is_finance_manager?++stepNo:null;
+ var financeLinks=financeSections.map(function(x){return '<a class="btn" href="/panel/finance#'+x[0]+'">'+fa(++stepNo)+'. '+x[1]+'</a>'}).join("");
+ var ticketStep=++stepNo,editorialStep=me.can_access_editorial?++stepNo:null,logoutStep=++stepNo;
  var welcome='<section class="card welcome"><div class="member-head">'+photo+'<div>'+
  '<h2>'+esc(m.greeting_name||m.display_name)+'، '+timeGreeting+'</h2>'+
  '<div class="muted">'+esc(m.display_title||"عضو فصل سوم")+(m.desk_title?" ـ "+esc(m.desk_title):"")+' ـ '+esc(m.employment_label)+'</div>'+
@@ -738,7 +741,7 @@ function render(){
   '<button type="button" class="'+(openPanel==="iban"?'active':'')+'" data-action="goto-iban">۳. ثبت یا ویرایش شبا</button>'+
  '<a class="btn" href="/panel/finance#my-articles">۴. مطالب و مبالغ و فیش‌های من</a>'+
  '<a class="btn" href="/panel/finance#my-expense">۵. ثبت هزینه و درخواست</a>'+
- (financeStep?'<a class="btn" href="/panel/finance#summary">'+fa(financeStep)+'. مدیریت مالی</a>':'')+
+ financeLinks+(financeStep?'<a class="btn" href="/panel/finance#summary">'+fa(financeStep)+'. مدیریت مالی</a>':'')+
  '<a class="btn" href="/panel/tickets">'+fa(ticketStep)+'. تیکتینگ و درخواست فنی</a>'+
  (editorialStep?'<a class="btn" href="/panel">'+fa(editorialStep)+'. بخش تحریریه</a>':'')+
  '<button type="button" data-action="logout">'+fa(logoutStep)+'. خروج</button>'+

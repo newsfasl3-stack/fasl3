@@ -299,3 +299,16 @@ test("logout is a numbered header in members dashboard and editorial section, no
   const memberHeader = MEMBER_PANEL_HTML.slice(MEMBER_PANEL_HTML.indexOf("<header>"), MEMBER_PANEL_HTML.indexOf("</header>"));
   assert.doesNotMatch(memberHeader, /خروج|logout/);
 });
+
+test("finance manager dashboard and view-as panel expose every finance section directly", () => {
+  const panel = read("../src/panel.js");
+  const finance = read("../src/finance-panel.js");
+  for (const section of ["summary","royalties","payments","staff","records","rates","disputes","admin","reports","permissions"]) {
+    assert.ok(MEMBER_PANEL_HTML.includes('["'+section+'"'), section);
+    assert.ok(panel.includes('["'+section+'"'), section);
+    assert.ok(finance.includes('data-tab="'+section+'"'), section);
+  }
+  assert.match(MEMBER_PANEL_HTML, /is_finance_manager/);
+  assert.match(panel, /financeOnly\?"بخش مالی":"بخش تحریریه"/);
+  assert.match(finance, /"admin","reports","permissions"/);
+});
