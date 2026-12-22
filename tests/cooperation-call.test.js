@@ -33,6 +33,7 @@ test("cooperation page carries the full call text and the form fields", async ()
     "حوزه‌های همکاری و تولید محتوا", "قالب‌های همکاری", "شرایط و مهارت‌های مورد نیاز",
     "مزایای همکاری با فصل سوم", "تا پایان دی‌ماه ۱۴۰۵", COOPERATION_EMAIL,
     "فصل سوم؛ روایت حقوق ملت، پیگیری مسائل جامعه",
+    "فرم زیر را با دقت تکمیل و ارسال کنید. درخواست شما پس از دریافت، در تحریریه فصل سوم بررسی می‌شود و نتیجه بررسی از طریق نشانی ایمیلی که در فرم ثبت کرده‌اید به اطلاع شما خواهد رسید. لطفاً پیش از ارسال، از درستی شماره تماس و نشانی ایمیل خود مطمئن شوید.",
     'id="coopForm"', 'name="fullName"', 'name="phone"', 'name="email"', 'name="bar"',
     'name="status"', 'name="licenseYear"', 'name="areas"', 'name="format"',
     'name="sample"', 'name="sampleLink"', 'name="note"', "/api/cooperation"

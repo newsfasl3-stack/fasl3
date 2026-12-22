@@ -236,7 +236,7 @@ const callText = `
 const formHtml = `
 <section class="article coop-form-card" id="cooperation-form">
 <h2>فرم درخواست همکاری</h2>
-<p>فرم زیر را پر کنید؛ درخواست شما به ایمیل فصل سوم می‌رسد و نتیجه ارسال همین‌جا به شما اعلام می‌شود.</p>
+<p>فرم زیر را با دقت تکمیل و ارسال کنید. درخواست شما پس از دریافت، در تحریریه فصل سوم بررسی می‌شود و نتیجه بررسی از طریق نشانی ایمیلی که در فرم ثبت کرده‌اید به اطلاع شما خواهد رسید. لطفاً پیش از ارسال، از درستی شماره تماس و نشانی ایمیل خود مطمئن شوید.</p>
 <form id="coopForm" novalidate>
 <label>نام و نام خانوادگی *<input name="fullName" required autocomplete="name" maxlength="120"></label>
 <label>شماره تماس *<input name="phone" required inputmode="tel" autocomplete="tel" maxlength="40" placeholder="۰۹۱۲…"></label>
