@@ -255,7 +255,7 @@ test("welcome card greets member with photo, title, missing items and guide link
   assert.match(MEMBER_PANEL_HTML, /صبح بخیر/); assert.match(MEMBER_PANEL_HTML, /عصر بخیر/); assert.match(MEMBER_PANEL_HTML, /شب بخیر/); assert.doesNotMatch(MEMBER_PANEL_HTML, /به پیشخوان اعضای فصل سوم خوش آمدید/);
   assert.match(MEMBER_PANEL_HTML, /اقلام ناقص شما/);
   assert.match(MEMBER_PANEL_HTML, /مطالب و مبالغ و فیش‌های من/);
-  assert.match(MEMBER_PANEL_HTML, /ثبت هزینه و درخواست/);
+  assert.match(MEMBER_PANEL_HTML, /ثبت هزینه ایاب‌وذهاب و مأموریت/);
   assert.match(MEMBER_PANEL_HTML, /\/panel\/finance#my/);
   // بخش‌های مشخصات و عکس و شبا فقط داخل کارت خوش‌آمدند و کارت تکراری جدا ندارند
   assert.doesNotMatch(MEMBER_PANEL_HTML, /card\("مشخصات من"/);
@@ -319,4 +319,40 @@ test("account view is not the finance manager landing content below the headers"
   assert.ok(panel.includes('S.tab=financeOnly?"finance":"dashboard"'));
   assert.ok(panel.includes('else if(S.tab==="finance")financeHomeView(main);else if(S.tab==="account")accountView(main);'));
   assert.doesNotMatch(panel, /financeOnly\?"account"/);
+});
+
+test("each role sees only its own dashboard headers; honorary expense stays for every role", async () => {
+  const { actor, call } = setup();
+  // دبیر دپارتمان: سربرگ مدیریت مالی ندارد، ولی ثبت هزینه ایاب‌وذهاب و مأموریت برایش می‌ماند
+  const dept = actor("u-member", ["dept_citizenship_editor"]);
+  let r = await call("/api/members/me", "GET", undefined, dept);
+  assert.equal(r.data.is_finance_manager, false);
+  assert.equal(r.data.can_access_finance_management, false, "مجوزهای fin.self سربرگ مدیریت مالی نمی‌سازد");
+  assert.equal(r.data.can_manage_members, false);
+  assert.equal(r.data.is_manager, false);
+  assert.match(MEMBER_PANEL_HTML, /ثبت هزینه ایاب‌وذهاب و مأموریت/);
+  assert.match(MEMBER_PANEL_HTML, /financeSections=me\.is_finance_manager\?/);
+  // خبرنگار/کارکنان مشمول حق‌التحریر: فقط مطالب و مبالغ و فیش و درخواست خودش، نه مدیریت مالی دیگران
+  for (const role of ["reporter", "provincial_reporter", "employee"]) {
+    r = await call("/api/members/me", "GET", undefined, actor("u-other", [role]));
+    assert.equal(r.data.is_finance_manager, false, role);
+    assert.equal(r.data.can_access_finance_management, false, role);
+    assert.equal(r.data.can_manage_members, false, role);
+  }
+  assert.match(MEMBER_PANEL_HTML, /مطالب و مبالغ و فیش‌های من/);
+  const financePanel = read("../src/finance-panel.js");
+  assert.match(financePanel, /if\(!requirePermission\("fin\.view\.summary"\)&&requirePermission\("fin\.self\.view"\)\)/);
+  // مدیر مالی فقط مالی؛ مدیر ارشد همه
+  r = await call("/api/members/me", "GET", undefined, actor("u-finmgr", ["finance_manager"]));
+  assert.equal(r.data.is_finance_manager, true);
+  assert.equal(r.data.can_access_editorial, false);
+  r = await call("/api/members/me", "GET", undefined, actor("49041eae-6a2f-4a83-96e4-97320c1a9e4a", ["admin"]));
+  assert.equal(r.data.is_manager, true);
+  assert.equal(r.data.can_access_finance_management, true);
+  // نقش فعال مشاهده به‌عنوان در پیشخوان، مالی و تیکتینگ فرستاده می‌شود
+  for (const f of ["../src/member-panel.js", "../src/finance-panel.js", "../src/tickets.js"]) {
+    const src = read(f);
+    assert.match(src, /activeRole=sessionStorage\.getItem\("active-role"\)/, f);
+    assert.match(src, /headers\["x-active-role"\]=activeRole/, f);
+  }
 });

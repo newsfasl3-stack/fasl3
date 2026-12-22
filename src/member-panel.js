@@ -218,7 +218,7 @@ async function canAccessFinanceManagement(db, actor) {
   try {
     const now = nowIso();
     const row = await db.prepare(`SELECT 1 ok FROM fin_role_permissions rp JOIN roles r ON r.id=rp.role_id
-      WHERE r.code IN (${roles.map(() => "?").join(",")}) AND rp.permission_code<>'fin.self.view'
+      WHERE r.code IN (${roles.map(() => "?").join(",")}) AND rp.permission_code NOT LIKE '%.self.%'
       AND (rp.starts_at IS NULL OR rp.starts_at<=?) AND (rp.expires_at IS NULL OR rp.expires_at>?) LIMIT 1`)
       .bind(...roles, now, now).first();
     return Boolean(row);
@@ -673,18 +673,19 @@ button.primary{background:var(--gold);border-color:var(--gold);color:#2c2100}
 <script>
 (function(){
 "use strict";
-var root=document.getElementById("content"),notice=document.getElementById("notice"),token=null,me=null;
-try{token=sessionStorage.getItem("t")}catch(e){}
+var root=document.getElementById("content"),notice=document.getElementById("notice"),token=null,activeRole=null,me=null;
+try{token=sessionStorage.getItem("t");activeRole=sessionStorage.getItem("active-role")}catch(e){}
+function authHeaders(extra){var headers=Object.assign({},extra||{});if(token)headers.Authorization="Bearer "+token;if(activeRole)headers["x-active-role"]=activeRole;return headers}
 function esc(v){return String(v==null?"":v).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
 function fa(v){return String(v==null?"":v).replace(/[0-9]/g,function(d){return "۰۱۲۳۴۵۶۷۸۹"[Number(d)]})}
-function api(path,method,body){var headers={"Content-Type":"application/json"};if(token)headers.Authorization="Bearer "+token;
+function api(path,method,body){var headers=authHeaders({"Content-Type":"application/json"});
  return fetch(path,{method:method||"GET",credentials:"same-origin",headers:headers,body:body?JSON.stringify(body):undefined}).then(function(r){
   return r.json().catch(function(){return {}}).then(function(d){if(!r.ok){var e=new Error(d.error||"خطا در دریافت اطلاعات");e.status=r.status;throw e}return d})})}
 function showError(e){notice.textContent=e.message||"خطای نامشخص"}
 function logout(){fetch("/api/auth/logout",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:"{}"}).catch(function(){}).then(function(){try{sessionStorage.removeItem("t");sessionStorage.removeItem("active-role")}catch(e){}token=null;window.location.assign("/panel")})}
 var openCard=null,openPanel=null;
 function card(title,body){var isOpen=openCard===title;return '<section class="card acc'+(isOpen?' open':'')+'"><h2><button type="button" class="acc-head" data-acc="'+esc(title)+'" aria-expanded="'+isOpen+'"><span>'+esc(title)+'</span><span class="chev" aria-hidden="true">▾</span></button></h2><div class="acc-body"'+(isOpen?'':' hidden')+'>'+body+'</div></section>'}
-function loadPhoto(img,path){if(!path)return;fetch(path,{credentials:"same-origin",headers:token?{Authorization:"Bearer "+token}:{}}).then(function(r){return r.blob()}).then(function(b){img.src=URL.createObjectURL(b)}).catch(function(){})}
+function loadPhoto(img,path){if(!path)return;fetch(path,{credentials:"same-origin",headers:authHeaders()}).then(function(r){return r.blob()}).then(function(b){img.src=URL.createObjectURL(b)}).catch(function(){})}
 function render(){
  var m=me.member;
  var photo=m.has_photo?'<img class="photo" id="my-photo" alt="عکس عضو">':'<div class="photo-empty">عکس ثبت نشده است</div>';
@@ -740,7 +741,7 @@ function render(){
   '<button type="button" class="'+(openPanel==="photo"?'active':'')+'" data-action="goto-photo">۲. بارگذاری عکس</button>'+
   '<button type="button" class="'+(openPanel==="iban"?'active':'')+'" data-action="goto-iban">۳. ثبت یا ویرایش شبا</button>'+
  '<a class="btn" href="/panel/finance#my-articles">۴. مطالب و مبالغ و فیش‌های من</a>'+
- '<a class="btn" href="/panel/finance#my-expense">۵. ثبت هزینه و درخواست</a>'+
+ '<a class="btn" href="/panel/finance#my-expense">۵. ثبت هزینه ایاب‌وذهاب و مأموریت</a>'+
  financeLinks+(financeStep?'<a class="btn" href="/panel/finance#summary">'+fa(financeStep)+'. مدیریت مالی</a>':'')+
  '<a class="btn" href="/panel/tickets">'+fa(ticketStep)+'. تیکتینگ و درخواست فنی</a>'+
  (editorialStep?'<a class="btn" href="/panel">'+fa(editorialStep)+'. بخش تحریریه</a>':'')+
@@ -763,7 +764,7 @@ function exportMembers(format){
  if(!cols.length){notice.textContent="دست‌کم یک ستون برای خروجی انتخاب کنید.";return}
  var q=(document.getElementById("members-q")||{}).value||"";
  var path="/api/members/export."+format+"?columns="+encodeURIComponent(cols.join(","))+(q?"&q="+encodeURIComponent(q):"");
- fetch(path,{credentials:"same-origin",headers:token?{Authorization:"Bearer "+token}:{}}).then(function(r){
+ fetch(path,{credentials:"same-origin",headers:authHeaders()}).then(function(r){
   if(!r.ok)return r.json().catch(function(){return {}}).then(function(d){throw new Error(d.error||"خروجی گرفته نشد")});
   return format==="xlsx"?r.blob():r.text()}).then(function(out){
   if(format==="xlsx"){var a=document.createElement("a");a.href=URL.createObjectURL(out);a.download="fasl3-members.xlsx";a.click();
@@ -965,7 +966,7 @@ root.addEventListener("click",function(e){
   .then(function(){notice.textContent="تغییرات حساس تعیین تکلیف شد.";load()}).catch(showError);return}
  if(b.dataset.action==="prepare-card"){api("/api/members/"+encodeURIComponent(b.dataset.id)+"/card/prepare","POST",{})
   .then(function(d){notice.textContent=d.note+" شماره عضویت: "+d.membership_number;load()}).catch(showError);return}
- if(b.dataset.action==="preview-card"){fetch("/api/members/"+encodeURIComponent(b.dataset.id)+"/card/preview",{credentials:"same-origin",headers:token?{Authorization:"Bearer "+token}:{}})
+ if(b.dataset.action==="preview-card"){fetch("/api/members/"+encodeURIComponent(b.dataset.id)+"/card/preview",{credentials:"same-origin",headers:authHeaders()})
   .then(function(r){return r.text()}).then(function(html){var w=window.open("","_blank");w.document.write(html);w.document.close()}).catch(showError);return}
  if(b.dataset.action==="set-position"){var pos=prompt("سمت عضو را وارد کنید:");if(pos===null)return;
   api("/api/members/"+encodeURIComponent(b.dataset.id)+"/position","POST",{position_title:pos})

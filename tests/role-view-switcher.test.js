@@ -33,6 +33,14 @@ test("applyRoleView scopes roles and departments, refuses unheld role", () => {
   assert.deepEqual(society.departmentDeskIds, ["desk-society"]);
   assert.deepEqual(society.departmentDeskCodes, ["society"]);
   assert.deepEqual(society.allRoles, actor.roles);
+  const granted = { ...actor, panelAccess: ["members", "sources"], panelAccessLevels: { members: "manager" }, panelAccessPermissions: { members: { view: true } } };
+  const deptView = applyRoleView(granted, "dept_citizenship_editor");
+  assert.deepEqual(deptView.panelAccess, [], "دسترسی اعطایی شخصی در نمای دبیر دپارتمان دیده نمی‌شود");
+  assert.deepEqual(deptView.panelAccessLevels, {});
+  const adminView = applyRoleView(granted, "admin");
+  assert.deepEqual(adminView.panelAccess, ["members", "sources"], "مدیر ارشد همه سربرگ‌ها را می‌بیند");
+  const single = applyRoleView({ id: "u2", roles: ["finance_manager"], panelAccess: ["members"] }, "finance_manager");
+  assert.deepEqual(single.panelAccess, ["members"], "کاربر تک‌نقشه دسترسی اعطایی خودش را نگه می‌دارد");
   const auditor = applyRoleView(actor, "auditor");
   assert.deepEqual(auditor.roles, ["auditor"]);
   assert.deepEqual(auditor.departmentDeskIds, []);

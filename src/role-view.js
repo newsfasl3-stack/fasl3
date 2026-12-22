@@ -33,11 +33,18 @@ export function applyRoleView(actor, requested) {
   const deskIds = actor.departmentDeskIds || [];
   const deskCodes = actor.departmentDeskCodes || [];
   const keep = deskCode ? deskCodes.map((code, i) => (code === deskCode ? i : -1)).filter((i) => i >= 0) : [];
+  // دسترسی اعطایی شخصی (panelAccess) در نمای یک نقش از کاربر چندنقشه
+  // پنهان می‌شود تا هر نقش فقط سربرگ‌های خودش را ببیند؛ کاربر تک‌نقشه
+  // دسترسی اعطایی خودش را نگه می‌دارد و مدیر ارشد همه را می‌بیند.
+  const keepGrants = requested === "admin" || allRoles.length === 1;
   return {
     ...actor,
     allRoles,
     activeRole: requested,
     roles: [requested],
+    panelAccess: keepGrants ? (actor.panelAccess || []) : [],
+    panelAccessLevels: keepGrants ? (actor.panelAccessLevels || {}) : {},
+    panelAccessPermissions: keepGrants ? (actor.panelAccessPermissions || {}) : {},
     departmentDeskIds: keep.map((i) => deskIds[i]).filter(Boolean),
     departmentDeskCodes: keep.map((i) => deskCodes[i]).filter(Boolean)
   };

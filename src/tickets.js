@@ -375,12 +375,13 @@ button:disabled{opacity:.6;cursor:wait}
 <script>
 (function(){
 "use strict";
-var root=document.getElementById("content"),notice=document.getElementById("notice"),token=null,state=null;
-try{token=localStorage.getItem("t")}catch(e){}
+var root=document.getElementById("content"),notice=document.getElementById("notice"),token=null,activeRole=null,state=null;
+try{token=localStorage.getItem("t");activeRole=sessionStorage.getItem("active-role")}catch(e){}
+function authHeaders(extra){var headers=Object.assign({},extra||{});if(token)headers.Authorization="Bearer "+token;if(activeRole)headers["x-active-role"]=activeRole;return headers}
 function esc(v){return String(v==null?"":v).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
 function fa(v){return String(v==null?"":v).replace(/[0-9]/g,function(d){return "۰۱۲۳۴۵۶۷۸۹"[Number(d)]})}
 function faDate(v){try{return new Intl.DateTimeFormat("fa-IR-u-ca-persian",{calendar:"persian",timeZone:"Asia/Tehran",dateStyle:"medium",timeStyle:"short"}).format(new Date(v))}catch(e){return fa(String(v||"").slice(0,16))}}
-function api(path,method,body){var headers={"Content-Type":"application/json"};if(token)headers.Authorization="Bearer "+token;
+function api(path,method,body){var headers=authHeaders({"Content-Type":"application/json"});
  return fetch(path,{method:method||"GET",credentials:"same-origin",headers:headers,body:body?JSON.stringify(body):undefined}).then(function(r){
   return r.json().catch(function(){return {}}).then(function(d){if(!r.ok){var e=new Error(d.error||"خطا در دریافت اطلاعات");e.status=r.status;throw e}return d})})}
 function showError(e){notice.textContent=e.message||"خطای نامشخص"}
@@ -501,7 +502,7 @@ root.addEventListener("click",function(e){
    .then(function(d){notice.textContent=d.message;load()}).catch(showError);return}
  if(b.dataset.action==="download"){
   fetch("/api/tickets/attachments/"+encodeURIComponent(b.dataset.id),
-   {credentials:"same-origin",headers:token?{Authorization:"Bearer "+token}:{}}).then(function(r){
+   {credentials:"same-origin",headers:authHeaders()}).then(function(r){
     if(!r.ok)throw new Error("پیوست دریافت نشد.");return r.blob()}).then(function(blob){
     var a=document.createElement("a");a.href=URL.createObjectURL(blob);
     a.download=b.dataset.name||"attachment";a.click()}).catch(showError);return}
