@@ -321,6 +321,26 @@ test("account view is not the finance manager landing content below the headers"
   assert.doesNotMatch(panel, /financeOnly\?"account"/);
 });
 
+test("account view opens only from its own sub-header click, never below another section", () => {
+  const panel = read("../src/panel.js");
+  assert.match(panel, /accountExplicit:false,openNavGroup:null/);
+  assert.match(panel, /S\.accountExplicit=tab==="account"&&explicitAccount===true/);
+  assert.match(panel, /setTab\(t\.id,false,t\.id==="account"\)/);
+  assert.match(panel, /if\(S\.tab==="account"&&!S\.accountExplicit\)closeAccountView\(\)/);
+  assert.match(panel, /S\.tab=tabFromPath\(\);if\(S\.tab==="account"\)S\.tab="dashboard"/);
+  assert.match(panel, /group\.id!=="account"\)\{closeAccountView\(\);S\.openNavGroup=group\.id;render\(\)\}/);
+  assert.match(panel, /group\.id==="account"&&details\.open\)\{closeAccountView\(\);S\.openNavGroup=null;render\(\)\}/);
+  assert.match(panel, /mem\("active-role",S\.activeRole\);closeAccountView\(\)/);
+  assert.equal((panel.match(/accountView\(main\)/g) || []).length, 1);
+});
+
+test("senior manager editorial headers include a numbered direct finance management header", () => {
+  const panel = read("../src/panel.js");
+  assert.match(panel, /group\.id==="account"&&has\(\["admin"\]\)&&!financeOnly/);
+  assert.match(panel, /fa\(navNo\)\+"\. مدیریت مالی"/);
+  assert.match(panel, /window\.location\.href="\/panel\/finance#summary"/);
+});
+
 test("each role sees only its own dashboard headers; honorary expense stays for every role", async () => {
   const { actor, call } = setup();
   // دبیر دپارتمان: سربرگ مدیریت مالی ندارد، ولی ثبت هزینه ایاب‌وذهاب و مأموریت برایش می‌ماند
