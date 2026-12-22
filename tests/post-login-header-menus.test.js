@@ -70,3 +70,13 @@ test("دو دسته در موبایل تک‌ستونه و پاسخ کهنه ا�
   assert.match(MEMBER_PANEL_HTML, /cache:"no-store"/);
   assert.match(MEMBER_PANEL_HTML, /editorialGroups/);
 });
+
+test("هدر موبایل همه صفحات پس از ورود مرتب و بدون سرریز است", () => {
+  for (const html of [MEMBER_PANEL_HTML, FINANCE_PANEL_HTML, TICKETS_PANEL_HTML, PANEL_HTML]) {
+    assert.match(html, /\.site-masthead\{[^}]*padding:0!important/);
+    assert.match(html, /@media\(max-width:700px\)\{[\s\S]*\.site-masthead-inner\{display:grid;grid-template-columns:minmax\(0,1fr\)/);
+    assert.match(html, /\.site-masthead \.header-actions\{display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
+    assert.match(html, /\.site-masthead #role-switch\{grid-column:1\/-1;width:100%\}/);
+    assert.match(html, /masthead-title/);
+  }
+});
