@@ -71,7 +71,7 @@ function setup() {
 }
 
 test("reporter registry: names, role and paid profile; no reporter before registration", async () => {
-  const { actor, call } = setup();
+  const { db, actor, call } = setup();
   const manager = actor("u-manager", ["finance_support_manager"]);
   const editor = actor("u-editor", ["desk_editor"]);
   let r = await call("/api/finance/reporters", "GET", undefined, manager);
@@ -82,11 +82,25 @@ test("reporter registry: names, role and paid profile; no reporter before regist
   r = await call("/api/finance/reporters", "POST",
     { display_name: "خبرنگار نمونه", email: "reporter@example.ir", reporter_type: "provincial_reporter" }, manager);
   assert.equal(r.status, 400); // بدون مستند جذب
+  // ساخت حساب و نقش از مسیر مالی حذف شده است: کاربر ناموجود پرونده نمی‌گیرد
+  r = await call("/api/finance/reporters", "POST",
+    { display_name: "خبرنگار نمونه", email: "reporter@example.ir", reporter_type: "provincial_reporter",
+      personnel_code: "R-001", approval_ref: "مصوبه جذب نمونه" }, manager);
+  assert.equal(r.status, 404, r.text);
+  assert.equal(db.prepare("SELECT COUNT(*) c FROM users WHERE email='reporter@example.ir'").get().c, 0);
+  // کاربر اول در مدیریت کاربران ساخته می‌شود (بدون نقش خبرنگاری)، بعد پرونده مالی می‌گیرد
+  const now = new Date().toISOString();
+  db.prepare("INSERT INTO users(id,display_name,email,status,created_at,updated_at) VALUES('u-reporter-new','خبرنگار نمونه','reporter@example.ir','active',?,?)")
+    .run(now, now);
   r = await call("/api/finance/reporters", "POST",
     { display_name: "خبرنگار نمونه", email: "reporter@example.ir", reporter_type: "provincial_reporter",
       personnel_code: "R-001", approval_ref: "مصوبه جذب نمونه" }, manager);
   assert.equal(r.status, 201, r.text);
+  assert.equal(r.data.account_created, false);
   const reporterId = r.data.user_id;
+  assert.equal(reporterId, "u-reporter-new");
+  // مسیر مالی نقش هم اعطا نمی‌کند
+  assert.equal(db.prepare("SELECT COUNT(*) c FROM user_roles WHERE user_id='u-reporter-new'").get().c, 0);
   r = await call("/api/finance/reporters", "GET", undefined, manager);
   assert.equal(r.data.count, 1);
   assert.equal(r.data.items[0].display_name, "خبرنگار نمونه");
@@ -111,7 +125,10 @@ test("full payroll flow: employee, contract, decree, inputs, loan, journal, pays
   r = await call(`/api/finance/budgets/${budgetId}/approve`, "POST", {}, admin);
   assert.equal(r.status, 200, r.text);
 
-  // ثبت کارمند و قرارداد و حکم
+  // ثبت کارمند و قرارداد و حکم؛ حساب کارمند اول در مدیریت کاربران ساخته شده است
+  const userNow = new Date().toISOString();
+  db.prepare("INSERT INTO users(id,display_name,email,status,created_at,updated_at) VALUES('u-employee-new','کارمند نمونه','employee@example.ir','active',?,?)")
+    .run(userNow, userNow);
   r = await call("/api/finance/employees", "POST",
     { display_name: "کارمند نمونه", email: "employee@example.ir", job_title: "کارشناس تحریریه",
       personnel_code: "E-001", monthly_salary_toman: 50000000,
@@ -119,7 +136,10 @@ test("full payroll flow: employee, contract, decree, inputs, loan, journal, pays
       contract_no: "EMP-001", contract_type: "قرارداد کار", starts_on: "2026-01-01",
       document_ref: "سند قرارداد نمونه", approval_ref: "مصوبه حقوق نمونه" }, manager);
   assert.equal(r.status, 201, r.text);
+  assert.equal(r.data.account_created, false);
   const employeeId = r.data.user_id, contractId = r.data.contract_id, decreeId = r.data.decree_id;
+  assert.equal(employeeId, "u-employee-new");
+  assert.equal(db.prepare("SELECT COUNT(*) c FROM user_roles WHERE user_id='u-employee-new'").get().c, 0);
   const employee = actor(employeeId, ["employee"]);
 
   // محاسبه پیش از تصویب قرارداد و حکم انجام نمی‌شود
@@ -252,7 +272,10 @@ test("full payroll flow: employee, contract, decree, inputs, loan, journal, pays
   assert.equal(r.data.totals_rial.remaining, 0);
   r = await call("/api/finance/reports/payroll?year=2026", "GET", undefined, manager);
   assert.equal(r.data.by_period.length, 1);
+  // خروجی اکسل گزارش محرمانه است و فقط مدیر ارشد می‌گیرد؛ مدیر مالی رد می‌شود
   r = await call("/api/finance/reports/payroll.xlsx?period=2026-12", "GET", undefined, manager);
+  assert.equal(r.status, 403);
+  r = await call("/api/finance/reports/payroll.xlsx?period=2026-12", "GET", undefined, admin);
   assert.equal(r.status, 200);
   assert.match(r.headers.get("content-type"), /spreadsheetml/);
 
@@ -287,14 +310,19 @@ test("full payroll flow: employee, contract, decree, inputs, loan, journal, pays
 });
 
 test("approved deduction rule applies to payroll only when approved", async () => {
-  const { actor, call } = setup();
+  const { db, actor, call } = setup();
   const admin = actor("49041eae-6a2f-4a83-96e4-97320c1a9e4a", ["admin"]);
   const manager = actor("u-manager", ["finance_support_manager"]);
   const manager2 = actor("u-manager2", ["finance_manager"]);
+  const userNow = new Date().toISOString();
+  db.prepare("INSERT INTO users(id,display_name,email,status,created_at,updated_at) VALUES('u-employee-2','کارمند دوم','employee2@example.ir','active',?,?)")
+    .run(userNow, userNow);
   let r = await call("/api/finance/employees", "POST",
     { display_name: "کارمند دوم", email: "employee2@example.ir", job_title: "کارشناس",
       monthly_salary_toman: 10000000, contract_no: "EMP-002", starts_on: "2026-01-01",
       document_ref: "قرارداد", approval_ref: "مصوبه" }, manager);
+  assert.equal(r.status, 201, r.text);
+  assert.equal(r.data.account_created, false);
   const employeeId = r.data.user_id;
   await call(`/api/finance/contracts/${r.data.contract_id}/approve`, "POST", {}, admin);
   await call(`/api/finance/decrees/${r.data.decree_id}/approve`, "POST", {}, admin);

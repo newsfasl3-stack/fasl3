@@ -36,11 +36,14 @@ test("instagram seed migration stores the verified 18 published / 23 remaining s
   db.close();
 });
 
-test("instagram state API reads for panel users and writes only for managers or the sync token", () => {
+test("instagram state API is editorial-managers-only, writes also via the sync token", () => {
   assert.ok(index.includes('path === "/api/instagram/state"'));
   assert.ok(index.includes('req.headers.get("X-Instagram-Sync-Token")'));
   assert.ok(index.includes("env.INSTAGRAM_SYNC_TOKEN"));
-  assert.ok(index.includes('hasRole(writer, ["admin", "chief_editor"])'));
+  // وضعیت اینستاگرام فقط مدیران تحریریه؛ خواندن برای هر کاربر پنل نیست.
+  assert.ok(index.includes("if (!isEditorialManager(reader) && !(reader.panelAccess || []).includes(\"instagram\"))"));
+  assert.ok(index.includes("وضعیت اینستاگرام فقط در اختیار مدیران تحریریه است"));
+  assert.ok(index.includes("if (!syncAuthorized && !isEditorialManager(writer))"));
   assert.ok(index.includes("ON CONFLICT(slug) DO UPDATE"));
   // no token value is ever stored in code or returned
   assert.ok(!/INSTAGRAM_SYNC_TOKEN\s*=\s*["']/.test(index));

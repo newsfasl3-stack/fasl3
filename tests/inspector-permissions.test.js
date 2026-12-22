@@ -12,7 +12,11 @@ const panel = readFileSync(new URL("../src/panel.js", import.meta.url), "utf8");
 
 test("panel shows inspector read-only final approval, no approve/reject buttons", () => {
   assert.ok(panel.includes("مشاهده بازرس؛ تأیید نهایی و انتشار در اختیار شما نیست."));
-  assert.ok(panel.includes("if(canFinalApprove)bar.appendChild(reject)"));
+  // دکمه رد فقط برای مدیر تحریریه/دبیر همان دپارتمان است؛ بازرس در
+  // canRejectFinal نیست و دکمه تأیید نهایی هم فقط مدیر ارشد/نویسنده ارشد.
+  assert.ok(panel.includes("if(canRejectFinal(a.desk_id))bar.appendChild(reject)"));
+  assert.ok(panel.includes('function canRejectFinal(deskId){return has(["admin","media_manager","chief_editor"])'));
+  assert.ok(panel.includes('function canFinalPublish(a){return has(["admin","development_manager"])'));
   // منوی بازرس بخش مدیریتی/فنی ندارد و پیوند مدیریت مالی هم نمی‌بیند
   assert.ok(panel.includes("var auditorOnly="));
   assert.ok(!panel.includes('class:"header-actions"') || !/class:"header-actions"[^\n]*href:"\/panel\/(?:finance|tickets|members)"/.test(panel));
@@ -132,10 +136,12 @@ test("inspector views panel and submits own news; delete/edit-others/approve ref
   });
   assert.equal(createUser.status, 403, await createUser.clone().text());
 
-  // بخش‌های مدیریتی و فنی برای بازرس بسته‌اند (دستور شهرام، ۱ دی ۱۴۰۵)
+  // بخش‌های مدیریتی و فنی برای بازرس بسته‌اند (دستور شهرام، ۱ دی ۱۴۰۵)؛
+  // فقط مشاهده تحریریه، خبر خودش و هزینه خودش باز است.
   for (const [path, method] of [
     ["/api/users", "GET"], ["/api/invitations", "GET"], ["/api/roles", "GET"],
-    ["/api/analytics/summary", "GET"], ["/api/finance/me", "GET"],
+    ["/api/analytics/summary", "GET"], ["/api/finance/payroll", "GET"],
+    ["/api/finance/members", "GET"],
     ["/api/tickets/admin", "GET"], ["/api/instagram/state", "GET"],
     ["/api/sources", "GET"], ["/api/assignments", "GET"],
     ["/api/members", "GET"], ["/api/members/export.xlsx", "GET"],
@@ -148,6 +154,10 @@ test("inspector views panel and submits own news; delete/edit-others/approve ref
   // تیکت و پیشخوان خودش باز می‌ماند
   const ownTickets = await call("/api/tickets/me", "GET");
   assert.equal(ownTickets.status, 200, await ownTickets.clone().text());
+  // مسیر مالی شخصی خودش از گیت بازرس رد نمی‌شود (در این محیط آزمایشی
+  // ساختار مالی نصب نیست و ۵۰۳ می‌دهد، اما ۴۰۳ بازرس نیست).
+  const ownFinance = await call("/api/finance/me", "GET");
+  assert.notEqual(ownFinance.status, 403, "/api/finance/me -> " + ownFinance.status);
 
   // مهاجرت ۰۱۹۵ هر نقش و دسترسی افزوده حساب او را برمی‌دارد
   db.exec(`

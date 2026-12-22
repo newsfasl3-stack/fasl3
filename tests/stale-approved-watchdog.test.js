@@ -167,7 +167,7 @@ test("stale awaiting-approval items expire even when story idea was never approv
   db.close();
 });
 
-test("watchdog releases sensitive false positives and preserves manager approval", async () => {
+test("watchdog never auto-releases old sensitive items and preserves manager approval", async () => {
   const { db, env } = makeDb();
   db.exec(`
     INSERT INTO desks VALUES ('desk-society','society','حقوق و جامعه');
@@ -182,19 +182,20 @@ test("watchdog releases sensitive false positives and preserves manager approval
       VALUES ('q-protest','r-protest','manager_review','manager_review','گروه اخبار حساس','${hoursAgo(1)}','${hoursAgo(2)}');
   `);
   const result = await auditCleanStaleApprovedAndWatchdog(env);
-  assert.equal(result.sensitive_released, 2);
+  // آزادسازی خودکار حساس قدیمی دورزدن تأیید نهایی مدیر ارشد است؛
+  // watchdog هیچ‌کدام را آزاد نمی‌کند، حتی مثبت کاذب کالابرگ را.
+  assert.equal(result.sensitive_released, 0);
   const queue = db.prepare("SELECT classification,status,dept_editor_approved_by,site_manager_decision_by,chief_decision_by FROM editorial_review_queue WHERE id='q-voucher'").get();
   assert.deepEqual({ ...queue }, {
-    classification: "standard",
-    status: "awaiting_fact_check",
-    dept_editor_approved_by: "shahram",
-    site_manager_decision_by: null,
+    classification: "manager_review",
+    status: "manager_review",
+    dept_editor_approved_by: null,
+    site_manager_decision_by: "shahram",
     chief_decision_by: null
   });
   const workflow = db.prepare("SELECT status,input_json FROM publication_workflows WHERE id='w-voucher'").get();
-  assert.equal(workflow.status, "waiting_user");
-  assert.match(JSON.parse(workflow.input_json).waiting_for, /تأیید ویراستار یا مدیر/);
-  assert.equal(db.prepare("SELECT classification FROM editorial_review_queue WHERE id='q-protest'").get().classification, "standard");
-  assert.equal(db.prepare("SELECT action FROM audit_logs WHERE entity_id='q-voucher'").get().action, "sensitive_false_positive_released");
+  assert.equal(workflow.status, "waiting_manager");
+  assert.equal(db.prepare("SELECT classification FROM editorial_review_queue WHERE id='q-protest'").get().classification, "manager_review");
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM audit_logs WHERE action='sensitive_false_positive_released'").get().n, 0);
   db.close();
 });

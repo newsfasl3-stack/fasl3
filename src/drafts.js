@@ -3,7 +3,7 @@ import { sessionTokenOf } from "./session.js";
 import { LEGAL_CITATION_POLICY_NEWS } from "./legal-citation-policy.js";
 import { EDITORIAL_WRITING_STANDARD } from "./editorial-writing-standard.js";
 import { classifyEditorialRisk, countEditorialWords, countPublicationWords, AUTO_DRAFT_BANNER, stripInternalDraftNotice, trustedSourceAssessment, editorialApprovalEligibility, normalizeProductionFormat, productionFormatSpec } from "./editorial-policy.js";
-import { applyRoleView, requestedActiveRole } from "./role-view.js";
+import { applyRoleView, requestedActiveRole, canRunDrafts, canManageDrafts, isDepartmentEditor, departmentScopeMatches, AI_DESK_CODE } from "./role-view.js";
 import { attachRelevantImageWithResult, draftImageQuerySteps, imageMetadataRelevant } from "./images.js";
 import { beginRadarSubjectDrafting } from "./subject-selection.js";
 import { publishAutomaticArticle } from "./index.js";
@@ -234,11 +234,15 @@ async function auth(req, env) {
     const payload=JSON.parse(new TextDecoder().decode(unb64(p[1])));if(!payload.sub||payload.exp<=Math.floor(Date.now()/1000))return null;
     const user=await env.DB.prepare("SELECT id,status FROM users WHERE id=?").bind(payload.sub).first();if(!user||user.status!=="active")return null;
     const roles=await env.DB.prepare("SELECT r.code FROM roles r JOIN user_roles u ON u.role_id=r.id WHERE u.user_id=?").bind(user.id).all();
-    const depts=await env.DB.prepare("SELECT DISTINCT o.linked_desk_id desk_id,d.code desk_code FROM org_unit_members m JOIN roles r ON r.id=m.role_id JOIN org_units o ON o.id=m.org_unit_id JOIN desks d ON d.id=o.linked_desk_id WHERE m.user_id=? AND o.is_active=1 AND o.unit_type='editorial' AND ((r.code='dept_citizenship_editor' AND o.code='department-citizenship') OR (r.code='dept_society_editor' AND o.code='department-law-society') OR (r.code='dept_education_editor' AND o.code='department-public-education') OR (r.code='dept_business_editor' AND o.code='department-business-innovation-economy') OR (r.code='dept_multimedia_editor' AND o.code='department-multimedia-social') OR (r.code='dept_international_editor' AND o.code='department-international'))").bind(user.id).all();
+    const depts=await env.DB.prepare("SELECT DISTINCT o.linked_desk_id desk_id,d.code desk_code FROM org_unit_members m JOIN roles r ON r.id=m.role_id JOIN org_units o ON o.id=m.org_unit_id JOIN desks d ON d.id=o.linked_desk_id WHERE m.user_id=? AND o.is_active=1 AND o.unit_type='editorial' AND ((r.code='dept_citizenship_editor' AND o.code='department-citizenship') OR (r.code='dept_society_editor' AND o.code='department-law-society') OR (r.code='dept_education_editor' AND o.code='department-public-education') OR (r.code='dept_business_editor' AND o.code='department-business-innovation-economy') OR (r.code='dept_multimedia_editor' AND o.code='department-multimedia-social') OR (r.code='dept_international_editor' AND o.code='department-international') OR (r.code='dept_other_editor' AND o.code='department-other'))").bind(user.id).all();
     return applyRoleView({id:user.id,roles:(roles.results||[]).map(x=>x.code),departmentDeskIds:(depts.results||[]).map(x=>x.desk_id),departmentDeskCodes:(depts.results||[]).map(x=>x.desk_code)},requestedActiveRole(req));
   }catch{return null}
 }
-const canManage = (a) => a && a.roles.some((x) => ["admin", "media_manager", "chief_editor", "desk_editor"].includes(x));
+// مدیریت سراسری تدوین: مدیران تحریریه و دبیر میز؛ بقیه ۲۳ نقش تولیدی
+// در دامنه دپارتمان یا پرونده خودشان تدوین می‌کنند (canRunDrafts).
+const canManage = (a) => canManageDrafts(a);
+const ownArticleScope = (actor, article) => canManage(actor) ||
+  canRunDrafts(actor, { deskId: article?.desk_id, authorId: article?.author_id, ownerId: article?.story_created_by || article?.workflow_actor_id });
 
 function parseJson(raw) {
   try {
@@ -1168,6 +1172,15 @@ async function draftManualIdeaWithoutSource(env, articleId, research) {
     "SELECT a.id,a.title,a.lead,a.desk_id,a.production_format,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id WHERE a.id=?"
   ).bind(articleId).first();
   if (!article) return { ok: false, error: "پرونده خبر پیدا نشد." };
+  // طبقه‌بندی پیش از تولید: سوژه دستی ممنوعه اصلاً وارد تولید نمی‌شود.
+  const preRisk = classifyEditorialRisk({
+    title: research.ideaTitle || article.title, summary: research.ideaSummary || "",
+    lead: article.lead, deskTitle: article.desk_title || ""
+  });
+  if (preRisk.classification === "blocked") {
+    await markEditorialBlocked(env, { articleId, reason: preRisk.reason });
+    return { ok: false, blocked: true, classification: "blocked", error: preRisk.reason };
+  }
   const model = writingModel(env);
   const manualFormat = normalizeProductionFormat(article.production_format);
   const manualSpec = productionFormatSpec(manualFormat);
@@ -1201,6 +1214,17 @@ async function draftManualIdeaWithoutSource(env, articleId, research) {
     }
   }
   const body = draftBodyToHtml(text(drafted.out?.body, 14000));
+  // طبقه‌بندی پس از تولید روی متن کامل: خروجی ممنوعه مقاله قابل ویرایش
+  // نمی‌سازد و بدنه روی پرونده ذخیره نمی‌شود.
+  const postRisk = classifyEditorialRisk({
+    title: line(drafted.out?.title, 300) || article.title,
+    lead: line(drafted.out?.lead, 600) || article.lead,
+    body, deskTitle: article.desk_title || ""
+  });
+  if (postRisk.classification === "blocked") {
+    await markEditorialBlocked(env, { articleId, reason: postRisk.reason });
+    return { ok: false, blocked: true, classification: "blocked", error: postRisk.reason };
+  }
   if (countPublicationWords(body) < manualSpec.minWords) return { ok: false, error: "پیش‌نویس سوژه دستی کامل نشد؛ متن را دستی تکمیل کنید یا دوباره تلاش کنید." };
   await env.DB.prepare("UPDATE articles SET title=?,lead=?,body=?,kicker=?,status='editing',updated_at=? WHERE id=?")
     .bind(line(drafted.out?.title, 300) || article.title, line(drafted.out?.lead, 600) || article.lead, body, line(drafted.out?.kicker, 120) || null, stamp(), articleId).run();
@@ -1456,7 +1480,7 @@ async function retryPendingVerifications(env, model, preferredRadarItemId = null
     checked++;
     const stopHeartbeat = startWorkflowHeartbeat(env, { articleId: row.id, radarItemId: row.item_id });
     try {
-      const retryRisk = classifyEditorialRisk({ title: row.title, lead: row.lead, deskTitle: row.desk_title || "", geography: row.ai_geography || null });
+      const retryRisk = classifyEditorialRisk({ title: row.title, lead: row.lead, body: row.body, deskTitle: row.desk_title || "", geography: row.ai_geography || null });
       if (retryRisk.classification === "blocked") {
         await markEditorialBlocked(env, { radarItemId: row.item_id, articleId: row.id, reason: retryRisk.reason, stage: 4 });
         held++; continue;
@@ -1900,14 +1924,13 @@ export async function runDrafts(env, options = {}) {
       // طبقه‌بندی نهایی بر اساس متن کامل تولیدشده انجام می‌شود، نه فقط تیتر خام رادار؛
       // بنابراین حساسیت پنهان در لید یا بدنه هم وارد صف تصمیم مدیر می‌شود.
       const finalRisk = classifyEditorialRisk({ title: draft.title, lead: draft.lead, body: draft.body, deskTitle: item.desk_title, geography: item.ai_geography || null });
-      const articleId = await persist(env, item, draft, model, manualSelection ? "manual" : "scheduled");
       if (finalRisk.classification === "blocked") {
-        // پیش‌نویس فقط برای ممیزی ذخیره می‌شود؛ تصویر و راستی‌آزمایی اجرا
-        // نمی‌شود و صف و گردش با علت مسدود می‌شوند.
-        await markEditorialBlocked(env, { radarItemId: item.item_id, articleId, reason: finalRisk.reason, workflowId, stage: 2 });
-        created++;
+        // خروجی ممنوعه مقاله قابل ویرایش نمی‌سازد؛ صف و گردش مسدود می‌شوند.
+        await markEditorialBlocked(env, { radarItemId: item.item_id, reason: finalRisk.reason, workflowId, stage: 2 });
+        skipped++;
         continue;
       }
+      const articleId = await persist(env, item, draft, model, manualSelection ? "manual" : "scheduled");
       // منابع مکملی که متن بر اساس آن‌ها نوشته شده همان لحظه ذخیره می‌شوند
       // تا جعبه «منابع:» کامل باشد و راستی‌آزمایی دوباره جست‌وجو نکند.
       try { await attachEvidenceSources(env, articleId, item, corroboratingSources); }
@@ -1992,8 +2015,8 @@ export async function runDrafts(env, options = {}) {
 // مرحله راستی‌آزمایی و سپس راستی‌آزمایی هدفمند همان مقاله.
 export async function resumeImageBlockedArticle(env, articleId) {
   const queue = await env.DB.prepare("SELECT classification,decision_by,radar_item_id FROM editorial_review_queue WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(articleId).first();
-  const articleRow = await env.DB.prepare("SELECT a.title,a.lead,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id WHERE a.id=?").bind(articleId).first();
-  const resumeRisk = classifyEditorialRisk({ title: articleRow?.title, lead: articleRow?.lead, deskTitle: articleRow?.desk_title || "" });
+  const articleRow = await env.DB.prepare("SELECT a.title,a.lead,a.body,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id WHERE a.id=?").bind(articleId).first();
+  const resumeRisk = classifyEditorialRisk({ title: articleRow?.title, lead: articleRow?.lead, body: articleRow?.body, deskTitle: articleRow?.desk_title || "" });
   if (queue?.classification === "blocked" || resumeRisk.classification === "blocked") {
     await markEditorialBlocked(env, { radarItemId: queue?.radar_item_id || null, articleId, reason: resumeRisk.classification === "blocked" ? resumeRisk.reason : "این پرونده بر اساس سیاست تحریریه مسدود است." });
     return { checked: 0, verified: 0, held: 1, errors: 0, blocked: true };
@@ -2272,7 +2295,12 @@ export async function draftsFetch(request, env, ctx) {
   if (request.method !== "POST") return json({ error: "روش درخواست معتبر نیست." }, 405);
   let body = {};
   try { body = await request.json(); } catch {}
-  if(body.action!=="attach_image"&&!manager&&!deptIds.length)return json({error:"اجازه تدوین خودکار ندارید."},403);
+  // اقدام ناشناخته رد می‌شود و هرگز به تولید عمومی نمی‌افتد.
+  const DRAFT_ACTIONS = ["", "attach_image", "complete_short_draft", "regenerate_status", "regenerate_article", "reverify_article", "resume_stalled"];
+  const draftAction = typeof body.action === "string" ? body.action : "";
+  if (!DRAFT_ACTIONS.includes(draftAction)) return json({ error: "اقدام تدوین معتبر نیست.", code: "UNKNOWN_DRAFT_ACTION" }, 400);
+  // تدوین فقط ۲۳ نقش تولیدی؛ بازرس و نقش‌های مالی/فنی/کارمند رد.
+  if (!canRunDrafts(actor)) return json({ error: "اجازه تدوین خودکار ندارید." }, 403);
   let radarItemId = line(body.radar_item_id, 100) || null;
   const articleId = line(body.article_id,100) || null;
   let targetStoryIdeaId = null;
@@ -2280,11 +2308,11 @@ export async function draftsFetch(request, env, ctx) {
   if(body.action==="attach_image"&&articleId){
     const article=await env.DB.prepare("SELECT id,title,slug,lead,body,status,image_url,image_alt,image_credit,image_license,image_source_url,image_manual,desk_id,author_id FROM articles WHERE id=?").bind(articleId).first();
     if(!article)return json({error:"پرونده خبر پیدا نشد."},404);
-    const ownArticle=deptIds.includes(article.desk_id)||article.author_id===actor.id;
+    const ownArticle=ownArticleScope(actor,article);
     if(!manager&&!ownArticle)return json({error:"این پرونده خارج از دپارتمان یا دسترسی شماست."},403);
     if(!String(article.body||"").trim()||["published","corrected","archived"].includes(article.status))return json({error:"فقط برای خبر دارای متن و منتشرنشده می‌توان تصویر پیوست کرد."},409);
     const attachDesk=article.desk_id?await env.DB.prepare("SELECT title,code FROM desks WHERE id=?").bind(article.desk_id).first():null;
-    const attachRisk=classifyEditorialRisk({title:article.title,lead:article.lead,deskTitle:attachDesk?.title||""});
+    const attachRisk=classifyEditorialRisk({title:article.title,lead:article.lead,body:article.body,deskTitle:attachDesk?.title||""});
     if(attachRisk.classification==="blocked"){
       await markEditorialBlocked(env,{articleId,reason:attachRisk.reason});
       return json({error:attachRisk.reason,classification:"blocked"},409);
@@ -2310,7 +2338,7 @@ export async function draftsFetch(request, env, ctx) {
   if(body.action==="complete_short_draft"&&articleId){
     const article=await env.DB.prepare("SELECT id,desk_id,author_id,status,title,lead,body,image_url,image_alt,image_source_url,image_credit FROM articles WHERE id=?").bind(articleId).first();
     if(!article)return json({error:"پرونده خبر پیدا نشد."},404);
-    const ownArticle=deptIds.includes(article.desk_id)||article.author_id===actor.id;
+    const ownArticle=ownArticleScope(actor,article);
     if(!manager&&!ownArticle)return json({error:"این پرونده خارج از دپارتمان یا دسترسی شماست."},403);
     if(!needsProductionRegeneration(article)||!["draft","editing"].includes(article.status))return json({error:"این پرونده پیش‌نویس ناقص تولیدشده نیست؛ تولید مجدد از این مسیر لازم نیست."},409);
     const model=line(env.GEMINI_MODEL,80)||"gemini-3.6-flash";
@@ -2327,7 +2355,7 @@ export async function draftsFetch(request, env, ctx) {
   if(body.action==="regenerate_status"&&articleId){
     const article=await env.DB.prepare("SELECT id,desk_id,author_id,status,title,lead,updated_at FROM articles WHERE id=?").bind(articleId).first();
     if(!article)return json({error:"پرونده خبر پیدا نشد."},404);
-    const ownArticle=deptIds.includes(article.desk_id)||article.author_id===actor.id;
+    const ownArticle=ownArticleScope(actor,article);
     if(!manager&&!ownArticle)return json({error:"این پرونده خارج از دپارتمان یا دسترسی شماست."},403);
     const workflow=await env.DB.prepare("SELECT json_extract(input_json,'$.regenerate_status') AS regenerate_status,json_extract(input_json,'$.regenerate_stage') AS regenerate_stage,json_extract(input_json,'$.regenerate_error') AS regenerate_error,json_extract(input_json,'$.regenerate_requested_at') AS regenerate_requested_at,json_extract(input_json,'$.regenerate_updated_at') AS regenerate_updated_at FROM publication_workflows WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(articleId).first().catch(()=>null);
     return json({ok:true,article:{id:article.id,title:article.title,lead:article.lead,status:article.status,updated_at:article.updated_at},regenerate:workflow||{regenerate_status:null,regenerate_stage:null,regenerate_error:null}});
@@ -2335,7 +2363,7 @@ export async function draftsFetch(request, env, ctx) {
   if(body.action==="regenerate_article"&&articleId){
     const article=await env.DB.prepare("SELECT id,story_idea_id,desk_id,author_id,status,title,lead,body,image_manual,production_format,kicker,content_type FROM articles WHERE id=?").bind(articleId).first();
     if(!article)return json({error:"پرونده خبر پیدا نشد."},404);
-    const ownArticle=deptIds.includes(article.desk_id)||article.author_id===actor.id;
+    const ownArticle=ownArticleScope(actor,article);
     if(!manager&&!ownArticle)return json({error:"این پرونده خارج از دپارتمان یا دسترسی شماست."},403);
     const editorFeedback=text(body.feedback ?? body.editor_feedback,2000);
     const regenerateFormat=normalizeProductionFormat(body.production_format || article.production_format);
@@ -2401,7 +2429,7 @@ export async function draftsFetch(request, env, ctx) {
   }
   if(body.action==="reverify_article"&&articleId){
     const article=await env.DB.prepare("SELECT a.id,a.desk_id,a.author_id,a.story_idea_id,a.status,a.title,a.lead,a.body,d.title AS desk_title,i.ai_geography FROM articles a LEFT JOIN desks d ON d.id=a.desk_id LEFT JOIN radar_items i ON i.story_idea_id=a.story_idea_id WHERE a.id=?").bind(articleId).first();
-    const ownArticle=article&&(deptIds.includes(article.desk_id)||article.author_id===actor.id);
+    const ownArticle=article&&ownArticleScope(actor,article);
     if(!article)return json({error:"پرونده خبر پیدا نشد."},404);
     if(!manager&&!ownArticle)return json({error:"این پرونده خارج از دپارتمان یا دسترسی شماست."},403);
     if(!article.story_idea_id||!["editing","fact_check"].includes(article.status))return json({error:"این پرونده در وضعیت بازراستی‌آزمایی خودکار نیست."},409);
@@ -2425,7 +2453,7 @@ export async function draftsFetch(request, env, ctx) {
   if(articleId){
     const article=await env.DB.prepare("SELECT id,story_idea_id,desk_id,author_id,status,body FROM articles WHERE id=?").bind(articleId).first();
     if(!article)return json({error:"پرونده خبر پیدا نشد."},404);
-    const ownArticle=deptIds.includes(article.desk_id)||article.author_id===actor.id;
+    const ownArticle=ownArticleScope(actor,article);
     if(!manager&&!ownArticle)return json({error:"این پرونده خارج از دپارتمان یا دسترسی شماست."},403);
     if(String(article.body||"").trim()||["published","corrected","archived"].includes(article.status))return json({error:"این پرونده متن دارد یا نهایی شده است؛ تولید مجدد از این مسیر مجاز نیست."},409);
     if(!article.story_idea_id)return json({error:"این پرونده به سوژه تحریریه متصل نیست؛ ابتدا آن را به یک سوژه پیوند دهید."},409);
@@ -2451,11 +2479,10 @@ export async function draftsFetch(request, env, ctx) {
     }
     radarItemId=linked.id;targetArticleId=articleId;
   }
-  if(!manager&&!radarItemId)return json({error:"دبیر دپارتمان باید یک سوژه مشخص را برای تدوین انتخاب کند."},403);
+  if(!manager&&!radarItemId)return json({error:"برای تدوین باید یک سوژه یا پرونده مشخص انتخاب شود؛ تولید عمومی فقط در اختیار مدیران تحریریه است."},403);
   if (radarItemId) {
-    const item = await env.DB.prepare("SELECT i.id,i.status,i.story_idea_id,s.desk_id,i.ai_desk_code FROM radar_items i JOIN radar_sources s ON s.id=i.source_id WHERE i.id=?").bind(radarItemId).first();
-    const aiMap={citizenship:"rights",society:"society",education:"education-public",business:"economy",multimedia:"multimedia",international:"world"};
-    const own=(deptIds.includes(item?.desk_id)||(actor.departmentDeskCodes||[]).includes(aiMap[item?.ai_desk_code])||targetArticleOwnerId===actor.id);
+    const item = await env.DB.prepare("SELECT i.id,i.status,i.story_idea_id,s.desk_id,i.ai_desk_code,si.created_by AS story_created_by,(SELECT w.actor_user_id FROM publication_workflows w WHERE w.radar_item_id=i.id AND w.mode='automatic' ORDER BY w.created_at DESC LIMIT 1) AS workflow_actor_id FROM radar_items i JOIN radar_sources s ON s.id=i.source_id LEFT JOIN story_ideas si ON si.id=i.story_idea_id WHERE i.id=?").bind(radarItemId).first();
+    const own=canRunDrafts(actor,{deskId:item?.desk_id,deskCode:AI_DESK_CODE[item?.ai_desk_code],aiDeskCode:item?.ai_desk_code,authorId:targetArticleOwnerId,ownerId:item?.story_created_by||item?.workflow_actor_id});
     if (!item || item.status !== "promoted" || !item.story_idea_id || (!manager&&!own)) return json({ error: "سوژه تأییدشده برای تدوین پیدا نشد یا خارج از دپارتمان شماست." }, 404);
   }
   try {
@@ -2491,8 +2518,9 @@ export async function draftsFetch(request, env, ctx) {
       }
     }
     if(workflowId){
-      const w=await env.DB.prepare("SELECT id,actor_user_id,mode,status,radar_item_id,article_id,updated_at,json_extract(input_json,'$.stop_code') AS stop_code FROM publication_workflows WHERE id=?").bind(workflowId).first();
-      if(!w||w.mode!=="automatic"||!["selected","in_progress","failed","blocked","image_blocked"].includes(w.status)||(w.radar_item_id&&w.radar_item_id!==radarItemId)||(w.actor_user_id!==actor.id&&!manager))return json({error:"گردش انتخاب سوژه معتبر یا متعلق به شما نیست."},409);
+      const w=await env.DB.prepare("SELECT w.id,w.actor_user_id,w.mode,w.status,w.radar_item_id,w.article_id,w.updated_at,json_extract(w.input_json,'$.stop_code') AS stop_code,a.desk_id AS article_desk_id,a.author_id AS article_author_id,si.desk_id AS story_desk_id,si.created_by AS story_created_by FROM publication_workflows w LEFT JOIN articles a ON a.id=w.article_id LEFT JOIN story_ideas si ON si.id=w.story_idea_id WHERE w.id=?").bind(workflowId).first();
+      const workflowOwn=manager||w?.actor_user_id===actor.id||canRunDrafts(actor,{deskId:w?.article_desk_id||w?.story_desk_id,authorId:w?.article_author_id,ownerId:w?.story_created_by});
+      if(!w||w.mode!=="automatic"||!["selected","in_progress","failed","blocked","image_blocked"].includes(w.status)||(w.radar_item_id&&w.radar_item_id!==radarItemId)||!workflowOwn)return json({error:"گردش انتخاب سوژه معتبر یا متعلق به شما نیست."},409);
       if(!w.radar_item_id){
         await env.DB.prepare("UPDATE publication_workflows SET radar_item_id=?,story_idea_id=COALESCE(story_idea_id,?),article_id=COALESCE(article_id,?) WHERE id=? AND radar_item_id IS NULL")
           .bind(radarItemId,targetStoryIdeaId,articleId,workflowId).run();

@@ -31,8 +31,11 @@ test("ready/awaiting cards publish in place with feedback, desk select and dual-
   assert.ok(articles.includes('setNotice("خبر منتشر شد",slug,a.title)'));
   assert.ok(!articles.includes("خبر با موفقیت منتشر شد: https://"));
   assert.ok(articles.includes('class:"draft-action-feedback"'));
-  // آماده‌بودن مشروط به کامل‌بودن متن است؛ ناقص دکمه انتشار نمی‌گیرد
-  assert.ok(articles.includes('var awaiting=!terminal&&!a.incomplete&&Number(a.word_count||0)>=250'));
+  // آماده‌بودن مشروط به حداقل قالب است (خبر ۲۵۰، گزارش ۸۰۰)؛ ناقص دکمه
+  // انتشار نمی‌گیرد و دکمه فقط برای مدیر ارشد است، دیگران وضعیت انتظار را می‌بینند.
+  assert.ok(articles.includes('var awaiting=!terminal&&!isBelowMinimum(a)&&articleWordCount(a)>=minimumWords(a)'));
+  assert.ok(articles.includes('if(awaiting&&canFinalPublish(a))'));
+  assert.ok(articles.includes('if(awaiting&&!canFinalPublish(a))'));
 });
 
 test("incomplete, archived, in-progress and published cards each show their next action", () => {

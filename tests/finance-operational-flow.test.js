@@ -164,15 +164,25 @@ test("full flow: reporter request to payslip, archive and backup", async () => {
   assert.equal(r.data.payslips[0].net_amount_rial, 3000000);
   r = await call(`/api/finance/my/payslip?period=${day.slice(0, 7)}`, "GET", undefined, reporter);
   assert.equal(r.data.totals_rial.net, 3000000);
+  // فایل بانکی فقط برای دسته و پرداخت تأییدشده است؛ پیش از تأیید پرداخت ساخته نمی‌شود
+  r = await call(`/api/finance/payment-batches/${batchId}/bank-file.csv`, "GET", undefined, manager);
+  assert.equal(r.status, 409, r.text);
+  const batchPayment = db.prepare("SELECT id,status FROM fin_payments WHERE batch_id=?").get(batchId);
+  assert.equal(batchPayment.status, "requested");
+  r = await call(`/api/finance/payments/${batchPayment.id}/approve`, "POST", {}, admin);
+  assert.equal(r.status, 200, r.text);
+  assert.equal(db.prepare("SELECT status FROM fin_payment_batches WHERE id=?").get(batchId).status, "approved");
   r = await call(`/api/finance/payment-batches/${batchId}/bank-file.csv`, "GET", undefined, manager);
   assert.equal(r.status, 200);
   assert.ok(r.text.includes("IR062960000000100324200001"));
-  assert.equal(db.prepare("SELECT status FROM fin_payments WHERE batch_id=?").get(batchId).status, "requested");
+  assert.equal(db.prepare("SELECT status FROM fin_payments WHERE batch_id=?").get(batchId).status, "approved");
 
-  // خروجی اکسل فقط برای مدیر
+  // خروجی محرمانه اکسل فقط مدیر ارشد است؛ مدیر مالی ابرکاربر نیست
   r = await call("/api/finance/reports/export.xlsx", "GET", undefined, reporter);
   assert.equal(r.status, 403);
   r = await call("/api/finance/reports/export.xlsx", "GET", undefined, manager);
+  assert.equal(r.status, 403);
+  r = await call("/api/finance/reports/export.xlsx", "GET", undefined, admin);
   assert.equal(r.status, 200);
   assert.match(r.headers.get("content-type"), /spreadsheetml/);
 
@@ -193,14 +203,18 @@ test("full flow: reporter request to payslip, archive and backup", async () => {
   assert.equal(r.status, 200);
   assert.equal(r.text, "رسید نمونه");
 
-  // پشتیبان و آزمون بازیابی روی نسخه آزمایشی
+  // پشتیبان و آزمون بازیابی فقط مدیر ارشد است؛ مدیر مالی هم رد می‌شود
   r = await call("/api/finance/backup", "POST", {}, reporter);
   assert.equal(r.status, 403);
   r = await call("/api/finance/backup", "POST", {}, manager);
+  assert.equal(r.status, 403);
+  r = await call("/api/finance/backup", "POST", {}, admin);
   assert.equal(r.status, 200, r.text);
   const backupId = r.data.backup.id;
   assert.equal(r.data.backup.counts.fin_royalty_items, 1);
   r = await call(`/api/finance/backup/${backupId}/restore-test`, "POST", {}, manager);
+  assert.equal(r.status, 403);
+  r = await call(`/api/finance/backup/${backupId}/restore-test`, "POST", {}, admin);
   assert.equal(r.status, 200, r.text);
   assert.equal(r.data.status, "passed");
 });

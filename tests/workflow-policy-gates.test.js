@@ -12,7 +12,7 @@ import { publicationReadiness } from "../src/index.js";
 import { radarFetch } from "../src/radar.js";
 import { startRadarSubjectSelection } from "../src/subject-selection.js";
 
-test("classifier has three real outputs with legislative and international scope", () => {
+test("classifier: banned category is absolute across geography, desk and body", () => {
   assert.equal(classifyEditorialRisk({ title: "دستگیری یک شهروند در تهران" }).classification, "blocked");
   assert.equal(classifyEditorialRisk({ title: "توقیف افراد در پرونده‌ای تازه" }).classification, "blocked");
   assert.equal(classifyEditorialRisk({ title: "زندانی شدن یک فعال" }).classification, "blocked");
@@ -20,13 +20,13 @@ test("classifier has three real outputs with legislative and international scope
   assert.equal(classifyEditorialRisk({ title: "اعتراض کارگران به دستمزد" }).classification, "standard");
   assert.equal(classifyEditorialRisk({ title: "بیانیه سپاه درباره رزمایش" }).classification, "standard");
   assert.equal(classifyEditorialRisk({ title: "پرونده جاسوسی در اروپا", geography: "international" }).classification, "standard");
-  assert.equal(classifyEditorialRisk({ title: "حکم بازداشت یک مقام خارجی", deskTitle: "جهان" }).classification, "standard");
-  assert.equal(classifyEditorialRisk({ title: "حکم بازداشت یک مقام خارجی", deskCode: "world" }).classification, "standard");
+  assert.equal(classifyEditorialRisk({ title: "حکم بازداشت یک مقام خارجی", deskTitle: "جهان" }).classification, "blocked");
+  assert.equal(classifyEditorialRisk({ title: "حکم بازداشت یک مقام خارجی", deskCode: "world", geography: "international" }).classification, "blocked");
   // استثنای تقنینی فقط مجازات را پوشش می‌دهد، نه رویداد بازداشت را.
   assert.equal(classifyEditorialRisk({ title: "لایحه اصلاح مجازات حبس به مجلس رفت" }).classification, "standard");
   assert.equal(classifyEditorialRisk({ title: "بازداشت متهمان پس از تصویب طرح تازه" }).classification, "blocked");
-  // اشاره صرف در بدنه موضوع را عوض نمی‌کند.
-  assert.equal(classifyEditorialRisk({ title: "افزایش پوشش بیمه کارگران", lead: "پوشش بیمه گسترش یافت.", body: "در متن به بازداشت اشاره شده است." }).classification, "standard");
+  // نشانه ممنوعه پنهان در بدنه هم گرفته می‌شود؛ تیتر عادی آن را پنهان نمی‌کند.
+  assert.equal(classifyEditorialRisk({ title: "افزایش پوشش بیمه کارگران", lead: "پوشش بیمه گسترش یافت.", body: "در متن به بازداشت اشاره شده است." }).classification, "blocked");
   const blocked = classifyEditorialRisk({ title: "بازداشت یک فعال" });
   assert.equal(blocked.blocked, true);
   const state = evaluateArticleWorkflowState({
@@ -38,41 +38,36 @@ test("classifier has three real outputs with legislative and international scope
   assert.equal(state.canPublish, false);
 });
 
-test("single approval completes while dual approval is temporarily off", () => {
+test("dual approval off: only the senior manager's single approval completes", () => {
   const empty = {};
   assert.equal(evaluateDualApproval({ queue: empty, actorId: "u1", roles: ["reporter"] }).status, 403);
-  const media = evaluateDualApproval({ queue: empty, actorId: "media-1", roles: ["media_manager"] });
-  assert.deepEqual({ ok: media.ok, slot: media.slot, complete: media.complete }, { ok: true, slot: "site_manager", complete: true });
-  const first = evaluateDualApproval({ queue: empty, actorId: "chief-1", roles: ["chief_editor"] });
-  assert.deepEqual(
-    { ok: first.ok, slot: first.slot, complete: first.complete, pendingSlot: first.pendingSlot },
-    { ok: true, slot: "chief_editor", complete: true, pendingSlot: null }
-  );
-  const afterChief = { chief_decision_by: "chief-1" };
-  const second = evaluateDualApproval({ queue: afterChief, actorId: "admin-1", roles: ["admin"] });
-  assert.equal(second.complete, true);
-  assert.equal(second.slot, "site_manager");
-  // همان کاربر با هر دو نقش نمی‌تواند جایگاه دوم را پر کند.
-  const bothRoles = evaluateDualApproval({ queue: empty, actorId: "u-both", roles: ["chief_editor", "admin"] });
-  assert.equal(bothRoles.slot, "chief_editor");
-  const sameUserSecond = evaluateDualApproval({
-    queue: { chief_decision_by: "u-both" }, actorId: "u-both",
-    roles: ["chief_editor", "admin"], requestedSlot: "site_manager"
-  });
-  assert.equal(sameUserSecond.ok, true);
-  assert.equal(sameUserSecond.complete, true);
-  // تأیید دوباره جایگاه خود کاربر idempotent است.
-  const again = evaluateDualApproval({ queue: afterChief, actorId: "chief-1", roles: ["chief_editor"] });
+  // تأیید تکی حساس توسط غیرمدیر ارشد خبر دیگران را منتشر نمی‌کند.
+  for (const role of ["media_manager", "chief_editor", "managing_director", "dept_society_editor"]) {
+    const result = evaluateDualApproval({ queue: empty, actorId: "u-" + role, roles: [role] });
+    assert.equal(result.ok, false, role);
+    assert.equal(result.status, 403, role);
+  }
+  // مدیر ارشد (admin یا مدیر توسعه) با یک تأیید کامل می‌کند.
+  for (const role of ["admin", "development_manager"]) {
+    const senior = evaluateDualApproval({ queue: empty, actorId: "sh-" + role, roles: [role] });
+    assert.deepEqual(
+      { ok: senior.ok, slot: senior.slot, complete: senior.complete, pendingSlot: senior.pendingSlot },
+      { ok: true, slot: "site_manager", complete: true, pendingSlot: null }, role
+    );
+  }
+  // جایگاه قدیمی سردبیر از پنل به جایگاه مدیر سایت نگاشت می‌شود.
+  const legacySlot = evaluateDualApproval({ queue: empty, actorId: "sh-1", roles: ["development_manager"], requestedSlot: "chief_editor" });
+  assert.equal(legacySlot.ok, true);
+  assert.equal(legacySlot.slot, "site_manager");
+  // تأیید دوباره مدیر ارشد idempotent است.
+  const again = evaluateDualApproval({ queue: { site_manager_decision_by: "admin-1" }, actorId: "admin-1", roles: ["admin"] });
   assert.equal(again.idempotent, true);
   assert.equal(again.complete, true);
-  // جایگاه پرشده توسط دیگری قابل تصاحب نیست.
-  const taken = evaluateDualApproval({ queue: afterChief, actorId: "chief-2", roles: ["chief_editor"] });
+  // جایگاه پرشده توسط مدیر ارشد دیگر قابل تصاحب نیست.
+  const taken = evaluateDualApproval({ queue: { site_manager_decision_by: "admin-1" }, actorId: "admin-2", roles: ["admin"] });
   assert.equal(taken.status, 409);
-  // مدیر سایت اول هم ممکن است و جایگاه سردبیر باقی می‌ماند.
-  const adminFirst = evaluateDualApproval({ queue: empty, actorId: "admin-1", roles: ["admin"] });
-  assert.equal(adminFirst.pendingSlot, null);
-  // رد هر جایگاه نهایی است.
-  const reject = evaluateDualApproval({ queue: afterChief, actorId: "admin-1", roles: ["admin"], decision: "reject" });
+  // رد برای مدیران تحریریه آزاد و نهایی است؛ خبرنگار رد هم نمی‌کند.
+  const reject = evaluateDualApproval({ queue: empty, actorId: "chief-1", roles: ["chief_editor"], decision: "reject" });
   assert.equal(reject.ok, true);
   assert.equal(reject.action, "reject");
   assert.equal(evaluateDualApproval({ queue: empty, actorId: "u1", roles: ["reporter"], decision: "reject" }).status, 403);
@@ -224,25 +219,29 @@ async function decisionRequest(db, userId, body) {
   }), { DB: db, AUTH_SECRET: SECRET }, {});
 }
 
-test("decision endpoint lets the chief editor lift the banned-category block without creating a story", async () => {
-  const db = fakeRadarDb({
-    rolesByUser: { "chief-1": ["chief_editor"] },
-    item: {
-      id: "q1", radar_item_id: "r1", article_id: null,
-      classification: "manager_review", status: "manager_review",
-      chief_decision_by: null, site_manager_decision_by: null,
-      radar_title: "بازداشت یک فعال مدنی در تهران", radar_summary: "خلاصه خبر",
-      ai_geography: "domestic", ai_desk_code: "citizenship",
-      article_title: null, article_lead: null, article_desk_title: null,
-      article_desk_code: null, source_desk_title: "حقوق شهروندی"
-    }
-  });
-  const response = await decisionRequest(db, "chief-1", { decision: "approve" });
-  assert.equal(response.status, 200);
-  const body = await response.json();
-  assert.equal(body.classification, "standard");
-  assert.ok(!db.writes.some((w) => w.sql.includes("classification='blocked'")));
-  assert.ok(!db.writes.some((w) => w.sql.includes("INSERT INTO story_ideas")));
+test("decision endpoint: nobody approves a banned-category subject, not even the senior manager", async () => {
+  const bannedItem = {
+    id: "q1", radar_item_id: "r1", article_id: null,
+    classification: "manager_review", status: "manager_review",
+    chief_decision_by: null, site_manager_decision_by: null,
+    radar_title: "بازداشت یک فعال مدنی در تهران", radar_summary: "خلاصه خبر",
+    ai_geography: "domestic", ai_desk_code: "citizenship",
+    article_title: null, article_lead: null, article_desk_title: null,
+    article_desk_code: null, source_desk_title: "حقوق شهروندی"
+  };
+  const roles = { "chief-1": ["chief_editor"], "admin-1": ["admin"], "dev-1": ["development_manager"], "media-1": ["media_manager"] };
+  for (const userId of ["chief-1", "media-1", "admin-1", "dev-1"]) {
+    const db = fakeRadarDb({ item: { ...bannedItem }, rolesByUser: roles });
+    const response = await decisionRequest(db, userId, { decision: "approve" });
+    assert.equal(response.status, 409, userId);
+    const body = await response.json();
+    assert.equal(body.classification, "blocked", userId);
+    assert.equal(body.complete, false, userId);
+    // ردیف مسدود می‌شود و هیچ ایده/تولیدی ساخته نمی‌شود.
+    assert.ok(db.writes.some((w) => w.sql.includes("classification='blocked'")), userId);
+    assert.ok(!db.writes.some((w) => w.sql.includes("INSERT INTO story_ideas")), userId);
+    assert.ok(!db.writes.some((w) => w.sql.includes("classification='standard'")), userId);
+  }
 });
 
 test("decision endpoint: rejecting a banned-category subject succeeds instantly", async () => {
@@ -287,7 +286,7 @@ test("decision endpoint: rejecting a banned-category subject succeeds instantly"
   assert.doesNotMatch(publishedBody.error, /دسته ممنوعه/);
 });
 
-test("decision endpoint: single approval releases sensitive item", async () => {
+test("decision endpoint: only the senior manager's single approval releases a sensitive item", async () => {
   const baseItem = {
     id: "q1", radar_item_id: "r1", article_id: null,
     classification: "manager_review", status: "manager_review",
@@ -298,12 +297,18 @@ test("decision endpoint: single approval releases sensitive item", async () => {
     article_desk_code: null, source_desk_title: "حقوق و جامعه"
   };
   const roles = { "chief-1": ["chief_editor"], "admin-1": ["admin"], "media-1": ["media_manager"] };
-  const mediaDb = fakeRadarDb({ item: { ...baseItem }, rolesByUser: roles });
-  assert.equal((await decisionRequest(mediaDb, "media-1", { decision: "approve" })).status, 200);
+  // تأیید تکی حساس توسط غیرمدیر ارشد آزاد نمی‌کند و در انتظار مدیر ارشد می‌ماند.
+  for (const userId of ["media-1", "chief-1"]) {
+    const db = fakeRadarDb({ item: { ...baseItem }, rolesByUser: roles });
+    const response = await decisionRequest(db, userId, { decision: "approve" });
+    assert.equal(response.status, 403, userId);
+    const body = await response.json();
+    assert.equal(body.complete, false, userId);
+    assert.equal(body.pending_slot, "senior_manager", userId);
+    assert.ok(!db.writes.some((w) => w.sql.includes("classification='standard'")), userId);
+  }
 
   const firstDb = fakeRadarDb({ item: { ...baseItem }, rolesByUser: roles });
-  const chiefDb = fakeRadarDb({ item: { ...baseItem }, rolesByUser: roles });
-  assert.equal((await decisionRequest(chiefDb, "chief-1", { decision: "approve" })).status, 200);
   const first = await decisionRequest(firstDb, "admin-1", { decision: "approve" });
   assert.equal(first.status, 200);
   const firstBody = await first.json();
@@ -322,7 +327,8 @@ test("decision endpoint: single approval releases sensitive item", async () => {
   const secondBody = await second.json();
   assert.equal(secondBody.complete, true);
   assert.equal(secondBody.pending_slot, null);
-  assert.ok(secondDb.writes.some((w) => w.sql.includes("classification='standard'") && w.args.includes("chief-1")));
+  // تأیید نهایی مدیر ارشد به‌عنوان تأیید تحریریه ثبت می‌شود.
+  assert.ok(secondDb.writes.some((w) => w.sql.includes("classification='standard'") && w.sql.includes("dept_editor_approved_by=?") && w.args.includes("admin-1")));
 });
 
 test("decision endpoint releases administrative-objection false positive immediately", async () => {

@@ -6,8 +6,9 @@ const index = readFileSync(new URL("../src/index.js", import.meta.url), "utf8");
 
 test("منتظر تأیید انتشار menu sits in editorial queues with count badge and icon", () => {
   assert.ok(panel.includes('label:"صف‌های تحریریه",items:["articles","ideas","radar","factcheck","finalapproval","editorialreview"]'));
-  assert.ok(panel.includes('var awaitingPublishLabel="منتظر تأیید انتشار"'));
-  assert.ok(panel.includes('["finalapproval",awaitingPublishLabel]'));
+  // برچسب منو شمار زنده صف را هم دارد و از منوی سرور روی همان قلم می‌نشیند.
+  assert.ok(panel.includes('var awaitingPublishLabel="منتظر تأیید انتشار"+(S.awaitingPublishCount===null?"":" ("+fa(S.awaitingPublishCount)+")")'));
+  assert.ok(panel.includes('if(id==="finalapproval")label=awaitingPublishLabel'));
   assert.ok(panel.includes("finalapproval:'<circle"));
 });
 

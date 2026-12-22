@@ -34,9 +34,12 @@ test("radar counter matches the active eligible subject-bank list, not all stale
   assert.ok(!dashboardApi.includes("i.status IN ('new','promoted') AND (s.desk_id IN"));
 });
 
-test("open-ideas counter is one definition in both scopes: awaiting decision only", () => {
+test("open-ideas counter is one definition in every scope: awaiting decision only", () => {
+  // سه دامنه: سراسری، دپارتمان و شخصیِ همکار تحریریه (هر نقش فقط بخش خودش)؛
+  // تعریف «در انتظار تصمیم» در هر سه یکی است.
   const matches = dashboardApi.match(/FROM story_ideas WHERE status IN \('new','reviewing'\)/g) || [];
-  assert.equal(matches.length, 2, "global and department scopes must share the definition");
+  assert.equal(matches.length, 3, "global, department and own scopes must share the definition");
+  assert.ok(dashboardApi.includes("AND (created_by=? OR assigned_editor_id=?)"), "own scope for contributors");
   assert.ok(!dashboardApi.includes("'new','reviewing','approved','assigned'"));
 });
 

@@ -179,7 +179,7 @@ export async function financeOpsFetch(req, env, actor, ctx) {
   if (path === "/api/finance/my/payslip" && method === "GET") {
     if (!await selfView()) return json({ error: "مجوز لازم است." }, 403);
     const period = clean(url.searchParams.get("period"), 7);
-    if (!/^\d{4}-\d{2}$/.test(period)) return json({ error: "دوره فیش به شکل YYYY-MM لازم است." }, 400);
+    if (!/^\d{4}-\d{2}$/.test(period)) return json({ error: "دوره فیش معتبر لازم است." }, 400);
     const items = await db.prepare(`SELECT r.id,a.title,r.gross_amount_rial,r.deductions_amount_rial,r.net_amount_rial,r.status,r.published_at,
       (SELECT p.status FROM fin_payments p WHERE p.source_document_type='royalty' AND p.source_document_id=r.id LIMIT 1) payment_status
       FROM fin_royalty_items r LEFT JOIN articles a ON a.id=r.article_id
@@ -208,7 +208,7 @@ export async function financeOpsFetch(req, env, actor, ctx) {
     const iban = validIban(body.iban);
     if (!iban) return json({ error: "شماره شبا معتبر نیست؛ شبای ۲۶ نویسه‌ای با پیشوند IR وارد کنید." }, 400);
     const encrypted = await encryptIban(env, iban);
-    if (!encrypted) return json({ error: "کلید خزانه مالی در Worker تنظیم نشده است." }, 503);
+    if (!encrypted) return json({ error: "کلید خزانه مالی در تنظیمات سامانه ثبت نشده است." }, 503);
     const masked = "IR** **** **** **** **** " + iban.slice(-4);
     await db.prepare(`INSERT INTO fin_bank_vault(user_id,iban_ciphertext,iban_iv,iban_masked,iban_last4,bank_code,updated_at)
       VALUES(?,?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET iban_ciphertext=excluded.iban_ciphertext,iban_iv=excluded.iban_iv,
@@ -229,7 +229,8 @@ export async function financeOpsFetch(req, env, actor, ctx) {
     return json({ ok: true, verified: true });
   }
   if (path === "/api/finance/my/identity" && method === "POST") {
-    if (!await permissionGranted(db, actor, "fin.self.request") && !await permissionGranted(db, actor, "fin.view.summary"))
+    if (!await permissionGranted(db, actor, "fin.self.request") && !await permissionGranted(db, actor, "fin.self.view") &&
+        !await permissionGranted(db, actor, "fin.expense.self.request") && !await permissionGranted(db, actor, "fin.view.summary"))
       return json({ error: "برای ثبت مشخصات خود مجوز لازم است." }, 403);
     const body = await req.json();
     const national = body.national_code ? validNationalCode(body.national_code) : null;
@@ -288,10 +289,12 @@ export async function financeOpsFetch(req, env, actor, ctx) {
     const rows = await db.prepare(`SELECT r.id,a.title,u.display_name contributor,r.published_at,r.gross_amount_rial,r.deductions_amount_rial,r.net_amount_rial,r.status
       FROM fin_royalty_items r LEFT JOIN articles a ON a.id=r.article_id LEFT JOIN users u ON u.id=r.contributor_user_id
       WHERE substr(r.published_at,1,10) BETWEEN ? AND ? ORDER BY r.published_at LIMIT 2000`).bind(from, to).all();
-    const sheet = [["شناسه پرونده", "عنوان مطلب", "همکار", "تاریخ انتشار", "ناخالص (تومان)", "کسورات (تومان)", "خالص (تومان)", "وضعیت"],
-      ...(rows.results || []).map(r => [r.id, r.title || "", r.contributor || "", String(r.published_at || "").slice(0, 10),
+    const statusFa = { pending_review: "در انتظار بررسی", reviewed: "بررسی‌شده", approved: "تأییدشده", in_batch: "در دسته پرداخت", paid: "پرداخت‌شده", rejected: "ردشده", cancelled: "لغوشده" };
+    const faDate = (v) => { try { return new Intl.DateTimeFormat("fa-IR-u-ca-persian", { calendar: "persian", timeZone: "Asia/Tehran", dateStyle: "medium" }).format(new Date(v)); } catch { return ""; } };
+    const sheet = [["عنوان مطلب", "همکار", "تاریخ انتشار", "ناخالص (تومان)", "کسورات (تومان)", "خالص (تومان)", "وضعیت"],
+      ...(rows.results || []).map(r => [r.title || "", r.contributor || "", faDate(r.published_at),
         Math.round(Number(r.gross_amount_rial) / 10), Math.round(Number(r.deductions_amount_rial) / 10),
-        Math.round(Number(r.net_amount_rial) / 10), r.status])];
+        Math.round(Number(r.net_amount_rial) / 10), statusFa[r.status] || "نامشخص"])];
     await audit(db, actor, "report_exported_xlsx", "finance", "royalties", { from, to, rows: sheet.length - 1 });
     return new Response(buildXlsx(sheet), { headers: { "content-type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
       "content-disposition": 'attachment; filename="fasl3-finance-report.xlsx"', "cache-control": "no-store" } });
@@ -300,14 +303,18 @@ export async function financeOpsFetch(req, env, actor, ctx) {
   if (bankFile && method === "GET") {
     const denied = await requirePermission(db, actor, "fin.payment.record_tx"); if (denied) return denied;
     const batchId = decodeURIComponent(bankFile[1]);
+    const batch = await db.prepare("SELECT id,status FROM fin_payment_batches WHERE id=?").bind(batchId).first();
+    if (!batch) return json({ error: "دسته پرداخت پیدا نشد." }, 404);
+    if (batch.status !== "approved") return json({ error: "فایل بانکی فقط برای دسته پرداخت تأییدشده ساخته می‌شود؛ این دسته هنوز تأیید نشده است." }, 409);
     const rows = await db.prepare(`SELECT p.id,p.amount_rial,p.status,p.source_document_type,u.display_name,v.iban_ciphertext,v.iban_iv,v.iban_masked,v.verified_at
-      FROM fin_payments p JOIN users u ON u.id=p.payee_user_id LEFT JOIN fin_bank_vault v ON v.user_id=p.payee_user_id
-      WHERE p.batch_id=? ORDER BY u.display_name`).bind(batchId).all();
-    if (!(rows.results || []).length) return json({ error: "دسته پرداخت پیدا نشد یا پرداختی ندارد." }, 404);
+      FROM fin_payments p JOIN users u ON u.id=p.payee_user_id JOIN fin_bank_vault v ON v.user_id=p.payee_user_id
+      WHERE p.batch_id=? AND p.status='approved' AND v.verified_at IS NOT NULL ORDER BY u.display_name`).bind(batchId).all();
+    if (!(rows.results || []).length) return json({ error: "در این دسته، پرداخت تأییدشده‌ای با شبای تأییدشده برای فایل بانکی وجود ندارد." }, 409);
     const lines = ["نام گیرنده,شماره شبا,مبلغ (تومان),شرح"];
     for (const row of rows.results) {
-      const iban = row.verified_at ? await decryptIban(env, row) : null;
-      lines.push([row.display_name, iban || row.iban_masked || "ثبت نشده", Math.round(Number(row.amount_rial) / 10),
+      const iban = await decryptIban(env, row);
+      if (!iban) return json({ error: "شبای تأییدشده یکی از گیرندگان خوانده نشد؛ فایل بانکی ساخته نشد." }, 409);
+      lines.push([row.display_name, iban, Math.round(Number(row.amount_rial) / 10),
         row.source_document_type === "payroll" ? "حقوق ماهانه فصل سوم" : row.source_document_type === "expense" ? "تسویه هزینه مأموریت فصل سوم" : "حق‌التحریر فصل سوم"].map(v => '"' + String(v).replace(/"/g, '""') + '"').join(","));
     }
     await audit(db, actor, "bank_payment_file_exported", "payment_batch", batchId, { rows: rows.results.length, payment_executed: false });

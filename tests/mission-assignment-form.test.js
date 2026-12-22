@@ -174,7 +174,7 @@ test("chief editor assigns professional and honorary journalists; both track in 
     const memberPanel = readFileSync(new URL("../src/member-panel.js", import.meta.url), "utf8");
     assert.ok(memberPanel.includes("ارجاعات سردبیر"));
     assert.ok(memberPanel.includes("/panel/assignments?scope=reporters"));
-    assert.ok(memberPanel.includes("ارجاع سردبیر به خبرنگاران حرفه‌ای و افتخاری و پیگیری"));
-    assert.ok(memberPanel.includes("مأموریت‌های من و پیگیری ارجاع‌های سردبیر"));
+    assert.ok(memberPanel.includes("ارجاع به خبرنگاران حرفه‌ای و افتخاری و پیگیری"));
+    assert.ok(memberPanel.includes("مأموریت‌های من و پیگیری ارجاع‌ها"));
   } finally { db.close(); }
 });

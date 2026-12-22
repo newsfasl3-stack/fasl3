@@ -189,12 +189,17 @@ export async function ticketsFetch(request, env, actor) {
         FROM support_tickets WHERE user_id=? ORDER BY updated_at DESC LIMIT 100`).bind(actor.id).all();
       const notes = await db.prepare(`SELECT id,ticket_id,title,body,read_at,created_at FROM support_ticket_notifications
         WHERE user_id=? ORDER BY created_at DESC LIMIT 50`).bind(actor.id).all();
-      const notifications = notes.results || [];
+      const allNotifications = notes.results || [];
+      const isManagerial = (n) => /^(تیکت تازه:|پیام تازه در تیکت:)/.test(String(n.title || ""));
+      const notifications = allNotifications.filter(n => !isManagerial(n));
+      const adminNotifications = isSenior(actor) ? allNotifications.filter(isManagerial) : [];
       return json({
         ok: true, is_senior: isSenior(actor),
         categories: TICKET_CATEGORIES, priorities: TICKET_PRIORITIES, statuses: TICKET_STATUSES,
         tickets: await ticketBundle(db, rows.results || []),
-        notifications, unread: notifications.filter(n => !n.read_at).length
+        notifications, admin_notifications: adminNotifications,
+        unread: notifications.filter(n => !n.read_at).length,
+        admin_unread: adminNotifications.filter(n => !n.read_at).length
       });
     }
 
@@ -303,13 +308,15 @@ export async function ticketsFetch(request, env, actor) {
         const action = adminMatch[2];
         const now = new Date().toISOString();
         let nextStatus = ticket.status;
+        const selectedStatus = clean(input.status, 30);
+        if (selectedStatus && !TICKET_STATUSES[selectedStatus]) return json({ error: "وضعیت تیکت معتبر نیست." }, 400);
         if (action === "reply") {
-          if (body.length < 2) return json({ error: "متن پاسخ را بنویسید." }, 400);
-          nextStatus = input.close ? "closed" : "answered";
+          if (body.length < 2 && !selectedStatus && !input.close) return json({ error: "متن پاسخ را بنویسید یا وضعیت تیکت را انتخاب کنید." }, 400);
+          nextStatus = input.close || selectedStatus === "closed" ? "closed" : (selectedStatus || "answered");
         } else if (action === "close") {
           nextStatus = "closed";
         } else {
-          nextStatus = clean(input.status, 30);
+          nextStatus = selectedStatus;
           if (!TICKET_STATUSES[nextStatus]) return json({ error: "وضعیت تیکت معتبر نیست." }, 400);
         }
         if (body) {
@@ -367,7 +374,7 @@ button:disabled{opacity:.6;cursor:wait}
 .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:11px}.actions button{flex:1;min-width:130px}
 .note{border:1px solid var(--line);border-radius:12px;padding:10px 13px;margin-bottom:8px;background:#fff}
 .note.unread{border-color:var(--gold);background:#fffaf0}
-.search{display:grid;grid-template-columns:minmax(0,1fr) 180px auto;gap:9px;align-items:end;margin-bottom:14px}
+.ticket-tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}.ticket-tabs button[aria-current="page"]{background:var(--gold);border-color:var(--gold);color:#2c2100}.search{display:grid;grid-template-columns:minmax(0,1fr) 180px auto;gap:9px;align-items:end;margin-bottom:14px}
 #role-switch{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700}#role-switch select{width:auto;min-height:46px}#role-switch label{color:#fff}@media(max-width:700px){#role-switch{width:100%}#role-switch select{flex:1}form{grid-template-columns:1fr}.span2{grid-column:auto}main{padding:0 10px 40px}.card{padding:14px}.search{grid-template-columns:1fr}.search button{width:100%}input,textarea,select{font-size:16px}}
 ${PANEL_HEADER_CSS}
 </style></head><body>
@@ -377,7 +384,7 @@ ${panelHeader("تیکتینگ فصل سوم",'<span id="role-greeting">درخو�
 <script>
 (function(){
 "use strict";
-var root=document.getElementById("content"),notice=document.getElementById("notice"),token=null,activeRole=null,state=null,authUser=null;
+var root=document.getElementById("content"),notice=document.getElementById("notice"),token=null,activeRole=null,state=null,authUser=null,subpage=(location.hash||"").replace("#","")||"new";
 try{token=sessionStorage.getItem("t");activeRole=localStorage.getItem("fasl3-active-role")||sessionStorage.getItem("active-role")}catch(e){}
 function setActiveRole(v){activeRole=v||null;try{if(activeRole){localStorage.setItem("fasl3-active-role",activeRole);sessionStorage.setItem("active-role",activeRole)}else{localStorage.removeItem("fasl3-active-role");sessionStorage.removeItem("active-role")}}catch(e){}}
 function broadcastSession(kind){try{localStorage.setItem("fasl3-session-event",JSON.stringify({kind:kind,role:activeRole,at:Date.now()}))}catch(e){}}
@@ -434,30 +441,46 @@ function ticketHtml(t,admin){
   '<label class="span2">توضیح تکمیلی<textarea name="body" placeholder="اگر نکته تازه‌ای هست بنویسید…"></textarea></label>'+
   '<button class="primary span2" type="submit">ارسال توضیح تکمیلی</button></form>':"")+'</article>';
 }
-function render(){
- var notes=(state.notifications||[]).map(function(n){
+function notesHtml(list){
+ return (list||[]).map(function(n){
   return '<div class="note'+(n.read_at?"":" unread")+'"><strong>'+esc(n.title)+'</strong>'+
    (n.body?'<div class="muted">'+esc(n.body)+'</div>':"")+
    '<div class="muted">'+esc(faDate(n.created_at))+(n.read_at?"":" ـ تازه")+'</div></div>'}).join("");
- var html='<section class="card"><h2>ثبت تیکت فنی</h2>'+
-  '<p class="muted">درخواست فنی یا اشکالی را که در استفاده از امکانات سایت دیده‌اید با شرح روشن ثبت کنید. نتیجه پس از بررسی به اطلاع شما می‌رسد و در همین پیشخوان دیده می‌شود.</p>'+
-  '<form id="ticket-form">'+
-  '<label class="span2">موضوع *<input name="subject" required maxlength="180" placeholder="مثلاً عکس خبر بارگذاری نمی‌شود"></label>'+
-  '<label>دسته *<select name="category" required><option value="">انتخاب کنید</option>'+
-   state.categories.map(function(c){return '<option>'+esc(c)+'</option>'}).join("")+'</select></label>'+
-  '<label>اولویت<select name="priority">'+Object.keys(state.priorities).map(function(k){
-   return '<option value="'+k+'"'+(k==="normal"?" selected":"")+'>'+esc(state.priorities[k])+'</option>'}).join("")+'</select></label>'+
-  '<label class="span2">شرح درخواست یا اشکال *<textarea name="description" required maxlength="8000" placeholder="چه کاری انجام دادید، چه اتفاقی افتاد و در کدام بخش سایت؟"></textarea></label>'+
-  '<label class="span2">پیوست (عکس، PDF یا متن ساده؛ حداکثر دو مگابایت)<input name="attachment" type="file" accept="image/png,image/jpeg,image/webp,image/gif,application/pdf,text/plain"></label>'+
-  '<button class="primary span2" type="submit">ثبت تیکت</button></form></section>';
- if(notes)html+='<section class="card"><h2>اعلان‌های تیکت'+(state.unread?' ('+fa(state.unread)+' تازه)':"")+'</h2>'+notes+
-  (state.unread?'<button type="button" data-action="read-notes">همه خوانده شد</button>':"")+'</section>';
- html+='<section class="card"><h2>تیکت‌های من</h2>'+
-  (state.tickets.length?state.tickets.map(function(t){return ticketHtml(t,false)}).join(""):
-   '<p class="muted">هنوز تیکتی ثبت نکرده‌اید.</p>')+'</section>';
- if(state.is_senior)html+='<section class="card" id="admin-card"><h2>مدیریت تیکت‌ها</h2><div id="admin-box"><p class="muted">در حال بارگذاری تیکت‌ها…</p></div></section>';
+}
+function render(){
+ var pages=[["new","ثبت تیکت"],["mine","تیکت‌های من"],["notifications","اعلان‌ها"+(state.unread?" ("+fa(state.unread)+" تازه)":"")]];
+ if(state.is_senior)pages.push(["admin","مدیریت تیکت‌ها"+(state.admin_unread?" ("+fa(state.admin_unread)+" تازه)":"")]);
+ if(!pages.some(function(x){return x[0]===subpage}))subpage="new";
+ var html='<nav class="ticket-tabs" aria-label="زیربخش‌های تیکتینگ">'+pages.map(function(x){
+  return '<button type="button" data-ticket-page="'+x[0]+'" aria-current="'+(subpage===x[0]?"page":"false")+'">'+esc(x[1])+'</button>'}).join("")+'</nav>';
+ if(subpage==="new"){
+  html+='<section class="card"><h2>ثبت تیکت فنی</h2>'+
+   '<p class="muted">درخواست فنی یا اشکالی را که در استفاده از امکانات سایت دیده‌اید با شرح روشن ثبت کنید. نتیجه پس از بررسی به اطلاع شما می‌رسد و در همین پیشخوان دیده می‌شود.</p>'+
+   '<form id="ticket-form">'+
+   '<label class="span2">موضوع *<input name="subject" required maxlength="180" placeholder="مثلاً عکس خبر بارگذاری نمی‌شود"></label>'+
+   '<label>دسته *<select name="category" required><option value="">انتخاب کنید</option>'+
+    state.categories.map(function(c){return '<option>'+esc(c)+'</option>'}).join("")+'</select></label>'+
+   '<label>اولویت<select name="priority">'+Object.keys(state.priorities).map(function(k){
+    return '<option value="'+k+'"'+(k==="normal"?" selected":"")+'>'+esc(state.priorities[k])+'</option>'}).join("")+'</select></label>'+
+   '<label class="span2">شرح درخواست یا اشکال *<textarea name="description" required maxlength="8000" placeholder="چه کاری انجام دادید، چه اتفاقی افتاد و در کدام بخش سایت؟"></textarea></label>'+
+   '<label class="span2">پیوست (عکس، PDF یا متن ساده؛ حداکثر دو مگابایت)<input name="attachment" type="file" accept="image/png,image/jpeg,image/webp,image/gif,application/pdf,text/plain"></label>'+
+   '<button class="primary span2" type="submit">ثبت تیکت</button></form></section>';
+ }else if(subpage==="mine"){
+  html+='<section class="card"><h2>تیکت‌های من</h2>'+
+   (state.tickets.length?state.tickets.map(function(t){return ticketHtml(t,false)}).join(""):
+    '<p class="muted">هنوز تیکتی ثبت نکرده‌اید.</p>')+'</section>';
+ }else if(subpage==="notifications"){
+  var notes=notesHtml(state.notifications);
+  html+='<section class="card"><h2>اعلان‌های تیکت'+(state.unread?' ('+fa(state.unread)+' تازه)':"")+'</h2>'+
+   (notes||'<p class="muted">اعلانی ندارید.</p>')+
+   (state.unread?'<button type="button" data-action="read-notes">همه خوانده شد</button>':"")+'</section>';
+ }else if(subpage==="admin"&&state.is_senior){
+  var adminNotes=notesHtml(state.admin_notifications);
+  html+='<section class="card"><h2>اعلان‌های مدیریتی تیکت</h2>'+(adminNotes||'<p class="muted">اعلان مدیریتی تازه‌ای نیست.</p>')+'</section>'+
+   '<section class="card" id="admin-card"><h2>مدیریت تیکت‌ها</h2><div id="admin-box"><p class="muted">در حال بارگذاری تیکت‌ها…</p></div></section>';
+ }
  root.innerHTML=html;
- if(state.is_senior)loadAdmin("","");
+ if(subpage==="admin"&&state.is_senior)loadAdmin("","");
 }
 function loadAdmin(q,status){
  var box=document.getElementById("admin-box");if(!box)return;
@@ -466,7 +489,7 @@ function loadAdmin(q,status){
    return esc(state.statuses[k])+": "+fa(d.counts[k]||0)}).join(" ـ ");
   box.innerHTML='<p class="muted">'+counts+'</p>'+
    (d.email_configured?'<p class="muted">ارسال ایمیل تیکت فعال است.</p>':
-    '<p class="notice">ارسال ایمیل خودکار هنوز پیکربندی نشده است؛ تیکت‌ها در همین پنل ثبت می‌شوند و اعلان داخلی می‌گیرید. برای فعال‌شدن ایمیل، دامنه در Resend تأیید و سرّهای آن روی Worker ثبت شود.</p>')+
+    '<p class="notice">ارسال ایمیل خودکار هنوز پیکربندی نشده است؛ تیکت‌ها در همین پنل ثبت می‌شوند و اعلان داخلی می‌گیرید.</p>')+
    '<form id="admin-search" class="search"><label>جست‌وجو<input name="q" value="'+esc(q||"")+'" placeholder="موضوع، شرح، نام یا ایمیل"></label>'+
    '<label>وضعیت<select name="status"><option value="">همه وضعیت‌ها</option>'+
     Object.keys(state.statuses).map(function(k){return '<option value="'+k+'"'+(k===status?" selected":"")+'>'+esc(state.statuses[k])+'</option>'}).join("")+
@@ -475,11 +498,12 @@ function loadAdmin(q,status){
     '<p class="muted">تیکتی با این جست‌وجو پیدا نشد.</p>');
  }).catch(function(e){box.innerHTML='<p class="muted">'+esc(e.message)+'</p>'});
 }
-function load(){
+function load(message,page){
+ if(page)subpage=page;
  ensureRole(function(){
  api("/api/tickets/me").then(function(d){state=d;
-  notice.textContent=d.unread?("شما "+fa(d.unread)+" اعلان تازه تیکت دارید؛ نتیجه بررسی در تیکت‌های شما ثبت شده است."):
-   "درخواست فنی یا اشکال خود را ثبت کنید؛ نتیجه پس از بررسی به اطلاع شما می‌رسد.";
+  notice.textContent=message||(d.unread?("شما "+fa(d.unread)+" اعلان تازه تیکت دارید؛ نتیجه بررسی در تیکت‌های شما ثبت شده است."):
+   "درخواست فنی یا اشکال خود را ثبت کنید؛ نتیجه پس از بررسی به اطلاع شما می‌رسد.");
   render()}).catch(function(e){if(e.status===401){notice.textContent="برای ثبت تیکت نخست وارد پنل شوید؛ پس از ورود، همین صفحه نشست شما را می‌شناسد.";
    root.innerHTML='<div class="card"><a class="btn" href="/panel">ورود به پنل</a></div>'}else showError(e)});
  });
@@ -503,31 +527,33 @@ root.addEventListener("submit",function(e){
   readAttachment(f.querySelector("input[name=attachment]").files[0]).then(function(att){
    return api("/api/tickets","POST",{subject:fd.get("subject"),category:fd.get("category"),
     priority:fd.get("priority"),description:fd.get("description"),attachment:att});
-  }).then(function(d){notice.textContent=d.message;load()})
+  }).then(function(d){load(d.message,"mine")})
   .catch(function(err){showError(err);btn.disabled=false;btn.textContent="ثبت تیکت"});return}
  if(f.id==="admin-search"){e.preventDefault();
   loadAdmin(new FormData(f).get("q")||"",new FormData(f).get("status")||"");return}
  if(f.classList.contains("user-reply")){e.preventDefault();
   api("/api/tickets/"+encodeURIComponent(f.dataset.id)+"/messages","POST",
-   {body:new FormData(f).get("body")}).then(function(d){notice.textContent=d.message;load()}).catch(showError);return}
+   {body:new FormData(f).get("body")}).then(function(d){load(d.message,"mine")}).catch(showError);return}
  if(f.classList.contains("admin-reply")){e.preventDefault();
   var fd2=new FormData(f),body=fd2.get("body"),status=fd2.get("status");
-  var call=String(body||"").trim()?
-   api("/api/tickets/admin/"+encodeURIComponent(f.dataset.id)+"/reply","POST",{body:body,close:status==="closed"}):
-   api("/api/tickets/admin/"+encodeURIComponent(f.dataset.id)+"/status","POST",{status:status});
-  call.then(function(d){notice.textContent=d.message;load()}).catch(showError);return}
+  api("/api/tickets/admin/"+encodeURIComponent(f.dataset.id)+"/reply","POST",
+   {body:body,status:status,close:status==="closed"})
+   .then(function(d){load(d.message,"admin")}).catch(showError);return}
 });
 root.addEventListener("click",function(e){
+ var pageBtn=e.target.closest("button[data-ticket-page]");
+ if(pageBtn){subpage=pageBtn.dataset.ticketPage;try{history.replaceState(null,"","#"+subpage)}catch(err){}render();return}
  var b=e.target.closest("button[data-action]");if(!b)return;
  if(b.dataset.action==="read-notes"){
-  api("/api/tickets/notifications/read","POST",{}).then(load).catch(showError);return}
+  api("/api/tickets/notifications/read","POST",{}).then(function(){load("اعلان‌ها خوانده شد.","notifications")}).catch(showError);return}
  if(b.dataset.action==="close-ticket"){
-  api("/api/tickets/admin/"+encodeURIComponent(b.dataset.id)+"/close","POST",{})
-   .then(function(d){notice.textContent=d.message;load()}).catch(showError);return}
+  var form=b.closest("form"),body=form?new FormData(form).get("body"):"";
+  api("/api/tickets/admin/"+encodeURIComponent(b.dataset.id)+"/reply","POST",{body:body||"",status:"closed",close:true})
+   .then(function(d){load(d.message,"admin")}).catch(showError);return}
  if(b.dataset.action==="download"){
   fetch("/api/tickets/attachments/"+encodeURIComponent(b.dataset.id),
    {credentials:"same-origin",headers:authHeaders()}).then(function(r){
-    if(!r.ok)throw new Error("پیوست دریافت نشد.");return r.blob()}).then(function(blob){
+    if(!r.ok)return r.json().catch(function(){return {}}).then(function(d){throw new Error(d.error||"پیوست دریافت نشد؛ لطفاً دوباره تلاش کنید.")});return r.blob()}).then(function(blob){
     var a=document.createElement("a");a.href=URL.createObjectURL(blob);
     a.download=b.dataset.name||"attachment";a.click()}).catch(showError);return}
 });

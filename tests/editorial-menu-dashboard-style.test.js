@@ -25,7 +25,8 @@ test("editorial menus use the members-dashboard heading pattern", () => {
 
 test("editorial heading home and each subsection are separate pages", () => {
   assert.match(PANEL_HTML, /menuHome:true/);
-  assert.match(PANEL_HTML, /S\.menuHome=!S\.page&&S\.tab==="dashboard"/);
+  // خانه سربرگ‌ها فقط خود /panel است؛ /panel/dashboard زیرصفحه پیشخوان است.
+  assert.match(PANEL_HTML, /S\.menuHome=!S\.page&&\(path==="\/panel"\|\|path==="\/panel\/"\);if\(S\.menuHome\)S\.tab="dashboard"/);
   assert.match(PANEL_HTML, /welcomeBox\.appendChild\(sidebar\)/);
   assert.match(PANEL_HTML, /بازگشت به سربرگ‌های تحریریه/);
   assert.match(PANEL_HTML, /class:"workspace editorial-subpage"/);
@@ -48,16 +49,19 @@ test("every role gets only its own editorial headings", () => {
 });
 
 test("published statistics cover every section and department for every editorial role", () => {
-  assert.equal((dashboardApi.match(/env\.DB\.prepare\(publishedByDeskSql\)\.all\(\)/g) || []).length, 2);
+  // آمار منتشرشده در هر سه دامنه (سراسری، دپارتمان، شخصی) یکسان است.
+  assert.equal((dashboardApi.match(/env\.DB\.prepare\(publishedByDeskSql\)\.all\(\)/g) || []).length, 3);
   for (const fragment of [
     "'rights','society','education-public','economy','multimedia','world','daily-report','other'",
     "a.status IN ('published','corrected')",
     "COALESCE(a.content_type,'news')='news'",
     "'__articles__','articles','مقالات'",
     "content_type='article'",
-    "published_count AS article_count",
+    "published_count",
   ]) assert.ok(dashboardApi.includes(fragment), fragment);
   assert.doesNotMatch(dashboardApi, /LEFT JOIN articles a ON a\.desk_id=d\.id WHERE d\.is_active=1 AND d\.id IN/);
+  // آمار فقط published_count است؛ نام مستعار قدیمی article_count برنمی‌گردد.
+  assert.doesNotMatch(dashboardApi, /article_count/);
   assert.match(PANEL_HTML, /گزارش آماری خبرهای منتشرشده همه بخش‌ها و دپارتمان‌ها/);
   assert.match(PANEL_HTML, /publishedTotal/);
   assert.match(PANEL_HTML, /برای هر نقش تحریریه نمایش داده می‌شود/);

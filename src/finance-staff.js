@@ -36,26 +36,19 @@ function overlapDays(from, to, bounds) {
 }
 const DEDUCTION_NOTE_NONE = "کسورات بیمه و مالیات: قاعده مصوب فعالی وجود ندارد؛ بدون مصوبه هیچ کسوری اعمال نشده و مبلغ کسورات بابت بیمه و مالیات صفر است.";
 
-async function assignRole(db, userId, roleCode) {
-  await db.prepare("INSERT OR IGNORE INTO user_roles(user_id,role_id) SELECT ?,id FROM roles WHERE code=?")
-    .bind(userId, roleCode).run();
-}
 async function resolveUser(db, body, json) {
   const userId = clean(body.user_id, 100);
   if (userId) {
     const user = await db.prepare("SELECT id,display_name,email,status FROM users WHERE id=?").bind(userId).first();
-    if (!user) return { error: json({ error: "کاربر پیدا نشد." }, 404) };
+    if (!user) return { error: json({ error: "کاربر موجود پیدا نشد؛ ساخت حساب از مسیر مالی انجام نمی‌شود. ابتدا کاربر را در مدیریت کاربران بسازید." }, 404) };
     return { user, created: false };
   }
-  const name = clean(body.display_name, 180), email = clean(body.email, 200).toLowerCase();
-  if (!name || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))
-    return { error: json({ error: "نام و ایمیل معتبر، یا شناسه کاربر موجود، لازم است." }, 400) };
+  const email = clean(body.email, 200).toLowerCase();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))
+    return { error: json({ error: "ایمیل کاربر موجود را وارد کنید؛ ساخت حساب و اعطای نقش از مسیر مالی انجام نمی‌شود." }, 400) };
   const existing = await db.prepare("SELECT id,display_name,email,status FROM users WHERE lower(email)=?").bind(email).first();
-  if (existing) return { user: existing, created: false };
-  const id = uid(), at = nowIso();
-  await db.prepare("INSERT INTO users(id,display_name,email,status,created_at,updated_at) VALUES(?,?,?,'invited',?,?)")
-    .bind(id, name, email, at, at).run();
-  return { user: { id, display_name: name, email, status: "invited" }, created: true };
+  if (!existing) return { error: json({ error: "کاربری با این ایمیل پیدا نشد؛ ساخت حساب از مسیر مالی انجام نمی‌شود. ابتدا کاربر را در مدیریت کاربران بسازید." }, 404) };
+  return { user: existing, created: false };
 }
 function parseComponents(raw) {
   if (raw === undefined || raw === null || raw === "") return [];
@@ -253,7 +246,7 @@ export async function financeStaffFetch(req, env, actor, ctx) {
 
   // ---------- خبرنگاران ----------
   if (path === "/api/finance/reporters" && method === "GET") {
-    const denied = await requirePermission(db, actor, "fin.view.summary"); if (denied) return denied;
+    const denied = await requirePermission(db, actor, "fin.payroll.manage"); if (denied) return denied;
     const rows = await db.prepare(`SELECT u.id user_id,u.display_name,u.status user_status,
       GROUP_CONCAT(DISTINCT r.title) role_titles,
       p.employment_status,p.employment_basis,p.personnel_code,p.job_title,p.desk_id,
@@ -266,9 +259,10 @@ export async function financeStaffFetch(req, env, actor, ctx) {
       LEFT JOIN fin_contributor_profiles p ON p.user_id=u.id
       WHERE EXISTS (SELECT 1 FROM user_roles ur2 JOIN roles r2 ON r2.id=ur2.role_id
                     WHERE ur2.user_id=u.id AND r2.code IN ('reporter','provincial_reporter'))
+         OR (p.employment_status='paid' AND COALESCE(p.is_employee,0)=0 AND p.job_title LIKE 'خبرنگار%')
       GROUP BY u.id ORDER BY u.display_name`).all();
     return json({ ok: true, items: rows.results || [], count: (rows.results || []).length,
-      registered_in: "نام در users.display_name، نقش خبرنگار/خبرنگار استانی در user_roles و وضعیت مشمول حق‌الزحمه در fin_contributor_profiles ثبت می‌شود." });
+      registered_in: "پرونده مالی خبرنگار فقط برای کاربر موجود ساخته می‌شود؛ ساخت حساب و اعطای نقش از مسیر مالی انجام نمی‌شود." });
   }
   if (path === "/api/finance/reporters" && method === "POST") {
     const denied = await requirePermission(db, actor, "fin.payroll.manage"); if (denied) return denied;
@@ -278,7 +272,6 @@ export async function financeStaffFetch(req, env, actor, ctx) {
     const roleCode = b.reporter_type === "provincial_reporter" ? "provincial_reporter" : "reporter";
     const resolved = await resolveUser(db, b, json); if (resolved.error) return resolved.error;
     const user = resolved.user, at = nowIso();
-    await assignRole(db, user.id, roleCode);
     await db.prepare(`INSERT INTO fin_contributor_profiles(user_id,employment_status,employment_basis,employment_approval_ref,personnel_code,job_title,desk_id,hired_on,status,updated_by,updated_at)
       VALUES(?,'paid',?,?,?,?,?,?,'active',?,?)
       ON CONFLICT(user_id) DO UPDATE SET employment_status='paid',employment_basis=excluded.employment_basis,
@@ -297,12 +290,12 @@ export async function financeStaffFetch(req, env, actor, ctx) {
       "برای مطالب منتشرشده خود می‌توانید از «مطالب و مبالغ من» درخواست حق‌التحریر ثبت کنید.", "contributor_profile", user.id);
     return json({ ok: true, user_id: user.id, display_name: user.display_name, reporter_type: roleCode,
       employment_status: "paid", account_created: resolved.created,
-      note: resolved.created ? "حساب دعوت‌شده ساخته شد و هیچ ایمیلی ارسال نشد؛ فعال‌سازی ورود از مدیریت کاربران پنل انجام می‌شود." : "نقش خبرنگار و وضعیت مشمول حق‌الزحمه ثبت شد." }, 201);
+      note: "پرونده مالی و وضعیت مشمول حق‌الزحمه برای کاربر موجود ثبت شد؛ حساب یا نقش تازه‌ای ساخته نشد." }, 201);
   }
 
   // ---------- کارکنان و قرارداد و حکم حقوق ----------
   if (path === "/api/finance/employees" && method === "GET") {
-    const denied = await requirePermission(db, actor, "fin.view.summary"); if (denied) return denied;
+    const denied = await requirePermission(db, actor, "fin.payroll.manage"); if (denied) return denied;
     const rows = await db.prepare(`SELECT u.id user_id,u.display_name,u.status user_status,
       p.personnel_code,p.job_title,p.desk_id,d.title desk_title,p.contract_type,p.hired_on,
       p.monthly_salary_rial,p.employee_status,p.employment_status,p.contract_id,
@@ -351,7 +344,6 @@ export async function financeStaffFetch(req, env, actor, ctx) {
       if (String(e?.message || e).includes("UNIQUE")) return json({ error: "شماره قرارداد یا حکم قبلاً ثبت شده است." }, 409);
       throw e;
     }
-    await assignRole(db, user.id, "employee");
     await db.prepare(`INSERT INTO fin_contributor_profiles(user_id,employment_status,employment_basis,employment_approval_ref,is_employee,employee_status,personnel_code,job_title,desk_id,contract_type,hired_on,monthly_salary_rial,contract_id,status,updated_by,updated_at)
       VALUES(?,'paid','کارکنان فصل سوم ـ حقوق ماهانه طبق قرارداد و حکم حقوق',?,1,'active',?,?,?,?,?,?,?, 'active',?,?)
       ON CONFLICT(user_id) DO UPDATE SET employment_status='paid',employment_basis=excluded.employment_basis,
@@ -368,7 +360,7 @@ export async function financeStaffFetch(req, env, actor, ctx) {
     return json({ ok: true, user_id: user.id, display_name: user.display_name, contract_id: contractId,
       decree_id: decreeId, monthly_total_rial: monthlyTotal, account_created: resolved.created,
       next_steps: "قرارداد و حکم حقوق پیش‌نویس‌اند و باید توسط مقام مستقل از ثبت‌کننده تصویب شوند؛ تا تصویب، محاسبه حقوق انجام نمی‌شود.",
-      note: resolved.created ? "حساب دعوت‌شده ساخته شد و هیچ ایمیلی ارسال نشد." : null }, 201);
+      note: "پرونده مالی کارمند برای کاربر موجود ثبت شد؛ حساب یا نقش تازه‌ای ساخته نشد." }, 201);
   }
   const employeeStatus = path.match(/^\/api\/finance\/employees\/([^/]+)\/status$/);
   if (employeeStatus && method === "POST") {
@@ -433,7 +425,7 @@ export async function financeStaffFetch(req, env, actor, ctx) {
   }
   if (path === "/api/finance/decrees" && method === "GET") {
     const userId = clean(url.searchParams.get("user_id"), 100);
-    const manager = await permissionGranted(db, actor, "fin.view.summary");
+    const manager = await permissionGranted(db, actor, "fin.payroll.manage");
     if (!manager && userId && userId !== actor.id) return json({ error: "مجوز مشاهده حکم دیگران را ندارید." }, 403);
     const rows = await db.prepare(`SELECT dc.*,u.display_name FROM fin_salary_decrees dc JOIN users u ON u.id=dc.user_id
       WHERE (?='' OR dc.user_id=?) ORDER BY dc.effective_from DESC,dc.created_at DESC LIMIT 200`)
@@ -462,7 +454,7 @@ export async function financeStaffFetch(req, env, actor, ctx) {
     return json({ ok: true, id, status: "draft", note: "کارکرد تا تأیید مستقل وارد محاسبه حقوق نمی‌شود." }, 201);
   }
   if (path === "/api/finance/payroll/inputs" && method === "GET") {
-    const manager = await permissionGranted(db, actor, "fin.view.summary");
+    const manager = await permissionGranted(db, actor, "fin.payroll.manage");
     const period = clean(url.searchParams.get("period"), 7), userId = clean(url.searchParams.get("user_id"), 100);
     if (!manager && userId && userId !== actor.id) return json({ error: "مجوز مشاهده کارکرد دیگران را ندارید." }, 403);
     const rows = await db.prepare(`SELECT i.*,u.display_name FROM fin_payroll_inputs i JOIN users u ON u.id=i.user_id
@@ -507,7 +499,7 @@ export async function financeStaffFetch(req, env, actor, ctx) {
     return json({ ok: true, id, status: "draft", note: "وام یا مساعده تا تصویب مستقل فعال و از حقوق کسر نمی‌شود." }, 201);
   }
   if (path === "/api/finance/payroll/loans" && method === "GET") {
-    const manager = await permissionGranted(db, actor, "fin.view.summary");
+    const manager = await permissionGranted(db, actor, "fin.payroll.manage");
     const rows = await db.prepare(`SELECT l.*,u.display_name FROM fin_payroll_loans l JOIN users u ON u.id=l.user_id
       WHERE (?=1 OR l.user_id=?) ORDER BY l.created_at DESC LIMIT 300`).bind(manager ? 1 : 0, actor.id).all();
     return json({ ok: true, items: rows.results || [] });
@@ -533,7 +525,7 @@ export async function financeStaffFetch(req, env, actor, ctx) {
     const denied = await requirePermission(db, actor, "fin.payroll.manage"); if (denied) return denied;
     const b = await body(), period = clean(b.period, 7), budgetId = clean(b.budget_id, 100) || null;
     const onlyUser = clean(b.user_id, 100);
-    if (!isPeriod(period)) return json({ error: "دوره حقوق به شکل YYYY-MM لازم است." }, 400);
+    if (!isPeriod(period)) return json({ error: "دوره حقوق معتبر لازم است." }, 400);
     const bounds = monthBounds(period);
     let budget = null;
     if (budgetId) {
@@ -655,7 +647,7 @@ export async function financeStaffFetch(req, env, actor, ctx) {
       real_payment_made: false }, created.length ? 201 : 200);
   }
   if (path === "/api/finance/payroll" && method === "GET") {
-    const manager = await permissionGranted(db, actor, "fin.view.summary");
+    const manager = await permissionGranted(db, actor, "fin.payroll.manage");
     const period = clean(url.searchParams.get("period"), 7), userId = clean(url.searchParams.get("user_id"), 100);
     if (!manager && userId && userId !== actor.id) return json({ error: "مجوز مشاهده حقوق دیگران را ندارید." }, 403);
     const rows = await db.prepare(`SELECT pi.*,u.display_name,p.personnel_code,p.job_title
@@ -824,9 +816,9 @@ export async function financeStaffFetch(req, env, actor, ctx) {
   if (path === "/api/finance/payroll/batch" && method === "POST") {
     const denied = await requirePermission(db, actor, "fin.payment.request"); if (denied) return denied;
     const b = await body(), period = clean(b.period, 7);
-    if (!isPeriod(period)) return json({ error: "دوره حقوق به شکل YYYY-MM لازم است." }, 400);
+    if (!isPeriod(period)) return json({ error: "دوره حقوق معتبر لازم است." }, 400);
     const key = clean(req.headers.get("Idempotency-Key"), 120);
-    if (key.length < 12) return json({ error: "برای ساخت دسته پرداخت حقوق، کلید یکتای Idempotency-Key لازم است." }, 400);
+    if (key.length < 12) return json({ error: "برای ساخت دسته پرداخت حقوق، کلید یکتای درخواست لازم است." }, 400);
     const existingKey = await db.prepare("SELECT response_body_json,status FROM fin_idempotency_keys WHERE actor_id=? AND operation_type='payroll_batch.create' AND idempotency_key=?")
       .bind(actor.id, key).first();
     if (existingKey?.status === "completed" && existingKey.response_body_json) {
@@ -866,7 +858,7 @@ export async function financeStaffFetch(req, env, actor, ctx) {
 
   // ---------- گزارش حقوق ماهانه، دوره‌ای و سالانه ----------
   if (path === "/api/finance/reports/payroll" && method === "GET") {
-    const denied = await requirePermission(db, actor, "fin.view.summary"); if (denied) return denied;
+    const denied = await requirePermission(db, actor, "fin.payroll.manage"); if (denied) return denied;
     const period = clean(url.searchParams.get("period"), 7), year = clean(url.searchParams.get("year"), 4);
     const from = clean(url.searchParams.get("from"), 7), to = clean(url.searchParams.get("to"), 7);
     let fromPeriod = "", toPeriod = "";
@@ -909,14 +901,16 @@ export async function financeStaffFetch(req, env, actor, ctx) {
   if (path === "/api/finance/reports/payroll.xlsx" && method === "GET") {
     const denied = await requirePermission(db, actor, "fin.reports.confidential"); if (denied) return denied;
     const period = clean(url.searchParams.get("period"), 7);
-    if (!isPeriod(period)) return json({ error: "دوره لیست حقوق به شکل YYYY-MM لازم است." }, 400);
+    if (!isPeriod(period)) return json({ error: "دوره لیست حقوق معتبر لازم است." }, 400);
     const rows = await db.prepare(`SELECT u.display_name,p.personnel_code,p.job_title,pi.gross_amount_rial,pi.deductions_amount_rial,pi.net_amount_rial,pi.status
       FROM fin_payroll_items pi JOIN users u ON u.id=pi.user_id LEFT JOIN fin_contributor_profiles p ON p.user_id=pi.user_id
       WHERE pi.period=? AND pi.status<>'cancelled' ORDER BY u.display_name`).bind(period).all();
+    const statusFa = { calculated: "محاسبه‌شده", reviewed: "بررسی‌شده", approved: "تصویب‌شده", in_batch: "در دسته پرداخت", paid: "پرداخت‌شده", cancelled: "لغوشده" };
+    const periodFa = (() => { try { return new Intl.DateTimeFormat("fa-IR-u-ca-persian", { calendar: "persian", timeZone: "Asia/Tehran", month: "long", year: "numeric" }).format(new Date(period + "-15T12:00:00Z")); } catch { return ""; } })();
     const sheet = [["نام کارمند", "کد پرسنلی", "سمت", "دوره", "ناخالص (تومان)", "کسورات (تومان)", "خالص (تومان)", "وضعیت"],
-      ...(rows.results || []).map(r => [r.display_name, r.personnel_code || "", r.job_title || "", period,
+      ...(rows.results || []).map(r => [r.display_name, r.personnel_code || "", r.job_title || "", periodFa,
         Math.round(Number(r.gross_amount_rial) / 10), Math.round(Number(r.deductions_amount_rial) / 10),
-        Math.round(Number(r.net_amount_rial) / 10), r.status])];
+        Math.round(Number(r.net_amount_rial) / 10), statusFa[r.status] || "نامشخص"])];
     await audit(db, actor, "payroll_report_exported_xlsx", "finance", "payroll", { period, rows: sheet.length - 1 });
     return new Response(buildXlsx(sheet), { headers: { "content-type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
       "content-disposition": 'attachment; filename="fasl3-payroll-' + period + '.xlsx"', "cache-control": "no-store" } });
@@ -924,7 +918,7 @@ export async function financeStaffFetch(req, env, actor, ctx) {
   const historyMatch = path.match(/^\/api\/finance\/employees\/([^/]+)\/history$/);
   if (historyMatch && method === "GET") {
     const userId = decodeURIComponent(historyMatch[1]);
-    const manager = await permissionGranted(db, actor, "fin.view.summary");
+    const manager = await permissionGranted(db, actor, "fin.payroll.manage");
     if (!manager && userId !== actor.id) return json({ error: "مجوز مشاهده سابقه دیگران را ندارید." }, 403);
     const [profile, contracts, decrees, payroll, payslips, loans, inputs, disputes] = await Promise.all([
       db.prepare(`SELECT u.display_name,u.status user_status,p.personnel_code,p.job_title,p.contract_type,p.hired_on,
@@ -946,7 +940,7 @@ export async function financeStaffFetch(req, env, actor, ctx) {
 
   // ---------- سند حسابداری و مانده ----------
   if (path === "/api/finance/journal" && method === "GET") {
-    const denied = await requirePermission(db, actor, "fin.view.summary"); if (denied) return denied;
+    const denied = await requirePermission(db, actor, "fin.payroll.manage"); if (denied) return denied;
     const period = clean(url.searchParams.get("period"), 7);
     const entries = await db.prepare(`SELECT * FROM fin_journal_entries WHERE (?='' OR period=?)
       ORDER BY created_at DESC LIMIT 200`).bind(period, period).all();
@@ -959,7 +953,7 @@ export async function financeStaffFetch(req, env, actor, ctx) {
     return json({ ok: true, items });
   }
   if (path === "/api/finance/journal/balances" && method === "GET") {
-    const denied = await requirePermission(db, actor, "fin.view.summary"); if (denied) return denied;
+    const denied = await requirePermission(db, actor, "fin.payroll.manage"); if (denied) return denied;
     const rows = await db.prepare(`SELECT l.account_code,l.account_title,
       SUM(l.debit_rial) debit_rial,SUM(l.credit_rial) credit_rial,SUM(l.debit_rial-l.credit_rial) balance_rial
       FROM fin_journal_lines l JOIN fin_journal_entries e ON e.id=l.entry_id
@@ -970,7 +964,10 @@ export async function financeStaffFetch(req, env, actor, ctx) {
 
   // ---------- هزینه‌های اعضای افتخاری ----------
   if (path === "/api/finance/my/expense-options" && method === "GET") {
-    const budgets = await db.prepare("SELECT id,title,approved_amount_rial FROM fin_budgets WHERE status='approved' ORDER BY created_at DESC LIMIT 50").all();
+    if (!await permissionGranted(db, actor, "fin.expense.self.request") && !await permissionGranted(db, actor, "fin.expense.create") &&
+        !await permissionGranted(db, actor, "fin.view.summary"))
+      return json({ error: "برای مشاهده گزینه‌های ثبت هزینه مجوز لازم است." }, 403);
+    const budgets = await db.prepare("SELECT id,title FROM fin_budgets WHERE status='approved' ORDER BY created_at DESC LIMIT 50").all();
     return json({ ok: true, categories: HONORARY_EXPENSE_TYPES, budgets: budgets.results || [],
       note: "هزینه ایاب‌وذهاب و مأموریت عضو افتخاری طبق دستورالعمل با تأیید قبلی و مستندات تسویه می‌شود و حق‌الزحمه نیست." });
   }
@@ -1028,7 +1025,7 @@ export async function financeStaffFetch(req, env, actor, ctx) {
   if ((path === "/api/finance/my/expenses" || path === "/api/finance/honorary-expenses") && method === "GET") {
     const managerView = path === "/api/finance/honorary-expenses";
     if (managerView) {
-      const denied = await requirePermission(db, actor, "fin.view.summary"); if (denied) return denied;
+      const denied = await requirePermission(db, actor, "fin.doc.review"); if (denied) return denied;
     }
     const rows = await db.prepare(`SELECT e.id,e.expense_group_id,e.expense_type,e.description,e.amount_rial,e.incurred_on,
       e.receipt_ref,e.status,e.requested_by,u.display_name requester_name,e.prior_approval_ref,
@@ -1075,7 +1072,7 @@ export async function financeStaffFetch(req, env, actor, ctx) {
   }
   const printMatch = path.match(/^\/api\/finance\/payslips\/([^/]+)\/print$/);
   if ((path === "/api/finance/my/payslip/print" || printMatch) && method === "GET") {
-    const manager = await permissionGranted(db, actor, "fin.view.summary");
+    const manager = await permissionGranted(db, actor, "fin.payroll.manage");
     let slip = null;
     if (printMatch) {
       slip = await db.prepare("SELECT ps.*,u.display_name FROM fin_payslips ps JOIN users u ON u.id=ps.user_id WHERE ps.id=?")
@@ -1084,7 +1081,7 @@ export async function financeStaffFetch(req, env, actor, ctx) {
     } else {
       const period = clean(url.searchParams.get("period"), 7), kind = clean(url.searchParams.get("kind"), 40) || "payroll";
       const userId = manager && clean(url.searchParams.get("user_id"), 100) ? clean(url.searchParams.get("user_id"), 100) : actor.id;
-      if (!isPeriod(period)) return json({ error: "دوره فیش به شکل YYYY-MM لازم است." }, 400);
+      if (!isPeriod(period)) return json({ error: "دوره فیش معتبر لازم است." }, 400);
       slip = await db.prepare(`SELECT ps.*,u.display_name FROM fin_payslips ps JOIN users u ON u.id=ps.user_id
         WHERE ps.user_id=? AND ps.period=? AND ps.kind=? AND ps.status<>'cancelled' ORDER BY ps.created_at DESC LIMIT 1`)
         .bind(userId, period, kind).first();
@@ -1094,14 +1091,16 @@ export async function financeStaffFetch(req, env, actor, ctx) {
     const kindTitle = slip.kind === "payroll" ? "فیش حقوقی کارمند"
       : slip.kind === "expense_settlement" ? "رسید تسویه هزینه مأموریت عضو افتخاری" : "فیش تسویه حق‌التحریر خبرنگار";
     const faDigits = (v) => String(v ?? "").replace(/[0-9]/g, d => "۰۱۲۳۴۵۶۷۸۹"[Number(d)]);
+    const faPeriod = (v) => { try { return new Intl.DateTimeFormat("fa-IR-u-ca-persian", { calendar: "persian", timeZone: "Asia/Tehran", month: "long", year: "numeric" }).format(new Date(String(v) + "-15T12:00:00Z")); } catch { return faDigits(v); } };
+    const faDate = (v) => { try { return new Intl.DateTimeFormat("fa-IR-u-ca-persian", { calendar: "persian", timeZone: "Asia/Tehran", dateStyle: "medium" }).format(new Date(v)); } catch { return ""; } };
     const statusFa = { issued: "صادرشده", paid: "پرداخت‌شده", approved: "تصویب‌شده", calculated: "محاسبه‌شده",
       reviewed: "بررسی‌شده", cancelled: "لغوشده", pending: "در انتظار" }[slip.status] || slip.status;
     const lines = Array.isArray(snapshot.lines) ? snapshot.lines : [];
     const lineRows = lines.map(l => `<tr><td>${esc(l.title)}</td><td>${l.line_kind === "deduction" ? "کسورات" : "مزایا و حقوق"}</td><td>${esc(toman(l.amount_rial))}</td></tr>`).join("");
     const items = Array.isArray(snapshot.items) ? snapshot.items : [];
-    const itemRows = items.map(x => `<tr><td>${esc(x.title || "مطلب منتشرشده")}</td><td>${esc(faDigits(String(x.published_at || "").slice(0, 10)))}</td><td>${esc(toman(x.gross_amount_rial))}</td><td>${esc(toman(x.deductions_amount_rial))}</td><td>${esc(toman(x.net_amount_rial))}</td></tr>`).join("");
+    const itemRows = items.map(x => `<tr><td>${esc(x.title || "مطلب منتشرشده")}</td><td>${esc(faDate(x.published_at))}</td><td>${esc(toman(x.gross_amount_rial))}</td><td>${esc(toman(x.deductions_amount_rial))}</td><td>${esc(toman(x.net_amount_rial))}</td></tr>`).join("");
     const html = `<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8">
-<title>${esc(kindTitle)} ـ ${esc(faDigits(slip.period))}</title>
+<title>${esc(kindTitle)} ـ ${esc(faPeriod(slip.period))}</title>
 <style>@font-face{font-family:"Vazirmatn";src:url("/fonts/Vazirmatn.ttf") format("truetype");font-weight:100 900}
 body{font-family:Vazirmatn,Tahoma,sans-serif;margin:28px;color:#16283f}
 header{background:linear-gradient(135deg,#01294e,#013765);color:#fff;border-bottom:3px solid #daa521;border-radius:14px;padding:16px 20px;margin-bottom:18px}
@@ -1115,7 +1114,7 @@ thead th{background:#013765;color:#fff}.total{font-weight:bold;background:#f2f6f
 @page{size:A4;margin:14mm}@media print{.actions{display:none}body{margin:0}}</style></head><body>
 <header><h1>پایگاه خبری فصل سوم</h1><p>مدیریت مالی ـ ${esc(kindTitle)}</p></header>
 <div class="actions"><button onclick="window.print()">چاپ فیش</button><button class="ghost" onclick="window.print()">ذخیره PDF</button></div>
-<div class="meta"><div>نام: <strong>${esc(slip.display_name)}</strong></div><div>دوره: ${esc(faDigits(slip.period))}</div>
+<div class="meta"><div>نام: <strong>${esc(slip.display_name)}</strong></div><div>دوره: ${esc(faPeriod(slip.period))}</div>
 <div>وضعیت: ${esc(statusFa)}</div><div>تعداد قلم: ${esc(faDigits(slip.item_count))}</div>
 ${snapshot.personnel_code ? `<div>کد پرسنلی: ${esc(faDigits(snapshot.personnel_code))}</div>` : ""}
 ${snapshot.job_title ? `<div>سمت: ${esc(snapshot.job_title)}</div>` : ""}

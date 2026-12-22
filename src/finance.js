@@ -38,9 +38,13 @@ const PERMISSION_CATALOG = [
   ["fin.expense.self.request","ثبت هزینه مأموریت و ایاب‌وذهاب خود","درخواست تسویه هزینه‌های ایاب‌وذهاب، مأموریت، اقامت و خوراک با تأیید قبلی و مستندات؛ جدا از حق‌الزحمه",0]
 ];
 
+function amountFromBody(body, rialField, tomanField) {
+  if (body?.[tomanField] !== undefined && body?.[tomanField] !== null && body?.[tomanField] !== "") return Number(body[tomanField]) * 10;
+  return Number(body?.[rialField]);
+}
 function amount(value, field) {
   const n = Number(value);
-  if (!Number.isSafeInteger(n) || n < 0) throw new Error(`مقدار ${field} باید عدد صحیح و غیرمنفی بر حسب ریال باشد.`);
+  if (!Number.isSafeInteger(n) || n < 0) throw new Error(`مقدار ${field} باید عدد صحیح و غیرمنفی باشد.`);
   return n;
 }
 
@@ -76,71 +80,45 @@ export async function financeWebhookFetch(req,env){
   if(req.method!=="POST")return json({error:"روش درخواست پشتیبانی نمی‌شود."},405);
   const provider=match[1],keyId=clean(req.headers.get("X-Key-Id"),80),eventId=clean(req.headers.get("X-Event-Id"),120);
   const timestamp=clean(req.headers.get("X-Timestamp"),20),signature=(req.headers.get("X-Signature")||"").replace(/^sha256=/i,"").toLowerCase();
-  if(!keyId||!eventId||!/^\d{10}$/.test(timestamp)||!/^[a-f0-9]{64}$/.test(signature))return json({error:"سرآیندهای امضای Webhook ناقص یا نامعتبر است."},400);
+  if(!keyId||!eventId||!/^\d{10}$/.test(timestamp)||!/^[a-f0-9]{64}$/.test(signature))return json({error:"سرآیندهای امضای اعلام بانکی خودکار ناقص یا نامعتبر است."},400);
   const seconds=Number(timestamp),now=Math.floor(Date.now()/1000);
-  if(!Number.isSafeInteger(seconds)||Math.abs(now-seconds)>300)return json({error:"درخواست Webhook خارج از پنجره زمانی مجاز است."},401);
+  if(!Number.isSafeInteger(seconds)||Math.abs(now-seconds)>300)return json({error:"درخواست اعلام بانکی خودکار خارج از پنجره زمانی مجاز است."},401);
   const secretRow=await db.prepare("SELECT key_id,secret_reference FROM fin_webhook_secrets WHERE key_id=? AND provider=? AND retired_at IS NULL AND active_from<=?")
     .bind(keyId,provider,nowIso()).first();
-  if(!secretRow)return json({error:"کلید امضای Webhook فعال نیست."},401);
-  if(!/^FINANCE_WEBHOOK_SECRET_[A-Z0-9_]{1,60}$/.test(secretRow.secret_reference))return json({error:"ارجاع Secret برای این کلید معتبر نیست."},503);
+  if(!secretRow)return json({error:"کلید امضای اعلام بانکی خودکار فعال نیست."},401);
+  if(!/^FINANCE_WEBHOOK_SECRET_[A-Z0-9_]{1,60}$/.test(secretRow.secret_reference))return json({error:"ارجاع کلید امن برای این کلید معتبر نیست."},503);
   const secret=env[secretRow.secret_reference];
-  if(typeof secret!=="string"||secret.length<32)return json({error:"Secret امضای Webhook در محیط Worker تنظیم نشده است."},503);
+  if(typeof secret!=="string"||secret.length<32)return json({error:"کلید امن امضای اعلام بانکی خودکار در تنظیمات سامانه ثبت نشده است."},503);
   const rawBody=await req.text();
-  if(rawBody.length>1024*1024)return json({error:"حجم Webhook از حد مجاز بیشتر است."},413);
+  if(rawBody.length>1024*1024)return json({error:"حجم اعلام بانکی خودکار از حد مجاز بیشتر است."},413);
   const expected=await hmacHex(secret,rawBody+"\n"+timestamp+"\n"+keyId);
-  if(!constantTimeEqual(expected,signature))return json({error:"امضای Webhook معتبر نیست."},401);
-  let payload;try{payload=JSON.parse(rawBody)}catch{return json({error:"بدنه Webhook JSON معتبر نیست."},400)}
+  if(!constantTimeEqual(expected,signature))return json({error:"امضای اعلام بانکی خودکار معتبر نیست."},401);
+  let payload;try{payload=JSON.parse(rawBody)}catch{return json({error:"بدنه اعلام بانکی خودکار معتبر نیست."},400)}
   const payloadHash=await sha256Hex(rawBody),eventType=clean(payload.event_type||payload.type,100),at=nowIso(),eventRowId=uid();
   const paymentId=clean(payload.payment_id,100),transactionReference=clean(payload.transaction_reference,120);
   const statements=[
     db.prepare("INSERT INTO fin_webhook_events(id,provider,event_id,key_id,timestamp,payload_hash,signature_valid,processing_status,created_at) VALUES(?,?,?,?,?,?,1,'received',?)")
       .bind(eventRowId,provider,eventId,keyId,new Date(seconds*1000).toISOString(),payloadHash,at)
   ];
-  let processPayment=false,systemUserId=null,payment=null;
-  if(eventType==="payment.succeeded"&&paymentId&&transactionReference){
-    systemUserId=clean(env.FINANCE_SYSTEM_USER_ID,100);
-    if(systemUserId){
-      payment=await db.prepare("SELECT id,status,approved_by,batch_id FROM fin_payments WHERE id=?").bind(paymentId).first();
-      const systemUser=await db.prepare("SELECT id FROM users WHERE id=? AND status='active'").bind(systemUserId).first();
-      if(payment&&payment.status==="approved"&&systemUser&&payment.approved_by!==systemUserId){
-        processPayment=true;
-        statements.push(db.prepare("UPDATE fin_payments SET status='paid',recorded_by=?,recorded_at=?,transaction_reference=?,bank_reference_masked=? WHERE id=? AND status='approved'")
-          .bind(systemUserId,at,transactionReference,clean(payload.bank_reference_masked,80)||null,paymentId));
-      }
-    }
-  }
-  if(processPayment){
-    statements.push(db.prepare("UPDATE fin_webhook_events SET processing_status=CASE WHEN changes()=1 THEN 'processed' ELSE 'needs_review' END,processed_at=? WHERE id=?")
-      .bind(at,eventRowId));
-  }else{
-    statements.push(db.prepare("UPDATE fin_webhook_events SET processing_status='needs_review',processed_at=? WHERE id=?")
-      .bind(at,eventRowId));
-  }
-  statements.push(db.prepare("INSERT INTO fin_audit_logs(id,actor_user_id,action,entity_type,entity_id,after_json,created_at) VALUES(?,NULL,'webhook_received','webhook_event',?,?,?)")
-    .bind(uid(),eventRowId,JSON.stringify({provider,event_id:eventId,event_type:eventType,payload_hash:payloadHash}),at));
+  // اعلام بانکی خودکار هرگز پرداخت را خودکار «پرداخت‌شده» نمی‌کند؛
+  // رویداد فقط برای بررسی و ثبت دستی مقام مجاز با تفکیک وظایف نگه داشته می‌شود.
+  // وضعیت مجاز پایگاه داده برای رویداد بررسی‌نشده «received» است؛ پاسخ API آن را نیازمند بررسی دستی اعلام می‌کند.
+  statements.push(db.prepare("UPDATE fin_webhook_events SET processing_status='received',processed_at=NULL WHERE id=?")
+    .bind(eventRowId));
   try{await db.batch(statements)}catch(error){
     if(String(error?.message||error).includes("UNIQUE constraint failed"))return json({error:"این شناسه رویداد قبلاً دریافت شده است."},409);
     if(String(error?.message||error).includes("FIN_PAYMENT_SOD_RECORD"))return json({error:"تأییدکننده و عامل ثبت تراکنش یکی هستند؛ رویداد برای بررسی دستی نگه داشته شد."},409);
     throw error;
   }
-  if(processPayment){
-    try{
-      const paidRow=await db.prepare("SELECT * FROM fin_payments WHERE id=?").bind(paymentId).first();
-      const systemActor={id:systemUserId,roles:[]};
-      await recordPayrollPaymentJournal(db,systemActor,paidRow);
-      await recordExpensePaymentJournal(db,systemActor,paidRow);
-    }catch{}
-  }
-  if(processPayment&&payment?.batch_id)await syncPaymentBatch(db,payment.batch_id);
-  const status=processPayment?"processed":"needs_review";
-  return json({ok:true,event_id:eventId,status});
+  return json({ok:true,event_id:eventId,status:"needs_review",message:"رویداد برای بررسی دستی ثبت شد؛ پرداخت خودکار انجام نشد."});
 }
 
 async function registerWebhookSecret(req,db,actor,env){
   const body=await req.json(),keyId=clean(body.key_id,80),provider=clean(body.provider,40),secretRef=clean(body.secret_reference,80),activeFrom=clean(body.active_from,40)||nowIso();
-  if(!keyId||!/^[a-z0-9-]{1,40}$/.test(provider)||!/^FINANCE_WEBHOOK_SECRET_[A-Z0-9_]{1,60}$/.test(secretRef)||!Number.isFinite(Date.parse(activeFrom)))return json({error:"مشخصات کلید Webhook معتبر نیست."},400);
+  if(!keyId||!/^[a-z0-9-]{1,40}$/.test(provider)||!/^FINANCE_WEBHOOK_SECRET_[A-Z0-9_]{1,60}$/.test(secretRef)||!Number.isFinite(Date.parse(activeFrom)))return json({error:"مشخصات کلید اعلام بانکی خودکار معتبر نیست."},400);
+  if(!(actor.roles||[]).includes("admin"))return json({error:"مدیریت کلید اعلام بانکی خودکار فقط برای مدیر ارشد است."},403);
   const denied=await requirePermission(db,actor,"fin.permissions.manage");if(denied)return denied;
-  if(typeof env?.[secretRef]!=="string"||env[secretRef].length<32)return json({error:"Secret متناظر در تنظیمات Worker وجود ندارد یا کوتاه است."},400);
+  if(typeof env?.[secretRef]!=="string"||env[secretRef].length<32)return json({error:"کلید امن متناظر در تنظیمات سامانه وجود ندارد یا کوتاه است."},400);
   await db.prepare("INSERT INTO fin_webhook_secrets(key_id,provider,secret_reference,active_from,created_by,created_at) VALUES(?,?,?,?,?,?)")
     .bind(keyId,provider,secretRef,activeFrom,actor.id,nowIso()).run();
   await audit(db,actor,"webhook_secret_registered","webhook_secret",keyId,{provider,secret_reference:secretRef});
@@ -164,14 +142,18 @@ export async function recordFinancePublishEvent(db,articleId,eventType=null,occu
   }catch{return null}
 }
 
+const SENIOR_ONLY_PERMISSIONS = new Set([
+  "fin.permissions.manage", "fin.payment.override_sod", "fin.backup.manage", "fin.reports.confidential"
+]);
 async function permissionGranted(db, actor, permissionCode, scopeDeskId = null, amountRial = null) {
   const roles = Array.isArray(actor?.roles) ? actor.roles.filter(Boolean) : [];
-  // مشاهده مبالغ خود و ثبت هزینه ایاب‌وذهاب و مأموریت خود برای هر نقش فعال باز است؛
-  // دبیر و همه همکاران افتخاری بدون مجوز جداگانه فرم را می‌بینند و ارسال می‌کنند.
+  // مجوزهای حساس زیر فقط مدیر ارشد است؛ مدیر مالی، اعطای نقشی و تفویض هم آن‌ها را باز نمی‌کند.
+  if (SENIOR_ONLY_PERMISSIONS.has(permissionCode)) return roles.includes("admin");
+  // مشاهده و درخواست سند خود و ثبت هزینه ایاب‌وذهاب و مأموریت خود برای هر نقش فعال باز است؛
   // این دسترسی فقط داده و درخواست خود شخص را پوشش می‌دهد و تأیید یا پرداخت نمی‌سازد.
-  if (actor?.id && roles.length && ["fin.self.view", "fin.expense.self.request"].includes(permissionCode)) return true;
-  // مدیر مالی به‌صورت پیش‌فرض به همه بخش‌های مالی دسترسی دارد؛ این نقش به‌خودی‌خود
-  // دسترسی بیرون از مالی نمی‌سازد و دسترسی بیشتر فقط با اعطای مدیر ارشد افزوده می‌شود.
+  if (actor?.id && roles.length && ["fin.self.view", "fin.self.request", "fin.expense.self.request"].includes(permissionCode)) return true;
+  // مدیر مالی به‌صورت پیش‌فرض همه بخش‌های مالی را دارد، اما ابرکاربر نیست و
+  // مدیریت مجوز، استثنای تفکیک وظایف، پشتیبان و گزارش محرمانه برای او باز نمی‌شود.
   if (roles.includes("admin") || roles.includes("finance_manager")) return true;
   const now = nowIso();
   if (roles.length) {
@@ -225,7 +207,7 @@ async function audit(db, actor, action, entityType, entityId, details = {}) {
   ]);
 }
 
-async function summary(db) {
+async function summary(db, includePayroll = false) {
   const [royalties, expenses, payments, budgets, disputes] = await Promise.all([
     db.prepare("SELECT status,COUNT(*) count,COALESCE(SUM(net_amount_rial),0) amount_rial FROM fin_royalty_items GROUP BY status").all(),
     db.prepare("SELECT status,COUNT(*) count,COALESCE(SUM(amount_rial),0) amount_rial FROM fin_expenses GROUP BY status").all(),
@@ -233,7 +215,9 @@ async function summary(db) {
     db.prepare("SELECT status,COUNT(*) count,COALESCE(SUM(approved_amount_rial),0) amount_rial FROM fin_budgets GROUP BY status").all(),
     db.prepare("SELECT status,COUNT(*) count FROM fin_disputes GROUP BY status").all()
   ]);
-  let payroll = [], staff = { reporters: 0, employees: 0, honorary_expenses: 0 };
+  let payroll = null, staff = null;
+  if (!includePayroll) return { royalties: royalties.results || [], expenses: expenses.results || [], payments: payments.results || [], budgets: budgets.results || [], disputes: disputes.results || [], payroll, staff };
+  payroll = []; staff = { reporters: 0, employees: 0, honorary_expenses: 0 };
   try {
     const pr = await db.prepare("SELECT status,COUNT(*) count,COALESCE(SUM(net_amount_rial),0) amount_rial FROM fin_payroll_items WHERE status<>'cancelled' GROUP BY status").all();
     payroll = pr.results || [];
@@ -286,6 +270,11 @@ async function createRoyaltyFromArticle(req, db, actor) {
   }
   if (!["published","corrected"].includes(article.status) || !article.published_at || !article.author_id) {
     return json({ error: "فقط خبر منتشرشده با نویسنده متصل به حساب کاربری وارد بررسی حق‌التحریر می‌شود." }, 409);
+  }
+  const selfRequestEarly = article.author_id===actor.id && await permissionGranted(db,actor,"fin.self.request");
+  if (!selfRequestEarly) {
+    const deniedEarly = await requirePermission(db, actor, "fin.royalty.create", article.desk_id);
+    if (deniedEarly) return deniedEarly;
   }
   const employment = await contributorEmployment(db, article.author_id);
   if (!employment.eligible) {
@@ -374,6 +363,7 @@ async function transitionRoyalty(db, actor, id, action) {
   if (action === "review") {
     const denied = await requirePermission(db, actor, "fin.doc.review", item.desk_id);
     if (denied) return denied;
+    if (item.created_by === actor.id || item.contributor_user_id === actor.id) return json({ error: "سازنده پرونده یا ذی‌نفع حق‌التحریر نمی‌تواند همان پرونده را بررسی کند." }, 403);
     if (item.status !== "pending_review") return json({ error: "این پرونده در وضعیت قابل بررسی نیست." }, 409);
     const result = await db.prepare("UPDATE fin_royalty_items SET status='reviewed',reviewed_by=?,reviewed_at=? WHERE id=? AND status='pending_review'").bind(actor.id, at, id).run();
     if (!Number(result.meta?.changes || 0)) return json({ error: "وضعیت پرونده تغییر کرده است؛ فهرست را تازه کنید." }, 409);
@@ -384,7 +374,7 @@ async function transitionRoyalty(db, actor, id, action) {
   const denied = await requirePermission(db, actor, "fin.commitment.approve", item.desk_id, Number(item.net_amount_rial));
   if (denied) return denied;
   if (item.status !== "reviewed") return json({ error: "ابتدا پرونده باید توسط بررسی‌کننده مستقل بررسی شود." }, 409);
-  if (item.created_by === actor.id || item.reviewed_by === actor.id) return json({ error: "ایجادکننده یا بررسی‌کننده پرونده نمی‌تواند همان پرونده را تأیید کند." }, 403);
+  if (item.created_by === actor.id || item.reviewed_by === actor.id || item.contributor_user_id === actor.id) return json({ error: "ایجادکننده، بررسی‌کننده یا ذی‌نفع پرونده نمی‌تواند همان پرونده را تأیید کند." }, 403);
   const result = await db.prepare("UPDATE fin_royalty_items SET status='approved',approved_by=?,approved_at=? WHERE id=? AND status='reviewed'").bind(actor.id, at, id).run();
   if (!Number(result.meta?.changes || 0)) return json({ error: "وضعیت پرونده تغییر کرده است؛ فهرست را تازه کنید." }, 409);
   await notifyFinance(db, item.contributor_user_id, "royalty_approved", "حق‌التحریر تأیید شد", "", "royalty", id);
@@ -438,7 +428,7 @@ async function createPaymentBatch(req,db,actor){
   const body=await req.json(),start=clean(body.period_start,10),end=clean(body.period_end,10);
   if(!/^\d{4}-\d{2}-\d{2}$/.test(start)||!/^\d{4}-\d{2}-\d{2}$/.test(end)||end<start)return json({error:"بازه تسویه معتبر لازم است."},400);
   const key=clean(req.headers.get("Idempotency-Key"),120);
-  if(key.length<12)return json({error:"برای ساخت دسته پرداخت، کلید یکتای Idempotency-Key با حداقل ۱۲ نویسه لازم است."},400);
+  if(key.length<12)return json({error:"برای ساخت دسته پرداخت، کلید یکتای درخواست با حداقل ۱۲ نویسه لازم است."},400);
   const requestHash=await hashPayload({period_start:start,period_end:end});
   const now=nowIso(),lockedUntil=new Date(Date.now()+30000).toISOString();
   const existing=await db.prepare("SELECT id,request_hash,status,locked_until,response_body_json FROM fin_idempotency_keys WHERE actor_id=? AND operation_type='payment_batch.create' AND idempotency_key=?")
@@ -538,15 +528,11 @@ async function recordPayment(db, actor, id, body) {
   const denied = await requirePermission(db, actor, "fin.payment.record_tx", deskId, Number(payment.amount_rial));
   if (denied) return denied;
   if (payment.status !== "approved") return json({ error: "فقط پرداخت تأییدشده قابل ثبت تراکنش است." }, 409);
-  let overrideBy = payment.sod_override_by || null;
-  let overrideReason = payment.sod_override_reason || null;
-  if (payment.approved_by === actor.id) {
-    const override = await permissionGranted(db, actor, "fin.payment.override_sod", null, Number(payment.amount_rial));
-    if (!override) return json({ error: "تأییدکننده نمی‌تواند تراکنش همان پرداخت را ثبت کند." }, 403);
-    overrideReason = clean(body.override_reason, 500);
-    if (overrideReason.length < 12) return json({ error: "برای استثنای تفکیک وظایف، دلیل مستند حداقل ۱۲ نویسه‌ای لازم است." }, 400);
-    overrideBy = actor.id;
+  if (payment.requested_by === actor.id || payment.approved_by === actor.id) {
+    return json({ error: "درخواست‌کننده یا تأییدکننده پرداخت نمی‌تواند تراکنش همان پرداخت را ثبت کند؛ ثبت باید توسط مقام مستقل انجام شود." }, 403);
   }
+  const overrideBy = payment.sod_override_by || null;
+  const overrideReason = payment.sod_override_reason || null;
   const reference = clean(body.transaction_reference, 120);
   if (!reference) return json({ error: "شماره پیگیری تراکنش لازم است." }, 400);
   const at = nowIso();
@@ -607,9 +593,11 @@ async function budgetRemaining(db, budgetId) {
 async function createBudget(req, db, actor) {
   const body=await req.json(), title=clean(body.title,180), code=clean(body.code,60);
   const fiscalYear=Number(body.fiscal_year), start=clean(body.period_start,10), end=clean(body.period_end,10);
-  const approvedAmount=Number(body.approved_amount_rial);
+  const approvedAmount=amountFromBody(body,"approved_amount_rial","approved_amount_toman");
   if(!title||!code||!Number.isInteger(fiscalYear)||!/^\d{4}-\d{2}-\d{2}$/.test(start)||!/^\d{4}-\d{2}-\d{2}$/.test(end)||end<start||!isSafeAmount(approvedAmount)||approvedAmount<=0)
-    return json({error:"عنوان، کد، سال مالی، بازه معتبر و مبلغ مصوب بر حسب ریال لازم است."},400);
+    return json({error:"عنوان، کد، سال مالی، بازه معتبر و مبلغ مصوب بر حسب تومان لازم است."},400);
+  const deniedBudget=await requirePermission(db,actor,"fin.budget.manage",clean(body.desk_id,100)||null,approvedAmount);
+  if(deniedBudget)return deniedBudget;
   const deskId=clean(body.desk_id,100)||null, id=uid(), at=nowIso();
   await db.prepare("INSERT INTO fin_budgets(id,code,title,fiscal_year,period_start,period_end,desk_id,approved_amount_rial,status,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,'draft',?,?)")
     .bind(id,code,title,fiscalYear,start,end,deskId,approvedAmount,actor.id,at).run();
@@ -634,9 +622,9 @@ async function approveBudget(db, actor, id) {
 async function createExpense(req, db, actor) {
   const body=await req.json(), budgetId=clean(body.budget_id,100), deskId=clean(body.desk_id,100)||null;
   const expenseType=clean(body.expense_type,80), description=clean(body.description,1200);
-  const amountRial=Number(body.amount_rial), incurredOn=clean(body.incurred_on,10), receiptRef=clean(body.receipt_ref,500);
+  const amountRial=amountFromBody(body,"amount_rial","amount_toman"), incurredOn=clean(body.incurred_on,10), receiptRef=clean(body.receipt_ref,500);
   if(!budgetId||!expenseType||description.length<5||!isSafeAmount(amountRial)||amountRial<=0||!/^\d{4}-\d{2}-\d{2}$/.test(incurredOn)||!receiptRef)
-    return json({error:"بودجه مصوب، نوع و شرح هزینه، مبلغ ریالی، تاریخ و سند هزینه لازم است."},400);
+    return json({error:"بودجه مصوب، نوع و شرح هزینه، مبلغ بر حسب تومان، تاریخ و سند هزینه لازم است."},400);
   const budget=await budgetRemaining(db,budgetId);
   if(!budget.budget||budget.budget.status!=="approved")return json({error:"هزینه فقط در چارچوب بودجه مصوب قابل ثبت است."},409);
   if(amountRial>budget.remaining)return json({error:"مبلغ هزینه از اعتبار باقی‌مانده بودجه بیشتر است."},409);
@@ -683,8 +671,8 @@ async function transitionExpense(db, actor, id, action) {
 
 async function createRevenue(req, db, actor) {
   const body=await req.json(), revenueType=clean(body.revenue_type,80), description=clean(body.description,1200);
-  const amountRial=Number(body.amount_rial), payer=clean(body.payer_name,180)||null;
-  if(!revenueType||description.length<5||!isSafeAmount(amountRial)||amountRial<=0)return json({error:"نوع، شرح و مبلغ مثبت درآمد بر حسب ریال لازم است."},400);
+  const amountRial=amountFromBody(body,"amount_rial","amount_toman"), payer=clean(body.payer_name,180)||null;
+  if(!revenueType||description.length<5||!isSafeAmount(amountRial)||amountRial<=0)return json({error:"نوع، شرح و مبلغ مثبت درآمد بر حسب تومان لازم است."},400);
   const denied=await requirePermission(db,actor,"fin.revenue.create",null,amountRial);if(denied)return denied;
   const id=uid(),at=nowIso();
   await db.prepare("INSERT INTO fin_revenues(id,revenue_type,payer_name,description,amount_rial,received_at,document_ref,status,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)")
@@ -705,7 +693,7 @@ async function verifyRevenue(db, actor, id) {
 }
 
 async function createPettyCash(req,db,actor){
-  const body=await req.json(),custodian=clean(body.custodian_user_id,100),budgetId=clean(body.budget_id,100),allocated=Number(body.allocated_amount_rial);
+  const body=await req.json(),custodian=clean(body.custodian_user_id,100),budgetId=clean(body.budget_id,100),allocated=amountFromBody(body,"allocated_amount_rial","allocated_amount_toman");
   if(!custodian||!budgetId||!isSafeAmount(allocated)||allocated<=0)return json({error:"متصدی تنخواه، بودجه و مبلغ مثبت لازم است."},400);
   const denied=await requirePermission(db,actor,"fin.petty_cash.manage",null,allocated);if(denied)return denied;
   if(custodian===actor.id)return json({error:"تخصیص‌دهنده نمی‌تواند متصدی و تأییدکننده تنخواه خود باشد."},403);
@@ -721,7 +709,7 @@ async function createPettyCash(req,db,actor){
 }
 
 async function submitPettyCashExpense(req,db,actor){
-  const body=await req.json(),cashId=clean(body.petty_cash_id,100),description=clean(body.description,1200),amountRial=Number(body.amount_rial);
+  const body=await req.json(),cashId=clean(body.petty_cash_id,100),description=clean(body.description,1200),amountRial=amountFromBody(body,"amount_rial","amount_toman");
   const spentOn=clean(body.spent_on,10),receipt=clean(body.receipt_ref,500);
   if(!cashId||description.length<5||!isSafeAmount(amountRial)||amountRial<=0||!/^\d{4}-\d{2}-\d{2}$/.test(spentOn)||!receipt)return json({error:"تنخواه، شرح، مبلغ، تاریخ و رسید معتبر لازم است."},400);
   const cash=await db.prepare("SELECT id,custodian_user_id,balance_amount_rial,status FROM fin_petty_cash WHERE id=?").bind(cashId).first();
@@ -749,7 +737,7 @@ async function reviewPettyCashExpense(db,actor,id,body){
 }
 
 async function recordPettyCashReturn(req,db,actor,id){
-  const body=await req.json(),amountRial=Number(body.amount_rial),receipt=clean(body.receipt_ref,500);
+  const body=await req.json(),amountRial=amountFromBody(body,"amount_rial","amount_toman"),receipt=clean(body.receipt_ref,500);
   if(!isSafeAmount(amountRial)||amountRial<=0||!receipt)return json({error:"مبلغ برگشت وجه و رسید معتبر لازم است."},400);
   const denied=await requirePermission(db,actor,"fin.petty_cash.manage",null,amountRial);if(denied)return denied;
   const cash=await db.prepare("SELECT id,status,balance_amount_rial FROM fin_petty_cash WHERE id=?").bind(id).first();
@@ -783,9 +771,9 @@ async function reconcilePettyCash(db,actor,id,action){
 async function createContract(req, db, actor) {
   const body=await req.json(), contractNo=clean(body.contract_no,80), title=clean(body.title,180);
   const counterparty=clean(body.counterparty_name,180), subject=clean(body.subject,1200), documentRef=clean(body.document_ref,500);
-  const amountRial=Number(body.amount_rial), startsOn=clean(body.starts_on,10), endsOn=clean(body.ends_on,10)||null;
+  const amountRial=amountFromBody(body,"amount_rial","amount_toman"), startsOn=clean(body.starts_on,10), endsOn=clean(body.ends_on,10)||null;
   if(!contractNo||!title||!counterparty||!subject||!documentRef||!isSafeAmount(amountRial)||amountRial<=0||!/^\d{4}-\d{2}-\d{2}$/.test(startsOn)||(endsOn&&endsOn<startsOn))
-    return json({error:"شماره و عنوان قرارداد، طرف قرارداد، موضوع، مبلغ ریالی، تاریخ و مستند قرارداد لازم است."},400);
+    return json({error:"شماره و عنوان قرارداد، طرف قرارداد، موضوع، مبلغ بر حسب تومان، تاریخ و مستند قرارداد لازم است."},400);
   const denied=await requirePermission(db,actor,"fin.contracts.manage",null,amountRial);if(denied)return denied;
   const id=uid(),at=nowIso();
   await db.prepare("INSERT INTO fin_contracts(id,contract_no,title,counterparty_user_id,counterparty_name,subject,amount_rial,starts_on,ends_on,document_ref,status,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,'draft',?,?)")
@@ -808,8 +796,8 @@ async function approveContract(db, actor, id) {
 
 async function createCommitment(req, db, actor) {
   const body=await req.json(), budgetId=clean(body.budget_id,100), docType=clean(body.document_type,60), docId=clean(body.document_id,100);
-  const amountRial=Number(body.amount_rial), reason=clean(body.reason,1200), deskId=clean(body.desk_id,100)||null;
-  if(!budgetId||!docType||!docId||!reason||!isSafeAmount(amountRial)||amountRial<=0)return json({error:"بودجه، نوع و شناسه سند، مبلغ ریالی و دلیل تعهد لازم است."},400);
+  const amountRial=amountFromBody(body,"amount_rial","amount_toman"), reason=clean(body.reason,1200), deskId=clean(body.desk_id,100)||null;
+  if(!budgetId||!docType||!docId||!reason||!isSafeAmount(amountRial)||amountRial<=0)return json({error:"بودجه، نوع و شناسه سند، مبلغ بر حسب تومان و دلیل تعهد لازم است."},400);
   const denied=await requirePermission(db,actor,"fin.commitment.request",deskId,amountRial);if(denied)return denied;
   const contractId=clean(body.contract_id,100)||null;
   if(contractId){
@@ -949,7 +937,7 @@ async function verifyContributorBank(db,actor,userId,body){
   const denied=await requirePermission(db,actor,"fin.doc.review");if(denied)return denied;
   if(actor.id===userId)return json({error:"تأیید اطلاعات بانکی توسط خود صاحب حساب مجاز نیست."},403);
   const secretRef=clean(body.bank_account_secret_ref,160);
-  if(!/^vault:[A-Za-z0-9._:/-]{8,140}$/.test(secretRef))return json({error:"ارجاع امن حساب باید شناسه Vault باشد؛ شماره حساب خام را وارد نکنید."},400);
+  if(!/^vault:[A-Za-z0-9._:/-]{8,140}$/.test(secretRef))return json({error:"ارجاع امن حساب باید شناسه خزانه امن باشد؛ شماره حساب خام را وارد نکنید."},400);
   const at=nowIso();
   await db.prepare("UPDATE fin_contributor_profiles SET bank_account_secret_ref=?,bank_account_verified_at=?,bank_account_verified_by=?,updated_by=?,updated_at=? WHERE user_id=?")
     .bind(secretRef,at,actor.id,actor.id,at,userId).run();
@@ -960,11 +948,11 @@ async function verifyContributorBank(db,actor,userId,body){
 async function createDocumentRevision(req,db,actor){
   const body=await req.json(),type=clean(body.document_type,60),documentId=clean(body.document_id,100),reason=clean(body.reason,1200);
   const previous=body.previous_snapshot_json,revised=body.revised_snapshot_json;
-  if(!type||!documentId||reason.length<8||!previous||!revised)return json({error:"نوع و شناسه سند، دلیل و هر دو Snapshot لازم است."},400);
+  if(!type||!documentId||reason.length<8||!previous||!revised)return json({error:"نوع و شناسه سند، دلیل و هر دو نسخه سند لازم است."},400);
   const denied=await requirePermission(db,actor,"fin.doc.revise");if(denied)return denied;
   let previousJson,revisedJson;
-  try{previousJson=typeof previous==="string"?previous:JSON.stringify(previous);revisedJson=typeof revised==="string"?revised:JSON.stringify(revised);JSON.parse(previousJson);JSON.parse(revisedJson)}catch{return json({error:"Snapshotها باید JSON معتبر باشند."},400)}
-  if(previousJson.length>100000||revisedJson.length>100000)return json({error:"حجم Snapshot از حد مجاز بیشتر است."},413);
+  try{previousJson=typeof previous==="string"?previous:JSON.stringify(previous);revisedJson=typeof revised==="string"?revised:JSON.stringify(revised);JSON.parse(previousJson);JSON.parse(revisedJson)}catch{return json({error:"نسخه‌های سند باید قالب داده معتبر داشته باشند."},400)}
+  if(previousJson.length>100000||revisedJson.length>100000)return json({error:"حجم نسخه سند از حد مجاز بیشتر است."},413);
   const max=await db.prepare("SELECT COALESCE(MAX(revision_no),0) revision_no FROM fin_document_revisions WHERE document_type=? AND document_id=?").bind(type,documentId).first();
   const revisionNo=Number(max?.revision_no||0)+1,id=uid(),at=nowIso();
   await db.prepare("INSERT INTO fin_document_revisions(id,document_type,document_id,revision_no,previous_snapshot_json,revised_snapshot_json,reason,revised_by,created_at) VALUES(?,?,?,?,?,?,?,?,?)")
@@ -1004,7 +992,7 @@ async function createRateVersion(req,db,actor,cardId){
 
 async function createRateItem(req,db,actor,versionId){
   const body=await req.json(),contentType=clean(body.content_type,80),unit=clean(body.billing_unit,60),basis=clean(body.selection_basis,80);
-  const amountRial=Number(body.amount_rial),multiplierPpm=Number(body.multiplier_ppm||1000000),minUnits=Number(body.min_units||1),maxUnits=body.max_units===""||body.max_units==null?null:Number(body.max_units);
+  const amountRial=amountFromBody(body,"amount_rial","amount_toman"),multiplierPpm=Number(body.multiplier_ppm||1000000),minUnits=Number(body.min_units||1),maxUnits=body.max_units===""||body.max_units==null?null:Number(body.max_units);
   const version=await db.prepare("SELECT v.id,v.status,c.scope_desk_id FROM fin_rate_card_versions v JOIN fin_rate_cards c ON c.id=v.rate_card_id WHERE v.id=?").bind(versionId).first();
   if(!version)return json({error:"نسخه نرخ‌نامه پیدا نشد."},404);
   const denied=await requirePermission(db,actor,"fin.rates.manage",version.scope_desk_id,amountRial);if(denied)return denied;
@@ -1074,11 +1062,11 @@ async function grantRolePermission(req, db, actor) {
   const permissionCode = clean(body.permission_code, 100);
   const scopeType = body.scope_type === "desk" ? "desk" : "global";
   const scopeId = scopeType === "desk" ? clean(body.scope_id, 100) : null;
-  const maxAmount = body.max_amount_rial === null || body.max_amount_rial === undefined || body.max_amount_rial === "" ? null : Number(body.max_amount_rial);
+  const maxAmount = body.max_amount_toman !== null && body.max_amount_toman !== undefined && body.max_amount_toman !== "" ? Number(body.max_amount_toman)*10 : (body.max_amount_rial === null || body.max_amount_rial === undefined || body.max_amount_rial === "" ? null : Number(body.max_amount_rial));
   const startsAt = clean(body.starts_at, 40) || nowIso();
   const expiresAt = clean(body.expires_at, 40) || null;
   if (!roleId || !permissionCode || (scopeType === "desk" && !scopeId)) return json({ error: "نقش، مجوز و دامنه معتبر لازم است." }, 400);
-  if (maxAmount !== null && (!Number.isSafeInteger(maxAmount) || maxAmount < 0)) return json({ error: "سقف اختیار باید عدد صحیح و غیرمنفی بر حسب ریال باشد." }, 400);
+  if (maxAmount !== null && (!Number.isSafeInteger(maxAmount) || maxAmount < 0)) return json({ error: "سقف اختیار باید عدد صحیح و غیرمنفی بر حسب تومان باشد." }, 400);
   if (!Number.isFinite(Date.parse(startsAt)) || (expiresAt && (!Number.isFinite(Date.parse(expiresAt)) || Date.parse(expiresAt) <= Date.parse(startsAt)))) return json({ error: "بازه زمانی واگذاری معتبر نیست." }, 400);
   const role = await db.prepare("SELECT id,code FROM roles WHERE id=?").bind(roleId).first();
   if (!role) return json({ error: "نقش پیدا نشد." }, 404);
@@ -1121,14 +1109,13 @@ async function revokeRolePermission(req, db, actor) {
 async function createDelegation(req,db,actor){
   const body=await req.json(),granteeId=clean(body.grantee_id,100),permissionCode=clean(body.permission_code,100);
   const scopeDesk=clean(body.scope_desk_id,100)||null;
-  const maxAmount=Number(body.max_amount_rial),startsAt=clean(body.starts_at,40)||nowIso(),expiresAt=clean(body.expires_at,40);
+  const maxAmount=amountFromBody(body,"max_amount_rial","max_amount_toman"),startsAt=clean(body.starts_at,40)||nowIso(),expiresAt=clean(body.expires_at,40);
   if(!granteeId||!permissionCode||!expiresAt||!Number.isSafeInteger(maxAmount)||maxAmount<=0||!Number.isFinite(Date.parse(startsAt))||!Number.isFinite(Date.parse(expiresAt))||Date.parse(expiresAt)<=Date.parse(startsAt))
     return json({error:"کاربر مقصد، مجوز، سقف مثبت و بازه زمانی معتبر لازم است."},400);
   if(granteeId===actor.id)return json({error:"تفویض اختیار به خود مجاز نیست."},400);
   const user=await db.prepare("SELECT id FROM users WHERE id=? AND status='active'").bind(granteeId).first();
   if(!user)return json({error:"کاربر فعال مقصد پیدا نشد."},404);
-  const manager=await permissionGranted(db,actor,"fin.permissions.manage");
-  if(!manager)return json({error:"تفویض اختیار فقط در صلاحیت مدیر مجوزهای مالی است."},403);
+  if(!(actor.roles||[]).includes("admin"))return json({error:"اعطا و تفویض مجوز مالی فقط برای مدیر ارشد است."},403);
   const permitted=await permissionGranted(db,actor,permissionCode,scopeDesk,maxAmount);
   if(!permitted)return json({error:"نمی‌توانید اختیاری بیش از مجوز مؤثر خود تفویض کنید."},403);
   const id=uid();
@@ -1139,10 +1126,9 @@ async function createDelegation(req,db,actor){
 }
 
 async function revokeDelegation(db,actor,id){
+  if(!(actor.roles||[]).includes("admin"))return json({error:"لغو تفویض مجوز مالی فقط برای مدیر ارشد است."},403);
   const row=await db.prepare("SELECT id,grantor_id,grantee_id,permission_code FROM fin_permission_delegations WHERE id=?").bind(id).first();
   if(!row)return json({error:"تفویض پیدا نشد."},404);
-  const manager=await permissionGranted(db,actor,"fin.permissions.manage");
-  if(row.grantor_id!==actor.id&&!manager)return json({error:"فقط تفویض‌کننده یا مدیر مجوزهای مالی می‌تواند تفویض را لغو کند."},403);
   const at=nowIso();
   await db.prepare("UPDATE fin_permission_delegations SET revoked_at=? WHERE id=? AND revoked_at IS NULL").bind(at,id).run();
   await audit(db,actor,"permission_delegation_revoked","permission_delegation",id,{grantee_id:row.grantee_id,permission_code:row.permission_code});
@@ -1172,7 +1158,7 @@ async function bootstrapPermissions(req, db, actor, env) {
     const permissionCode = clean(grant.permission_code,100);
     const scopeType = grant.scope_type === "desk" ? "desk" : "global";
     const scopeId = scopeType === "desk" ? clean(grant.scope_id,100) : null;
-    const maxAmount = grant.max_amount_rial === null || grant.max_amount_rial === undefined || grant.max_amount_rial === "" ? null : Number(grant.max_amount_rial);
+    const maxAmount = grant.max_amount_toman !== null && grant.max_amount_toman !== undefined && grant.max_amount_toman !== "" ? Number(grant.max_amount_toman)*10 : (grant.max_amount_rial === null || grant.max_amount_rial === undefined || grant.max_amount_rial === "" ? null : Number(grant.max_amount_rial));
     if (!roleId || !catalogCodes.has(permissionCode) || (scopeType === "desk" && !scopeId) ||
         (maxAmount !== null && (!Number.isSafeInteger(maxAmount) || maxAmount < 0))) {
       return json({ error: "یکی از واگذاری‌های اولیه مجوز معتبر نیست." }, 400);
@@ -1217,16 +1203,17 @@ export async function financeFetch(req, env, actor) {
     if (path === "/api/finance/permissions/options" && method === "GET") {
       const denied = await requirePermission(db, actor, "fin.permissions.manage");
       if (denied) return denied;
-      const [roles,desks,catalog] = await Promise.all([
+      const [roles,desks,catalog,users] = await Promise.all([
         db.prepare("SELECT id,code,title FROM roles ORDER BY title").all(),
         db.prepare("SELECT id,code,title FROM desks WHERE is_active=1 ORDER BY title").all(),
-        db.prepare("SELECT code,title,description,is_sensitive FROM fin_permissions ORDER BY code").all()
+        db.prepare("SELECT code,title,description,is_sensitive FROM fin_permissions ORDER BY code").all(),
+        db.prepare("SELECT id,display_name,email FROM users WHERE status='active' ORDER BY display_name LIMIT 500").all()
       ]);
-      return json({ ok: true, roles: roles.results || [], desks: desks.results || [], catalog: catalog.results || [] });
+      return json({ ok: true, roles: roles.results || [], desks: desks.results || [], catalog: catalog.results || [], users: users.results || [] });
     }
     if(path==="/api/finance/permissions/delegations"&&method==="POST")return createDelegation(req,db,actor);
     if(path==="/api/finance/permissions/delegations"&&method==="GET"){
-      const rows=await db.prepare("SELECT id,grantor_id,grantee_id,permission_code,scope_desk_id,max_amount_rial,starts_at,expires_at,revoked_at FROM fin_permission_delegations WHERE grantor_id=? OR grantee_id=? ORDER BY created_at DESC LIMIT 200").bind(actor.id,actor.id).all();
+      const rows=await db.prepare("SELECT d.id,d.grantor_id,d.grantee_id,u.display_name grantee_name,p.title permission_title,d.permission_code,d.scope_desk_id,dk.title scope_desk_title,d.max_amount_rial,d.starts_at,d.expires_at,d.revoked_at FROM fin_permission_delegations d LEFT JOIN users u ON u.id=d.grantee_id LEFT JOIN fin_permissions p ON p.code=d.permission_code LEFT JOIN desks dk ON dk.id=d.scope_desk_id WHERE d.grantor_id=? OR d.grantee_id=? ORDER BY d.created_at DESC LIMIT 200").bind(actor.id,actor.id).all();
       return json({ok:true,items:rows.results||[]});
     }
     const revokeDelegationMatch=path.match(/^\/api\/finance\/permissions\/delegations\/([^/]+)$/);
@@ -1235,7 +1222,7 @@ export async function financeFetch(req, env, actor) {
       const denied = await requirePermission(db, actor, "fin.permissions.manage");
       if (denied) return denied;
       const rows = await db.prepare(
-        "SELECT rp.role_id,r.code role_code,r.title role_title,rp.permission_code,p.title permission_title,rp.scope_type,rp.scope_id,rp.max_amount_rial,rp.starts_at,rp.expires_at FROM fin_role_permissions rp JOIN roles r ON r.id=rp.role_id JOIN fin_permissions p ON p.code=rp.permission_code ORDER BY r.title,p.title,rp.scope_type,rp.scope_id LIMIT 500"
+        "SELECT rp.role_id,r.code role_code,r.title role_title,rp.permission_code,p.title permission_title,rp.scope_type,rp.scope_id,dk.title scope_title,rp.max_amount_rial,rp.starts_at,rp.expires_at FROM fin_role_permissions rp JOIN roles r ON r.id=rp.role_id JOIN fin_permissions p ON p.code=rp.permission_code LEFT JOIN desks dk ON dk.id=rp.scope_id ORDER BY r.title,p.title,rp.scope_type,rp.scope_id LIMIT 500"
       ).all();
       return json({ ok: true, grants: rows.results || [] });
     }
@@ -1254,7 +1241,7 @@ export async function financeFetch(req, env, actor) {
       const denied=await requirePermission(db,actor,"fin.permissions.manage");if(denied)return denied;
       const keyId=decodeURIComponent(retireWebhook[1]);
       const result=await db.prepare("UPDATE fin_webhook_secrets SET retired_at=? WHERE key_id=? AND retired_at IS NULL").bind(nowIso(),keyId).run();
-      if(!Number(result.meta?.changes||0))return json({error:"کلید فعال Webhook پیدا نشد."},404);
+      if(!Number(result.meta?.changes||0))return json({error:"کلید فعال اعلام بانکی خودکار پیدا نشد."},404);
       await audit(db,actor,"webhook_secret_retired","webhook_secret",keyId);
       return json({ok:true,retired:true});
     }
@@ -1293,7 +1280,7 @@ export async function financeFetch(req, env, actor) {
     }
     if(path==="/api/finance/contributor-profile"&&method==="POST")return saveContributorProfile(req,db,actor);
     if(path==="/api/finance/contributors"&&method==="GET"){
-      const denied=await requirePermission(db,actor,"fin.view.summary");if(denied)return denied;
+      const denied=await requirePermission(db,actor,"fin.payroll.manage");if(denied)return denied;
       const rows=await db.prepare(`SELECT p.user_id,u.display_name,u.status user_status,p.contributor_type,p.employment_status,p.employment_basis,
         p.is_employee,p.employee_status,p.personnel_code,p.job_title,m.position_title,p.bank_name,p.bank_account_last4,p.bank_account_verified_at,p.bank_account_verified_by,p.status,p.updated_at,
         (SELECT GROUP_CONCAT(r.title) FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=p.user_id) role_titles
@@ -1302,10 +1289,10 @@ export async function financeFetch(req, env, actor) {
     }
     const employmentRoute=path.match(/^\/api\/finance\/contributors\/([^/]+)\/employment$/);
     if(employmentRoute&&method==="POST"){
-      const denied=await requirePermission(db,actor,"fin.permissions.manage"); if(denied)return denied;
+      const denied=await requirePermission(db,actor,"fin.payroll.manage"); if(denied)return denied;
       const body=await req.json().catch(()=>({}));
       const status=clean(body.employment_status,20), approvalRef=clean(body.approval_ref,300), basis=clean(body.basis,500);
-      if(!["paid","honorary"].includes(status))return json({error:"وضعیت همکاری باید paid یا honorary باشد."},400);
+      if(!["paid","honorary"].includes(status))return json({error:"وضعیت همکاری باید «مشمول حق‌الزحمه» یا «افتخاری» باشد."},400);
       if(!approvalRef)return json({error:"تغییر وضعیت همکاری مصوبه یا مستند تصویب می‌خواهد."},400);
       const userId=decodeURIComponent(employmentRoute[1]);
       const user=await db.prepare("SELECT id FROM users WHERE id=?").bind(userId).first();
@@ -1323,7 +1310,9 @@ export async function financeFetch(req, env, actor) {
     if(path==="/api/finance/document-revisions"&&method==="POST")return createDocumentRevision(req,db,actor);
     if(path==="/api/finance/document-revisions"&&method==="GET"){
       const denied=await requirePermission(db,actor,"fin.doc.revise");if(denied)return denied;
-      const rows=await listRows(db,"fin_document_revisions","id,document_type,document_id,revision_no,reason,revised_by,created_at",null,Number(url.searchParams.get("limit")||50));
+      const safeLimit=Math.min(100,Math.max(1,Number(url.searchParams.get("limit")||50)||50));
+      const rows=await db.prepare(`SELECT r.id,r.document_type,r.document_id,r.revision_no,r.reason,r.revised_by,u.display_name revised_by_name,r.created_at
+        FROM fin_document_revisions r LEFT JOIN users u ON u.id=r.revised_by ORDER BY r.created_at DESC LIMIT ?`).bind(safeLimit).all();
       return json({ok:true,items:rows.results||[]});
     }
     if(path==="/api/finance/reports/period"&&method==="GET"){
@@ -1345,12 +1334,18 @@ export async function financeFetch(req, env, actor) {
     }
     if (path === "/api/finance/summary" && method === "GET") {
       const denied = await requirePermission(db, actor, "fin.view.summary");
-      return denied || json({ ok: true, summary: await summary(db) });
+      return denied || json({ ok: true, summary: await summary(db, await permissionGranted(db, actor, "fin.payroll.manage")) });
     }
     if (path === "/api/finance/royalties" && method === "GET") {
       const denied = await requirePermission(db, actor, "fin.view.summary");
       if (denied) return denied;
-      const result = await listRows(db, "fin_royalty_items", "id,article_id,contributor_user_id,desk_id,content_type,units,gross_amount_rial,deductions_amount_rial,net_amount_rial,status,created_at", url.searchParams.get("status"), Number(url.searchParams.get("limit") || 50));
+      const statusFilter=url.searchParams.get("status"), safeLimit=Math.min(100,Math.max(1,Number(url.searchParams.get("limit")||50)||50));
+      const result = await db.prepare(`SELECT r.id,r.article_id,a.title article_title,r.contributor_user_id,u.display_name contributor_name,
+        r.desk_id,d.title desk_title,r.content_type,r.units,r.gross_amount_rial,r.deductions_amount_rial,r.net_amount_rial,r.status,
+        r.created_by,r.reviewed_by,r.approved_by,r.created_at
+        FROM fin_royalty_items r LEFT JOIN articles a ON a.id=r.article_id LEFT JOIN users u ON u.id=r.contributor_user_id
+        LEFT JOIN desks d ON d.id=r.desk_id WHERE (? IS NULL OR ?='' OR r.status=?) ORDER BY r.created_at DESC LIMIT ?`)
+        .bind(statusFilter,statusFilter,statusFilter,safeLimit).all();
       return json({ ok: true, items: result.results || [] });
     }
     if (path === "/api/finance/royalties/from-article" && method === "POST") return createRoyaltyFromArticle(req, db, actor);
@@ -1366,7 +1361,18 @@ export async function financeFetch(req, env, actor) {
     if (path === "/api/finance/payments" && method === "GET") {
       const denied = await requirePermission(db, actor, "fin.view.summary");
       if (denied) return denied;
-      const result = await listRows(db, "fin_payments", "id,batch_id,payee_user_id,source_document_type,source_document_id,amount_rial,status,requested_by,approved_by,recorded_by,transaction_reference,created_at", url.searchParams.get("status"), Number(url.searchParams.get("limit") || 50));
+      const statusFilter=url.searchParams.get("status"), safeLimit=Math.min(100,Math.max(1,Number(url.searchParams.get("limit")||50)||50));
+      const result = await db.prepare(`SELECT p.id,p.batch_id,b.batch_no,p.payee_user_id,u.display_name payee_name,p.source_document_type,p.source_document_id,
+        COALESCE(a.title,e.description,pi.period) source_title,p.amount_rial,p.status,p.requested_by,ru.display_name requested_by_name,
+        p.approved_by,au.display_name approved_by_name,p.recorded_by,p.transaction_reference,p.created_at
+        FROM fin_payments p LEFT JOIN users u ON u.id=p.payee_user_id LEFT JOIN users ru ON ru.id=p.requested_by
+        LEFT JOIN users au ON au.id=p.approved_by LEFT JOIN fin_payment_batches b ON b.id=p.batch_id
+        LEFT JOIN fin_royalty_items r ON p.source_document_type='royalty' AND r.id=p.source_document_id
+        LEFT JOIN articles a ON a.id=r.article_id
+        LEFT JOIN fin_expenses e ON p.source_document_type='expense' AND e.id=p.source_document_id
+        LEFT JOIN fin_payroll_items pi ON p.source_document_type='payroll' AND pi.id=p.source_document_id
+        WHERE (? IS NULL OR ?='' OR p.status=?) ORDER BY p.created_at DESC LIMIT ?`)
+        .bind(statusFilter,statusFilter,statusFilter,safeLimit).all();
       return json({ ok: true, items: result.results || [] });
     }
     const paymentAction = path.match(/^\/api\/finance\/payments\/([^/]+)\/(approve|record)$/);
@@ -1377,8 +1383,12 @@ export async function financeFetch(req, env, actor) {
         : recordPayment(db, actor, decodeURIComponent(paymentAction[1]), body);
     }
     if (path === "/api/finance/budgets" && method === "GET") {
-      const denied=await requirePermission(db,actor,"fin.view.summary");if(denied)return denied;
-      const result=await listRows(db,"fin_budgets","id,code,title,fiscal_year,period_start,period_end,desk_id,approved_amount_rial,status,approved_by,created_at",url.searchParams.get("status"),Number(url.searchParams.get("limit")||50));
+      if(!await permissionGranted(db,actor,"fin.view.summary")&&!await permissionGranted(db,actor,"fin.budget.manage")&&!await permissionGranted(db,actor,"fin.payroll.manage"))
+        return json({error:"برای مشاهده بودجه‌ها مجوز مالی لازم است."},403);
+      const statusFilter=url.searchParams.get("status"), safeLimit=Math.min(100,Math.max(1,Number(url.searchParams.get("limit")||50)||50));
+      const result=await db.prepare(`SELECT b.id,b.code,b.title,b.fiscal_year,b.period_start,b.period_end,b.desk_id,d.title desk_title,
+        b.approved_amount_rial,b.status,b.created_by,b.approved_by,b.created_at FROM fin_budgets b LEFT JOIN desks d ON d.id=b.desk_id
+        WHERE (? IS NULL OR ?='' OR b.status=?) ORDER BY b.created_at DESC LIMIT ?`).bind(statusFilter,statusFilter,statusFilter,safeLimit).all();
       return json({ok:true,items:result.results||[]});
     }
     if (path === "/api/finance/budgets" && method === "POST") return createBudget(req,db,actor);
@@ -1387,7 +1397,11 @@ export async function financeFetch(req, env, actor) {
 
     if (path === "/api/finance/expenses" && method === "GET") {
       const denied=await requirePermission(db,actor,"fin.view.summary");if(denied)return denied;
-      const result=await listRows(db,"fin_expenses","id,budget_id,desk_id,expense_type,description,amount_rial,incurred_on,receipt_ref,status,requested_by,reviewed_by,approved_by,created_at",url.searchParams.get("status"),Number(url.searchParams.get("limit")||50));
+      const statusFilter=url.searchParams.get("status"), safeLimit=Math.min(100,Math.max(1,Number(url.searchParams.get("limit")||50)||50));
+      const result=await db.prepare(`SELECT e.id,e.budget_id,b.title budget_title,e.desk_id,d.title desk_title,e.expense_type,e.description,e.amount_rial,
+        e.incurred_on,e.receipt_ref,e.status,e.requested_by,u.display_name requested_by_name,e.reviewed_by,e.approved_by,e.created_at
+        FROM fin_expenses e LEFT JOIN fin_budgets b ON b.id=e.budget_id LEFT JOIN desks d ON d.id=e.desk_id LEFT JOIN users u ON u.id=e.requested_by
+        WHERE (? IS NULL OR ?='' OR e.status=?) ORDER BY e.created_at DESC LIMIT ?`).bind(statusFilter,statusFilter,statusFilter,safeLimit).all();
       return json({ok:true,items:result.results||[]});
     }
     if (path === "/api/finance/expenses" && method === "POST") return createExpense(req,db,actor);
@@ -1396,7 +1410,10 @@ export async function financeFetch(req, env, actor) {
 
     if (path === "/api/finance/revenues" && method === "GET") {
       const denied=await requirePermission(db,actor,"fin.view.summary");if(denied)return denied;
-      const result=await listRows(db,"fin_revenues","id,revenue_type,payer_name,description,amount_rial,received_at,document_ref,status,created_by,verified_by,created_at",url.searchParams.get("status"),Number(url.searchParams.get("limit")||50));
+      const statusFilter=url.searchParams.get("status"), safeLimit=Math.min(100,Math.max(1,Number(url.searchParams.get("limit")||50)||50));
+      const result=await db.prepare(`SELECT r.id,r.revenue_type,r.payer_name,r.description,r.amount_rial,r.received_at,r.document_ref,r.status,
+        r.created_by,u.display_name created_by_name,r.verified_by,r.created_at FROM fin_revenues r LEFT JOIN users u ON u.id=r.created_by
+        WHERE (? IS NULL OR ?='' OR r.status=?) ORDER BY r.created_at DESC LIMIT ?`).bind(statusFilter,statusFilter,statusFilter,safeLimit).all();
       return json({ok:true,items:result.results||[]});
     }
     if (path === "/api/finance/revenues" && method === "POST") return createRevenue(req,db,actor);
@@ -1405,7 +1422,10 @@ export async function financeFetch(req, env, actor) {
 
     if (path === "/api/finance/contracts" && method === "GET") {
       const denied=await requirePermission(db,actor,"fin.view.summary");if(denied)return denied;
-      const result=await listRows(db,"fin_contracts","id,contract_no,title,counterparty_name,subject,amount_rial,starts_on,ends_on,status,approved_by,created_at",url.searchParams.get("status"),Number(url.searchParams.get("limit")||50));
+      const statusFilter=url.searchParams.get("status"), safeLimit=Math.min(100,Math.max(1,Number(url.searchParams.get("limit")||50)||50));
+      const result=await db.prepare(`SELECT c.id,c.contract_no,c.title,c.counterparty_name,c.subject,c.amount_rial,c.starts_on,c.ends_on,c.status,
+        c.created_by,u.display_name created_by_name,c.approved_by,c.created_at FROM fin_contracts c LEFT JOIN users u ON u.id=c.created_by
+        WHERE (? IS NULL OR ?='' OR c.status=?) ORDER BY c.created_at DESC LIMIT ?`).bind(statusFilter,statusFilter,statusFilter,safeLimit).all();
       return json({ok:true,items:result.results||[]});
     }
     if (path === "/api/finance/contracts" && method === "POST") return createContract(req,db,actor);
@@ -1414,7 +1434,7 @@ export async function financeFetch(req, env, actor) {
 
     if(path==="/api/finance/petty-cash"&&method==="GET"){
       const manager=await permissionGranted(db,actor,"fin.petty_cash.manage");
-      const rows=await db.prepare("SELECT id,custodian_user_id,budget_id,allocated_amount_rial,balance_amount_rial,status,approved_by,created_at FROM fin_petty_cash WHERE (?=1 OR custodian_user_id=?) ORDER BY created_at DESC LIMIT 100").bind(manager?1:0,actor.id).all();
+      const rows=await db.prepare("SELECT p.id,p.custodian_user_id,u.display_name custodian_name,p.budget_id,b.title budget_title,p.allocated_amount_rial,p.balance_amount_rial,p.status,p.approved_by,p.created_at FROM fin_petty_cash p LEFT JOIN users u ON u.id=p.custodian_user_id LEFT JOIN fin_budgets b ON b.id=p.budget_id WHERE (?=1 OR p.custodian_user_id=?) ORDER BY p.created_at DESC LIMIT 100").bind(manager?1:0,actor.id).all();
       return json({ok:true,items:rows.results||[]});
     }
     if(path==="/api/finance/petty-cash"&&method==="POST")return createPettyCash(req,db,actor);
@@ -1422,7 +1442,7 @@ export async function financeFetch(req, env, actor) {
     const pettyReturn=path.match(/^\/api\/finance\/petty-cash\/([^/]+)\/returns$/);
     if(pettyReturn&&method==="POST")return recordPettyCashReturn(req,db,actor,decodeURIComponent(pettyReturn[1]));
     if(path==="/api/finance/petty-cash/expenses"&&method==="GET"){
-      const rows=await db.prepare("SELECT e.id,e.petty_cash_id,e.description,e.amount_rial,e.spent_on,e.receipt_ref,e.status,e.submitted_by,e.reviewed_by,e.created_at FROM fin_petty_cash_expenses e JOIN fin_petty_cash p ON p.id=e.petty_cash_id WHERE p.custodian_user_id=? OR ?=1 ORDER BY e.created_at DESC LIMIT 100")
+      const rows=await db.prepare("SELECT e.id,e.petty_cash_id,u.display_name custodian_name,e.description,e.amount_rial,e.spent_on,e.receipt_ref,e.status,e.submitted_by,su.display_name submitted_by_name,e.reviewed_by,e.created_at FROM fin_petty_cash_expenses e JOIN fin_petty_cash p ON p.id=e.petty_cash_id LEFT JOIN users u ON u.id=p.custodian_user_id LEFT JOIN users su ON su.id=e.submitted_by WHERE p.custodian_user_id=? OR ?=1 ORDER BY e.created_at DESC LIMIT 100")
         .bind(actor.id,await permissionGranted(db,actor,"fin.petty_cash.manage")?1:0).all();
       return json({ok:true,items:rows.results||[]});
     }
@@ -1433,7 +1453,12 @@ export async function financeFetch(req, env, actor) {
 
     if (path === "/api/finance/commitments" && method === "GET") {
       const denied=await requirePermission(db,actor,"fin.view.summary");if(denied)return denied;
-      const result=await listRows(db,"fin_commitments","id,budget_id,contract_id,desk_id,document_type,document_id,amount_rial,status,requested_by,approved_by,created_at",url.searchParams.get("status"),Number(url.searchParams.get("limit")||50));
+      const statusFilter=url.searchParams.get("status"), safeLimit=Math.min(100,Math.max(1,Number(url.searchParams.get("limit")||50)||50));
+      const result=await db.prepare(`SELECT c.id,c.budget_id,b.title budget_title,c.contract_id,ct.title contract_title,c.desk_id,d.title desk_title,
+        c.document_type,c.document_id,c.amount_rial,c.status,c.requested_by,u.display_name requested_by_name,c.approved_by,c.created_at
+        FROM fin_commitments c LEFT JOIN fin_budgets b ON b.id=c.budget_id LEFT JOIN fin_contracts ct ON ct.id=c.contract_id
+        LEFT JOIN desks d ON d.id=c.desk_id LEFT JOIN users u ON u.id=c.requested_by
+        WHERE (? IS NULL OR ?='' OR c.status=?) ORDER BY c.created_at DESC LIMIT ?`).bind(statusFilter,statusFilter,statusFilter,safeLimit).all();
       return json({ok:true,items:result.results||[]});
     }
     if (path === "/api/finance/commitments" && method === "POST") return createCommitment(req,db,actor);
@@ -1465,8 +1490,13 @@ export async function financeFetch(req, env, actor) {
     if (path === "/api/finance/disputes" && method === "GET") {
       const denied = await requirePermission(db, actor, "fin.dispute.manage");
       if (denied) return denied;
-      const result = await listRows(db, "fin_disputes", "id,dispute_type,document_type,document_id,opened_by,assigned_to,subject,status,due_at,created_at", url.searchParams.get("status"), Number(url.searchParams.get("limit") || 50));
-      return json({ ok: true, items: result.results || [] });
+      const statusFilter=url.searchParams.get("status"), safeLimit=Math.min(100,Math.max(1,Number(url.searchParams.get("limit")||50)||50));
+      const result = await db.prepare(`SELECT d.id,d.dispute_type,d.document_type,d.document_id,d.opened_by,u.display_name opened_by_name,
+        d.assigned_to,au.display_name assigned_to_name,d.subject,d.status,d.due_at,d.extended_due_at,d.created_at
+        FROM fin_disputes d LEFT JOIN users u ON u.id=d.opened_by LEFT JOIN users au ON au.id=d.assigned_to
+        WHERE (? IS NULL OR ?='' OR d.status=?) ORDER BY d.created_at DESC LIMIT ?`).bind(statusFilter,statusFilter,statusFilter,safeLimit).all();
+      const users=await db.prepare("SELECT id,display_name FROM users WHERE status='active' ORDER BY display_name LIMIT 500").all();
+      return json({ ok: true, items: result.results || [], assignable_users: users.results || [] });
     }
     if (path === "/api/finance/reports/royalty-summary" && method === "GET") {
       const denied=await requirePermission(db,actor,"fin.view.summary");if(denied)return denied;
@@ -1499,14 +1529,17 @@ export async function financeFetch(req, env, actor) {
     const deductionApprove=path.match(/^\/api\/finance\/deductions\/([^/]+)\/approve$/);
     if(deductionApprove&&method==="POST")return approveDeductionRule(db,actor,decodeURIComponent(deductionApprove[1]),await req.json());
     if (path === "/api/finance/rates" && method === "GET") {
-      if (!await permissionGranted(db,actor,"fin.view.summary") && !await permissionGranted(db,actor,"fin.rates.manage") && !await permissionGranted(db,actor,"fin.royalty.create")) return json({error:"برای مشاهده نرخ‌نامه‌ها مجوز مالی لازم است."},403);
+      const canManageRates=await permissionGranted(db,actor,"fin.view.summary")||await permissionGranted(db,actor,"fin.rates.manage")||await permissionGranted(db,actor,"fin.royalty.create");
+      const canSelfRates=await permissionGranted(db,actor,"fin.self.request")||await permissionGranted(db,actor,"fin.self.view");
+      if (!canManageRates && !canSelfRates) return json({error:"برای مشاهده نرخ‌نامه مصوب مجوز لازم است."},403);
       const result = await db.prepare(
         `SELECT c.id,c.code,c.title,c.scope_type,c.scope_desk_id,c.status,v.id version_id,v.version_no,v.effective_from,v.effective_to,v.status version_status,
                 i.id item_id,i.content_type,i.billing_unit,i.selection_basis,i.amount_rial,i.multiplier_ppm,i.is_enabled,i.item_code,i.title_fa,i.max_cap_rial,i.specialty_min_ppm,i.specialty_max_ppm,i.urgency_min_ppm,i.urgency_max_ppm,i.notes
          FROM fin_rate_cards c LEFT JOIN fin_rate_card_versions v ON v.rate_card_id=c.id
          LEFT JOIN fin_rate_card_items i ON i.rate_card_version_id=v.id
+         WHERE (?=1 OR (c.status='approved' AND v.status='approved' AND i.is_enabled=1))
          ORDER BY c.created_at DESC,v.version_no DESC,i.content_type LIMIT 200`
-      ).all();
+      ).bind(canManageRates?1:0).all();
       return json({ ok: true, items: result.results || [] });
     }
     const staff = await financeStaffFetch(req, env, actor, { db, json, permissionGranted, requirePermission, audit });

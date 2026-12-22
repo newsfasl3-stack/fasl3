@@ -34,7 +34,9 @@ test("drafting completes length internally before any draft is saved ready", () 
   assert.match(drafts, /countPublicationWords\(draftBodyToHtml\(body\)\) < formatSpec\.minWords/);
   // نگهبان ذخیره: هیچ فراخوانی persist پیش‌نویس کوتاه ذخیره نمی‌کند.
   assert.match(drafts, /async function persist[\s\S]{0,300}countPublicationWords\(draft\.body\) < persistSpec\.minWords/);
-  assert.match(index, /countPublicationWords\(publicationBody\) < 250/);
+  // دروازه انتشار سرور حداقل قالب را می‌سنجد: خبر ۲۵۰، گزارش تحلیلی ۸۰۰.
+  assert.match(index, /const publishMinimum = productionFormat === "analytical_report" \? 800 : 250/);
+  assert.match(index, /countPublicationWords\(publicationBody\) < publishMinimum/);
   assert.match(smart, /countEditorialWords\(body\)<250/);
 });
 

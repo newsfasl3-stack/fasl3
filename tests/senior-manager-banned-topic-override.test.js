@@ -1,25 +1,41 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { classifyManualUploadRisk, classifyEditorialRisk } from "../src/editorial-policy.js";
 
 const api = readFileSync(new URL("../src/index.js", import.meta.url), "utf8");
+const banned = { title: "بازداشت یک فعال مدنی در تهران", geography: "domestic" };
 
-test("prohibited-topic override applies to manager roles on any article, not only their own", () => {
-  assert.match(api, /classifyManualUploadRisk/);
-  assert.match(api, /canOverrideProhibited\(actor\)\?actor:null/);
-  assert.match(api, /canOverrideProhibited\(actor\)\?actor:null/);
-  // صفحه آمادگی انتشار و مسیر تأیید تحریریه نیز باید همان استثنای خبر دستی مدیر را اعمال کنند.
-  assert.match(api, /risk=classifyManualUploadRisk\(\{title:article\.title,lead:article\.lead,body:article\.body/);
-  assert.ok(api.includes('risk.seniorManagerOverride&&workflow.status==="blocked"&&workflow.stop_code==="EDITORIAL_POLICY_BLOCKED"?"waiting_user"'));
-  assert.ok(api.includes('risk.seniorManagerOverride&&article.editorial_status==="blocked"&&article.editorial_classification==="blocked"'));
-  assert.ok(api.includes('if(risk.seniorManagerOverride&&queue?.status==="blocked"&&queue?.classification==="blocked")'));
-  assert.ok(api.includes('if(risk.seniorManagerOverride)await audit(env.DB,actor,"senior_manager_banned_topic_override"'));
-  assert.ok(api.includes('actor.panelAccess.includes(scopedSection) && !isSeniorManager(actor)'));
-  assert.ok(api.includes('const globalArticleEditor = hasRole(actor,["admin","development_manager"'));
+// دسته ممنوعه مطلق است: مدیر ارشد هم override ندارد؛ نه روی خبر خودش،
+// نه روی خبر دیگران، نه در بارگذاری دستی و نه در صفحه آمادگی انتشار.
+
+test("banned category stays blocked for the senior manager on any article", () => {
+  for (const role of ["admin", "development_manager", "media_manager", "chief_editor"]) {
+    const risk = classifyManualUploadRisk(banned, { roles: [role] });
+    assert.equal(risk.classification, "blocked", role);
+    assert.equal(risk.seniorManagerOverride, false, role);
+  }
+  assert.equal(classifyEditorialRisk(banned).blocked, true);
+  // هیچ مسیر override در API نمانده است.
+  assert.doesNotMatch(api, /classifyManualUploadRisk/);
+  assert.doesNotMatch(api, /canOverrideProhibited/);
+  assert.doesNotMatch(api, /seniorManagerOverride/);
+  assert.doesNotMatch(api, /senior_manager_banned_topic_override/);
+  // آمادگی انتشار و ذخیره/انتشار، ممنوعه را مسدود می‌کنند و آزاد نمی‌کنند.
+  assert.ok(api.includes('currentRisk.classification === "blocked" && status !== "archived"'));
+  assert.ok(api.includes("markArticleEditorialBlocked"));
+  assert.ok(api.includes('code:"EDITORIAL_POLICY_BLOCKED"'));
 });
 
-test("senior manager override does not enable automatic or implicit publication", () => {
+test("senior manager has no implicit or automatic publication bypass", () => {
   assert.match(api, /انتشار فقط از مسیر نهایی صفحه ویرایش و با تأیید صریح کاربر مجاز است/);
-  assert.match(api, /implicitEditorialApproval=currentRisk\.seniorManagerOverride===true\|\|editorialApprovalEligibility/);
-  assert.ok(api.includes('old.status!=="published" && !isApprovalManager(actor)'));
+  // تأیید ضمنی فقط از واجدشرایط‌بودن تحریریه می‌آید، نه از override ممنوعه.
+  assert.ok(api.includes("implicitEditorialApproval=editorialApprovalEligibility"));
+  assert.doesNotMatch(api, /implicitEditorialApproval=currentRisk\.seniorManagerOverride/);
+  // انتشار خودکار خبر دیگران در دروازه مرکزی در انتظار مدیر ارشد می‌ماند.
+  assert.ok(api.includes("دروازه مرکزی تأیید نهایی"));
+  assert.ok(api.includes("if (!seniorFinalApproval)"));
+  assert.ok(api.includes('waiting_for: "senior_manager"'));
+  // خبر دیگران با کلیک غیرمدیر ارشد منتشر نمی‌شود و به صف او می‌رود.
+  assert.ok(api.includes("!publishedEdit && status===\"published\" && old.status!==\"published\" && !isSeniorManager(actor)"));
 });

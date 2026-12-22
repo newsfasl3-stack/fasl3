@@ -47,7 +47,12 @@ test("selection and stage handoff are idempotent under repeated callbacks", () =
   assert.match(selection, /AND status=\? AND updated_at=\?/);
   assert.match(selection, /selection_status','drafting'/);
   assert.match(selection, /restartable/);
-  assert.match(selection, /refreshedWorkflow\.channel === channel/);
+  // کلیک دوم روی گردش selected/failed/image_blocked همان گردش را ادامه
+  // می‌دهد؛ مسدود سیاستی و رد راستی‌آزمایی هرگز دوباره شروع نمی‌شود.
+  assert.match(selection, /const retryable = refreshedWorkflow\.status === ARTICLE_WORKFLOW_STATUS\.SELECTED/);
+  assert.match(selection, /\["blocked", "failed", "image_blocked"\]\.includes\(refreshedWorkflow\.status\)/);
+  assert.match(selection, /!\[\"EDITORIAL_POLICY_BLOCKED\", \"FACT_CHECK_CONTRADICTED\", \"FACT_CHECK_NO_CLAIMS\"\]\.includes\(refreshedInput\.stop_code\)/);
+  assert.match(selection, /shouldStartDraft: workflowCreated \|\| retryable/);
   assert.match(radar, /beginRadarSubjectDrafting\(env,\{workflowId:workflow\.id,radarItemId:itemId\}\)/);
   assert.match(radar, /runDrafts\(env,\{radarItemId:itemId,workflowId:workflow\.id,suppressTelegramNotificationForRadarItemId:itemId\}\)/);
   assert.match(drafts, /beginRadarSubjectDrafting\(env,\{workflowId,radarItemId\}\)/);

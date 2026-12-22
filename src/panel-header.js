@@ -20,7 +20,8 @@ export const PANEL_HEADER_CSS = `
 .site-masthead #role-switch select,.site-masthead #active-role-select,.site-masthead .role-view-select{min-width:0;max-width:100%;background:#fff!important;color:#013765!important;border:2px solid #daa521;border-radius:12px;font-weight:800;opacity:1}
 .site-masthead #role-switch option,.site-masthead .role-view-select option{background:#fff;color:#013765}
 .site-masthead .role-view{color:#fff;font-weight:700}
-.panel-access-nav{background:#fff;color:#22668d;border-bottom:1px solid #e2e8eb}
+.site-masthead .active-role-label{background:#fff;color:#013765;border:2px solid #daa521;border-radius:12px;padding:8px 14px;font-weight:800;display:inline-flex;align-items:center;min-height:46px}
+.panel-access-nav{background:#fff;color:#22668d;border-bottom:1px solid #e2e8eb;min-height:47px}
 .panel-access-nav[hidden]{display:none}
 .panel-access-nav-inner{width:min(1200px,calc(100% - 40px));margin:auto;display:flex;align-items:center;justify-content:center;min-height:46px;overflow-x:auto;scrollbar-width:none}
 .panel-access-nav-inner::-webkit-scrollbar{display:none}
@@ -42,8 +43,10 @@ export const PANEL_HEADER_CSS = `
  .site-masthead .header-actions .user-chip{justify-content:center;min-height:46px;overflow-wrap:anywhere;text-align:center}
  .site-masthead .header-actions .role-view{display:flex;align-items:center;gap:8px;grid-column:1/-1;min-width:0}
  .site-masthead .header-actions .role-view select{flex:1 1 auto;min-width:0;width:100%}
- .panel-access-nav-inner{justify-content:flex-start;min-height:44px}
- .panel-access-nav a{font-size:12px;padding:9px 11px}
+ .panel-access-nav{min-height:89px}
+ .panel-access-nav-inner{justify-content:center;min-height:88px;flex-wrap:wrap;overflow-x:visible}
+ .panel-access-nav a{font-size:12px;padding:9px 11px;flex:1 1 auto;text-align:center}
+ .site-masthead #role-switch select,.site-masthead #active-role-select,.site-masthead .role-view-select{font-size:16px}
 }
 `;
 // بخش‌های قابل دسترس از داده واقعی نقش فعال (/api/members/me) ساخته
@@ -53,28 +56,47 @@ export const PANEL_HEADER_JS = `<script>
 if(window.renderPanelAccessNav)return;
 window.renderPanelAccessNav=function(){
  var nav=document.querySelector(".panel-access-nav");if(!nav)return;
+ var inner=nav.querySelector(".panel-access-nav-inner");if(inner)inner.innerHTML="";nav.hidden=false;nav.setAttribute("aria-busy","true");
+ var seq=(window.__panelNavSeq=(window.__panelNavSeq||0)+1);
  var token=null,role=null;
  try{token=sessionStorage.getItem("t");role=localStorage.getItem("fasl3-active-role")||sessionStorage.getItem("active-role")}catch(e){}
  var headers={};if(token)headers.Authorization="Bearer "+token;if(role)headers["x-active-role"]=role;
  fetch("/api/members/me",{credentials:"same-origin",cache:"no-store",headers:headers})
  .then(function(r){return r.ok?r.json():null})
  .then(function(d){
-  if(!d){nav.hidden=true;return}
+  if(seq!==window.__panelNavSeq)return;
+  if(!d){nav.hidden=true;nav.removeAttribute("aria-busy");return}
   var links=[["پیشخوان من","/panel/members"]];
   if(d.can_access_editorial)links.push(["بخش تحریریه","/panel/dashboard"]);
-  if(d.is_finance_manager||d.is_manager||d.is_development_manager||d.can_access_finance_management)links.push(["مدیریت مالی","/panel/finance#summary"]);
+  if(d.can_access_finance_management)links.push(["مدیریت مالی","/panel/finance#summary"]);
   links.push(["مالی من","/panel/finance#my-articles"]);
-  var labels=(d.editorial_menu||[]).reduce(function(a,g){return a.concat((g.items||[]).map(function(i){return i.label}))},[]);
-  if(labels.indexOf("ثبت هزینه ایاب‌وذهاب و مأموریت")>-1)links.push(["ثبت هزینه ایاب‌وذهاب و مأموریت","/panel/finance#my-expense"]);
+  links.push(["ثبت هزینه ایاب‌وذهاب و مأموریت","/panel/finance#my-expense"]);
   links.push(["تیکتینگ","/panel/tickets"]);
-  var path=window.location.pathname;
+  var path=window.location.pathname,hash=window.location.hash||"";
   nav.querySelector(".panel-access-nav-inner").innerHTML=links.map(function(l){
-   var current=path===l[1].split("#")[0]&&(l[1].indexOf("#summary")<0||path==="/panel/finance");
+   var parts=l[1].split("#"),linkHash=parts[1]?"#"+parts[1]:"";
+   var current=path===parts[0]&&hash===linkHash;
    return '<a href="'+l[1]+'"'+(current?' aria-current="page"':'')+'>'+l[0]+"</a>";
   }).join("");
-  nav.hidden=false;
- }).catch(function(){nav.hidden=true});
+  nav.hidden=false;nav.removeAttribute("aria-busy");
+ }).catch(function(){if(seq!==window.__panelNavSeq)return;nav.hidden=true;nav.removeAttribute("aria-busy")});
 };
+document.addEventListener("change",function(e){
+ if(!e.target||!e.target.matches||!e.target.matches("#active-role-select,.role-view-select"))return;
+ var nav=document.querySelector(".panel-access-nav");if(!nav)return;
+ var inner=nav.querySelector(".panel-access-nav-inner");
+ if(inner){Array.prototype.forEach.call(inner.querySelectorAll("a"),function(a){a.setAttribute("aria-disabled","true");a.style.pointerEvents="none"});inner.innerHTML=""}
+ nav.hidden=false;nav.setAttribute("aria-busy","true");
+ setTimeout(window.renderPanelAccessNav,0);
+},true);
+window.addEventListener("hashchange",function(){
+ var nav=document.querySelector(".panel-access-nav");if(!nav)return;
+ Array.prototype.forEach.call(nav.querySelectorAll(".panel-access-nav-inner a"),function(a){
+  var u=new URL(a.href,window.location.origin);
+  if(u.pathname===window.location.pathname&&(u.hash||"")===(window.location.hash||""))a.setAttribute("aria-current","page");
+  else a.removeAttribute("aria-current");
+ });
+});
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",window.renderPanelAccessNav);
 else window.renderPanelAccessNav();
 })();
@@ -86,6 +108,6 @@ export function panelHeader(title, subtitle, actionsHtml = "") {
 <div class="panel-masthead-title"><h1>${title}</h1><p>${subtitle}</p></div>
 <div class="header-actions">${actionsHtml}</div>
 </div></header>
-<nav class="panel-access-nav" aria-label="بخش‌های قابل دسترس" hidden><div class="panel-access-nav-inner"></div></nav>
+<nav class="panel-access-nav" aria-label="بخش‌های قابل دسترس" aria-busy="true"><div class="panel-access-nav-inner"></div></nav>
 </div>${PANEL_HEADER_JS}`;
 }

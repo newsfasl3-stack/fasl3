@@ -34,7 +34,9 @@ test("three publish choices with required future schedule and preserved permissi
 
 test("queue nav group, no tab collapse, gated manager queue and smart settings",()=>{
  assert.ok(panel.includes('label:"صف‌های تحریریه",items:["articles","ideas","radar","factcheck","finalapproval","editorialreview"]'));
- assert.ok(panel.includes('if(has(["admin","media_manager","chief_editor"]))queueTabs.push(["editorialreview",managerQueueLabel])'));
+ // صف مدیر فقط برای مدیران تحریریه (پنج نقش) در منوی هم‌خوان سرور است.
+ assert.ok(panel.includes('if(hasRole(EDITORIAL_MANAGER_ROLES))queue.push(["editorialreview","صف مدیر"])'));
+ assert.ok(panel.includes('var EDITORIAL_MANAGER_ROLES=["admin","development_manager","media_manager","chief_editor","managing_director"]'));
  assert.ok(panel.includes('items:["analytics","organization","smart"]'));
  assert.ok(panel.includes('["smart","تنظیمات انتشار هوشمند"]'));
  assert.ok(!panel.includes('["ideas","radar","articles","factcheck","finalapproval","editorialreview"].indexOf(tab)'));

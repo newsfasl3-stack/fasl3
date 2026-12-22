@@ -36,7 +36,12 @@ test("panel marks blocked subjects with reason and no production selection", () 
   assert.ok(panel.includes('item.editorial_classification==="blocked"'));
   assert.ok(panel.includes("مسدود — دسته ممنوعه"));
   assert.ok(panel.includes("قابل انتخاب نیست — دسته ممنوعه"));
-  assert.ok(panel.includes("blockedButton.disabled=true"));
+  // برای مسدود اصلاً دکمه انتخاب ساخته نمی‌شود؛ فقط برچسب علت و رد
+  // سوژه برای نقش مجاز. دکمه انتخاب فقط در شاخه غیرمسدود است.
+  assert.ok(!panel.includes("blockedButton"));
+  const blockedBranch = panel.slice(panel.indexOf('if(item.editorial_classification==="blocked")'), panel.indexOf("}else{", panel.indexOf('if(item.editorial_classification==="blocked")')));
+  assert.ok(!blockedBranch.includes("انتخاب سوژه"));
+  assert.ok(blockedBranch.includes("rejectBankButton(item)"));
 });
 
 test("panel marks sensitive subjects as dual-approval, distinct from blocked", () => {

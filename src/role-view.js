@@ -56,3 +56,113 @@ export function applyRoleView(actor, requested) {
     departmentDeskCodes: keep.map((i) => deskCodes[i]).filter(Boolean)
   };
 }
+
+// ── تعریف واحد نقش‌های تحریریه (ممیزی ۱ دی ۱۴۰۵) ─────────────────────
+// منوی تحریریه برای ۲۴ نقش ساخته می‌شود: ۵ مدیر تحریریه، ۷ دبیر
+// دپارتمان، ۱۱ همکار تحریریه و بازرس. زنجیره تولید ۲۳ نقش نخست نباید
+// از وسط بریده باشد؛ بازرس فقط مشاهده پنل تحریریه و خبر خودش را دارد و
+// انتخاب سوژه/گردش تولید ندارد. نقش‌های مالی/فنی/کارمند تحریریه نیستند.
+// همه predicateها فقط نقش فعال (roles) را می‌سنجند، نه allRoles: ورود با
+// نقش فعال است و هر نقش فقط بخش خودش را می‌بیند.
+export const EDITORIAL_MANAGER_ROLES = Object.freeze([
+  "admin", "development_manager", "media_manager", "chief_editor", "managing_director"
+]);
+export const DEPARTMENT_EDITOR_ROLES = Object.freeze(Object.keys(DEPT_ROLE_DESK));
+export const EDITORIAL_CONTRIBUTOR_ROLES = Object.freeze([
+  "desk_editor", "reporter", "provincial_reporter", "provincial_coordinator",
+  "volunteer_writer", "scientific_collaborator", "researcher",
+  "research_evaluation_manager", "fact_checker", "seo_editor", "multimedia_producer"
+]);
+export const INSPECTOR_ROLE = "auditor";
+export const EDITORIAL_PRODUCTION_ROLES = Object.freeze([
+  ...EDITORIAL_MANAGER_ROLES, ...DEPARTMENT_EDITOR_ROLES, ...EDITORIAL_CONTRIBUTOR_ROLES
+]);
+export const EDITORIAL_MENU_ROLES = Object.freeze([...EDITORIAL_PRODUCTION_ROLES, INSPECTOR_ROLE]);
+export const NON_EDITORIAL_ROLES = Object.freeze([
+  "finance_manager", "finance_officer", "finance_support_manager", "technical_support", "employee"
+]);
+export const SENIOR_MANAGER_ROLES = Object.freeze(["admin", "development_manager"]);
+
+// نگاشت کد میز دپارتمان به کد دسته‌بندی هوش مصنوعی رادار و برعکس؛
+// «سایر» (dept_other_editor) هم جزو آن است.
+export const DESK_AI_CODE = Object.freeze({
+  rights: "citizenship", society: "society", "education-public": "education",
+  economy: "business", multimedia: "multimedia", world: "international", other: "other"
+});
+export const AI_DESK_CODE = Object.freeze(
+  Object.fromEntries(Object.entries(DESK_AI_CODE).map(([desk, ai]) => [ai, desk]))
+);
+
+export function activeRolesOf(actorOrRoles) {
+  if (Array.isArray(actorOrRoles)) return actorOrRoles;
+  return Array.isArray(actorOrRoles?.roles) ? actorOrRoles.roles : [];
+}
+export function hasAnyRole(actorOrRoles, roles) {
+  const active = activeRolesOf(actorOrRoles);
+  return roles.some((role) => active.includes(role));
+}
+export const isEditorialManager = (actor) => hasAnyRole(actor, EDITORIAL_MANAGER_ROLES);
+export const isDepartmentEditor = (actor) => hasAnyRole(actor, DEPARTMENT_EDITOR_ROLES);
+export const isEditorialContributor = (actor) => hasAnyRole(actor, EDITORIAL_CONTRIBUTOR_ROLES);
+export const isInspector = (actor) => hasAnyRole(actor, [INSPECTOR_ROLE]);
+export const isSeniorManagerRole = (actor) => hasAnyRole(actor, SENIOR_MANAGER_ROLES);
+// خواندن پنل تحریریه: هر ۲۴ نقش منو؛ مالی/فنی/کارمند بیرون‌اند.
+export const canReadEditorial = (actor) => hasAnyRole(actor, EDITORIAL_MENU_ROLES);
+// گردش‌های تولید و انتشار: ۲۳ نقش تولیدی؛ بازرس و غیرتحریریه رد.
+export const canUseWorkflows = (actor) => hasAnyRole(actor, EDITORIAL_PRODUCTION_ROLES);
+
+// دامنه دپارتمان دبیر: شناسه میز، کد میز یا کد هوش مصنوعی همان دپارتمان.
+export function departmentScopeMatches(actor, scope = {}) {
+  if (!actor || !scope) return false;
+  const deskIds = actor.departmentDeskIds || [];
+  const deskCodes = actor.departmentDeskCodes || [];
+  const roleDeskCodes = activeRolesOf(actor).map((role) => DEPT_ROLE_DESK[role]).filter(Boolean);
+  const deskCode = scope.deskCode || (scope.aiDeskCode ? AI_DESK_CODE[scope.aiDeskCode] : null);
+  if (scope.deskId && deskIds.includes(scope.deskId)) return true;
+  if (deskCode && (deskCodes.includes(deskCode) || roleDeskCodes.includes(deskCode))) return true;
+  if (scope.aiDeskCode && roleDeskCodes.some((code) => DESK_AI_CODE[code] === scope.aiDeskCode)) return true;
+  return false;
+}
+
+// انتخاب سوژه: مدیر و همکار تحریریه آزاد، دبیر فقط در دامنه دپارتمان
+// خودش (اگر دامنه داده شده باشد)، بازرس و غیرتحریریه هرگز.
+export function canSelectSubject(actor, scope = null) {
+  if (!canUseWorkflows(actor)) return false;
+  if (isDepartmentEditor(actor) && !isEditorialManager(actor) && scope) {
+    return departmentScopeMatches(actor, scope);
+  }
+  return true;
+}
+// تدوین/اجرای گردش: همان قاعده انتخاب؛ همکار روی پرونده خودش و دبیر در
+// دامنه دپارتمانش. scope می‌تواند authorId/ownerId هم داشته باشد.
+export function canRunDrafts(actor, scope = null) {
+  if (!canUseWorkflows(actor)) return false;
+  if (!scope) return true;
+  if (isEditorialManager(actor)) return true;
+  if (scope.authorId && actor?.id && scope.authorId === actor.id) return true;
+  if (scope.ownerId && actor?.id && scope.ownerId === actor.id) return true;
+  if (isDepartmentEditor(actor)) return departmentScopeMatches(actor, scope);
+  // همکار تحریریه بدون مالکیت مشخص پرونده، فقط وقتی دامنه‌ای داده نشده
+  // یا پرونده از آنِ خودش است تدوین می‌کند؛ پرونده دیگران برای او بسته است.
+  return !(scope.authorId || scope.ownerId || scope.deskId || scope.deskCode || scope.aiDeskCode);
+}
+// مدیریت سراسری تدوین/رادار: مدیران تحریریه و دبیر میز (desk_editor).
+export const canManageDrafts = (actor) =>
+  isEditorialManager(actor) || hasAnyRole(actor, ["desk_editor"]);
+export const canManageRadar = (actor) => isEditorialManager(actor);
+
+// مسیرهای شخصی مالی: مطالب و هزینه خود شخص. بازرس (و هر عضو) به این‌ها
+// دسترسی دارد؛ بقیه مالی برای بازرس بسته می‌ماند و مجوزهای خود مالی
+// (finance.js) همچنان روی همین مسیرها اعمال می‌شوند.
+export function isPersonalFinancePath(path, method = "GET") {
+  const p = String(path || "");
+  if (p === "/api/finance/me" && method === "GET") return true;
+  if (p.startsWith("/api/finance/my/")) return true;
+  if (p === "/api/finance/documents" && ["GET", "POST"].includes(method)) return true;
+  if (/^\/api\/finance\/documents\/[^/]+\/download$/.test(p) && method === "GET") return true;
+  if (p === "/api/finance/contributor-profile" && method === "GET") return true;
+  if (/^\/api\/finance\/payslips\/[^/]+\/print$/.test(p) && method === "GET") return true;
+  return false;
+}
+export const canAccessPersonalFinance = (actor, path, method = "GET") =>
+  Boolean(actor?.id) && isPersonalFinancePath(path, method);

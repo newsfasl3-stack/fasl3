@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { classifyEditorialRisk, classifyManualUploadRisk, isSeniorManager, canOverrideProhibited, canAutoPublish, countEditorialWords, validateEditorialLength, RADAR_MIN_SCORE } from "../src/editorial-policy.js";
+import { classifyEditorialRisk, classifyManualUploadRisk, isSeniorManager, canAutoPublish, countEditorialWords, validateEditorialLength, RADAR_MIN_SCORE } from "../src/editorial-policy.js";
 
 test("banned categories are really blocked while riots and protests need single approval while dual approval is off", () => {
   // تصمیم ۱ بسته ۲: دسته ممنوعه داخلی blocked واقعی است و با تأیید هم
@@ -31,12 +31,12 @@ test("the Mehr detention subject from the panel screenshot is blocked, not selec
   });
   assert.equal(risk.classification, "blocked");
   assert.equal(risk.blocked, true);
-  // همان نشانه در حوزه بین‌الملل مسدود مطلق نیست؛ تأیید دوگانه می‌خواهد.
+  // دسته ممنوعه مطلق است؛ دپارتمان بین‌الملل یا جغرافیای خارجی هم تنزلش نمی‌دهد.
   assert.equal(classifyEditorialRisk({
     title: "سردار الهی: ۶ مأمور مرتبط با پرونده اهورا محمودی در بازداشت هستند",
     deskTitle: "بین‌الملل",
     geography: "international"
-  }).classification, "standard");
+  }).classification, "blocked");
 });
 
 test("election disputes and national-security topics need single approval while dual approval is off", () => {
@@ -92,10 +92,10 @@ test("requires independent trusted sources and verified claims", () => {
   assert.equal(canAutoPublish({ ...base, imageUrl: "https://example.test/a.jpg" }).allowed, false);
 });
 
-test("domestic banned topics block while the international desk downgrades to single approval", () => {
+test("banned topics block absolutely, whatever the desk or geography", () => {
   assert.equal(classifyEditorialRisk({ title: "بازداشت یک فعال", deskTitle: "حقوق شهروندی" }).classification, "blocked");
-  assert.equal(classifyEditorialRisk({ title: "بازداشت یک فعال", deskTitle: "بین‌الملل" }).classification, "standard");
-  assert.equal(classifyEditorialRisk({ title: "بازداشت یک فعال", geography: "international" }).classification, "standard");
+  assert.equal(classifyEditorialRisk({ title: "بازداشت یک فعال", deskTitle: "بین‌الملل" }).classification, "blocked");
+  assert.equal(classifyEditorialRisk({ title: "بازداشت یک فعال", geography: "international" }).classification, "blocked");
   assert.equal(classifyEditorialRisk({ title: "بازداشت یک فعال", geography: "uncertain" }).classification, "blocked");
   assert.equal(classifyEditorialRisk({ title: "گزارش اعتراضات", deskTitle: "جامعه" }).requiresManager, false);
 });
@@ -107,6 +107,12 @@ test("news must contain at least 250 words while other formats are not forced to
   assert.equal(validateEditorialLength(shortNews).passed, false);
   assert.equal(validateEditorialLength(fullNews).passed, true);
   assert.equal(validateEditorialLength({ contentType: "analysis", body: "متن کوتاه" }).passed, true);
+  // گزارش تحلیلی حداقل ۸۰۰ واژه دارد؛ ۷۹۹ رد و ۸۰۰ قبول است.
+  const shortReport = { productionFormat: "analytical_report", body: Array(799).fill("واژه").join(" ") };
+  const fullReport = { productionFormat: "analytical_report", body: Array(800).fill("واژه").join(" ") };
+  assert.equal(validateEditorialLength(shortReport).passed, false);
+  assert.equal(validateEditorialLength(shortReport).minimum, 800);
+  assert.equal(validateEditorialLength(fullReport).passed, true);
 });
 
 test("automatic publication rejects news below 250 words", () => {
@@ -134,13 +140,20 @@ test("legislative news mentioning imprisonment only as a penalty clause is not b
   }).classification, "standard");
 });
 
-test("a penalty word in the body alone does not change the topic", () => {
-  // حبس فقط در متن خبر تقنینی آمده و موضوع، اصلاح قانون است؛ متن کامل اسکن نمی‌شود.
+test("legislative penalty wording is not blocked, but a detention marker in the body is", () => {
+  // استثنای تقنینی فقط نشانه‌های مجازات (حبس/زندان) با طرح/لایحه در
+  // تیتر یا لید است؛ بدنه کامل اسکن می‌شود و نشانه بازداشت در بدنه،
+  // حتی در خبر تقنینی، دسته ممنوعه مطلق است.
+  assert.equal(classifyEditorialRisk({
+    title: "اصلاح قانون مجازات اسلامی در کمیسیون قضایی",
+    lead: "نمایندگان کمیسیون قضایی مجلس طرح اصلاح مواد مربوط به حبس را بررسی کردند.",
+    body: "در این طرح، مجازات حبس و جایگزین‌های آن نیز مورد بازنگری قرار گرفت."
+  }).classification, "standard");
   assert.equal(classifyEditorialRisk({
     title: "اصلاح قانون مجازات اسلامی در کمیسیون قضایی",
     lead: "نمایندگان کمیسیون قضایی مجلس طرح اصلاح مواد مربوط به حبس را بررسی کردند.",
     body: "در این طرح، بازداشت موقت متهمان نیز مورد بازنگری قرار گرفت."
-  }).classification, "standard");
+  }).classification, "blocked");
   // اما اگر حبس در موضوع خبر باشد و خبر تقنینی نباشد، همچنان مسدود است؛
   // واژه تقنینیِ فقط در متن، استثنا نمی‌سازد.
   assert.equal(classifyEditorialRisk({
@@ -173,21 +186,22 @@ test("radar requires a high public-impact score", () => {
 });
 
 
-test("only admin, development manager, media manager and chief editor can override a banned topic", () => {
+test("no role can override a banned topic; senior manager is admin/development_manager only", () => {
+  // قاعده شهرام: دسته ممنوعه مطلق و بدون override است؛ بارگذاری دستی مدیر
+  // ارشد، مدیر رسانه یا سردبیر هم آن را به خبر عادی تبدیل نمی‌کند.
   const input = { title: "بازداشت یک فعال مدنی در تهران", geography: "domestic" };
   assert.equal(classifyEditorialRisk(input).classification, "blocked");
-  for (const actor of [null, { roles: ["reporter"] }, { roles: ["desk_editor"] }, { roles: ["seo_editor"] }, { roles: ["dept_society_editor"] }]) {
+  for (const actor of [null, { roles: ["reporter"] }, { roles: ["desk_editor"] }, { roles: ["seo_editor"] }, { roles: ["dept_society_editor"] }, { roles: ["admin"] }, { roles: ["development_manager"] }, { roles: ["media_manager"] }, { roles: ["chief_editor"] }]) {
     const result = classifyManualUploadRisk(input, actor);
-    assert.equal(result.classification, "blocked");
+    assert.equal(result.classification, "blocked", JSON.stringify(actor));
+    assert.equal(result.blocked, true);
     assert.equal(result.seniorManagerOverride, false);
-  }
-  for (const actor of [{ roles: ["admin"] }, { roles: ["development_manager"] }, { roles: ["media_manager"] }, { roles: ["chief_editor"] }]) {
-    assert.equal(canOverrideProhibited(actor), true);
-    const result = classifyManualUploadRisk(input, actor);
-    assert.equal(result.classification, "standard");
-    assert.equal(result.blocked, false);
-    assert.equal(result.seniorManagerOverride, true);
-    assert.equal(result.originalClassification, "blocked");
     assert.equal(result.publishAllowed, false);
+  }
+  // تأیید نهایی خبر دیگران فقط مدیر ارشد است.
+  assert.equal(isSeniorManager({ roles: ["admin"] }), true);
+  assert.equal(isSeniorManager({ roles: ["development_manager"] }), true);
+  for (const role of ["media_manager", "chief_editor", "managing_director", "desk_editor", "dept_society_editor", "reporter"]) {
+    assert.equal(isSeniorManager({ roles: [role] }), false, role);
   }
 });

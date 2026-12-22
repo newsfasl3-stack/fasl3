@@ -73,7 +73,7 @@ test("published article edits live: slug/date/status fixed, audit, permissions, 
         ('admin-1','مدیر سایت','admin@example.com','x','active'),
         ('dept-1','دبیر حقوق شهروندی','dept@example.com','x','active'),
         ('outsider-1','کاربر دیگر','out@example.com','x','active');
-      INSERT INTO user_roles (user_id,role_id) VALUES ('admin-1','role-admin');
+      INSERT INTO user_roles (user_id,role_id) VALUES ('admin-1','role-admin'),('dept-1','role-dept-citizenship-editor');
       INSERT INTO org_unit_members (id,org_unit_id,user_id,role_id)
         VALUES ('m1','org-dept-citizenship','dept-1','role-dept-citizenship-editor');
     `);

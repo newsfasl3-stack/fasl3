@@ -174,7 +174,11 @@ test("ticketing page and panel links are wired and mobile friendly", () => {
   const members = readFileSync(new URL("../src/member-panel.js", import.meta.url), "utf8");
   assert.doesNotMatch(members, /href="\/panel\/(?:tickets|finance)">(?:تیکتینگ|مدیریت مالی)<\/a><\/div><\/header>/);
   assert.match(members, /hasFinanceGroup.*<summary>'\+fa\(financeGroupNo\)\+'\. مدیریت مالی<\/summary>/);
-  assert.match(members, /href="\/panel\/tickets">.*تیکتینگ و درخواست فنی/);
+  // تیکتینگ سربرگ شماره‌دار مستقیم پیشخوان است و زیرصفحه‌های جدا دارد
+  assert.match(members, /href="\/panel\/tickets">'\+fa\(ticketGroupNo\)\+'\. تیکتینگ<\/a>/);
+  assert.match(TICKETS_PANEL_HTML, /data-ticket-page/);
+  for (const label of ["ثبت تیکت", "تیکت‌های من", "اعلان‌ها", "مدیریت تیکت‌ها"])
+    assert.ok(TICKETS_PANEL_HTML.includes(label), label);
   const panel = readFileSync(new URL("../src/panel.js", import.meta.url), "utf8");
   assert.doesNotMatch(panel, /class:"header-actions"[^\n]*href:"\/panel\/(?:tickets|finance|members)"/);
   const migration = readFileSync(new URL("../migrations/0193_support_tickets.sql", import.meta.url), "utf8");

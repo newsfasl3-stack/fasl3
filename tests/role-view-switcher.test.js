@@ -212,10 +212,12 @@ test("all four pages share role selection, switch, greeting and cross-tab sessio
   assert.ok(financePanel.includes("به‌عنوان «"));
   assert.ok(ticketsPanel.includes("به‌عنوان «"));
   assert.ok(memberPanel.includes("is_development_manager"));
-  assert.ok(memberPanel.includes("me.is_finance_manager||me.is_manager||me.is_development_manager"));
+  // سربرگ مالی از پرچم سرور می‌آید، نه حدس مرورگر از روی نام نقش‌ها
+  assert.ok(memberPanel.includes("var financeSections=me.can_access_finance_management?"));
+  assert.ok(!memberPanel.includes("me.is_finance_manager||me.is_manager||me.is_development_manager"));
   assert.ok(financePanel.includes("در حال بارگذاری همین زیرصفحه مالی"));
   assert.ok(financePanel.includes("tabs.hidden=true;root.innerHTML"));
   assert.ok(financePanel.includes("بازگشت به بخش‌های مالی"));
   assert.ok(panel.includes("ثبت هزینه ایاب‌وذهاب و مأموریت"));
-  assert.ok(panel.includes('window.location.href="/panel/finance#my-expense"'));
+  assert.ok(panel.includes('href:"/panel/finance#my-expense"'));
 });

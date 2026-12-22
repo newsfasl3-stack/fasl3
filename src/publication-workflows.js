@@ -3,7 +3,7 @@ import { sessionTokenOf } from "./session.js";
 import { generate, verifyArticleClaims, resolveFinalUrl } from "./drafts.js";
 import { classifyEditorialRisk, countEditorialWords, trustedSourceAssessment } from "./editorial-policy.js";
 import { publishAutomaticArticle } from "./index.js";
-import { applyRoleView, requestedActiveRole } from "./role-view.js";
+import { applyRoleView, requestedActiveRole, canUseWorkflows, isEditorialManager, isDepartmentEditor, departmentScopeMatches, AI_DESK_CODE } from "./role-view.js";
 const HEADERS={"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"};
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:HEADERS});
 const enc=new TextEncoder(),uid=()=>crypto.randomUUID(),stamp=()=>new Date().toISOString();
@@ -22,10 +22,11 @@ async function actorOf(req,env){
   const user=await env.DB.prepare("SELECT id,status FROM users WHERE id=?").bind(payload.sub).first();
   if(!user||user.status!=="active")return null;
   const roles=await env.DB.prepare("SELECT r.code FROM roles r JOIN user_roles u ON u.role_id=r.id WHERE u.user_id=?").bind(user.id).all();
-  return applyRoleView({id:user.id,roles:(roles.results||[]).map(x=>x.code)},requestedActiveRole(req));
+  const depts=await env.DB.prepare("SELECT DISTINCT o.linked_desk_id desk_id,d.code desk_code FROM org_unit_members m JOIN roles r ON r.id=m.role_id JOIN org_units o ON o.id=m.org_unit_id JOIN desks d ON d.id=o.linked_desk_id WHERE m.user_id=? AND o.is_active=1 AND o.unit_type='editorial' AND ((r.code='dept_citizenship_editor' AND o.code='department-citizenship') OR (r.code='dept_society_editor' AND o.code='department-law-society') OR (r.code='dept_education_editor' AND o.code='department-public-education') OR (r.code='dept_business_editor' AND o.code='department-business-innovation-economy') OR (r.code='dept_multimedia_editor' AND o.code='department-multimedia-social') OR (r.code='dept_international_editor' AND o.code='department-international') OR (r.code='dept_other_editor' AND o.code='department-other'))").bind(user.id).all();
+  return applyRoleView({id:user.id,roles:(roles.results||[]).map(x=>x.code),departmentDeskIds:(depts.results||[]).map(x=>x.desk_id),departmentDeskCodes:(depts.results||[]).map(x=>x.desk_code)},requestedActiveRole(req));
  }catch{return null}
 }
-const manager=a=>a&&a.roles.some(x=>["admin","media_manager","chief_editor"].includes(x));
+const manager=a=>isEditorialManager(a);
 const jsonArray=(value,max=30)=>Array.isArray(value)?value.map(x=>clean(x,500)).filter(Boolean).slice(0,max):[];
 const AUTOMATIC_WORKFLOW_STEPS=["انتخاب سوژه","بررسی منابع مکمل","تدوین خبر","کنترل تصویر","راستی‌آزمایی ادعاها","بازبینی نهایی","انتشار"];
 function automaticWorkflowState(activeIndex,status="in_progress"){
@@ -186,14 +187,9 @@ async function processSmartCandidate(env,policy,primary,related){
   const draft=await generate(env,item,clean(env.GEMINI_MODEL,80)||"gemini-3.5-flash-lite",related.map(x=>({...x,item_url:x.item_url,source_title:x.source_title})),editorialInstructions);
   const risk=classifyEditorialRisk({title:draft.title,lead:draft.lead,body:draft.body,deskTitle:item.desk_title||"گزارش",geography:primary.geography||null});
   if(risk.classification==="blocked"){
-   // پیش‌نویس فقط برای ممیزی ذخیره می‌شود؛ تصویر و راستی‌آزمایی اجرا نمی‌شود.
-   const blockedArticleId=uid(),blockedSlug="smart-"+primary.id.slice(0,8)+"-"+Date.now().toString(36);
-   await env.DB.prepare("INSERT INTO articles (id,desk_id,story_idea_id,author_id,editor_id,title,slug,lead,body,status,seo_title,meta_description) VALUES (?,?,NULL,NULL,NULL,?,?,?,?,'draft',?,?)")
-    .bind(blockedArticleId,policy.desk_id||null,draft.title,blockedSlug,draft.lead,draft.body,draft.seo_title,draft.meta_description).run();
-   await env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,NULL,?,?,?,?)")
-    .bind(uid(),"ai_draft_created","article",blockedArticleId,JSON.stringify({trigger:"smart",policy_id:policy.id,smart_item_id:primary.id,classification:"blocked",auto_publish:false})).run();
-   await markSmartBlocked(env,{itemId:primary.id,articleId:blockedArticleId,workflowId,reason:risk.reason});
-   return {processed:true,articleId:blockedArticleId,status:"blocked"};
+   // دسته ممنوعه مقاله قابل ویرایش نمی‌سازد؛ فقط مورد و گردش مسدود می‌شوند.
+   await markSmartBlocked(env,{itemId:primary.id,workflowId,reason:risk.reason});
+   return {processed:true,status:"blocked"};
   }
   const compliance=await checkSmartPolicyCompliance(env,policy,draft);
   if(!compliance.compliant){
@@ -392,15 +388,20 @@ export async function publicationWorkflowFetch(request,env){
  if(!env.DB)return json({error:"پایگاه داده در دسترس نیست."},503);
  const actor=await actorOf(request,env);if(!actor)return json({error:"برای دسترسی باید وارد شوید."},401);if(actor.roleSelectionRequired)return json({error:"با کدام نقش وارد می‌شوید؟ نخست نقش ورود را انتخاب کنید.",code:"ROLE_SELECTION_REQUIRED"},409);
  const url=new URL(request.url),path=url.pathname,method=request.method;
- const canUse=actor.roles.some(x=>["admin","media_manager","chief_editor","desk_editor","reporter","researcher","fact_checker"].includes(x));
- if(!canUse)return json({error:"اجازه استفاده از گردش‌های تولید و انتشار را ندارید."},403);
+ if(!canUseWorkflows(actor))return json({error:"اجازه استفاده از گردش‌های تولید و انتشار را ندارید."},403);
  if(path==="/api/publication-workflows"&&method==="GET"){
   // خواندن فهرست دیگر گردش کهنه را ناموفق نمی‌کند: ضربان مرحله‌های
   // طولانی وضعیت را تازه نگه می‌دارد و گردش واقعاً قطع‌شده در چرخه
   // ۱۵ دقیقه‌ای بازیابی می‌شود؛ پنل هم دکمه «ادامه پردازش» دارد.
   const mode=clean(url.searchParams.get("mode"),20),where=[],values=[];
   if(mode){where.push("mode=?");values.push(mode)}
-  if(!manager(actor)){where.push("actor_user_id=?");values.push(actor.id)}
+  if(!manager(actor)){
+   if(isDepartmentEditor(actor)&&(actor.departmentDeskIds||[]).length){
+    const ids=actor.departmentDeskIds;
+    where.push("(w.actor_user_id=? OR a.desk_id IN ("+ids.map(()=>"?").join(",")+") OR si.desk_id IN ("+ids.map(()=>"?").join(",")+"))");
+    values.push(actor.id,...ids,...ids);
+   }else{where.push("w.actor_user_id=?");values.push(actor.id)}
+  }
   const rows=await env.DB.prepare("SELECT w.id,w.mode,w.channel,w.status,w.current_step,w.progress,w.input_json,w.radar_item_id,w.story_idea_id,w.article_id,w.created_at,w.updated_at,a.title AS article_title,a.status AS article_status,a.slug AS article_slug,a.created_at AS article_created_at,a.published_at AS article_published_at,a.desk_id AS article_desk_id,ad.title AS article_desk_title,si.title AS story_title FROM publication_workflows w LEFT JOIN articles a ON a.id=w.article_id LEFT JOIN desks ad ON ad.id=a.desk_id LEFT JOIN story_ideas si ON si.id=w.story_idea_id "+(where.length?"WHERE "+where.join(" AND "):"")+" ORDER BY w.updated_at DESC LIMIT 100").bind(...values).all();
   return json({workflows:rows.results||[]});
  }
@@ -415,6 +416,11 @@ export async function publicationWorkflowFetch(request,env){
   const steps=mode==="automatic"?["انتخاب سوژه","بررسی منابع مکمل","تدوین خبر","کنترل تصویر","راستی‌آزمایی ادعاها","بازبینی نهایی","انتشار"]:["ثبت سوژه","تکمیل اطلاعات","بررسی منابع","راستی‌آزمایی","بررسی تصویر","تدوین و بازبینی","تأیید و انتشار"];
   if(mode==="automatic"){
    if(!radarItemId)return json({error:"برای گردش خودکار باید سوژه مشخصی انتخاب شود."},400);
+   if(isDepartmentEditor(actor)&&!manager(actor)){
+    const item=await env.DB.prepare("SELECT i.ai_desk_code,s.desk_id FROM radar_items i LEFT JOIN radar_sources s ON s.id=i.source_id WHERE i.id=?").bind(radarItemId).first();
+    if(!item)return json({error:"سوژه پیدا نشد."},404);
+    if(!departmentScopeMatches(actor,{deskId:item.desk_id,aiDeskCode:item.ai_desk_code}))return json({error:"این سوژه خارج از دپارتمان منصوب‌شده شماست."},403);
+   }
    const existing=await env.DB.prepare("SELECT id,status,current_step,progress,article_id FROM publication_workflows WHERE mode='automatic' AND radar_item_id=? ORDER BY created_at DESC LIMIT 1").bind(radarItemId).first();
    if(existing)return json({ok:true,id:existing.id,existing:true,status:existing.status,current_step:existing.current_step,progress:Number(existing.progress||0),article_id:existing.article_id||null},200);
    // انتخاب صریح سوژه توسط کاربر از سقف روزانه مستثناست؛ سقف فقط برای تولید خودکار ساعتی (چرخه زمان‌بندی‌شده) اعمال می‌شود.

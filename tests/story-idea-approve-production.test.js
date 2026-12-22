@@ -28,10 +28,12 @@ test("blocked categories never enter production from the story-idea path", () =>
   // خطای انتخاب (از جمله دسته ممنوعه) وضعیت را برمی‌گرداند و علت را می‌رساند.
   assert.ok(patch.includes('production: { started: false, blocked: true }'));
   assert.ok(patch.includes("UPDATE story_ideas SET status=?,updated_at=? WHERE id=?"));
-  // سوژه دستی بدون قلم رادار هم پیش از ساخت پرونده از طبقه‌بندی ریسک می‌گذرد.
-  assert.ok(patch.includes("classifyManualUploadRisk({ title: idea?.title"));
-  assert.ok(patch.includes("old.created_by === actor.id ? actor : null"));
-  assert.ok(patch.includes('if (risk.seniorManagerOverride) await audit(env.DB, actor, "senior_manager_banned_topic_override"'));
+  // سوژه دستی بدون قلم رادار هم پیش از ساخت پرونده از طبقه‌بندی ریسک
+  // می‌گذرد؛ دسته ممنوعه برای هیچ نقشی، از جمله مدیر ارشد، استثنا ندارد.
+  assert.ok(patch.includes("classifyEditorialRisk({ title: idea?.title"));
+  assert.ok(patch.includes("دسته ممنوعه برای هیچ نقشی، از جمله مدیر ارشد، استثنا ندارد"));
+  assert.ok(!patch.includes("seniorManagerOverride"));
+  assert.ok(!patch.includes("senior_manager_banned_topic_override"));
   assert.ok(patch.includes('risk.classification === "blocked"'));
 });
 

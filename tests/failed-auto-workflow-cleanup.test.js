@@ -31,7 +31,8 @@ test("stopped article-list cards retain the three-stage indicator and one edit a
  assert.ok(list.includes('["علت توقف: "+workflowStopReason(w)]'));
  assert.ok(list.includes("شرط دو منبع فقط برای انتشار خودکار است"));
  assert.ok(list.includes("card.appendChild(articleThreeStageProgressView(a,w))"));
- assert.ok(list.includes("else if(canEdit&&!terminal)"));
+ // متن زیر حداقل ویرایشگر باز نمی‌کند؛ فقط تولید مجدد دارد.
+ assert.ok(list.includes("else if(canEdit&&!terminal&&!isBelowMinimum(a))"));
  assert.equal((list.match(/\[\"ویرایش خبر\"\]/g)||[]).length,2); // منتشرشده/منتشرنشده، متقابلاً انحصاری
  assert.ok(!list.includes('[\"انتشار\"]'));
 });

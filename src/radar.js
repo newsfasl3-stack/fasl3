@@ -1,10 +1,10 @@
 // International radar translation deployment trigger.
 import { sessionTokenOf } from "./session.js";
-import { classifyEditorialRisk, evaluateDualApproval, DUAL_APPROVAL_SLOTS, normalizeProductionFormat, isSeniorManager, isApprovalManager, canOverrideProhibited, SENIOR_APPROVAL_REASON } from "./editorial-policy.js";
+import { classifyEditorialRisk, evaluateDualApproval, DUAL_APPROVAL_SLOTS, normalizeProductionFormat, isSeniorManager, SENIOR_APPROVAL_REASON } from "./editorial-policy.js";
 import { startRadarSubjectSelection, beginRadarSubjectDrafting } from "./subject-selection.js";
 import { resolveFinalUrl, runDrafts } from "./drafts.js";
 import { publishAutomaticArticle } from "./index.js";
-import { applyRoleView, requestedActiveRole } from "./role-view.js";
+import { applyRoleView, requestedActiveRole, canReadEditorial, canManageRadar, canSelectSubject, isEditorialManager, isDepartmentEditor, isInspector, departmentScopeMatches, DESK_AI_CODE } from "./role-view.js";
 import { timingSafeEqualStr } from "./security.js";
 // Radar UI and scoring coverage improvements merged in December 2026.
 const HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" };
@@ -52,8 +52,10 @@ async function auth(req,env){
   return applyRoleView({id:user.id,roles:(roles.results||[]).map(x=>x.code),departmentDeskIds:(depts.results||[]).map(x=>x.desk_id),departmentDeskCodes:(depts.results||[]).map(x=>x.desk_code)},requestedActiveRole(req));
  }catch{return null}
 }
-const canManage=a=>a&&a.roles.some(x=>["admin","media_manager","chief_editor","desk_editor"].includes(x));
-const canRead=a=>a&&a.roles.some(x=>["admin","media_manager","chief_editor","desk_editor","reporter","researcher","fact_checker","auditor","managing_director","development_manager","finance_support_manager","research_evaluation_manager","provincial_coordinator","dept_citizenship_editor","dept_society_editor","dept_education_editor","dept_business_editor","dept_multimedia_editor","dept_international_editor","dept_other_editor","provincial_reporter","volunteer_writer","scientific_collaborator","finance_officer","technical_support","multimedia_producer"].includes(x));
+const canManage=a=>canManageRadar(a);
+// خواندن رادار: ۲۴ نقش منوی تحریریه (از جمله seo_editor و بازرس)؛
+// نقش‌های مالی/فنی/کارمند و مدیر مالی بیرون‌اند.
+const canRead=a=>canReadEditorial(a);
 
 // دپارتمان‌های تحریریه با سه شناسه در سامانه دیده می‌شوند: کد میز
 // (rights/society/...)، کد دسته‌بندی هوش مصنوعی (citizenship/society/...)
@@ -78,7 +80,8 @@ function normalizeRadarDepartment(value){
 function canSearchRadarDepartment(actor,department){
  if(canManage(actor))return true;
  if(!department||department.code==="other")return false;
- return (actor.departmentDeskCodes||[]).includes(department.code)||(actor.departmentDeskIds||[]).includes(department.deskId);
+ if(!isDepartmentEditor(actor))return false;
+ return departmentScopeMatches(actor,{deskId:department.deskId,deskCode:department.code});
 }
 async function ensureDepartmentSearchSource(env,department){
  const id="radar-search-"+department.code;
@@ -778,7 +781,7 @@ export async function radarFetch(request,env,ctx){
  const actor=await auth(request,env);if(!actor)return json({error:"برای دسترسی باید وارد شوید."},401);if(actor.roleSelectionRequired)return json({error:"با کدام نقش وارد می‌شوید؟ نخست نقش ورود را انتخاب کنید.",code:"ROLE_SELECTION_REQUIRED"},409);
  if(!canRead(actor))return json({error:"اجازه دسترسی ندارید."},403);
  const url=new URL(request.url),path=url.pathname,method=request.method;
- const auditorRestricted=actor.roles.includes("auditor")&&!actor.roles.some(x=>["admin","development_manager","media_manager","chief_editor","managing_director" ].includes(x));
+ const auditorRestricted=isInspector(actor)&&!isEditorialManager(actor);
  if(auditorRestricted&&["/api/radar/organization","/api/radar/telegram","/api/radar/sources","/api/radar/editorial-review","/api/editorial-review"].some(prefix=>path.startsWith(prefix)))return json({error:"این بخش مدیریتی یا فنی برای بازرس بسته است."},403);
  // جست‌وجوی خبر برای یک دپارتمان (دستور شهرام): همان چرخه رادار با
  // خوراک موضوعی همان دپارتمان و منابعش اجرا می‌شود؛ قفل چرخه، حذف
@@ -814,7 +817,7 @@ export async function radarFetch(request,env,ctx){
    :await env.DB.prepare("SELECT q.id,q.article_id FROM editorial_review_queue q WHERE q.article_id=? ORDER BY q.updated_at DESC LIMIT 1").bind(key).first();
   if(!queue)return json({error:"پرونده گفت‌وگو برای این خبر پیدا نشد."},404);
   const article=queue.article_id?await env.DB.prepare("SELECT id,author_id,desk_id FROM articles WHERE id=?").bind(queue.article_id).first():null;
-  const manager=actor.roles.some(x=>["admin","media_manager","chief_editor"].includes(x));
+  const manager=isEditorialManager(actor);
   const canParticipate=manager||(article&&(article.author_id===actor.id||(actor.departmentDeskIds||[]).includes(article.desk_id)));
   if(!canParticipate)return json({error:"اجازه مشاهده یا ثبت پیام در این گفت‌وگو را ندارید."},403);
   if(method==="GET"){
@@ -830,7 +833,7 @@ export async function radarFetch(request,env,ctx){
   return json({ok:true,comment:{id,body:comment,created_at:now}},201);
  }
  if(path==="/api/radar/editorial-review"&&method==="GET"){
-  if(!actor.roles.some(x=>["admin","media_manager","chief_editor"].includes(x)))return json({error:"فقط مدیران می‌توانند پوشه بازبینی را ببینند."},403);
+  if(!isEditorialManager(actor))return json({error:"فقط مدیران تحریریه می‌توانند پوشه بازبینی را ببینند."},403);
   const status=clean(url.searchParams.get("status"),40);
   const allowed=["manager_review","blocked","awaiting_fact_check","approved","rejected","published"];
   const effectiveStatus=allowed.includes(status)?status:"manager_review";
@@ -851,13 +854,12 @@ export async function radarFetch(request,env,ctx){
  }
  const reviewDecision=path.match(/^\/api\/radar\/editorial-review\/([^/]+)\/decision$/);
  if(reviewDecision&&method==="POST"){
-  // تصمیم خبر حساس با تأیید سردبیر، مدیر رسانه یا مدیر سایت ممکن است
-  // (دستور مالک سایت)؛ نقش‌های دیگر صف را می‌بینند ولی حق تصمیم ندارند.
-  if(!actor.roles.some(x=>["admin","development_manager","media_manager","chief_editor"].includes(x)))return json({error:"فقط سردبیر، مدیر رسانه و مدیر سایت می‌توانند درباره خبر حساس تصمیم بگیرند."},403);
+  // رد برای مدیران تحریریه آزاد است؛ تأیید نهایی خبر دیگران فقط مدیر ارشد.
+  if(!isEditorialManager(actor))return json({error:"فقط مدیران تحریریه می‌توانند درباره این خبر تصمیم بگیرند و تأیید نهایی فقط با مدیر ارشد است."},403);
   let body;try{body=await request.json()}catch{return json({error:"درخواست معتبر نیست."},400)}
   const decision=clean(body.decision,30),note=clean(body.note,500),requestedSlot=clean(body.slot,40)||null,id=decodeURIComponent(reviewDecision[1]);
   if(!["approve","reject"].includes(decision))return json({error:"تصمیم معتبر نیست."},400);
-  const item=await env.DB.prepare("SELECT q.id,q.radar_item_id,q.article_id,q.classification,q.status,q.decision_by,q.chief_decision_by,q.chief_decision_at,q.site_manager_decision_by,q.site_manager_decision_at,q.dept_editor_approved_by,q.dept_editor_approved_at,q.dept_editor_approval_note,i.title AS radar_title,i.summary AS radar_summary,i.ai_geography,i.ai_desk_code,i.status AS radar_status,i.story_idea_id,a.title AS article_title,a.lead AS article_lead,a.status AS article_status,ad.title AS article_desk_title,ad.code AS article_desk_code,sd.title AS source_desk_title FROM editorial_review_queue q LEFT JOIN radar_items i ON i.id=q.radar_item_id LEFT JOIN articles a ON a.id=q.article_id LEFT JOIN desks ad ON ad.id=a.desk_id LEFT JOIN radar_sources s ON s.id=i.source_id LEFT JOIN desks sd ON sd.id=s.desk_id WHERE q.id=?").bind(id).first();
+  const item=await env.DB.prepare("SELECT q.id,q.radar_item_id,q.article_id,q.classification,q.status,q.decision_by,q.chief_decision_by,q.chief_decision_at,q.site_manager_decision_by,q.site_manager_decision_at,q.dept_editor_approved_by,q.dept_editor_approved_at,q.dept_editor_approval_note,i.title AS radar_title,i.summary AS radar_summary,i.ai_geography,i.ai_desk_code,i.status AS radar_status,i.story_idea_id,a.title AS article_title,a.lead AS article_lead,a.body AS article_body,a.author_id AS article_author_id,a.status AS article_status,ad.title AS article_desk_title,ad.code AS article_desk_code,sd.title AS source_desk_title FROM editorial_review_queue q LEFT JOIN radar_items i ON i.id=q.radar_item_id LEFT JOIN articles a ON a.id=q.article_id LEFT JOIN desks ad ON ad.id=a.desk_id LEFT JOIN radar_sources s ON s.id=i.source_id LEFT JOIN desks sd ON sd.id=s.desk_id WHERE q.id=?").bind(id).first();
   if(!item)return json({error:"مورد بازبینی پیدا نشد."},404);
   // رد کردن اقدام امن است و آنی انجام می‌شود: دسته ممنوعه، حساسیت یا
   // وضعیت تأیید دوگانه هرگز مانع رد نیست و بازطبقه‌بندی پیش از رد انجام
@@ -895,10 +897,10 @@ export async function radarFetch(request,env,ctx){
   // بازطبقه‌بندی پیش از هر تأیید: ردیف‌های قدیمی manager_review (مهاجرت
   // ۰۰۴۹) که واقعاً در دسته ممنوعه‌اند مسدود می‌شوند و ایده خبر ساخته نمی‌شود.
   const baseRisk=item.article_id
-   ?classifyEditorialRisk({title:item.article_title,lead:item.article_lead,deskTitle:item.article_desk_title||"",deskCode:item.article_desk_code||"",geography:item.ai_geography||null})
+   ?classifyEditorialRisk({title:item.article_title,lead:item.article_lead,body:item.article_body,deskTitle:item.article_desk_title||"",deskCode:item.article_desk_code||"",geography:item.ai_geography||null})
    :classifyEditorialRisk({title:item.radar_title,summary:item.radar_summary,deskTitle:item.source_desk_title||"",deskCode:item.ai_desk_code||"",geography:item.ai_geography||null});
-  // مدیر رسانه، سردبیر و مدیر ارشد می‌توانند ممنوعیت دسته ممنوعه را بردارند.
-  const currentRisk=baseRisk.classification==="blocked"&&canOverrideProhibited(actor)?{...baseRisk,classification:"standard",blocked:false,requiresManager:false,seniorManagerOverride:true,originalClassification:"blocked"}:baseRisk;
+  // دسته ممنوعه هیچ override ندارد؛ برای همه نقش‌ها blocked می‌ماند.
+  const currentRisk=baseRisk;
   if(currentRisk.classification==="blocked"){
    await env.DB.prepare("UPDATE editorial_review_queue SET classification='blocked',status='blocked',reason=?,decision_by=NULL,decision_at=NULL,decision_note=NULL,chief_decision_by=NULL,chief_decision_at=NULL,site_manager_decision_by=NULL,site_manager_decision_at=NULL,dept_editor_approved_by=NULL,dept_editor_approved_at=NULL,dept_editor_approval_note=NULL,updated_at=? WHERE id=?").bind(currentRisk.reason,stamp(),id).run();
    if(item.article_id)await env.DB.prepare("UPDATE publication_workflows SET status='blocked',current_step='مسدود بر اساس سیاست تحریریه',input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason',?,'$.stop_code','EDITORIAL_POLICY_BLOCKED'),updated_at=? WHERE article_id=? AND status NOT IN ('completed','cancelled')").bind(currentRisk.reason,stamp(),item.article_id).run();
@@ -907,13 +909,13 @@ export async function radarFetch(request,env,ctx){
    await env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,?,'editorial_policy_blocked','editorial_review',?,?)").bind(uid(),actor.id,id,JSON.stringify({decision,classification:"blocked",reason:currentRisk.reason})).run();
    return json({error:currentRisk.reason,classification:"blocked",status:"blocked",complete:false,pending_slot:null},409);
   }
-  if(decision==="approve"&&!isApprovalManager(actor))return json({error:SENIOR_APPROVAL_REASON,complete:false,pending_slot:"senior_manager"},403);
+  if(decision==="approve"&&!isSeniorManager(actor))return json({error:SENIOR_APPROVAL_REASON,complete:false,pending_slot:"senior_manager"},403);
   if(currentRisk.classification==="standard"&&item.classification==="manager_review"&&item.status==="manager_review"){
    // مثبت کاذب حساسیت همان لحظه آزاد می‌شود؛ تأیید قبلی یا کلیک فعلی
    // به‌عنوان تأیید تحریریه حفظ می‌شود و خبر به مسیر عادی برمی‌گردد.
-   const approvalBy=item.dept_editor_approved_by||item.site_manager_decision_by||item.chief_decision_by||item.decision_by||actor.id;
-   const approvalAt=item.dept_editor_approved_at||item.site_manager_decision_at||item.chief_decision_at||stamp();
-   const approvalNote=item.dept_editor_approval_note||note||"تأیید قبلی در مسیر تأیید دوگانه، پس از اصلاح طبقه‌بندی حساسیت، به‌عنوان تأیید تحریریه حفظ شد.";
+   const approvalBy=actor.id;
+   const approvalAt=stamp();
+   const approvalNote=note||"تأیید نهایی مدیر ارشد ثبت شد.";
    await env.DB.prepare("UPDATE editorial_review_queue SET classification='standard',status='awaiting_fact_check',reason=?,decision_by=NULL,decision_at=NULL,decision_note=NULL,chief_decision_by=NULL,chief_decision_at=NULL,site_manager_decision_by=NULL,site_manager_decision_at=NULL,dept_editor_approved_by=?,dept_editor_approved_at=?,dept_editor_approval_note=?,updated_at=? WHERE id=? AND classification='manager_review' AND status='manager_review'")
     .bind("طبقه‌بندی حساسیت اصلاح شد؛ این خبر عادی است و تأیید دوگانه نمی‌خواهد. "+currentRisk.reason,approvalBy,approvalAt,approvalNote,stamp(),id).run();
    if(item.article_id)await env.DB.prepare("UPDATE publication_workflows SET status='waiting_user',current_step='بازبینی نهایی و تأیید انتشار',input_json=json_remove(json_set(COALESCE(input_json,'{}'),'$.waiting_for','تأیید ویراستار یا مدیر برای انتشار','$.waiting_since',COALESCE(json_extract(input_json,'$.waiting_since'),?)),'$.stop_reason','$.stop_code','$.watchdog_flagged_at'),updated_at=? WHERE article_id=? AND status='waiting_manager'").bind(stamp(),stamp(),item.article_id).run();
@@ -995,17 +997,17 @@ export async function radarFetch(request,env,ctx){
   return json({ok:true,status:persistedNext,complete:true,slot:dual.slot,pending_slot:null,publication});
  }
  if(path==="/api/radar/organization"&&method==="GET"){
-  if(!actor.roles.some(x=>["admin","media_manager","chief_editor"].includes(x)))return json({error:"اجازه مشاهده ساختار سازمانی را ندارید."},403);
+  if(!isEditorialManager(actor))return json({error:"اجازه مشاهده ساختار سازمانی را ندارید."},403);
   const rows=await env.DB.prepare("SELECT o.*,p.title parent_title,d.title linked_desk_title,(SELECT COUNT(*) FROM org_unit_members m WHERE m.org_unit_id=o.id) member_count,(SELECT COUNT(*) FROM org_unit_telegram_groups g WHERE g.org_unit_id=o.id AND g.is_active=1) telegram_group_count FROM org_units o LEFT JOIN org_units p ON p.id=o.parent_id LEFT JOIN desks d ON d.id=o.linked_desk_id ORDER BY o.sort_order,o.title").all();
   return json({units:rows.results||[]});
  }
  if(path==="/api/radar/organization-members"&&method==="GET"){
-  if(!actor.roles.some(x=>["admin","media_manager","chief_editor"].includes(x)))return json({error:"اجازه مشاهده انتصاب‌ها را ندارید."},403);
+  if(!isEditorialManager(actor))return json({error:"اجازه مشاهده انتصاب‌ها را ندارید."},403);
   const rows=await env.DB.prepare("SELECT m.id,m.org_unit_id,m.user_id,m.role_id,m.note,m.created_at,u.display_name,u.email,r.code role_code,r.title role_title,o.title unit_title FROM org_unit_members m JOIN users u ON u.id=m.user_id JOIN roles r ON r.id=m.role_id JOIN org_units o ON o.id=m.org_unit_id ORDER BY o.sort_order,u.display_name").all();
   return json({members:rows.results||[]});
  }
  if(path==="/api/radar/organization-members"&&method==="POST"){
-  if(!actor.roles.some(x=>["admin","media_manager","chief_editor"].includes(x)))return json({error:"فقط مدیران مجاز می‌توانند انتصاب سازمانی ثبت کنند."},403);
+  if(!isEditorialManager(actor))return json({error:"فقط مدیران تحریریه می‌توانند انتصاب سازمانی ثبت کنند."},403);
   const b=await request.json(),unit=clean(b.org_unit_id,80),user=clean(b.user_id,80),role=clean(b.role_code,64),note=clean(b.note,500);
   const target=await env.DB.prepare("SELECT id,unit_type FROM org_units WHERE id=? AND is_active=1").bind(unit).first();
   const member=await env.DB.prepare("SELECT id FROM users WHERE id=? AND status='active'").bind(user).first();
@@ -1019,19 +1021,19 @@ export async function radarFetch(request,env,ctx){
  }
  const orgMemberMatch=path.match(/^\/api\/radar\/organization-members\/([^/]+)$/);
  if(orgMemberMatch&&method==="DELETE"){
-  if(!actor.roles.some(x=>["admin","media_manager","chief_editor"].includes(x)))return json({error:"اجازه حذف انتصاب را ندارید."},403);
+  if(!isEditorialManager(actor))return json({error:"اجازه حذف انتصاب را ندارید."},403);
   const id=decodeURIComponent(orgMemberMatch[1]);
   const result=await env.DB.prepare("DELETE FROM org_unit_members WHERE id=?").bind(id).run();
   if(!result.meta?.changes)return json({error:"انتصاب پیدا نشد."},404);
   return json({ok:true});
  }
  if(path==="/api/radar/organization-telegram-groups"&&method==="GET"){
-  if(!actor.roles.some(x=>["admin","media_manager","chief_editor"].includes(x)))return json({error:"اجازه مشاهده گروه‌های سازمانی را ندارید."},403);
+  if(!isEditorialManager(actor))return json({error:"اجازه مشاهده گروه‌های سازمانی را ندارید."},403);
   const rows=await env.DB.prepare("SELECT g.id,g.org_unit_id,g.chat_id,g.chat_title,g.group_purpose,g.is_active,g.created_at,o.title unit_title FROM org_unit_telegram_groups g JOIN org_units o ON o.id=g.org_unit_id ORDER BY o.sort_order,o.title").all();
   return json({groups:rows.results||[]});
  }
  if(path==="/api/radar/organization-telegram-groups"&&method==="POST"){
-  if(!actor.roles.some(x=>["admin","media_manager","chief_editor"].includes(x)))return json({error:"اجازه اتصال گروه سازمانی را ندارید."},403);
+  if(!isEditorialManager(actor))return json({error:"اجازه اتصال گروه سازمانی را ندارید."},403);
   const b=await request.json(),unit=clean(b.org_unit_id,80),chat=clean(b.chat_id,120),purpose=clean(b.group_purpose,32)||"coordination";
   if(!["coordination","editorial","announcements","publication","finance","research","provincial","multimedia","oversight"].includes(purpose))return json({error:"کاربری گروه معتبر نیست."},400);
   const org=await env.DB.prepare("SELECT id,linked_desk_id FROM org_units WHERE id=? AND is_active=1").bind(unit).first();
@@ -1052,7 +1054,7 @@ export async function radarFetch(request,env,ctx){
  }
  const orgTelegramMatch=path.match(/^\/api\/radar\/organization-telegram-groups\/([^/]+)$/);
  if(orgTelegramMatch&&method==="PATCH"){
-  if(!actor.roles.some(x=>["admin","media_manager","chief_editor"].includes(x)))return json({error:"اجازه تغییر گروه سازمانی را ندارید."},403);
+  if(!isEditorialManager(actor))return json({error:"اجازه تغییر گروه سازمانی را ندارید."},403);
   const id=decodeURIComponent(orgTelegramMatch[1]),b=await request.json(),active=b.is_active===true||b.is_active===1?1:(b.is_active===false||b.is_active===0?0:-1);
   if(active<0)return json({error:"وضعیت معتبر نیست."},400);
   const mapping=await env.DB.prepare("SELECT chat_id,group_purpose FROM org_unit_telegram_groups WHERE id=?").bind(id).first();
@@ -1072,7 +1074,7 @@ export async function radarFetch(request,env,ctx){
   return json({users:r.results||[]});
  }
  if(path==="/api/radar/telegram-authorized-users"&&method==="POST"){
-  if(!actor.roles.some(x=>["admin","chief_editor","media_manager"].includes(x)))return json({error:"فقط مدیر سایت یا سردبیر می‌تواند کاربر مجاز ربات ثبت کند."},403);
+  if(!isEditorialManager(actor))return json({error:"فقط مدیران تحریریه می‌توانند کاربر مجاز ربات ثبت کنند."},403);
   let b={};try{b=await request.json()}catch{}
   const telegramId=clean(String(b.telegram_user_id||""),30).replace(/[۰-۹]/g,d=>String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))).replace(/[٠-٩]/g,d=>String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).replace(/\s+/g,"");
   if(!/^\d+$/.test(telegramId))return json({error:"شناسه عددی تلگرام معتبر نیست؛ کاربر باید به ربات پیام بدهد تا شناسه‌اش اعلام شود."},400);
@@ -1087,7 +1089,7 @@ export async function radarFetch(request,env,ctx){
  }
  const tgAuthUserMatch=path.match(/^\/api\/radar\/telegram-authorized-users\/([^/]+)$/);
  if(tgAuthUserMatch&&method==="DELETE"){
-  if(!actor.roles.some(x=>["admin","chief_editor","media_manager"].includes(x)))return json({error:"فقط مدیر سایت یا سردبیر می‌تواند دسترسی ربات را لغو کند."},403);
+  if(!isEditorialManager(actor))return json({error:"فقط مدیران تحریریه می‌توانند دسترسی ربات را لغو کند."},403);
   const result=await env.DB.prepare("UPDATE telegram_authorized_users SET is_active=0,updated_at=? WHERE telegram_user_id=?").bind(stamp(),decodeURIComponent(tgAuthUserMatch[1])).run();
   if(!result.meta?.changes)return json({error:"کاربر مجاز پیدا نشد."},404);
   return json({ok:true});
@@ -1175,9 +1177,9 @@ export async function radarFetch(request,env,ctx){
   const selectablePromoted=SELECTABLE_PROMOTED_RADAR_WHERE;
   const activeEligibleWhere=ACTIVE_RADAR_ELIGIBLE_WHERE;
   if(activeOnly)where.push(activeEligibleWhere);
-  const deptIds=actor.departmentDeskIds||[],deptCodes=actor.departmentDeskCodes||[],globalView=actor.roles.some(x=>["admin","media_manager","chief_editor","desk_editor"].includes(x));
+  const deptIds=actor.departmentDeskIds||[],deptCodes=actor.departmentDeskCodes||[],globalView=isEditorialManager(actor)||actor.roles.includes("desk_editor")||isInspector(actor);
   let restrictionClause="",restrictionValues=[];
-  if(deptIds.length&&!globalView){const aiMap={"rights":"citizenship","society":"society","education-public":"education","economy":"business","multimedia":"multimedia","world":"international"},ai=deptCodes.map(x=>aiMap[x]).filter(Boolean);const parts=[];if(deptIds.length){parts.push("s.desk_id IN ("+deptIds.map(()=>"?").join(",")+")");restrictionValues.push(...deptIds)}if(ai.length){parts.push("i.ai_desk_code IN ("+ai.map(()=>"?").join(",")+")");restrictionValues.push(...ai)}restrictionClause="("+parts.join(" OR ")+")";where.push(restrictionClause);values.push(...restrictionValues)}
+  if(deptIds.length&&!globalView){const aiMap=DESK_AI_CODE,ai=deptCodes.map(x=>aiMap[x]).filter(Boolean);const parts=[];if(deptIds.length){parts.push("s.desk_id IN ("+deptIds.map(()=>"?").join(",")+")");restrictionValues.push(...deptIds)}if(ai.length){parts.push("i.ai_desk_code IN ("+ai.map(()=>"?").join(",")+")");restrictionValues.push(...ai)}restrictionClause="("+parts.join(" OR ")+")";where.push(restrictionClause);values.push(...restrictionValues)}
   if(where.length)sql+=" WHERE "+where.join(" AND ");sql+=" ORDER BY COALESCE(i.published_at,i.discovered_at) DESC,i.discovered_at DESC LIMIT ? OFFSET ?";values.push(limit,offset);
   const r=await env.DB.prepare(sql.replace("i.ai_scored_at","i.ai_scored_at,i.ai_desk_code,i.ai_geography,i.source_id")).bind(...values).all();
   const items=r.results||[];
@@ -1323,15 +1325,16 @@ export async function radarFetch(request,env,ctx){
   }catch(error){
    const rawMessage=clean(error?.message||"ثبت انتخاب سوژه انجام نشد.",300);
    const message=/D1_|SQLITE|FOREIGN KEY|constraint/i.test(rawMessage)?"ثبت انتخاب سوژه انجام نشد؛ سوژه حفظ شده است. فهرست را دوباره بارگذاری و دوباره تلاش کنید.":rawMessage;
-   const status=/پیدا نشد/.test(message)?404:/خارج از دپارتمان/.test(message)?403:409;
+   const status=/پیدا نشد/.test(message)?404:/خارج از دپارتمان|اجازه انتخاب سوژه/.test(message)?403:409;
    return json({error:message},status);
   }
  }
  const dismiss=path.match(/^\/api\/radar\/items\/([^/]+)\/dismiss$/);
  if(dismiss&&method==="POST"){
-  if(!canManage(actor))return json({error:"اجازه رد کردن سوژه را ندارید."},403);
   const id=decodeURIComponent(dismiss[1]);
-  const item=await env.DB.prepare("SELECT id,status,title,story_idea_id FROM radar_items WHERE id=?").bind(id).first();
+  const item=await env.DB.prepare("SELECT i.id,i.status,i.title,i.story_idea_id,i.ai_desk_code,s.desk_id,si.created_by AS story_created_by FROM radar_items i LEFT JOIN radar_sources s ON s.id=i.source_id LEFT JOIN story_ideas si ON si.id=i.story_idea_id WHERE i.id=?").bind(id).first();
+  const canDismiss=canManage(actor)||(isDepartmentEditor(actor)&&item&&departmentScopeMatches(actor,{deskId:item.desk_id,aiDeskCode:item.ai_desk_code}))||(item&&item.story_created_by===actor.id&&canSelectSubject(actor));
+  if(!canDismiss)return json({error:"اجازه رد کردن سوژه را ندارید."},403);
   if(!item)return json({error:"سوژه پیدا نشد."},404);
   if(item.status==="promoted"){
    // promotedِ تریاژشده که هنوز انتخاب نشده و مقاله/گردشی ندارد در

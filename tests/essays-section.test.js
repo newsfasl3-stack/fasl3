@@ -43,7 +43,10 @@ test("panel has مقالات tab with manual and automatic creation", () => {
   assert.ok(panel.includes('["essays","مقالات"]'));
   assert.ok(panel.includes("ساخت دستی مقاله"));
   assert.ok(panel.includes("ساخت خودکار مقاله از سوژه"));
-  assert.ok(panel.includes("تأیید تحریریه و انتشار مقاله"));
+  // انتشار مقاله تأیید نهایی مدیر ارشد است؛ زیر حداقل هم دکمه انتشار/ویرایش ندارد.
+  assert.ok(panel.includes('["تأیید نهایی و انتشار"]'));
+  assert.ok(panel.includes('a.status!=="published"&&!isBelowMinimum(a)&&!canFinalPublish(a)'));
+  assert.ok(panel.includes("در انتظار تأیید نهایی مدیر ارشد"));
 });
 
 test("manual essay: create, editorial publish, public pages, excluded from news", async (t) => {

@@ -138,7 +138,13 @@ test("member dashboard: profile, sensitive approval, national masking, photo, ib
   db.prepare("DELETE FROM fin_role_permissions WHERE role_id=(SELECT id FROM roles WHERE code='finance_manager')").run();
   r = await call("/api/finance/me", "GET", undefined, finmgr);
   assert.equal(r.status, 200, r.text);
-  assert.ok(Object.values(r.data.permissions).every(Boolean), "مدیر مالی پیش‌فرض همه مجوزهای مالی را دارد");
+  // مدیر مالی پیش‌فرض همه بخش‌های مالی را دارد ولی ابرکاربر نیست:
+  // مدیریت مجوز، استثنای تفکیک وظایف، پشتیبان و گزارش محرمانه فقط مدیر ارشد است
+  const seniorOnly = ["fin.permissions.manage", "fin.payment.override_sod",
+    "fin.backup.manage", "fin.reports.confidential"];
+  for (const code of seniorOnly) assert.equal(r.data.permissions[code], false, code);
+  for (const [code, granted] of Object.entries(r.data.permissions))
+    if (!seniorOnly.includes(code)) assert.equal(granted, true, code);
 
   // عکس امن
   const photo = Buffer.from([0xff, 0xd8, 0xff, 0xd9]).toString("base64");
@@ -379,15 +385,17 @@ test("finance manager dashboard and view-as panel expose every finance section d
     assert.ok(panel.includes('["'+section+'"'), section);
     assert.ok(finance.includes('data-tab="'+section+'"'), section);
   }
-  assert.match(MEMBER_PANEL_HTML, /is_finance_manager/);
+  // سربرگ مالی از پرچم سرور می‌آید، نه حدس مرورگر از روی نام نقش
+  assert.match(MEMBER_PANEL_HTML, /var financeSections=me\.can_access_finance_management\?/);
+  assert.doesNotMatch(MEMBER_PANEL_HTML, /financeSections=\(me\.is_finance_manager/);
   assert.match(panel, /financeOnly\?"بخش مالی":"بخش تحریریه"/);
   assert.match(finance, /"admin","reports","permissions"/);
 });
 
 test("account view is not the finance manager landing content below the headers", () => {
   const panel = read("../src/panel.js");
-  assert.ok(panel.includes('var tabs=financeOnly?[["finance","بخش مالی"],["account","حساب کاربری"]]'));
-  assert.ok(panel.includes('S.tab=financeOnly?"finance":"dashboard"'));
+  assert.ok(panel.includes('if(financeOnly)tabs=[["finance","بخش مالی"],["account","حساب کاربری"]]'));
+  assert.ok(panel.includes('S.tab=financeOnly?"finance":tabs[0][0]'));
   assert.ok(panel.includes('else if(S.tab==="finance")financeHomeView(main);else if(S.tab==="account")accountView(main);'));
   assert.doesNotMatch(panel, /financeOnly\?"account"/);
 });
@@ -398,18 +406,22 @@ test("account view opens only from its own sub-header click, never below another
   assert.match(panel, /S\.accountExplicit=tab==="account"&&explicitAccount===true/);
   assert.match(panel, /setTab\(t\.id,false,t\.id==="account"\)/);
   assert.match(panel, /if\(S\.tab==="account"&&!S\.accountExplicit\)closeAccountView\(\)/);
-  assert.match(panel, /S\.tab=tabFromPath\(\);if\(S\.tab==="account"\)S\.tab="dashboard"/);
+  // لینک مستقیم /panel/account صفحه خودش را باز می‌کند و به داشبورد برنمی‌گردد
+  assert.match(panel, /S\.tab=tabFromPath\(\);var path=window\.location\.pathname;S\.accountExplicit=path==="\/panel\/account"\|\|path==="\/panel\/account\/"/);
   assert.match(panel, /group\.id!=="account"\)\{closeAccountView\(\);S\.openNavGroup=group\.id;S\.closedNavGroup=null;render\(\)\}/);
   assert.match(panel, /group\.id==="account"&&details\.open\)\{closeAccountView\(\);S\.openNavGroup=null;S\.closedNavGroup=group\.id;render\(\)\}/);
   assert.match(panel, /mem\("active-role",S\.activeRole\);broadcastSession\("role"\);closeAccountView\(\)/);
   assert.equal((panel.match(/accountView\(main\)/g) || []).length, 1);
 });
 
-test("senior manager editorial headers include a numbered direct finance management header", () => {
+test("senior manager finance header comes from the server flag, not a guessed editorial header", () => {
   const panel = read("../src/panel.js");
-  assert.match(panel, /group\.id==="account"&&has\(\["admin"\]\)&&!financeOnly/);
-  assert.match(panel, /fa\(navNo\)\+"\. مدیریت مالی"/);
-  assert.match(panel, /window\.location\.href="\/panel\/finance#summary"/);
+  const header = read("../src/panel-header.js");
+  // منوی حدسی مرورگر حذف شده است: پنل تحریریه از روی نقش admin سربرگ مالی نمی‌سازد
+  assert.doesNotMatch(panel, /group\.id==="account"&&has\(\["admin"\]\)/);
+  // هدر مشترک و پیشخوان اعضا سربرگ مدیریت مالی را فقط با پرچم سرور نشان می‌دهند
+  assert.match(header, /if\(d\.can_access_finance_management\)links\.push\(\["مدیریت مالی","\/panel\/finance#summary"\]\)/);
+  assert.match(MEMBER_PANEL_HTML, /hasFinanceGroup\?'<details class="welcome-group"><summary>'\+fa\(financeGroupNo\)\+'\. مدیریت مالی<\/summary>/);
 });
 
 test("each role sees only its own dashboard headers; honorary expense stays for every role", async () => {
@@ -422,7 +434,8 @@ test("each role sees only its own dashboard headers; honorary expense stays for 
   assert.equal(r.data.can_manage_members, false);
   assert.equal(r.data.is_manager, false);
   assert.match(MEMBER_PANEL_HTML, /ثبت هزینه ایاب‌وذهاب و مأموریت/);
-  assert.match(MEMBER_PANEL_HTML, /financeSections=\(me\.is_finance_manager\|\|me\.is_manager\|\|me\.is_development_manager\)\?/);
+  assert.match(MEMBER_PANEL_HTML, /var financeSections=me\.can_access_finance_management\?/);
+  assert.doesNotMatch(MEMBER_PANEL_HTML, /financeSections=\(me\.is_finance_manager/);
   // خبرنگار/کارکنان مشمول حق‌التحریر: فقط مطالب و مبالغ و فیش و درخواست خودش، نه مدیریت مالی دیگران
   for (const role of ["reporter", "provincial_reporter", "employee"]) {
     r = await call("/api/members/me", "GET", undefined, actor("u-other", [role]));

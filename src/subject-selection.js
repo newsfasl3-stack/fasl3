@@ -7,6 +7,7 @@
  */
 import { ARTICLE_WORKFLOW_STATUS, ARTICLE_WORKFLOW_STAGES } from "./workflow-core.js";
 import { classifyEditorialRisk, normalizeProductionFormat } from "./editorial-policy.js";
+import { canSelectSubject, canUseWorkflows } from "./role-view.js";
 
 const uid = () => crypto.randomUUID();
 const stamp = () => new Date().toISOString();
@@ -38,11 +39,6 @@ function stepsForSelection() {
   }));
 }
 
-function isManager(actor) {
-  return (actor?.roles || []).some((role) =>
-    ["admin", "media_manager", "chief_editor"].includes(role)
-  );
-}
 
 /**
  * @param {object} env Worker environment containing DB.
@@ -98,9 +94,13 @@ export async function startRadarSubjectSelection(env, options = {}) {
   const actor = options.actor || null;
   const suppliedFormat = options.productionFormat || options.input?.production_format;
   const productionFormat = normalizeProductionFormat(suppliedFormat);
-  if (actor && !isManager(actor) &&
-      !(actor.departmentDeskIds || []).includes(desk.id) &&
-      !(actor.departmentDeskCodes || []).includes(desk.code)) {
+  // انتخاب سوژه: ۲۳ نقش تولیدی؛ دبیر فقط دامنه دپارتمان خودش، همکار
+  // تحریریه آزاد (خروجی به تأیید نهایی مدیر ارشد می‌رود)، بازرس و
+  // نقش‌های مالی/فنی/کارمند هرگز. تلگرام (actor تهی) مسیر جدا دارد.
+  if (actor && !canUseWorkflows(actor)) {
+    throw new Error("اجازه انتخاب سوژه را ندارید.");
+  }
+  if (actor && !canSelectSubject(actor, { deskId: desk.id, deskCode: desk.code })) {
     throw new Error("این سوژه خارج از دپارتمان منصوب‌شده شماست.");
   }
 
@@ -214,6 +214,7 @@ export async function startRadarSubjectSelection(env, options = {}) {
     selected_at: selectedAt,
     selected_from: selectedFrom,
     selected_by: actor?.id || null,
+    selected_by_role: actor?.activeRole || actor?.roles?.[0] || null,
     telegram_user_id: selectedFrom === "telegram" ? String(telegramUser.id || "") : null,
     telegram_username: selectedFrom === "telegram" ? clean(telegramUser.username, 80) || null : null
   };
@@ -327,10 +328,15 @@ export async function startRadarSubjectSelection(env, options = {}) {
   }
 
   const savedInput = (() => { try { return JSON.parse(refreshedWorkflow.input_json || "{}"); } catch { return {}; } })();
+  const refreshedInput = (() => { try { return JSON.parse(refreshedWorkflow.input_json || "{}"); } catch { return {}; } })();
+  const retryable = refreshedWorkflow.status === ARTICLE_WORKFLOW_STATUS.SELECTED ||
+    (["blocked", "failed", "image_blocked"].includes(refreshedWorkflow.status) &&
+      !["EDITORIAL_POLICY_BLOCKED", "FACT_CHECK_CONTRADICTED", "FACT_CHECK_NO_CLAIMS"].includes(refreshedInput.stop_code));
   return {
     ok: true,
     created: workflowCreated,
-    shouldStartDraft: workflowCreated || (refreshedWorkflow.status === ARTICLE_WORKFLOW_STATUS.SELECTED && refreshedWorkflow.channel === channel),
+    // کلیک دوم روی گردش selected/failed همان گردش را ادامه می‌دهد.
+    shouldStartDraft: workflowCreated || retryable,
     alreadySelected: !workflowCreated,
     status: refreshedWorkflow.status || ARTICLE_WORKFLOW_STATUS.SELECTED,
     stage: Number(savedInput.selection_stage || ARTICLE_WORKFLOW_STAGES.SELECT_SUBJECT),

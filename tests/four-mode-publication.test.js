@@ -61,7 +61,10 @@ test("automatic mode exposes only subject selection, news editing and publicatio
  assert.ok(panel.includes("workflow_id:selection.workflowId"),"the shared selection response ID must be attached to draft generation");
  assert.ok(smart.includes('method==="DELETE"'));
  assert.ok(smart.includes('["cancelled","blocked","failed","completed"].includes(old.status)'));
- assert.ok(drafts.includes("SELECT id,actor_user_id,mode,status,radar_item_id,article_id,updated_at,json_extract(input_json,'$.stop_code') AS stop_code FROM publication_workflows"));
+ // کوئری گردش با پیوند مقاله/سوژه دامنه مالکیت را هم می‌سنجد؛ گردش
+ // دیگران فقط برای مدیر یا صاحب پرونده/دپارتمان باز است.
+ assert.ok(drafts.includes("SELECT w.id,w.actor_user_id,w.mode,w.status,w.radar_item_id,w.article_id,w.updated_at,json_extract(w.input_json,'$.stop_code') AS stop_code,a.desk_id AS article_desk_id,a.author_id AS article_author_id,si.desk_id AS story_desk_id,si.created_by AS story_created_by FROM publication_workflows w LEFT JOIN articles a ON a.id=w.article_id LEFT JOIN story_ideas si ON si.id=w.story_idea_id WHERE w.id=?"));
+ assert.ok(drafts.includes("const workflowOwn=manager||w?.actor_user_id===actor.id||canRunDrafts(actor,"));
  assert.ok(drafts.includes("workflow_id"));
  assert.ok(drafts.includes("workflowActive"));
  assert.ok(drafts.includes("suppressTelegramNotificationForRadarItemId:body.retry_of?radarItemId:null"));

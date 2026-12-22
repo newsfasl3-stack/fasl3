@@ -136,7 +136,10 @@ test("editor page has visible back buttons returning to previous list", () => {
   assert.ok(panel.includes('mem("editorReturn",JSON.stringify(S.page))'));
   assert.ok(panel.includes('target.type==="finalapproval"'));
   assert.ok(panel.includes("window.history.back()"));
-  assert.equal((panel.match(/box\.appendChild\(editorBackButton\(\)\)/g) || []).length, 2);
+  // دو دکمه در ویرایشگر (بالا و پایین فرم) و دو دکمه در کارت زیر حداقل،
+  // که ویرایشگر باز نمی‌کند و راه برگشتش هم باید دیده شود.
+  assert.equal((panel.match(/box\.appendChild\(editorBackButton\(\)\)/g) || []).length, 4);
+  assert.ok(panel.includes("below-minimum-card"));
 });
 
 test("published cards, editor and article file show visible format-convert button", () => {

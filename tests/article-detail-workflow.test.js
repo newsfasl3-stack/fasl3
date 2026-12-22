@@ -87,8 +87,11 @@ test("opening an empty linked article editor starts drafting and waits for persi
  assert.ok(editor.includes("تولید متن در مهلت انتظار تکمیل نشد"));
 });
 
-test("every editable in-progress article card opens the editor before text or image is ready",()=>{
- assert.ok(panel.includes("else if(canEdit&&!terminal)"));
+test("editable in-progress card opens the editor only at or above the word minimum",()=>{
+ // قاعده شهرام: متن زیر حداقل (خبر ۲۵۰، گزارش ۸۰۰) به ویرایشگر نمی‌رسد؛
+ // کارت آن فقط وضعیت، شمار واژه، علت و تولید مجدد دارد.
+ assert.ok(panel.includes("else if(canEdit&&!terminal&&!isBelowMinimum(a))"));
+ assert.ok(panel.includes("ویرایشگر باز نمی‌شود"));
  assert.ok(panel.includes('openPage("articles","edit",a.id)'));
  const editor=panel.slice(panel.indexOf("function articleEditorView(box,id)"),panel.indexOf("function articleBodyPlainText(value)"));
  assert.ok(editor.includes('if(!String(a.body||"").trim()&&a.story_idea_id'));

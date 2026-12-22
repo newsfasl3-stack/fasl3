@@ -200,7 +200,8 @@ test("format selector with save-to-convert is on every internal page", () => {
   assert.ok((panel.match(/convertFormatControl\(\{/g) || []).length >= 5, "list/editor/detail/awaiting cards");
   assert.ok(panel.includes('a.content_type!=="article"&&a.status!=="archived")actions.appendChild(convertFormatControl'), "unpublished list cards too");
   assert.ok(panel.includes('if(mayEdit&&a.content_type!=="article"'), "article file");
-  assert.ok(panel.includes('canFinalApprove&&a.id&&a.content_type!=="article")bar.appendChild(convertFormatControl'), "awaiting approval");
+  // زیر حداقل قالب، تبدیل قالب هم روی کارت منتظر تأیید نمی‌آید.
+  assert.ok(panel.includes('canFinalApprove&&a.id&&!isBelowMinimum(a)&&a.content_type!=="article")bar.appendChild(convertFormatControl'), "awaiting approval");
   assert.ok(panel.includes('id?null:formatField.node'), "new manual news editor");
   assert.ok(panel.includes('production_format:formatField.value()}))'), "manual news stores format");
   assert.ok(panel.includes('mFormat.node') && panel.includes('aFormat.node'), "essay manual+auto forms");
