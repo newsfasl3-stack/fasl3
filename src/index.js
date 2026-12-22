@@ -1189,17 +1189,32 @@ async function api(req, env, ctx) {
     return json({ok:true,id:sourceId,reliability_note:note || null});
   }
 
+  if (path === "/api/assignments/assignees" && method === "GET") {
+    if (!hasRole(actor,["admin","media_manager","chief_editor","desk_editor"]) && !(actor.departmentDeskIds||[]).length)
+      return json({ error: "فهرست خبرنگاران فقط برای سردبیر و دبیران است." },403);
+    const rows=await env.DB.prepare(`SELECT u.id,u.display_name,
+      GROUP_CONCAT(DISTINCT r.code) role_codes,GROUP_CONCAT(DISTINCT r.title) role_titles,
+      COALESCE(p.employment_status,'honorary') employment_status,COALESCE(p.is_employee,0) is_employee
+      FROM users u JOIN user_roles ur ON ur.user_id=u.id JOIN roles r ON r.id=ur.role_id
+      LEFT JOIN fin_contributor_profiles p ON p.user_id=u.id
+      WHERE u.status='active' AND r.code IN ('reporter','provincial_reporter','provincial_coordinator','volunteer_writer','scientific_collaborator','desk_editor','dept_citizenship_editor','dept_society_editor','dept_education_editor','dept_business_editor','dept_multimedia_editor','dept_international_editor','dept_other_editor')
+      GROUP BY u.id ORDER BY u.display_name`).all();
+    const assignees=(rows.results||[]).map(u=>({...u,
+      cooperation_type:(u.employment_status==="paid"||u.is_employee)?"professional":"honorary",
+      cooperation_label:(u.employment_status==="paid"||u.is_employee)?"خبرنگار حرفه‌ای":"خبرنگار افتخاری"}));
+    return json({assignees});
+  }
   if (path === "/api/assignments" && method === "GET") {
     const limit = Math.min(Math.max(Number(url.searchParams.get("limit") || 50), 1), 100);
-    const canSeeAll=hasRole(actor,["admin","media_manager","chief_editor","desk_editor"]),ids=actor.departmentDeskIds||[];
+    const canSeeAll=hasRole(actor,["admin","media_manager","chief_editor","desk_editor"]),ids=actor.departmentDeskIds||[],deptEditor=ids.length&&!hasRole(actor,["reporter","provincial_reporter","volunteer_writer","scientific_collaborator"]);
     const base="SELECT a.*,COALESCE(u.display_name,a.assignee_name) assignee_name,d.title desk_title,s.title story_title FROM assignments a LEFT JOIN users u ON u.id=a.assigned_to LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 LEFT JOIN story_ideas s ON s.id=a.story_idea_id";
-    const rows=canSeeAll?await env.DB.prepare(base+" ORDER BY a.created_at DESC LIMIT ?").bind(limit).all():ids.length?await env.DB.prepare(base+" WHERE a.desk_id IN ("+ids.map(()=>"?").join(",")+") ORDER BY a.created_at DESC LIMIT ?").bind(...ids,limit).all():await env.DB.prepare(base+" WHERE a.assigned_to=? ORDER BY a.created_at DESC LIMIT ?").bind(actor.id,limit).all();
+    const rows=canSeeAll?await env.DB.prepare(base+" ORDER BY a.created_at DESC LIMIT ?").bind(limit).all():deptEditor?await env.DB.prepare(base+" WHERE a.desk_id IN ("+ids.map(()=>"?").join(",")+") OR a.assigned_by=? OR a.assigned_to=? ORDER BY a.created_at DESC LIMIT ?").bind(...ids,actor.id,actor.id,limit).all():await env.DB.prepare(base+" WHERE a.assigned_to=? ORDER BY a.created_at DESC LIMIT ?").bind(actor.id,limit).all();
     return json({ assignments: rows.results || [] });
   }
   if (path === "/api/assignments" && method === "POST") {
     const b = await bodyOf(req), assignedTo = text(b.assigned_to, 80), assigneeName = text(b.assignee_name, 120), brief = text(b.brief, 4000), storyId = text(b.story_idea_id, 80), deskId = text(b.desk_id, 80), dueAt = text(b.due_at, 40);
     const title = text(b.title, 300), province = text(b.province, 80);
-    const assigneeType = ["desk_editor","provincial_liaison","reporter"].includes(text(b.assignee_type,40)) ? text(b.assignee_type,40) : "reporter";
+    const assigneeType = ["desk_editor","provincial_liaison","reporter","professional_reporter","honorary_reporter"].includes(text(b.assignee_type,40)) ? text(b.assignee_type,40) : "reporter";
     const priority = ["low","normal","high","urgent"].includes(text(b.priority,20)) ? text(b.priority,20) : "normal";
     const globalAssigner=hasRole(actor, ["admin","media_manager","chief_editor","desk_editor"]), departmentIds=actor.departmentDeskIds||[];
     if (!globalAssigner && (!deskId || !departmentIds.includes(deskId))) return json({ error: "ارجاع مأموریت فقط در دپارتمان منصوب‌شده شما مجاز است." }, 403);

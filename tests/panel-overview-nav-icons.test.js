@@ -44,7 +44,8 @@ test("every nav tab and menu group has a suitable inline SVG icon", () => {
 });
 
 test("editor assignments have their own numbered header", () => {
-  assert.ok(panel.includes('{id:"assignments",label:"ارجاعات سردبیر",items:[{id:"assignments",label:"ارجاع به دپارتمان",scope:"department"},{id:"assignments",label:"ارجاع به خبرنگاران و رابطان",scope:"reporters"}]}'));
+  assert.ok(panel.includes('ارجاع به خبرنگاران حرفه‌ای و افتخاری و پیگیری'));
+  assert.ok(panel.includes('مأموریت‌های من و پیگیری ارجاع‌ها'));
   assert.ok(!panel.includes('{id:"communications",label:"ارتباطات و کانال‌ها",items:["telegram","instagram","assignments","chat"]}'));
   assert.ok(panel.includes('assignmentsView(main,true,S.assignmentScope)'));
 });

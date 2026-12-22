@@ -125,3 +125,56 @@ test("mission API: liaison free-text assignee, province required, list and statu
     db.close();
   }
 });
+
+test("chief editor assigns professional and honorary journalists; both track in own dashboard", async () => {
+  const { db, env } = makeEnv();
+  try {
+    db.exec(`CREATE TABLE IF NOT EXISTS fin_contributor_profiles(user_id TEXT PRIMARY KEY,employment_status TEXT,is_employee INTEGER DEFAULT 0,updated_at TEXT);
+      INSERT INTO users (id,display_name,email,password_hash,status) VALUES
+        ('chief-1','سردبیر','chief@example.com','x','active'),
+        ('pro-1','خبرنگار حرفه‌ای','pro@example.com','x','active'),
+        ('hon-1','خبرنگار افتخاری','hon@example.com','x','active');
+      INSERT INTO user_roles (user_id,role_id) VALUES
+        ('chief-1','role-chief-editor'),('pro-1','role-reporter'),('hon-1','role-volunteer-writer');
+      INSERT INTO fin_contributor_profiles(user_id,employment_status,updated_at) VALUES
+        ('pro-1','paid',datetime('now')),('hon-1','honorary',datetime('now'))
+      ON CONFLICT(user_id) DO UPDATE SET employment_status=excluded.employment_status;
+    `);
+    const call = async (sub, path, method, body) => worker.fetch(
+      new Request("https://faslesevom.ir" + path, {
+        method,
+        headers: { authorization: "Bearer " + await tokenFor(env, sub), "content-type": "application/json" },
+        body: method === "GET" ? undefined : JSON.stringify(body || {})
+      }), env, { waitUntil() {} });
+
+    const assignees = await call("chief-1", "/api/assignments/assignees", "GET");
+    assert.equal(assignees.status, 200, await assignees.clone().text());
+    const list = (await assignees.json()).assignees;
+    assert.equal(list.find(a => a.id === "pro-1").cooperation_label, "خبرنگار حرفه‌ای");
+    assert.equal(list.find(a => a.id === "hon-1").cooperation_label, "خبرنگار افتخاری");
+
+    for (const [to, type] of [["pro-1","professional_reporter"],["hon-1","honorary_reporter"]]) {
+      const created = await call("chief-1", "/api/assignments", "POST",
+        { assignee_type: type, assigned_to: to, title: "سوژه " + type, brief: "پیگیری و تهیه گزارش" });
+      assert.equal(created.status, 201, await created.clone().text());
+    }
+    for (const sub of ["pro-1", "hon-1"]) {
+      const mine = await call(sub, "/api/assignments?limit=100", "GET");
+      const rows = (await mine.json()).assignments;
+      assert.equal(rows.length, 1);
+      assert.equal(rows[0].assigned_to, sub);
+      const patch = await call(sub, "/api/assignments/" + rows[0].id, "PATCH", { status: "in_progress" });
+      assert.equal(patch.status, 200, await patch.clone().text());
+    }
+    const chiefList = await call("chief-1", "/api/assignments?limit=100", "GET");
+    const chiefRows = (await chiefList.json()).assignments;
+    assert.equal(chiefRows.length, 2);
+    assert.ok(chiefRows.every(a => a.status === "in_progress"));
+
+    const memberPanel = readFileSync(new URL("../src/member-panel.js", import.meta.url), "utf8");
+    assert.ok(memberPanel.includes("ارجاعات سردبیر"));
+    assert.ok(memberPanel.includes("/panel/assignments?scope=reporters"));
+    assert.ok(memberPanel.includes("ارجاع سردبیر به خبرنگاران حرفه‌ای و افتخاری و پیگیری"));
+    assert.ok(memberPanel.includes("مأموریت‌های من و پیگیری ارجاع‌های سردبیر"));
+  } finally { db.close(); }
+});

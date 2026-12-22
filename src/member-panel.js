@@ -409,7 +409,7 @@ export function editorialMenuFor(actor) {
     { label: "تولید خبر", items: ["publication","essays","desks"] },
     { label: "صف‌های تحریریه", items: ["articles","ideas","radar","factcheck","finalapproval","editorialreview"] },
     { label: "منابع و پایش", items: ["sources"] },
-    { label: "ارجاعات سردبیر", items: [{id:"assignments",label:"ارجاع به دپارتمان",scope:"department"},{id:"assignments",label:"ارجاع به خبرنگاران و رابطان",scope:"reporters"}] },
+    { label: "ارجاعات سردبیر", items: contributorOnly?[{id:"assignments",label:"مأموریت‌های من و پیگیری ارجاع‌ها",scope:"reporters"}]:[{id:"assignments",label:"ارجاع به دپارتمان",scope:"department"},{id:"assignments",label:"ارجاع به خبرنگاران حرفه‌ای و افتخاری و پیگیری",scope:"reporters"}] },
     { label: "ارتباطات و کانال‌ها", items: ["telegram","instagram","chat"] },
     { label: "مدیریت و تحلیل", items: ["analytics","organization","smart"] },
     { label: "حساب و تنظیمات", items: ["account","users"] }
@@ -441,7 +441,9 @@ export async function memberFetch(req, env, actor) {
       const row = await memberRow(db, actor.id);
       return json({ ok: true, member: await presentMember(env, actor, row, { includePending: true }),
         is_manager: isManager(actor), can_manage_members: canExportMembers(actor), can_access_finance_management: await canAccessFinanceManagement(db, actor),
-        is_finance_manager: (actor.roles || []).includes("finance_manager"), is_development_manager: (actor.roles || []).includes("development_manager"), role_options: actor.roleOptions || [], active_role: actor.activeRole || null, can_access_editorial: editorialMenuFor(actor).length > 0, editorial_menu: editorialMenuFor(actor), desks: await deskList(db),
+        is_finance_manager: (actor.roles || []).includes("finance_manager"), is_development_manager: (actor.roles || []).includes("development_manager"), role_options: actor.roleOptions || [], active_role: actor.activeRole || null, can_access_editorial: editorialMenuFor(actor).length > 0, editorial_menu: editorialMenuFor(actor),
+        can_use_assignments: (actor.roles||[]).some(r=>["admin","media_manager","chief_editor","desk_editor","reporter","provincial_reporter","provincial_coordinator","volunteer_writer","scientific_collaborator"].includes(r)||r.startsWith("dept_")),
+        can_assign_reporters: (actor.roles||[]).some(r=>["admin","media_manager","chief_editor","desk_editor"].includes(r)||r.startsWith("dept_")), desks: await deskList(db),
         sensitive_fields_note: "نام فارسی و انگلیسی، نام پدر، شماره ملی و تاریخ تولد فیلد حساس‌اند و تغییرشان پس از تأیید مدیر اعمال می‌شود." });
     }
     if (path === "/api/members/me" && method === "PUT") {
@@ -791,7 +793,7 @@ function render(){
  var tehranHour=Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Tehran',hour:'numeric',hourCycle:'h23'}).format(new Date()));var timeGreeting=tehranHour>=5&&tehranHour<12?'صبح بخیر':tehranHour>=12&&tehranHour<19?'عصر بخیر':'شب بخیر';
  var selectedRole=(me.role_options||[]).find(function(o){return o.code===activeRole});var selectedRoleTitle=selectedRole?selectedRole.title:(m.display_title||"عضو فصل سوم");var financeSections=(me.is_finance_manager||me.is_manager||me.is_development_manager)?[["summary","مدیریت مالی ـ نمای کلی"],["royalties","حق‌التحریر"],["payments","پرداخت‌ها"],["staff","خبرنگاران و کارکنان"],["records","بودجه و اسناد"],["rates","نرخ‌نامه"],["disputes","اعتراض‌ها"],["admin","پروفایل و اسناد مالی"],["reports","گزارش محرمانه مالی"],["permissions","مجوزهای مالی"]]:[];
  var hasFinanceGroup=financeSections.length>0||me.can_access_finance_management;
- var financeGroupNo=hasFinanceGroup?3:null,membersGroupNo=me.can_manage_members?(hasFinanceGroup?4:3):null,ticketGroupNo=(membersGroupNo||financeGroupNo||2)+1,logoutGroupNo=ticketGroupNo+1;
+ var financeGroupNo=hasFinanceGroup?3:null,membersGroupNo=me.can_manage_members?(hasFinanceGroup?4:3):null,assignmentGroupNo=me.can_use_assignments?(membersGroupNo||financeGroupNo||2)+1:null,ticketGroupNo=(assignmentGroupNo||membersGroupNo||financeGroupNo||2)+1,logoutGroupNo=ticketGroupNo+1;
  var editorialGroups=me.editorial_menu||[];
  if(!editorialGroups.length&&["finance_manager","employee","finance_officer","finance_support_manager","technical_support"].indexOf(activeRole)<0)editorialGroups=[{label:"نمای کلی",items:[{label:"نمای کلی",href:"/panel/dashboard"}]},{label:"تولید خبر",items:[{label:"تولید خبر",href:"/panel/publication"},{label:"مقالات",href:"/panel/essays"}]},{label:"صف‌های تحریریه",items:[{label:"فهرست خبرها",href:"/panel/articles"},{label:"سوژه‌ها",href:"/panel/ideas"},{label:"رادار خبری",href:"/panel/radar"}]},{label:"حساب و تنظیمات",items:[{label:"حساب کاربری",href:"/panel/account"}]}];
  var editorialMenu=editorialGroups.map(function(g,gi){return '<details class="welcome-group"><summary>'+fa(gi+1)+'. '+esc(g.label)+'</summary><div class="welcome-sub">'+g.items.map(function(x,i){return '<a class="btn" href="'+esc(x.href)+'">'+fa(gi+1)+'-'+fa(i+1)+'. '+esc(x.label)+'</a>'}).join("")+'</div></details>'}).join("");
@@ -813,6 +815,7 @@ function render(){
   '<a class="btn" href="/panel/finance#my-expense">۲-۲. ثبت هزینه ایاب‌وذهاب و مأموریت</a></div></details>'+
   (hasFinanceGroup?'<details class="welcome-group"><summary>'+fa(financeGroupNo)+'. مدیریت مالی</summary><div class="welcome-sub">'+financeLinks+'</div></details>':'')+
   (me.can_manage_members?'<button type="button" class="members-heading'+(openCard==="فهرست همه اعضای فصل سوم"?' active':'')+'" data-action="open-members-list">'+fa(membersGroupNo)+'. فهرست همه اعضای فصل سوم</button>':'')+
+  (me.can_use_assignments?'<details class="welcome-group"><summary>'+fa(assignmentGroupNo)+'. ارجاعات سردبیر</summary><div class="welcome-sub"><a class="btn" href="/panel/assignments?scope=reporters">'+fa(assignmentGroupNo)+'-۱. '+(me.can_assign_reporters?'ارجاع سردبیر به خبرنگاران حرفه‌ای و افتخاری و پیگیری':'مأموریت‌های من و پیگیری ارجاع‌های سردبیر')+'</a></div></details>':'')+
   '<details class="welcome-group"><summary>'+fa(ticketGroupNo)+'. تیکتینگ</summary><div class="welcome-sub"><a class="btn" href="/panel/tickets">'+fa(ticketGroupNo)+'-۱. تیکتینگ و درخواست فنی</a></div></details>'+
   '</nav></section>'+
   (editorialMenu?'<section class="menu-category" aria-label="دسته بخش تحریریه"><h3>بخش تحریریه</h3><nav class="welcome-steps" aria-label="سربرگ‌های تحریریه">'+editorialMenu+'</nav></section>':'')+
