@@ -40,21 +40,24 @@ async function readToken(value, secret) {
   const p = JSON.parse(new TextDecoder().decode(unb64(parts[1])));
   return p.sub && p.exp > Math.floor(Date.now() / 1000) ? p : null;
 }
+// سقف سخت Cloudflare Workers برای PBKDF2 صد هزار دور است؛ بیشتر از آن در
+// Production با NotSupportedError رد می‌شود، هرچند در Node محلی کار کند.
+const PBKDF2_ITERATIONS = 100000;
 async function passwordHash(password, onStage = () => {}) {
   onStage("hash_password_random_salt");
   const salt = crypto.getRandomValues(new Uint8Array(16));
   onStage("hash_password_import_key");
   const key = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
   onStage("hash_password_derive_bits");
-  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt, iterations: 600000, hash: "SHA-256" }, key, 256);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt, iterations: PBKDF2_ITERATIONS, hash: "SHA-256" }, key, 256);
   onStage("hash_password_encode");
-  return "pbkdf2$600000$" + b64(salt) + "$" + b64(new Uint8Array(bits));
+  return "pbkdf2$" + PBKDF2_ITERATIONS + "$" + b64(salt) + "$" + b64(new Uint8Array(bits));
 }
 async function passwordMatches(password, stored) {
   if (!stored) return false;
   const parts = stored.split("$");
   const rounds = Number(parts[1]);
-  if (parts[0] !== "pbkdf2" || !Number.isInteger(rounds) || rounds < 10000 || rounds > 1000000) return false;
+  if (parts[0] !== "pbkdf2" || !Number.isInteger(rounds) || rounds < 10000 || rounds > PBKDF2_ITERATIONS) return false;
   const key = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
   const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt: unb64(parts[2]), iterations: rounds, hash: "SHA-256" }, key, 256);
   const a = new Uint8Array(bits), b = unb64(parts[3]);
@@ -526,9 +529,9 @@ async function api(req, env, ctx) {
       return json({ error: "نام کاربری/ایمیل یا گذرواژه نادرست است." }, 401);
     }
     await env.DB.prepare("DELETE FROM auth_login_limits WHERE bucket_key IN (?,?)").bind(pairKey, ipKey).run();
-    // مهاجرت تدریجی هش: گذرواژه درست با دور کمتر، همان لحظه با ۶۰۰ هزار دور بازهش می‌شود.
+    // مهاجرت تدریجی هش: گذرواژه درست با دور کمتر، همان لحظه با سقف مجاز Workers بازهش می‌شود.
     const storedRounds = Number(String(u.password_hash || "").split("$")[1] || 0);
-    if (storedRounds > 0 && storedRounds < 600000) {
+    if (storedRounds > 0 && storedRounds < PBKDF2_ITERATIONS) {
       try { await env.DB.prepare("UPDATE users SET password_hash=? WHERE id=?").bind(await passwordHash(password), u.id).run(); } catch {}
     }
     const token = await issue(u, env);

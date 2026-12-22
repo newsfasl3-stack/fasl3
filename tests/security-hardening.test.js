@@ -35,11 +35,12 @@ test("مقایسه زمان‌ثابت سرّ درست و نادرست را تش
   assert.equal(await timingSafeEqualStr("", "x"), false);
 });
 
-test("دامنه قدیمی و workers.dev در پیکربندی نیستند و PBKDF2 ششصد هزار دور است", () => {
+test("دامنه قدیمی و workers.dev در پیکربندی نیستند و PBKDF2 از سقف Workers بیشتر نیست", () => {
   const wrangler = readFileSync(new URL("../wrangler.toml", import.meta.url), "utf8");
   assert.doesNotMatch(wrangler, /dlf\.ir/);
   assert.match(wrangler, /workers_dev = false/);
   const index = readFileSync(new URL("../src/index.js", import.meta.url), "utf8");
-  assert.match(index, /iterations: 600000/);
+  assert.match(index, /PBKDF2_ITERATIONS = 100000/);
+  assert.doesNotMatch(index, /iterations: 600000/);
   assert.doesNotMatch(index, /dlf\.ir/);
 });
