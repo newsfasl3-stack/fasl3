@@ -11,6 +11,7 @@ import { publicationWorkflowFetch } from "./publication-workflows.js";
 import { shortCode } from "./slug.js";
 import { handleImageProxy } from "./image-proxy.js";
 import { handleShareImage, handleShareCardText } from "./share-image.js";
+import { renderCooperation, handleCooperationSubmit } from "./cooperation.js";
 
 const PANEL_HEADERS = {
   "content-type": "text/html; charset=utf-8",
@@ -79,6 +80,7 @@ async function sitemap(env) {
     `<url><loc>${SITE}/about</loc></url>`,
     `<url><loc>${SITE}/chapter-three</loc></url>`,
     `<url><loc>${SITE}/popular</loc></url>`,
+    `<url><loc>${SITE}/cooperation</loc></url>`,
     ...(desks.results || []).map(d => `<url><loc>${SITE}/desk/${encodeURIComponent(d.code)}</loc></url>`),
     ...(articles.results || []).map(a => {
       const modified = a.updated_at || a.published_at;
@@ -237,6 +239,12 @@ export default {
       if(request.method==="GET")ctx.waitUntil(recordPageView(request,env,pathname).catch(error=>console.error("Site analytics write failed",error)));
       return request.method === "HEAD" ? new Response(null, response) : response;
     }
+    if (pathname === "/cooperation" && (request.method === "GET" || request.method === "HEAD")) {
+      const response = renderCooperation(request);
+      if(request.method==="GET")ctx.waitUntil(recordPageView(request,env,pathname).catch(error=>console.error("Site analytics write failed",error)));
+      return request.method === "HEAD" ? new Response(null, response) : response;
+    }
+    if (pathname === "/api/cooperation" && request.method === "POST") return handleCooperationSubmit(request, env);
     if (pathname === "/panel/finance" && (request.method === "GET" || request.method === "HEAD")) {
       return new Response(request.method === "HEAD" ? null : FINANCE_PANEL_HTML, { headers: PANEL_HEADERS });
     }

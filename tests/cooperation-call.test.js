@@ -1,0 +1,119 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import {
+  COOPERATION_EMAIL, validateCooperationRequest, buildCooperationEmail,
+  sendCooperationEmail, cooperationMailto, handleCooperationSubmit, renderCooperation
+} from "../src/cooperation.js";
+
+const valid = {
+  fullName: "سارا محمدی", phone: "09121234567", email: "Sara@Example.com",
+  bar: "کانون وکلای دادگستری مرکز", status: "کارآموز وکالت", licenseYear: "۱۴۰۳",
+  areas: ["حقوقی و قضایی", "چندرسانه‌ای و ارتباطات دیجیتال"], format: "خبر و گزارش",
+  sample: "نمونه مطلب پیشنهادی درباره حقوق ملت.", sampleLink: "", note: "سابقه نشریه دانشجویی دارم."
+};
+
+test("cooperation banner with special icon sits below the header on public pages", () => {
+  const home = readFileSync(new URL("../src/home.js", import.meta.url), "utf8");
+  assert.match(home, /class="coop-call" href="\/cooperation"/);
+  assert.match(home, /فراخوان همکاری با پایگاه خبری «فصل سوم»/);
+  assert.match(home, /coopPulse/);
+  const headerAt = home.indexOf("</header>");
+  const bannerAt = home.indexOf('class="coop-call"');
+  assert.ok(bannerAt > headerAt, "banner must come after the header");
+});
+
+test("cooperation page carries the full call text and the form fields", async () => {
+  const res = renderCooperation(new Request("https://faslesevom.ir/cooperation"));
+  assert.equal(res.status, 200);
+  const html = await res.text();
+  for (const phrase of [
+    "دعوت از وکلای جوان و کارآموزان وکالت",
+    "رسانه وابسته به اتحادیه سراسری کانون‌های وکلای دادگستری ایران (اسکودا)",
+    "حوزه‌های همکاری و تولید محتوا", "قالب‌های همکاری", "شرایط و مهارت‌های مورد نیاز",
+    "مزایای همکاری با فصل سوم", "تا پایان دی‌ماه ۱۴۰۵", COOPERATION_EMAIL,
+    "فصل سوم؛ روایت حقوق ملت، پیگیری مسائل جامعه",
+    'id="coopForm"', 'name="fullName"', 'name="phone"', 'name="email"', 'name="bar"',
+    'name="status"', 'name="licenseYear"', 'name="areas"', 'name="format"',
+    'name="sample"', 'name="sampleLink"', 'name="note"', "/api/cooperation"
+  ]) assert.ok(html.includes(phrase), "missing: " + phrase);
+});
+
+test("validation rejects incomplete requests with clear Persian errors", () => {
+  const { errors } = validateCooperationRequest({ fullName: "س", email: "bad", areas: [] });
+  assert.ok(errors.length >= 5);
+  assert.ok(errors.every(e => /[؀-ۿ]/.test(e)));
+  const ok = validateCooperationRequest(valid);
+  assert.deepEqual(ok.errors, []);
+  assert.equal(ok.data.email, "sara@example.com");
+});
+
+test("cooperation email goes to the Fasl mailbox with reply-to the applicant", async () => {
+  const { data } = validateCooperationRequest(valid);
+  const message = buildCooperationEmail(data);
+  assert.match(message.subject, /درخواست همکاری با فصل سوم — سارا محمدی/);
+  assert.match(message.text, /کانون وکلای دادگستری مرکز/);
+  let sentBody = null;
+  const fetchSpy = async (url, init) => { sentBody = JSON.parse(init.body); return { ok: true, status: 200 }; };
+  const result = await sendCooperationEmail(
+    { RESEND_API_KEY: "test-key", EMAIL_FROM: "invite@faslesevom.ir" }, data, fetchSpy);
+  assert.deepEqual(result, { sent: true, status: "sent" });
+  assert.deepEqual(sentBody.to, [COOPERATION_EMAIL]);
+  assert.equal(sentBody.reply_to, "sara@example.com");
+  const notConfigured = await sendCooperationEmail({}, data, fetchSpy);
+  assert.deepEqual(notConfigured, { sent: false, status: "not_configured" });
+  assert.ok(cooperationMailto(data).startsWith("mailto:" + COOPERATION_EMAIL + "?subject="));
+});
+
+function fakeDb() {
+  const rows = [];
+  return {
+    rows,
+    prepare(sql) {
+      return {
+        bind(...args) { this.args = args; return this; },
+        async run() {
+          if (/^INSERT INTO cooperation_requests/.test(sql)) rows.push({ args: this.args, emailStatus: this.args[12] });
+          if (/^UPDATE cooperation_requests/.test(sql) && rows.length) rows[rows.length - 1].emailStatus = this.args[0];
+          return { meta: { changes: 1 } };
+        }
+      };
+    }
+  };
+}
+
+test("submit stores the request and answers clearly when email is not configured", async () => {
+  const db = fakeDb();
+  const res = await handleCooperationSubmit(new Request("https://faslesevom.ir/api/cooperation", {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(valid)
+  }), { DB: db });
+  const body = await res.json();
+  assert.equal(res.status, 200);
+  assert.equal(body.ok, true);
+  assert.equal(body.emailSent, false);
+  assert.match(body.message, /ثبت شد/);
+  assert.ok(body.mailto.startsWith("mailto:" + COOPERATION_EMAIL));
+  assert.equal(db.rows.length, 1);
+  assert.equal(db.rows[0].emailStatus, "not_configured");
+});
+
+test("submit rejects invalid data and ignores honeypot spam", async () => {
+  const db = fakeDb();
+  const bad = await handleCooperationSubmit(new Request("https://faslesevom.ir/api/cooperation", {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ fullName: "x" })
+  }), { DB: db });
+  assert.equal(bad.status, 400);
+  const spam = await handleCooperationSubmit(new Request("https://faslesevom.ir/api/cooperation", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ ...valid, website: "http://spam.example" })
+  }), { DB: db });
+  assert.equal(spam.status, 200);
+  assert.equal(db.rows.length, 0);
+});
+
+test("worker routes the cooperation page and form endpoint", () => {
+  const worker = readFileSync(new URL("../src/worker.js", import.meta.url), "utf8");
+  assert.match(worker, /pathname === "\/cooperation"/);
+  assert.match(worker, /pathname === "\/api\/cooperation" && request\.method === "POST"/);
+  assert.match(worker, /\/cooperation<\/loc>/);
+});
