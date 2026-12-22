@@ -393,3 +393,24 @@ test("each role sees only its own dashboard headers; honorary expense stays for 
 });
 
 test("تغییر نقش در سربرگ پیشخوان", () => { const src = readFileSync(new URL("../src/member-panel.js", import.meta.url), "utf8"); assert.ok(src.includes('id="role-switch"')); assert.ok(src.includes("تغییر نقش:")); assert.ok(src.includes("با کدام نقش وارد می‌شوید؟")); });
+
+test("فهرست اعضا سربرگ شماره‌دار پیشخوان است و زیر صفحه نمی‌آید؛ همه نقش‌ها بررسی شدند", async () => {
+  const { actor, call } = setup();
+  const roles = ["admin","auditor","chief_editor","dept_business_editor","dept_citizenship_editor","dept_education_editor","dept_international_editor","dept_multimedia_editor","dept_other_editor","dept_society_editor","desk_editor","development_manager","fact_checker","managing_director","media_manager","multimedia_producer","provincial_coordinator","provincial_reporter","reporter","research_evaluation_manager","researcher","scientific_collaborator","seo_editor","volunteer_writer","finance_manager","employee","finance_officer","finance_support_manager","technical_support"];
+  assert.equal(roles.length, 29);
+  for (const role of roles) {
+    const r = await call("/api/members/me", "GET", undefined, actor("u-member", [role]));
+    assert.equal(r.status, 200, role + " " + r.text);
+    assert.equal(r.data.can_manage_members, role === "admin", role);
+  }
+  const granted = await call("/api/members/me", "GET", undefined,
+    { id: "u-finmgr", roles: ["finance_manager"], panelAccess: ["members"] });
+  assert.equal(granted.data.can_manage_members, true);
+  // سربرگ شماره‌دار داخل پیشخوان من است و صفحه فقط پس از کلیک همان سربرگ ساخته می‌شود
+  assert.match(MEMBER_PANEL_HTML, /data-action="open-members-list"/);
+  assert.match(MEMBER_PANEL_HTML, /fa\(membersGroupNo\)\+'. فهرست همه اعضای فصل سوم<\/button>'/);
+  assert.match(MEMBER_PANEL_HTML, /me\.can_manage_members&&openCard==="فهرست همه اعضای فصل سوم"\?'<section class="card members-page">/);
+  assert.doesNotMatch(MEMBER_PANEL_HTML, /card\("فهرست همه اعضای فصل سوم"/);
+  assert.ok(MEMBER_PANEL_HTML.includes('if(me.can_manage_members&&openCard==="فهرست همه اعضای فصل سوم"){renderExportColumns();loadMembers("");}'));
+  assert.match(MEMBER_PANEL_HTML, /\.members-page\{padding:18px\}/);
+});
