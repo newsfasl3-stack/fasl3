@@ -15,7 +15,7 @@ test("panel shows inspector read-only final approval, no approve/reject buttons"
   assert.ok(panel.includes("if(canFinalApprove)bar.appendChild(reject)"));
   // منوی بازرس بخش مدیریتی/فنی ندارد و پیوند مدیریت مالی هم نمی‌بیند
   assert.ok(panel.includes("var auditorOnly="));
-  assert.ok(panel.includes("(auditorOnly&&!has([\"finance_manager\"]))?null:h(\"a\",{class:\"btn ghost\",href:\"/panel/finance\"}"));
+  assert.ok(!panel.includes('class:"header-actions"') || !/class:"header-actions"[^\n]*href:"\/panel\/(?:finance|tickets|members)"/.test(panel));
   assert.ok(!panel.includes('has(["admin","media_manager","chief_editor","auditor"])'));
 });
 

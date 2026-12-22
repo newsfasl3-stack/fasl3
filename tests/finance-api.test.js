@@ -21,10 +21,10 @@ test("finance panel route is matched before the generic panel route", () => {
 });
 
 test("panel offers finance entry and finance view remains permission-gated", () => {
-  const panel = read("../src/panel.js");
+  const panel = read("../src/member-panel.js");
   const finance = read("../src/finance.js");
   const financeUi = read("../src/finance-panel.js");
-  assert.match(panel, /href:"\/panel\/finance"/);
+  assert.match(panel, /href="\/panel\/finance#summary">۶\. مدیریت مالی/);
   assert.match(finance, /permissionGranted\(db, actor, code\)/);
   assert.match(finance, /fin\.payment\.approve/);
   assert.match(finance, /fin\.payment\.record_tx/);

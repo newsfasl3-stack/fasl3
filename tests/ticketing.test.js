@@ -176,7 +176,7 @@ test("ticketing page and panel links are wired and mobile friendly", () => {
   assert.match(members, /can_access_finance_management.*href="\/panel\/finance#summary">۶\. مدیریت مالی/);
   assert.match(members, /href="\/panel\/tickets">.*تیکتینگ و درخواست فنی/);
   const panel = readFileSync(new URL("../src/panel.js", import.meta.url), "utf8");
-  assert.match(panel, /href:"\/panel\/tickets"/);
+  assert.doesNotMatch(panel, /class:"header-actions"[^\n]*href:"\/panel\/(?:tickets|finance|members)"/);
   const migration = readFileSync(new URL("../migrations/0193_support_tickets.sql", import.meta.url), "utf8");
   assert.match(migration, /CREATE TABLE IF NOT EXISTS support_tickets/);
   assert.match(migration, /support_ticket_notifications/);
