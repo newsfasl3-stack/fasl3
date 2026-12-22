@@ -9,10 +9,10 @@ import worker from "../src/worker.js";
 // وجود داشت اما صفحه همیشه با allowCreate=false صدا زده می‌شد.
 
 const panel = readFileSync(new URL("../src/panel.js", import.meta.url), "utf8");
-const view = panel.slice(panel.indexOf("function assignmentsView(box,allowCreate)"), panel.indexOf("function chatView(box)"));
+const view = panel.slice(panel.indexOf("function assignmentsView(box,allowCreate,scope)"), panel.indexOf("function chatView(box)"));
 
 test("missions page shows referral form for editor, liaison and reporter", () => {
-  assert.ok(panel.includes("assignmentsView(main,true)"));
+  assert.ok(panel.includes("assignmentsView(main,true,S.assignmentScope)"));
   assert.ok(view.includes('"ارجاع و اعطای مأموریت"'));
   for (const label of ["نوع گیرنده مأموریت", "دبیر دپارتمان", "رابط استانی", "خبرنگار",
     "گیرنده از کاربران پنل", "نام گیرنده", "عنوان مأموریت", "شرح و دستور کار",

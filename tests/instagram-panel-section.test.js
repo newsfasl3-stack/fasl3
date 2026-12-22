@@ -47,7 +47,7 @@ test("instagram state API reads for panel users and writes only for managers or 
 });
 
 test("instagram page lives under communications with icon, counts and honest freshness", () => {
-  assert.ok(panel.includes('"telegram","instagram","assignments","chat"'));
+  assert.ok(panel.includes('"telegram","instagram","chat"'));
   assert.ok(panel.includes('["instagram","اینستاگرام"]'));
   assert.ok(/\binstagram:'</.test(panel), "missing instagram nav icon");
   assert.ok(panel.includes('S.tab==="instagram")instagramView(main)'));

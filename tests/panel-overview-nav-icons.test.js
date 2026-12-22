@@ -35,10 +35,16 @@ test("every nav tab and menu group has a suitable inline SVG icon", () => {
     assert.ok(new RegExp(`\\b${id}:'<`).test(panel), `missing icon for ${id}`);
   }
   assert.ok(panel.includes('stroke="currentColor"'));
-  assert.ok(panel.includes("navIcon(t[0])"));
+  assert.ok(panel.includes("navIcon(t.id)"));
   assert.ok(panel.includes("navIcon(group.id)"));
   assert.ok(panel.includes('navIcon("dashboard")'));
   // no blank placeholder squares from the old generic :before rules
   assert.ok(!panel.includes('content:"▦"'));
   assert.ok(panel.includes(".nav-ico svg"));
+});
+
+test("editor assignments have their own numbered header", () => {
+  assert.ok(panel.includes('{id:"assignments",label:"ارجاعات سردبیر",items:[{id:"assignments",label:"ارجاع به دپارتمان",scope:"department"},{id:"assignments",label:"ارجاع به خبرنگاران و رابطان",scope:"reporters"}]}'));
+  assert.ok(!panel.includes('{id:"communications",label:"ارتباطات و کانال‌ها",items:["telegram","instagram","assignments","chat"]}'));
+  assert.ok(panel.includes('assignmentsView(main,true,S.assignmentScope)'));
 });
