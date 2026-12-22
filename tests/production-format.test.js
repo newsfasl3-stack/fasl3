@@ -40,12 +40,21 @@ test("report prompt adapts its sections to the subject instead of imposing one o
   assert.ok(!report.includes("دقیقاً همین ترتیب بخش‌ها"));
 });
 
-const sentence = "شهروند برای پیگیری حق خود باید مهلت قانونی و مرجع صالح را بشناسد و رسید درخواست را نگه دارد. ";
+const reportSentences = [
+  "خانواده حذف‌شده برای پیگیری حق خود باید مهلت قانونی و مرجع صالح را بشناسد و رسید درخواست را نگه دارد.",
+  "اعتراض زمانی نتیجه می‌دهد که اطلاعات خانوار درست ثبت شده باشد و پاسخ دستگاه در مهلت روشن به متقاضی برسد.",
+  "حذف کالابرگ فقط یک تصمیم اداری نیست و سفره خانواده کم‌درآمد را در همان ماه نخست کوچک‌تر می‌کند.",
+  "دستگاه مسئول باید علت حذف را روشن بنویسد تا شهروند بداند کدام داده یا شرط، مبنای تصمیم قرار گرفته است.",
+  "رسید اعتراض، سندی ساده اما مهم است و در پیگیری بعدی نشان می‌دهد درخواست در چه تاریخی ثبت شده است.",
+  "اگر پاسخ اعتراض منفی باشد، مسیر دادخواهی باید با نام مرجع و مهلت آن برای خانواده روشن شود."
+];
 function reportBody(words) {
-  const perSentence = sentence.trim().split(/\s+/).length;
-  const repeats = Math.ceil(words / perSentence / 3);
-  return ["## مسئله از کجا آغاز شد؟", "## قانون چه می‌گوید؟", "## شهروند چه راهی دارد؟"]
-    .map((heading) => heading + "\n\n" + sentence.repeat(repeats)).join("\n\n");
+  const perRound = reportSentences.join(" ").trim().split(/\s+/).length;
+  const rounds = Math.ceil(words / perRound / 3);
+  const section = Array.from({ length: rounds }, (_, round) =>
+    reportSentences.map((sentence) => sentence.replace("خانواده", "خانواده " + (round + 1))).join(" ")).join(" ");
+  return ["## شش روز برای اعتراض خانواده‌های حذف‌شده", "## مبنای قانونی حذف و پاسخ‌گویی دستگاه", "## راه پیگیری پس از پاسخ منفی"]
+    .map((heading) => heading + "\n\n" + section).join("\n\n");
 }
 
 test("report quality requires kicker, subheadings and the higher word floor", () => {
@@ -76,12 +85,12 @@ test("report quality rejects duplicate headings and headings reused from recent 
     lead: "جاماندگان کالابرگ تنها شش روز فرصت اعتراض دارند؛ این ناهماهنگی چه پیامدی برای حقوق خانواده‌های حذف‌شده دارد؟",
     body: reportBody(900) + "\n\nاصل ۲۹ قانون اساسی برخورداری از تأمین اجتماعی را حق همگانی شناخته و وزارت رفاه مکلف است پاسخ اعتراض را اعلام کند تا شهروند بتواند شکایت خود را در دیوان عدالت اداری پیگیری کند."
   };
-  const repeated = { ...good, body: good.body.replace("## قانون چه می‌گوید؟", "## مسئله از کجا آغاز شد؟") };
+  const repeated = { ...good, body: good.body.replace("## مبنای قانونی حذف و پاسخ‌گویی دستگاه", "## شش روز برای اعتراض خانواده‌های حذف‌شده") };
   assert.ok(assessDraftQuality(repeated, item).issues.includes("report_duplicate_subheadings"));
   const reused = assessDraftQuality(good, {
     ...item,
     recent_report_titles: [good.title],
-    recent_report_headings: ["قانون چه می‌گوید؟"]
+    recent_report_headings: ["مبنای قانونی حذف و پاسخ‌گویی دستگاه"]
   });
   assert.ok(reused.issues.includes("report_reused_title"));
   assert.ok(reused.issues.includes("report_reused_subheading"));
@@ -105,8 +114,8 @@ test("news quality is unchanged by the format selector", () => {
 });
 
 test("report subheadings render as h2 and are counted", () => {
-  const html = draftBodyToHtml("بند نخست گزارش است.\n\n## قانون چه می‌گوید؟\n\nبند دوم گزارش است.");
-  assert.ok(html.includes("<h2>قانون چه می‌گوید؟</h2>"));
+  const html = draftBodyToHtml("بند نخست گزارش است.\n\n## مبنای قانونی حذف کالابرگ\n\nبند دوم گزارش است.");
+  assert.ok(html.includes("<h2>مبنای قانونی حذف کالابرگ</h2>"));
   assert.equal(countReportSubheadings("## یک\n\nمتن\n\n## دو"), 2);
   assert.equal(countReportSubheadings(html), 1);
 });

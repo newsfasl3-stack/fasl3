@@ -32,7 +32,7 @@ test("short draft automatic regeneration waits through backoff", () => {
 });
 
 test("generation expands a short draft in a bounded loop before failing", () => {
-  assert.match(drafts, /expansion < \(isReport \? 1 : 2\)/);
+  assert.match(drafts, /expansion < 3/);
   assert.match(drafts, /formatSpec\.targetWords/);
   assert.match(drafts, /هیچ واقعیت، عدد، نقل‌قول، تاریخ یا استناد قانونی تازه نساز/);
   assert.match(drafts, /error\.code = "SHORT_DRAFT"/);
