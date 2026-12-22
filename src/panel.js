@@ -371,12 +371,12 @@ header h1{color:#fff}header .brand-text .mut{color:#cfe0ef}header .brand-mark{ba
 .sidebar-label{color:#fff;text-align:center;font-size:16px;font-weight:800;padding:2px 0 12px}
 .sidebar nav{gap:9px}
 .sidebar nav>button,.sidebar .nav-group summary{width:100%;min-height:50px;background:#fff;color:#013765;border:1px solid #fff;border-radius:12px;padding:10px 14px;font-weight:750;text-align:center;justify-content:center}
-.sidebar nav>button.on,.sidebar .nav-group.active-group summary{background:#daa521;border-color:#daa521;color:#2c2100}
+.sidebar nav>button.on,.sidebar .nav-group.active-group summary,.sidebar .nav-group[open] summary{background:#daa521;border-color:#daa521;color:#2c2100;box-shadow:inset 0 -3px 0 #b98a12}
 .sidebar .nav-group{border:0;background:transparent;margin:0;overflow:visible}
 .sidebar .nav-group summary:after{margin-right:8px;color:inherit}
 .sidebar .nav-group-items{gap:7px;padding:8px 0 2px}
-.sidebar .nav-group-items button{min-height:46px;background:#fff;color:#013765;border:1px solid #dbe6f2;border-radius:11px;padding:9px 12px;text-align:center;justify-content:center;font-weight:700}
-.sidebar .nav-group-items button.on{background:#daa521;border-color:#daa521;color:#2c2100}
+.sidebar .nav-group-items button{min-height:46px;background:#dcecff;color:#013765;border:1px solid #9fc3ee;border-radius:11px;padding:9px 12px;text-align:center;justify-content:center;font-weight:700}
+.sidebar .nav-group-items button.on{background:#1769d2;border-color:#1769d2;color:#fff;box-shadow:inset 0 -3px 0 #0d4c9c}
 .sidebar .nav-ico{display:none}
 @media(max-width:850px){.workspace{grid-template-columns:1fr}.sidebar{position:static}.sidebar nav{display:flex;flex-direction:column}}
 @media(max-width:560px){.sidebar{padding:12px;border-radius:15px}.sidebar nav>button,.sidebar .nav-group summary,.sidebar .nav-group-items button{font-size:13px;min-height:48px}}

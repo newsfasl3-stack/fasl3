@@ -625,7 +625,7 @@ button.primary{background:var(--gold);border-color:var(--gold);color:#2c2100}
 .acc-head:hover{background:#f2f6fb}.acc-head .chev{transition:transform .2s;color:var(--gold);font-size:18px}
 .acc.open .acc-head{background:var(--gold);color:#2c2100;box-shadow:inset 0 -3px 0 #b98a12}
 .acc.open .acc-head .chev{transform:rotate(180deg)}
-.acc-body{padding:16px 18px 18px}
+.acc-body{padding:16px 18px 18px}.acc.open .acc-body{background:#e8f1fb;border-top:2px solid #9fc3ee;border-radius:0 0 16px 16px}
 .cal-wrap{position:relative}
 .cal-pop{position:absolute;inset-inline:0;top:calc(100% + 6px);z-index:30;background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 14px 34px #0137652b;padding:12px}
 .cal-head{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
@@ -661,7 +661,7 @@ button.primary{background:var(--gold);border-color:var(--gold);color:#2c2100}
 .welcome .photo-empty{width:84px;height:84px;border-radius:50%;background:#ffffff22;border-color:#ffffff55;color:#fff}
 .welcome-steps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:14px}
 .welcome-steps a,.welcome-steps button{min-height:50px;text-align:center;line-height:1.7;background:#fff;color:var(--blue)}.welcome-steps a.active,.welcome-steps button.active{background:var(--gold);border-color:var(--gold);color:#2c2100}
-.welcome-panel{background:#fff;color:#17324f;border-radius:14px;padding:16px;margin-top:14px;text-align:right}.welcome-panel h3{margin:0 0 10px;color:var(--blue);font-size:16px}.welcome-missing{margin-top:12px;background:#ffffff1a;border:1px solid #ffffff33;border-radius:12px;padding:10px 13px;font-size:13px}
+.welcome-panel{background:#e8f1fb;border:2px solid #9fc3ee;color:#17324f;border-radius:14px;padding:16px;margin-top:14px;text-align:right}.welcome-panel h3{margin:0 0 10px;color:var(--blue);font-size:16px}.welcome-missing{margin-top:12px;background:#ffffff1a;border:1px solid #ffffff33;border-radius:12px;padding:10px 13px;font-size:13px}
 @media(max-width:700px){.welcome-steps{grid-template-columns:1fr}.welcome .member-head{flex-direction:column;text-align:center;justify-content:center}}
 .thumb{width:44px;height:44px;border-radius:10px;object-fit:cover;background:#e7edf5}
 @media(max-width:700px){.grid,form,.member-list{grid-template-columns:1fr}.span2{grid-column:auto}main{padding:0 10px 40px}.card{padding:14px}.member-row{grid-template-columns:88px minmax(0,1fr)}.export-cols{grid-template-columns:1fr 1fr}#search-form{grid-template-columns:1fr}#search-form button{width:100%}}

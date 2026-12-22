@@ -275,3 +275,13 @@ test("login lands on members dashboard by default", () => {
   const panel = read("../src/panel.js");
   assert.match(panel, /window\.location\.assign\("\/panel\/members"\)/);
 });
+
+test("open headers are mustard and open subsections a distinct blue", () => {
+  const panel = readFileSync(new URL("../src/panel.js", import.meta.url), "utf8");
+  assert.match(panel, /\.nav-group\[open\] summary\{background:#daa521/);
+  assert.match(panel, /\.nav-group-items button\{[^}]*background:#dcecff/);
+  assert.match(panel, /\.nav-group-items button\.on\{background:#1769d2/);
+  assert.match(MEMBER_PANEL_HTML, /\.acc\.open \.acc-head\{background:var\(--gold\)/);
+  assert.match(MEMBER_PANEL_HTML, /\.acc\.open \.acc-body\{background:#e8f1fb/);
+  assert.match(MEMBER_PANEL_HTML, /\.welcome-panel\{background:#e8f1fb/);
+});
