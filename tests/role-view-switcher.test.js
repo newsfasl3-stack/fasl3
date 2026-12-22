@@ -11,9 +11,11 @@ import { applyRoleView } from "../src/role-view.js";
 
 const panel = readFileSync(new URL("../src/panel.js", import.meta.url), "utf8");
 
-test("panel header has role-view switcher with all-roles default", () => {
-  assert.ok(panel.includes("مشاهده به‌عنوان:"));
-  assert.ok(panel.includes("همه نقش‌ها"));
+test("login asks multi-role user which role; switcher has no all-roles", () => {
+  assert.ok(panel.includes("با کدام نقش وارد می‌شوید؟"));
+  assert.ok(panel.includes("options.length>1"));
+  assert.ok(panel.includes("تغییر نقش:"));
+  assert.ok(!panel.includes("همه نقش‌ها"));
   assert.ok(panel.includes("roleViewSwitcher()"));
   assert.ok(panel.includes('o.headers["x-active-role"]=S.activeRole'));
 });

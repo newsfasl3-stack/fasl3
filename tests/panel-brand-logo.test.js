@@ -10,7 +10,7 @@ const panel = readFileSync(new URL("../src/panel.js", import.meta.url), "utf8");
 test("panel brand mark is the site logo, not the letter ف", () => {
   assert.ok(panel.includes('src:"/advocate-scales.png",alt:"فصل سوم"'));
   assert.ok(!panel.includes('h("div",{class:"brand-mark"},["ف"])'));
-  assert.equal(panel.split("brandMark()").length - 1, 4); // تعریف + سربرگ + دو صفحه ورود
+  assert.equal(panel.split("brandMark()").length - 1, 5); // تعریف + سربرگ + ورود + دعوت + انتخاب نقش
 });
 
 test("white scales sit on the deep navy site tile, contained", () => {

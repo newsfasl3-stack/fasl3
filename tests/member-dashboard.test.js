@@ -391,3 +391,5 @@ test("each role sees only its own dashboard headers; honorary expense stays for 
     assert.match(src, /headers\["x-active-role"\]=activeRole/, f);
   }
 });
+
+test("تغییر نقش در سربرگ پیشخوان", () => { const src = readFileSync(new URL("../src/member-panel.js", import.meta.url), "utf8"); assert.ok(src.includes('id="role-switch"')); assert.ok(src.includes("تغییر نقش:")); assert.ok(src.includes("با کدام نقش وارد می‌شوید؟")); });
