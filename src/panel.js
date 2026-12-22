@@ -365,21 +365,44 @@ header h1{color:#fff}header .brand-text .mut{color:#cfe0ef}header .brand-mark{ba
 .role-view-select{background:rgba(255,255,255,.1);color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:12px;min-height:46px;padding:8px 12px}
 .role-view-select option{color:#17263d}
 @media(max-width:700px){header{padding:14px 12px;margin:0 -4px 14px}.header-actions{flex:1 1 100%;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.header-actions .btn,.header-actions a.btn{width:100%;padding:9px 6px;font-size:13px;white-space:normal;text-align:center}.header-actions .user-chip{display:none}.role-view{order:4;grid-column:1/-1;display:flex;width:100%}.role-view-select{flex:1 1 auto;min-width:0;width:auto}}
-/* بخش تحریریه هم‌زبان با پیشخوان اعضا */
-.workspace{grid-template-columns:280px minmax(0,1fr)}
-.sidebar{background:linear-gradient(135deg,#01294e,#013765);border:0;border-bottom:3px solid #daa521;border-radius:18px;padding:16px;color:#fff}
-.sidebar-label{color:#fff;text-align:center;font-size:16px;font-weight:800;padding:2px 0 12px}
-.sidebar nav{gap:9px}
-.sidebar nav>button,.sidebar .nav-group summary{width:100%;min-height:50px;background:#fff;color:#013765;border:1px solid #fff;border-radius:12px;padding:10px 14px;font-weight:750;text-align:center;justify-content:center}
-.sidebar nav>button.on,.sidebar .nav-group.active-group summary,.sidebar .nav-group[open] summary{background:#daa521;border-color:#daa521;color:#2c2100;box-shadow:inset 0 -3px 0 #b98a12}
+/* منوهای بخش تحریریه دقیقاً مانند «پیشخوان من»: سربرگ شماره‌دار تمام‌عرض،
+   زیربخش آبی روشن، سربرگ باز خردلی، زیرصفحه فعال آبی پررنگ و هر زیرصفحه جدا. */
+.workspace{grid-template-columns:minmax(0,1fr);max-width:1120px;margin:0 auto}
+.sidebar{position:static;width:100%;box-sizing:border-box;background:#ffffff14;border:1px solid #ffffff33;border-radius:16px;padding:14px;color:#fff;box-shadow:none;text-align:right}
+.sidebar-label{color:#fff;text-align:center;font-size:17px;font-weight:800;margin:0 0 12px;padding:0}
+.sidebar nav{display:grid;grid-template-columns:1fr;gap:9px}
+.sidebar nav>button,.sidebar .nav-group summary{width:100%;box-sizing:border-box;min-height:50px;background:#fff;color:#013765;border:1px solid #fff;border-radius:12px;padding:10px 12px;font-weight:800;text-align:center;justify-content:center;overflow-wrap:anywhere}
+.sidebar nav>button.on,.sidebar .nav-group.active-group summary,.sidebar .nav-group[open] summary{background:#daa521;border-color:#daa521;color:#2c2100}
 .sidebar .nav-group{border:0;background:transparent;margin:0;overflow:visible}
+.sidebar .nav-group summary{list-style:none;cursor:pointer}
+.sidebar .nav-group summary::-webkit-details-marker{display:none}
 .sidebar .nav-group summary:after{margin-right:8px;color:inherit}
-.sidebar .nav-group-items{gap:7px;padding:8px 0 2px}
-.sidebar .nav-group-items button{min-height:46px;background:#dcecff;color:#013765;border:1px solid #9fc3ee;border-radius:11px;padding:9px 12px;text-align:center;justify-content:center;font-weight:700}
-.sidebar .nav-group-items button.on{background:#1769d2;border-color:#1769d2;color:#fff;box-shadow:inset 0 -3px 0 #0d4c9c}
+.sidebar .nav-group-items{display:grid;gap:8px;padding:8px 0 2px}
+.sidebar .nav-group-items button{width:100%;box-sizing:border-box;min-height:50px;background:#dbeafe;color:#0b3d66;border:1px solid #93c5fd;border-radius:12px;padding:9px 12px;text-align:center;justify-content:center;font-weight:700;overflow-wrap:anywhere}
+.sidebar .nav-group-items button.on{background:#2563eb;border-color:#2563eb;color:#fff}
 .sidebar .nav-ico{display:none}
-@media(max-width:850px){.workspace{grid-template-columns:1fr}.sidebar{position:static}.sidebar nav{display:flex;flex-direction:column}}
-@media(max-width:560px){.sidebar{padding:12px;border-radius:15px}.sidebar nav>button,.sidebar .nav-group summary,.sidebar .nav-group-items button{font-size:13px;min-height:48px}}
+.editorial-subpage-back{margin:0 0 14px;background:#fff;color:#013765;border:1px solid #c9d8e9}
+.stats-charts{display:grid;grid-template-columns:minmax(260px,.9fr) minmax(0,1.45fr);gap:16px;align-items:stretch}
+.stats-card{min-width:0;border:1px solid #e5edf7;border-radius:16px;padding:16px;background:linear-gradient(180deg,#fff,#f8fbff)}
+.stats-card h3{margin:0 0 14px;color:#23466f;font-size:14px;text-align:center}
+.pie-wrap{display:flex;justify-content:center;margin:4px 0 16px}
+.pie-chart{position:relative;width:min(230px,72vw);aspect-ratio:1;border-radius:50%;box-shadow:0 14px 30px rgba(1,55,101,.16)}
+.pie-chart:after{content:"";position:absolute;inset:24%;border-radius:50%;background:#fff;box-shadow:inset 0 0 0 1px #e5edf7}
+.pie-center{position:absolute;inset:24%;z-index:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;color:#013765}
+.pie-center strong{font-size:27px;line-height:1.15}.pie-center span{font-size:11px;color:#7789a2}
+.pie-legend{display:grid;gap:7px}
+.pie-legend-item{display:grid;grid-template-columns:12px minmax(0,1fr) auto auto;gap:8px;align-items:center;font-size:12px;color:#31577f}
+.pie-dot{width:12px;height:12px;border-radius:50%}
+.pie-legend-item strong{font-variant-numeric:tabular-nums}.pie-percent{color:#7789a2;font-variant-numeric:tabular-nums}
+.column-chart{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(58px,1fr);gap:10px;align-items:end;min-height:248px;overflow-x:auto;padding:8px 2px 2px;scrollbar-width:thin}
+.column-item{min-width:0;display:grid;grid-template-rows:24px 176px minmax(42px,auto);gap:7px;align-items:end;text-align:center}
+.column-value{font-size:13px;font-weight:800;color:#23466f;font-variant-numeric:tabular-nums}
+.column-track{height:176px;display:flex;align-items:flex-end;justify-content:center;border-bottom:2px solid #dbeafe;background:linear-gradient(180deg,transparent 24%,#edf3fa 25%,transparent 26%,transparent 49%,#edf3fa 50%,transparent 51%,transparent 74%,#edf3fa 75%,transparent 76%);border-radius:10px 10px 0 0}
+.column-bar{width:min(42px,78%);min-height:0;border-radius:10px 10px 3px 3px;box-shadow:0 8px 16px rgba(1,55,101,.14)}
+.column-label{font-size:11px;line-height:1.55;color:#31577f;overflow-wrap:anywhere}
+@media(max-width:760px){.stats-charts{grid-template-columns:1fr}.pie-chart{width:min(215px,70vw)}.column-chart{grid-auto-columns:60px;min-height:238px}.column-label{font-size:10.5px}}
+@media(max-width:850px){.workspace{grid-template-columns:minmax(0,1fr)}.sidebar{position:static}.sidebar nav{display:grid;grid-template-columns:1fr}}
+@media(max-width:560px){.sidebar{padding:12px;border-radius:15px}.sidebar nav>button,.sidebar .nav-group summary,.sidebar .nav-group-items button{font-size:13px;min-height:50px}}
 ${PANEL_HEADER_CSS}
 #app{padding:0 0 36px}.workspace,.welcome-wrap{padding-inline:14px}
 </style>
@@ -396,7 +419,7 @@ ${PANEL_HEADER_CSS}
 var root=document.getElementById("app"),tz=document.getElementById("toast"),tzTimer=null;
 var ST={"new":"تازه",reviewing:"در حال بررسی",approved:"پذیرفته‌شده",assigned:"ارجاع‌شده",rejected:"ردشده",published:"منتشرشده",archived:"بایگانی‌شده"};
 var US={active:"فعال",suspended:"تعلیق‌شده",invited:"دعوت‌شده"};
-var S={token:null,user:null,tab:"dashboard",page:null,auth:"login",desks:[],roles:[],history:[],renderedTab:null,chatTimer:null,workflowTimer:null,managerReviewCount:null,managerCountLoading:false,awaitingPublishCount:null,activeRole:null,assignmentScope:new URLSearchParams(window.location.search).get("scope")||"",accountExplicit:false,openNavGroup:null};
+var S={token:null,user:null,tab:"dashboard",page:null,auth:"login",desks:[],roles:[],history:[],renderedTab:null,chatTimer:null,workflowTimer:null,managerReviewCount:null,managerCountLoading:false,awaitingPublishCount:null,activeRole:null,assignmentScope:new URLSearchParams(window.location.search).get("scope")||"",accountExplicit:false,openNavGroup:null,closedNavGroup:null,menuHome:true};
 
 function mem(k,v){try{if(k==="active-role"){if(v===undefined)return localStorage.getItem("fasl3-active-role")||sessionStorage.getItem(k);if(v===null){localStorage.removeItem("fasl3-active-role");sessionStorage.removeItem(k)}else{localStorage.setItem("fasl3-active-role",v);sessionStorage.setItem(k,v)}return v}if(v===undefined)return sessionStorage.getItem(k);if(v===null)sessionStorage.removeItem(k);else sessionStorage.setItem(k,v)}catch(e){return null}}
 function broadcastSession(kind){try{localStorage.setItem("fasl3-session-event",JSON.stringify({kind:kind,role:S.activeRole||null,at:Date.now()}))}catch(e){}}
@@ -412,8 +435,9 @@ function pageFromPath(){
 }
 function tabFromPath(){var page=pageFromPath();if(page){if(page.type==="workflow")return page.mode==="smart"?"smart":"publication";return page.type}var m=window.location.pathname.match(/^\/panel\/([^/]+)\/?$/);var t=m?decodeURIComponent(m[1]):"dashboard";return PANEL_TABS.indexOf(t)>=0?t:"dashboard"}
 function pageFromPathFromUrl(url){var u=new URL(url,window.location.origin),w=u.pathname.match(/^\/panel\/workflow\/(automatic|manual|radar|smart)\/?$/);if(w)return {type:"workflow",mode:w[1],action:"view"};var m=u.pathname.match(/^\/panel\/(articles|ideas)(?:\/([^/]+))?(?:\/(edit))?\/?$/);if(m){var id=m[2]||"";return {type:m[1],action:!id?"list":id==="new"?"new":m[3]?"edit":"detail",id:id&&id!=="new"?id:null,deskId:u.searchParams.get("desk_id")||"",status:u.searchParams.get("status")||""}}var p=u.pathname.match(/^\/panel\/(radar|factcheck|finalapproval|editorialreview)\/?$/);return p?{type:p[1],action:"view"}:null}
-function openWorkflow(mode){var url="/panel/workflow/"+mode;S.page=pageFromPathFromUrl(url);S.tab=mode==="smart"?"smart":"publication";window.history.pushState({panelPage:S.page},"",url);render()}
+function openWorkflow(mode){S.menuHome=false;var url="/panel/workflow/"+mode;S.page=pageFromPathFromUrl(url);S.tab=mode==="smart"?"smart":"publication";window.history.pushState({panelPage:S.page},"",url);render()}
 function openPage(type,action,id){
+ S.menuHome=false;
  action=action||"list";
  if(action==="edit"&&S.page&&!(S.page.type===type&&S.page.action==="edit"))mem("editorReturn",JSON.stringify(S.page));var url="/panel/"+type;if(action==="new")url+="/new";else if(action==="detail"||action==="edit")url+="/"+encodeURIComponent(id)+(action==="edit"?"/edit":"");
  if(type==="articles"&&action==="list"&&id)url+="?desk_id="+encodeURIComponent(id);
@@ -435,9 +459,9 @@ var ARTICLE_EDIT_STAGE_STATUSES=["editing","seo_review","approved"];
 function articleFileTarget(articleStatus){return ARTICLE_EDIT_STAGE_STATUSES.indexOf(String(articleStatus||""))>=0?"edit":"detail"}
 function openArticleFile(articleId,articleStatus){if(!articleId)return;mem("returnWorkflowMode",null);openPage("articles",articleFileTarget(articleStatus),articleId)}
 function closeAccountView(){S.accountExplicit=false;if(S.tab==="account"){S.tab="dashboard";S.page=null;window.history.replaceState({panelTab:"dashboard"},"","/panel/dashboard")}}
-function setTab(tab,replace){var explicitAccount=arguments[2];if(tab==="smart"){S.accountExplicit=false;openWorkflow("smart");return}S.page=null;if(PANEL_TABS.indexOf(tab)<0)tab="publication";S.accountExplicit=tab==="account"&&explicitAccount===true;if(tab==="account")S.openNavGroup="account";S.tab=tab;var url="/panel/"+encodeURIComponent(tab);if(window.location.pathname!==url||window.location.search){if(replace)window.history.replaceState({panelTab:tab},"",url);else window.history.pushState({panelTab:tab},"",url)}render()}
+function setTab(tab,replace){S.menuHome=false;var explicitAccount=arguments[2];if(tab==="smart"){S.accountExplicit=false;openWorkflow("smart");return}S.page=null;if(PANEL_TABS.indexOf(tab)<0)tab="publication";S.accountExplicit=tab==="account"&&explicitAccount===true;if(tab==="account")S.openNavGroup="account";S.tab=tab;var url="/panel/"+encodeURIComponent(tab);if(window.location.pathname!==url||window.location.search){if(replace)window.history.replaceState({panelTab:tab},"",url);else window.history.pushState({panelTab:tab},"",url)}render()}
 function openAssignments(scope){S.assignmentScope=scope||"";setTab("assignments")}
-window.addEventListener("popstate",function(){S.page=pageFromPath();S.tab=tabFromPath();if(S.tab==="account"&&!S.accountExplicit)S.tab="dashboard";S.renderedTab=S.tab;render()});
+window.addEventListener("popstate",function(){S.page=pageFromPath();S.tab=tabFromPath();if(S.tab==="account"&&!S.accountExplicit)S.tab="dashboard";S.menuHome=!S.page&&S.tab==="dashboard";S.renderedTab=S.tab;render()});
 
 function faText(v){return String(v==null?"":v).split(/(https?:\/\/[^\s]+)/g).map(function(part,i){return i%2===1?part:part.replace(/[0-9]/g,function(d){return "۰۱۲۳۴۵۶۷۸۹"[Number(d)]})}).join("")}
  function imgSrc(u){u=String(u||"").trim();if(!u)return "";if(u.charAt(0)==="/"&&u.charAt(1)!=="/")return u;try{var x=new URL(u);if(["faslesevom.ir","www.faslesevom.ir"].indexOf(x.hostname.toLowerCase())>=0)return x.pathname+x.search;if(x.protocol!=="https:"&&x.protocol!=="http:")return "/og-image.jpg";var b=new TextEncoder().encode(x.toString()),bin="";b.forEach(function(c){bin+=String.fromCharCode(c)});return "/img/"+btoa(bin).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"")}catch(e){return "/og-image.jpg"}}
@@ -764,7 +788,7 @@ function uploadImage(path,file,meta){
 function chooseRole(code){S.activeRole=code;mem("active-role",code);broadcastSession("role");window.location.assign("/panel/members")}
 function enter(d){S.token=d.token;mem("t",d.token);var options=(d.user&&d.user.roleOptions)||[];broadcastSession("login");if(options.length>1){S.user=d.user;S.activeRole=null;mem("active-role",null);render();return}S.activeRole=options.length?options[0].code:null;mem("active-role",S.activeRole);broadcastSession("role");window.location.assign("/panel/members")}
 function roleChoiceView(){var options=(S.user&&S.user.roleOptions)||[];var card=h("div",{class:"card"},[h("strong",{},["با کدام نقش وارد می‌شوید؟"]),h("p",{class:"mut"},["پیشخوان، پنل و همه بخش‌ها بر اساس نقش انتخابی دیده می‌شوند؛ تغییر نقش در سربرگ پیشخوان ممکن است."])]);options.forEach(function(o){card.appendChild(h("button",{class:"btn",type:"button",style:"width:100%;margin-top:8px;min-height:50px",onclick:function(){chooseRole(o.code)}},[o.title]))});root.appendChild(h("div",{class:"auth-shell"},[h("div",{class:"auth-brand"},[brandMark(),h("h1",{},["فصل سوم"]),h("span",{class:"mut"},["انتخاب نقش ورود"])]),card]))}
-function logout(){try{fetch("/api/auth/logout",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:"{}"}).catch(function(){})}catch(e){}if(S.workflowTimer){clearTimeout(S.workflowTimer);S.workflowTimer=null}S.managerReviewCount=null;S.awaitingPublishCount=null;S.activeRole=null;mem("active-role",null);broadcastSession("logout");S.token=null;S.user=null;S.tab="dashboard";S.accountExplicit=false;S.openNavGroup=null;S.page=null;S.history=[];S.renderedTab=null;mem("t",null);if(!inviteToken)window.history.replaceState({},"","/panel");render();loadInvite()}
+function logout(){try{fetch("/api/auth/logout",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:"{}"}).catch(function(){})}catch(e){}if(S.workflowTimer){clearTimeout(S.workflowTimer);S.workflowTimer=null}S.managerReviewCount=null;S.awaitingPublishCount=null;S.activeRole=null;mem("active-role",null);broadcastSession("logout");S.token=null;S.user=null;S.tab="dashboard";S.accountExplicit=false;S.openNavGroup=null;S.closedNavGroup=null;S.menuHome=true;S.page=null;S.history=[];S.renderedTab=null;mem("t",null);if(!inviteToken)window.history.replaceState({},"","/panel");render();loadInvite()}
 function loadDesks(){return api("/api/desks").then(function(d){S.desks=d.desks||[]}).catch(function(){S.desks=[]})}
 
 function deskSel(allLabel,withInactive,withArticles){
@@ -1063,7 +1087,7 @@ function desksView(box){
   S.desks.forEach(function(d){
    var count=counts.find(function(x){return x.id===d.id});
    list.appendChild(h("div",{class:"card"},[
-    h("div",{class:"row"},[h("strong",{},[d.title]),h("span",{class:"tag"},["تعداد مطالب: "+fa(count?count.article_count:0)]),h("span",{class:"tag"},["فعال"])]),
+    h("div",{class:"row"},[h("strong",{},[d.title]),h("span",{class:"tag"},["خبرهای منتشرشده: "+fa(count?(count.published_count??count.article_count):0)]),h("span",{class:"tag"},["فعال"])]),
     h("div",{class:"meta"},[d.code]),
     h("button",{class:"btn ghost",type:"button",onclick:function(){openPage("articles","list",d.id)}},["مشاهده مطالب این دپارتمان"])
    ]));
@@ -2329,9 +2353,18 @@ function dashboardView(box){
  var canUse=has(["admin","media_manager","chief_editor","desk_editor","reporter","researcher","auditor"])||(S.user.departmentDeskIds||[]).length>0,wrap=h("div",{}),refresh=h("button",{class:"btn ghost",type:"button"},["به‌روزرسانی آمار"]);
  function load(){wrap.textContent="در حال دریافت آمار تحریریه…";api("/api/dashboard/summary").then(function(d){wrap.textContent="";var s=d.summary||{};if(s.manager_review!==undefined)S.managerReviewCount=Number(s.manager_review||0);if(s.awaiting_publish!==undefined)S.awaitingPublishCount=Number(s.awaiting_publish||0);var data=[["مطالب منتشرشده",s.published,"articles"],["پیش‌نویس‌ها",s.drafts,"articles"],["مطالب در گردش بررسی",s.in_review,"articles"],["پرونده سوژه در انتظار تصمیم",s.open_ideas,"ideas","ثبت‌شده یا تریاژشده؛ پیش از تأیید تولید"],["سوژه‌های واجد شرایط رادار",s.radar_new,"radar","تازه‌های ۴۸ ساعت اخیرِ قابل انتخاب"],[s.department_only?"ارجاعات باز دپارتمان":"مأموریت‌های باز من",s.my_assignments,"assignments"]];data.push(["منتظر تأیید انتشار",s.awaiting_publish,"finalapproval","دستور انتشار داده شده؛ منتظر تأیید نهایی"]);if(has(["admin","media_manager","chief_editor"]))data.push(["صف مدیر",s.manager_review,"editorialreview"]);var grid=h("div",{class:"dashboard-metrics"});
   var metricIcons={"مطالب منتشرشده":"articles","پیش‌نویس‌ها":"publication","مطالب در گردش بررسی":"factcheck","پرونده سوژه در انتظار تصمیم":"ideas","سوژه‌های واجد شرایط رادار":"radar","منتظر تأیید انتشار":"finalapproval","صف مدیر":"editorialreview"};data.forEach(function(x){var ico=navIcon(metricIcons[x[0]]||"assignments");ico.classList.add("dashboard-metric-icon");grid.appendChild(h("button",{class:"dashboard-metric",type:"button",onclick:function(){if(x[2]==="ideas")openPage("ideas","list","open");else if(x[2]==="articles")openPage(x[2],"list");else if(x[2]==="radar"||x[2]==="editorialreview"||x[2]==="finalapproval")openPage(x[2],"view");else setTab("assignments")}},[ico,h("span",{class:"mut"},[x[0]]),h("strong",{class:"dashboard-metric-value"},[fa(x[1]||0)]),x[3]?h("span",{class:"dashboard-metric-def"},[x[3]]):null]))});wrap.appendChild(grid);
-  var desks=s.by_desk||[],max=Math.max(1,...desks.map(function(x){return Number(x.article_count||0)})),chart=h("section",{class:"dashboard-chart"});chart.appendChild(h("div",{class:"dashboard-chart-head"},[h("strong",{},["مطالب ثبت‌شده به تفکیک دپارتمان"])]));
-  desks.forEach(function(x){var n=Number(x.article_count||0),pct=Math.max(n?2:0,Math.round(n/max*100));chart.appendChild(h("button",{type:"button",class:"dashboard-bar-row",style:"width:100%;border:0;background:transparent;text-align:right;cursor:pointer",onclick:function(){openPage("articles","list",x.id)}},[h("span",{class:"dashboard-bar-label"},[x.title]),h("span",{class:"dashboard-bar-track"},[h("span",{style:"width:"+pct+"%"})]),h("strong",{class:"dashboard-bar-value"},[fa(n)])]))});wrap.appendChild(chart);
-  wrap.appendChild(h("p",{class:"mut"},["آمار متناسب با سطح دسترسی حساب نمایش داده می‌شود."]));
+  var desks=s.by_desk||[],publishedTotal=desks.reduce(function(sum,x){return sum+Number(x.published_count??x.article_count??0)},0),max=Math.max(1,...desks.map(function(x){return Number(x.published_count??x.article_count??0)})),chart=h("section",{class:"dashboard-chart"});chart.appendChild(h("div",{class:"dashboard-chart-head"},[h("strong",{},["گزارش آماری خبرهای منتشرشده همه بخش‌ها و دپارتمان‌ها"]),h("span",{class:"tag"},["جمع: "+fa(publishedTotal)])]));
+  var chartColors=["#013765","#daa521","#23966b","#8061ca","#2394a8","#d45a68","#1769d2","#8a6d1b","#60748f"],cursor=0,segments=[];
+  desks.forEach(function(x,i){var n=Number(x.published_count??x.article_count??0),share=publishedTotal?n/publishedTotal*100:0;if(share>0){segments.push(chartColors[i%chartColors.length]+" "+cursor+"% "+(cursor+share)+"%");cursor+=share}});
+  var pie=h("div",{class:"pie-chart",role:"img","aria-label":"نمودار دایره‌ای سهم هر بخش از خبرهای منتشرشده",style:"background:"+(segments.length?"conic-gradient("+segments.join(",")+")":"#e5edf7")},[h("div",{class:"pie-center"},[h("strong",{},[fa(publishedTotal)]),h("span",{},["منتشرشده"])])]);
+  var legend=h("div",{class:"pie-legend"});
+  desks.forEach(function(x,i){var n=Number(x.published_count??x.article_count??0),share=publishedTotal?n/publishedTotal*100:0,shareText=fa(share.toFixed(share>0&&share<10?1:0)).replace(".","٫")+"٪";legend.appendChild(h("div",{class:"pie-legend-item"},[h("span",{class:"pie-dot",style:"background:"+chartColors[i%chartColors.length]}),h("span",{},[x.title]),h("strong",{},[fa(n)]),h("span",{class:"pie-percent"},[shareText])]))});
+  var pieCard=h("section",{class:"stats-card"},[h("h3",{},["نمودار دایره‌ای سهم بخش‌ها"]),h("div",{class:"pie-wrap"},[pie]),legend]);
+  var columns=h("div",{class:"column-chart",role:"img","aria-label":"نمودار ستونی شمار خبرهای منتشرشده هر دپارتمان"});
+  desks.forEach(function(x,i){var n=Number(x.published_count??x.article_count??0),pct=n?Math.max(4,Math.round(n/max*100)):0;columns.appendChild(h("div",{class:"column-item"},[h("strong",{class:"column-value"},[fa(n)]),h("div",{class:"column-track"},[h("span",{class:"column-bar",style:"height:"+pct+"%;background:"+chartColors[i%chartColors.length]})]),h("span",{class:"column-label"},[x.title])]))});
+  var columnCard=h("section",{class:"stats-card"},[h("h3",{},["نمودار ستونی شمار منتشرشده‌ها"]),columns]);
+  chart.appendChild(h("div",{class:"stats-charts"},[pieCard,columnCard]));wrap.appendChild(chart);
+  wrap.appendChild(h("p",{class:"mut"},["آمار خبرهای منتشرشده همه بخش‌ها و دپارتمان‌ها برای هر نقش تحریریه نمایش داده می‌شود؛ سایر شمارنده‌ها متناسب با سطح دسترسی حساب‌اند."]));
  }).catch(fail)}
  refresh.addEventListener("click",load);
  var actions=h("div",{class:"bar"},[]);
@@ -2926,7 +2959,7 @@ function roleViewSwitcher(){
  var select=h("select",{"aria-label":"تغییر نقش فعال","class":"role-view-select"},options.map(function(o){return h("option",{value:o.code},[o.title])}));
  select.value=S.activeRole||"";
  select.addEventListener("change",function(){
-  S.activeRole=select.value;mem("active-role",S.activeRole);broadcastSession("role");closeAccountView();S.openNavGroup=null;
+  S.activeRole=select.value;mem("active-role",S.activeRole);broadcastSession("role");closeAccountView();S.openNavGroup=null;S.closedNavGroup=null;S.menuHome=true;
   S.managerReviewCount=null;S.awaitingPublishCount=null;
   api("/api/auth/me").then(function(d){if(d.user)S.user=d.user;render()}).catch(function(){render()});
  });
@@ -2964,13 +2997,13 @@ function appView(){
   {id:"management",label:"مدیریت و تحلیل",items:["analytics","organization","smart"]},
   {id:"account",label:"حساب و تنظیمات",items:["account","users"]}
  ];
- var nav=h("nav",{"aria-label":"منوی اصلی"});
+ var nav=h("nav",{"aria-label":"سربرگ‌های بخش تحریریه"});
  var overview=tabs.find(function(t){return t[0]==="dashboard"});
- var navNo=0;if(overview){navNo++;nav.appendChild(h("button",{class:S.tab==="dashboard"?"on":"",type:"button",onclick:function(){setTab("dashboard")}},[navIcon("dashboard"),fa(navNo)+". "+overview[1]]))}
+ var navNo=0;if(overview){navNo++;nav.appendChild(h("button",{type:"button",onclick:function(){S.openNavGroup=null;S.closedNavGroup=null;setTab("dashboard")}},[navIcon("dashboard"),fa(navNo)+". "+overview[1]]))}
  if(financeOnly)financeNavGroups.forEach(function(group){
-  navNo++;var groupNo=navNo;var details=h("details",{class:"nav-group",open:S.openNavGroup==="finance-"+group.id});
+  navNo++;var groupNo=navNo;var details=h("details",{class:"nav-group",open:S.openNavGroup==="finance-"+group.id&&S.closedNavGroup!=="finance-"+group.id});
   var financeSummary=h("summary",{},[navIcon(group.id),fa(groupNo)+". "+group.label]);
-  financeSummary.addEventListener("click",function(){if(S.tab==="account"){closeAccountView();S.openNavGroup="finance-"+group.id;render()}else S.openNavGroup=details.open?null:"finance-"+group.id});
+  financeSummary.addEventListener("click",function(){if(S.tab==="account"){closeAccountView();S.openNavGroup="finance-"+group.id;S.closedNavGroup=null;render()}else if(details.open){S.openNavGroup=null;S.closedNavGroup="finance-"+group.id}else{S.openNavGroup="finance-"+group.id;S.closedNavGroup=null}});
   details.appendChild(financeSummary);
   var links=h("div",{class:"nav-group-items"});
   group.items.forEach(function(t,idx){links.appendChild(h("button",{type:"button",onclick:function(){window.location.href="/panel/finance#"+t[0]}},[navIcon("management"),fa(groupNo)+"-"+fa(idx+1)+". "+t[1]]))});
@@ -2984,12 +3017,12 @@ function appView(){
   var items=group.items.map(function(item){if(typeof item==="string"){var tab=tabs.find(function(t){return t[0]===item});return tab?{id:tab[0],label:tab[1]}:null}return tabs.some(function(t){return t[0]===item.id})?item:null}).filter(Boolean);
   if(!items.length)return;
   var active=items.some(function(t){return t.id===S.tab&&(!t.scope||t.scope===S.assignmentScope)});
-  navNo++;var groupNo=navNo;var details=h("details",{class:"nav-group"+(active?" active-group":""),open:active||S.openNavGroup===group.id});
+  navNo++;var groupNo=navNo;var details=h("details",{class:"nav-group"+(active?" active-group":""),open:(active||S.openNavGroup===group.id)&&S.closedNavGroup!==group.id});
   var summary=h("summary",{},[navIcon(group.id),fa(groupNo)+". "+group.label]);
-  summary.addEventListener("click",function(){if(S.tab==="account"&&group.id!=="account"){closeAccountView();S.openNavGroup=group.id;render()}else if(S.tab==="account"&&group.id==="account"&&details.open){closeAccountView();S.openNavGroup=null;render()}else S.openNavGroup=details.open?null:group.id});
+  summary.addEventListener("click",function(){if(S.tab==="account"&&group.id!=="account"){closeAccountView();S.openNavGroup=group.id;S.closedNavGroup=null;render()}else if(S.tab==="account"&&group.id==="account"&&details.open){closeAccountView();S.openNavGroup=null;S.closedNavGroup=group.id;render()}else if(details.open){S.openNavGroup=null;S.closedNavGroup=group.id}else{S.openNavGroup=group.id;S.closedNavGroup=null}});
   details.appendChild(summary);
   var links=h("div",{class:"nav-group-items"});
-  items.forEach(function(t,idx){links.appendChild(h("button",{class:S.tab===t.id&&(!t.scope||t.scope===S.assignmentScope)?"on":"",type:"button",onclick:function(){if(t.scope)openAssignments(t.scope);else setTab(t.id,false,t.id==="account")}},[navIcon(t.id),fa(groupNo)+"-"+fa(idx+1)+". "+t.label]))});
+  items.forEach(function(t,idx){links.appendChild(h("button",{class:S.tab===t.id&&(!t.scope||t.scope===S.assignmentScope)?"on":"",type:"button",onclick:function(){S.openNavGroup=group.id;S.closedNavGroup=null;if(t.scope)openAssignments(t.scope);else setTab(t.id,false,t.id==="account")}},[navIcon(t.id),fa(groupNo)+"-"+fa(idx+1)+". "+t.label]))});
   details.appendChild(links);
   details.addEventListener("toggle",function(){if(details.open)nav.querySelectorAll("details.nav-group").forEach(function(other){if(other!==details)other.open=false})});
   nav.appendChild(details);
@@ -2999,11 +3032,19 @@ function appView(){
  var masthead=h("div",{},[]);masthead.innerHTML=document.getElementById("panel-header-template").innerHTML;var mastheadActions=masthead.querySelector(".header-actions");var roleSwitcher=roleViewSwitcher();if(roleSwitcher)mastheadActions.appendChild(roleSwitcher);mastheadActions.appendChild(h("div",{class:"user-chip"},[h("span",{class:"user-dot"}),S.user.display_name]));root.appendChild(masthead);if(window.renderPanelAccessNav)window.renderPanelAccessNav();
  var section=h("section",{});
  var pageTitle=page?(page.type==="workflow"?({automatic:"تولید خبر",manual:"تولید خبر",radar:"تولید خبر",smart:"تنظیمات انتشار هوشمند"}[page.mode]||"تولید خبر"):page.type==="articles"?(page.action==="new"?"ثبت دستی خبر":page.action==="edit"?"ویرایش خبر":page.action==="detail"?"پرونده خبر":"فهرست خبرها"):page.type==="ideas"?(page.action==="new"?"ثبت سوژه":page.action==="detail"?"پرونده سوژه":"فهرست سوژه‌ها"):({radar:"رادار خبری",factcheck:"راستی‌آزمایی",finalapproval:"منتظر تأیید انتشار",editorialreview:"صف مدیر"}[page.type]||"فضای کاری")):(titleMap[S.tab]||"پنل تحریریه");var welcomeBox=h("div",{class:"card",style:"background:linear-gradient(135deg,#01294e,#013765);color:#fff;border-bottom:3px solid #daa521;display:flex;gap:14px;align-items:center;justify-content:center;flex-direction:column;flex-wrap:wrap;text-align:center"},[h("div",{id:"welcome-photo",style:"width:84px;height:84px;aspect-ratio:1;border-radius:50%;border:3px solid #daa521;background:#ffffff22;display:flex;align-items:center;justify-content:center;overflow:hidden;flex:0 0 auto;font-size:30px;font-weight:800;color:#fff;text-align:center"},[(S.user.display_name||"ف").trim().charAt(0)]),h("div",{style:"flex:1;min-width:200px;width:100%;text-align:center"},[h("strong",{id:"welcome-name",style:"font-size:17px;display:block;text-align:center"},[(function(){var hr=Number(new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Tehran",hour:"numeric",hourCycle:"h23"}).format(new Date()));return S.user.display_name+"، "+(hr>=5&&hr<12?"صبح بخیر":hr>=12&&hr<19?"عصر بخیر":"شب بخیر")})()]),h("div",{id:"welcome-title",style:"color:#cfe0ef;font-size:13px;text-align:center"},["مشخصات و عکس و شبایتان را در پیشخوان اعضا کامل کنید و مطالب و مبالغ و فیش‌ها را در مدیریت مالی ببینید."]),h("div",{id:"welcome-missing",style:"color:#ffe9a8;font-size:13px;text-align:center"},[])]),h("div",{style:"display:flex;gap:8px;flex-wrap:wrap;justify-content:center"},[h("a",{class:"btn",href:"/panel/members"},["پیشخوان اعضا"]),h("a",{class:"btn ghost",href:"/panel/finance#my-articles"},["مطالب و فیش‌های من"])])]);api("/api/members/me").then(function(d){var m=d.member||{};var wn=document.getElementById("welcome-name");if(wn&&m.greeting_name)var hr2=Number(new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Tehran",hour:"numeric",hourCycle:"h23"}).format(new Date()));wn.textContent=m.greeting_name+"، "+(hr2>=5&&hr2<12?"صبح بخیر":hr2>=12&&hr2<19?"عصر بخیر":"شب بخیر");var t=document.getElementById("welcome-title");var roleOpt=(S.user.roleOptions||[]).find(function(o){return o.code===S.activeRole});if(t)t.textContent=(roleOpt?roleOpt.title:(m.display_title||""))+" ـ مشخصات و عکس و شبایتان را در پیشخوان اعضا کامل کنید و مطالب و مبالغ و فیش‌ها را در مدیریت مالی ببینید.";var miss=[];if(!m.has_photo)miss.push("عکس");if(!m.iban_masked)miss.push("شبا");if(!m.mobile)miss.push("تلفن همراه");if(!m.national_code_masked)miss.push("شماره ملی");var wm=document.getElementById("welcome-missing");if(wm)wm.textContent=miss.length?("اقلام ناقص شما: "+miss.join("، ")):"مشخصات اصلی شما کامل است.";if(m.photo_path){var photoHeaders={};if(S.token)photoHeaders.Authorization="Bearer "+S.token;if(S.activeRole)photoHeaders["x-active-role"]=S.activeRole;fetch(m.photo_path,{credentials:"same-origin",cache:"no-store",headers:photoHeaders}).then(function(r){if(!r.ok||!(r.headers.get("content-type")||"").startsWith("image/"))throw new Error("photo");return r.blob()}).then(function(b){var box=document.getElementById("welcome-photo");if(box){var img=document.createElement("img");img.alt="";img.style.cssText="display:block;width:100%;height:100%;object-fit:cover;object-position:center";img.onload=function(){box.innerHTML="";box.appendChild(img)};img.onerror=function(){URL.revokeObjectURL(img.src)};img.src=URL.createObjectURL(b)}}).catch(function(){})}}).catch(function(){});
-section.appendChild(h("div",{class:"content-head"},[h("div",{},[h("h2",{},[pageTitle])])]));section.appendChild(main);
- root.appendChild(h("div",{class:"welcome-wrap",style:"max-width:1280px;margin:14px auto 0;padding:0 14px"},[welcomeBox]));root.appendChild(h("div",{class:"workspace"},[sidebar,section]));
+var menuHome=S.menuHome!==false;
+ if(menuHome){
+  welcomeBox.appendChild(sidebar);
+  root.appendChild(h("div",{class:"welcome-wrap",style:"max-width:1120px;margin:14px auto 0;padding:0 14px"},[welcomeBox]));
+ }else{
+  var backToHeadings=h("button",{class:"btn editorial-subpage-back",type:"button",onclick:function(){S.menuHome=true;S.page=null;if(S.tab==="account"){S.accountExplicit=false;S.tab="dashboard"}window.history.replaceState({panelTab:S.tab},"","/panel/dashboard");render()}},[financeOnly?"بازگشت به سربرگ‌های مالی":"بازگشت به سربرگ‌های تحریریه"]);
+  section.appendChild(backToHeadings);
+  section.appendChild(h("div",{class:"content-head"},[h("div",{},[h("h2",{},[pageTitle])])]));section.appendChild(main);
+  root.appendChild(h("div",{class:"workspace editorial-subpage"},[section]));
+ }
  applyTheme();
  if(S.awaitingPublishCount===null&&!S.managerCountLoading&&tabs.some(function(t){return t[0]==="dashboard"})){S.managerCountLoading=true;api("/api/dashboard/summary").then(function(d){S.managerReviewCount=Number((d.summary||{}).manager_review||0);S.awaitingPublishCount=Number((d.summary||{}).awaiting_publish||0)}).catch(function(){S.managerReviewCount=0;S.awaitingPublishCount=0}).finally(function(){S.managerCountLoading=false;render()})}
- loadDesks().then(function(){var sub=root.querySelector("header .masthead-subtitle");if(sub&&(S.user.departmentDeskIds||[]).length){var d=S.desks.find(function(x){return S.user.departmentDeskIds.includes(x.id)});sub.textContent=d?d.title:"فضای اختصاصی دپارتمان"}if(page){if(page.type==="workflow")workflowModeView(main,page.mode);else if(page.type==="articles"&&page.action==="list")articlesView(main);else if(page.type==="articles"&&page.action==="new")articleEditorView(main,null);else if(page.type==="articles"&&page.action==="edit")articleEditorView(main,page.id);else if(page.type==="articles"&&page.action==="detail")articleDetailView(main,page.id);else if(page.type==="ideas"&&page.action==="list")ideasView(main);else if(page.type==="ideas"&&page.action==="new")ideaCreateView(main);else if(page.type==="ideas"&&page.action==="detail")ideaDetailView(main,page.id);else if(page.type==="radar")radarView(main);else if(page.type==="factcheck")factCheckView(main);else if(page.type==="finalapproval")finalApprovalView(main);else if(page.type==="editorialreview")editorialReviewView(main);else publicationWorkspaceView(main)}else if(S.tab==="publication")publicationWorkspaceView(main);else if(S.tab==="analytics")analyticsView(main);else if(S.tab==="dashboard")dashboardView(main);else if(S.tab==="ideas")ideasView(main);else if(S.tab==="radar")radarView(main);else if(S.tab==="essays")essaysView(main);else if(S.tab==="articles")articlesView(main);else if(S.tab==="factcheck")factCheckView(main);else if(S.tab==="finalapproval")finalApprovalView(main);else if(S.tab==="editorialreview")editorialReviewView(main);else if(S.tab==="telegram")telegramView(main);else if(S.tab==="instagram")instagramView(main);else if(S.tab==="assignments")assignmentsView(main,true,S.assignmentScope);else if(S.tab==="sources")sourcesView(main);else if(S.tab==="desks")desksView(main);else if(S.tab==="finance")financeHomeView(main);else if(S.tab==="account")accountView(main);else if(S.tab==="organization")organizationView(main);else if(S.tab==="chat")chatView(main);else usersView(main)}).catch(fail)
+ loadDesks().then(function(){if(menuHome)return;var sub=root.querySelector("header .masthead-subtitle");if(sub&&(S.user.departmentDeskIds||[]).length){var d=S.desks.find(function(x){return S.user.departmentDeskIds.includes(x.id)});sub.textContent=d?d.title:"فضای اختصاصی دپارتمان"}if(page){if(page.type==="workflow")workflowModeView(main,page.mode);else if(page.type==="articles"&&page.action==="list")articlesView(main);else if(page.type==="articles"&&page.action==="new")articleEditorView(main,null);else if(page.type==="articles"&&page.action==="edit")articleEditorView(main,page.id);else if(page.type==="articles"&&page.action==="detail")articleDetailView(main,page.id);else if(page.type==="ideas"&&page.action==="list")ideasView(main);else if(page.type==="ideas"&&page.action==="new")ideaCreateView(main);else if(page.type==="ideas"&&page.action==="detail")ideaDetailView(main,page.id);else if(page.type==="radar")radarView(main);else if(page.type==="factcheck")factCheckView(main);else if(page.type==="finalapproval")finalApprovalView(main);else if(page.type==="editorialreview")editorialReviewView(main);else publicationWorkspaceView(main)}else if(S.tab==="publication")publicationWorkspaceView(main);else if(S.tab==="analytics")analyticsView(main);else if(S.tab==="dashboard")dashboardView(main);else if(S.tab==="ideas")ideasView(main);else if(S.tab==="radar")radarView(main);else if(S.tab==="essays")essaysView(main);else if(S.tab==="articles")articlesView(main);else if(S.tab==="factcheck")factCheckView(main);else if(S.tab==="finalapproval")finalApprovalView(main);else if(S.tab==="editorialreview")editorialReviewView(main);else if(S.tab==="telegram")telegramView(main);else if(S.tab==="instagram")instagramView(main);else if(S.tab==="assignments")assignmentsView(main,true,S.assignmentScope);else if(S.tab==="sources")sourcesView(main);else if(S.tab==="desks")desksView(main);else if(S.tab==="finance")financeHomeView(main);else if(S.tab==="account")accountView(main);else if(S.tab==="organization")organizationView(main);else if(S.tab==="chat")chatView(main);else usersView(main)}).catch(fail)
 }
 
 function workflowRunCard(w){
@@ -3251,7 +3292,7 @@ function workflowModeView(box,mode){
 }
 function render(){if(S.workflowTimer){clearTimeout(S.workflowTimer);S.workflowTimer=null}if(S.user&&S.renderedTab!==S.tab){if(S.renderedTab)S.history.push(S.renderedTab);S.renderedTab=S.tab}if(!S.user){S.history=[];S.renderedTab=null;if(S.chatTimer){clearInterval(S.chatTimer);S.chatTimer=null}}else if(S.tab!=="chat"&&S.chatTimer){clearInterval(S.chatTimer);S.chatTimer=null}root.textContent="";if(inviteToken)inviteView();else if(S.user&&(S.user.roleOptions||[]).length>1&&!S.activeRole)roleChoiceView();else if(S.user)appView();else authView()}
 
-S.activeRole=mem("active-role")||null;var t0=mem("t");S.page=pageFromPath();S.tab=tabFromPath();if(S.tab==="account")S.tab="dashboard";
+S.activeRole=mem("active-role")||null;var t0=mem("t");S.page=pageFromPath();S.tab=tabFromPath();if(S.tab==="account")S.tab="dashboard";S.menuHome=!S.page&&S.tab==="dashboard";
 S.token=t0||null;render();loadInvite();api("/api/auth/me").then(function(d){if(d.user){S.user=d.user;var opts=d.user.roleOptions||[];if(opts.length===1){S.activeRole=opts[0].code;mem("active-role",S.activeRole)}render()}else if(t0){mem("t",null);S.token=null}}).catch(function(){if(t0){mem("t",null);S.token=null}})
 })();
 </script>

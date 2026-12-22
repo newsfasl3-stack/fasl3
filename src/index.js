@@ -179,6 +179,44 @@ async function deleteUnpublishedArticle(env, actor, id, options = {}) {
   });
   return { ok: true, id, title: article.title, workflows_cancelled: Number(workflows.meta?.changes || 0) };
 }
+const RESPECTFUL_ROLE_TITLES = {
+  admin: "مدیر ارشد محترم",
+  auditor: "بازرس محترم",
+  chief_editor: "سردبیر محترم",
+  dept_business_editor: "دبیر محترم دپارتمان حقوق کسب‌وکار، نوآوری و اقتصاد",
+  dept_citizenship_editor: "دبیر محترم دپارتمان حقوق شهروندی",
+  dept_education_editor: "دبیر محترم دپارتمان آموزش و مشاوره حقوقی عمومی",
+  dept_international_editor: "دبیر محترم دپارتمان بین‌الملل",
+  dept_multimedia_editor: "دبیر محترم دپارتمان چندرسانه‌ای و شبکه‌های اجتماعی",
+  dept_other_editor: "دبیر محترم دپارتمان سایر",
+  dept_society_editor: "دبیر محترم دپارتمان حقوق و جامعه",
+  desk_editor: "دبیر محترم میز",
+  development_manager: "مدیر محترم توسعه و برنامه‌ریزی",
+  fact_checker: "راستی‌آزمای محترم",
+  managing_director: "مدیرمسئول محترم",
+  media_manager: "مدیر محترم رسانه",
+  multimedia_producer: "تهیه‌کننده محترم چندرسانه‌ای",
+  provincial_coordinator: "رابط محترم استانی",
+  provincial_reporter: "خبرنگار محترم استانی",
+  reporter: "خبرنگار محترم",
+  research_evaluation_manager: "مدیر محترم پژوهش و ارزیابی",
+  researcher: "پژوهشگر محترم",
+  scientific_collaborator: "همکار محترم علمی و پژوهشی",
+  seo_editor: "کارشناس محترم سئو",
+  volunteer_writer: "نویسنده و همکار افتخاری محترم",
+  finance_manager: "مدیر محترم مالی",
+  employee: "کارکنان محترم فصل سوم",
+  finance_officer: "کارشناس محترم مالی و تسویه",
+  finance_support_manager: "مدیر محترم مالی و پشتیبانی",
+  technical_support: "پشتیبان محترم فنی و زیرساخت"
+};
+function respectfulRoleTitle(code, title) {
+  if (RESPECTFUL_ROLE_TITLES[code]) return RESPECTFUL_ROLE_TITLES[code];
+  const clean = String(title || code || "").trim();
+  if (!clean || clean.includes("محترم")) return clean;
+  const parts = clean.split(/\s+/);
+  return parts.length > 1 ? parts[0] + " محترم " + parts.slice(1).join(" ") : clean + " محترم";
+}
 async function actorOf(req, env) {
   const sessionToken = sessionTokenOf(req);
   if (!sessionToken || !env.AUTH_SECRET || env.AUTH_SECRET.length < 32) return null;
@@ -196,7 +234,7 @@ async function actorOf(req, env) {
   const panelAccess = Object.keys(panelAccessLevels);
   const actor = { ...user, greeting_name: (user.gender === "male" ? "جناب آقای " : user.gender === "female" ? "سرکار خانم " : "") + user.display_name, roles: roleRows.map(x => x.code), departmentDeskIds: (departments.results || []).map(x => x.desk_id), departmentDeskCodes: deskCodes,
     panelAccess, panelAccessLevels, panelAccessPermissions,
-    roleOptions: roleRows.map(x => ({ code: x.code, title: x.title || x.code, desk_code: DEPT_ROLE_DESK[x.code] && deskCodes.includes(DEPT_ROLE_DESK[x.code]) ? DEPT_ROLE_DESK[x.code] : null })) };
+    roleOptions: roleRows.map(x => ({ code: x.code, title: respectfulRoleTitle(x.code, x.title), desk_code: DEPT_ROLE_DESK[x.code] && deskCodes.includes(DEPT_ROLE_DESK[x.code]) ? DEPT_ROLE_DESK[x.code] : null })) };
   return applyRoleView(actor, requestedActiveRole(req));
 }
 const panelSectionForPath = (path) => {
@@ -745,6 +783,9 @@ async function api(req, env, ctx) {
     // (امتیاز دست‌کم ۷۵، دپارتمان و ترجمه آماده) و انتخاب‌شده‌های
     // منتشرنشده. شمارش همه ردیف‌های status='new' عددی کهنه و گمراه‌کننده
     // می‌داد (۱٬۴۵۵) که با فهرست مقصد نمی‌خواند.
+    // آمار منتشرشده همه بخش‌ها و دپارتمان‌ها برای همه نقش‌های تحریریه یکسان
+    // است؛ محدودیت دپارتمان فقط روی شمارنده‌های کاری خود کاربر می‌ماند.
+    const publishedByDeskSql="SELECT id,code,title,published_count,published_count AS article_count FROM (SELECT d.id,d.code,d.title,COUNT(a.id) published_count,CASE d.code WHEN 'rights' THEN 1 WHEN 'society' THEN 2 WHEN 'education-public' THEN 3 WHEN 'economy' THEN 4 WHEN 'multimedia' THEN 5 WHEN 'world' THEN 6 WHEN 'daily-report' THEN 7 WHEN 'other' THEN 8 ELSE 9 END sort_order FROM desks d LEFT JOIN articles a ON a.desk_id=d.id AND a.status IN ('published','corrected') AND COALESCE(a.content_type,'news')='news' WHERE d.is_active=1 AND d.code IN ('rights','society','education-public','economy','multimedia','world','daily-report','other') GROUP BY d.id,d.code,d.title UNION ALL SELECT '__articles__','articles','مقالات',COUNT(*),9 FROM articles WHERE status IN ('published','corrected') AND content_type='article') ORDER BY sort_order,title";
     const radarActiveWhere="(s.desk_id IS NULL OR s.desk_id!='desk-world' OR i.translated_at IS NOT NULL) AND (i.status='new' OR (i.status='promoted' AND i.story_idea_id IS NOT NULL AND EXISTS (SELECT 1 FROM story_ideas six WHERE six.id=i.story_idea_id AND six.status IN ('new','reviewing')) AND NOT EXISTS (SELECT 1 FROM articles ax WHERE ax.story_idea_id=i.story_idea_id) AND NOT EXISTS (SELECT 1 FROM publication_workflows wx WHERE wx.radar_item_id=i.id AND wx.mode='automatic') AND NOT EXISTS (SELECT 1 FROM editorial_review_queue qx WHERE qx.radar_item_id=i.id AND qx.status IN ('published','rejected')))) AND i.ai_score>=75 AND i.ai_desk_code IS NOT NULL AND i.ai_desk_code<>'uncertain' AND i.translated_at IS NOT NULL AND COALESCE(NULLIF(i.published_at,''),i.discovered_at) >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-48 hours')";
     if(ids.length&&!global){const q=ids.map(()=>"?").join(",");
       const aiMap={"rights":"citizenship","society":"society","education-public":"education","economy":"business","multimedia":"multimedia","world":"international","other":"other"},aiCodes=(actor.departmentDeskCodes||[]).map(x=>aiMap[x]).filter(Boolean),aiMarks=aiCodes.map(()=>"?").join(",");
@@ -758,7 +799,7 @@ async function api(req, env, ctx) {
         env.DB.prepare("SELECT COUNT(*) count FROM story_ideas WHERE status IN ('new','reviewing') AND desk_id IN ("+q+")").bind(...ids).first(),
         env.DB.prepare(radarSql).bind(...ids,...aiCodes).first(),
         env.DB.prepare("SELECT COUNT(*) count FROM assignments WHERE desk_id IN ("+q+") AND status IN ('assigned','accepted','in_progress','submitted','revision_requested')").bind(...ids).first(),
-        env.DB.prepare("SELECT d.id,d.title,COUNT(a.id) article_count FROM desks d LEFT JOIN articles a ON a.desk_id=d.id WHERE d.is_active=1 AND d.id IN ("+q+") GROUP BY d.id,d.title").bind(...ids).all(),
+        env.DB.prepare(publishedByDeskSql).all(),
         env.DB.prepare("SELECT COUNT(*) count FROM editorial_review_queue qq LEFT JOIN articles aa ON aa.id=qq.article_id LEFT JOIN radar_items ri ON ri.id=qq.radar_item_id LEFT JOIN radar_sources rs ON rs.id=ri.source_id WHERE qq.status='manager_review' AND (aa.desk_id IN ("+q+") OR rs.desk_id IN ("+q+"))").bind(...ids,...ids).first(),
         env.DB.prepare("SELECT COUNT(*) count FROM articles a WHERE a.status NOT IN ('published','corrected','archived') AND a.desk_id IN ("+q+") AND (a.status='approved' OR EXISTS (SELECT 1 FROM publication_workflows w WHERE w.article_id=a.id AND w.status IN ('waiting_user','waiting_manager','ready_to_publish')) OR EXISTS (SELECT 1 FROM editorial_review_queue qq WHERE qq.article_id=a.id AND (qq.status='manager_review' OR (qq.status='awaiting_fact_check' AND qq.classification='standard'))))").bind(...ids).first()
       ]);
@@ -771,7 +812,7 @@ async function api(req, env, ctx) {
       env.DB.prepare("SELECT COUNT(*) count FROM story_ideas WHERE status IN ('new','reviewing')").first(),
       env.DB.prepare("SELECT COUNT(*) count FROM radar_items i JOIN radar_sources s ON s.id=i.source_id WHERE "+radarActiveWhere).first(),
       env.DB.prepare("SELECT COUNT(*) count FROM assignments WHERE assigned_to=? AND status IN ('assigned','accepted','in_progress','submitted','revision_requested')").bind(actor.id).first(),
-      env.DB.prepare("SELECT d.id,d.title,COUNT(a.id) article_count FROM desks d LEFT JOIN articles a ON a.desk_id=d.id WHERE d.is_active=1 AND d.code IN ('rights','society','education-public','economy','multimedia','world','daily-report','daily-report','other') GROUP BY d.id,d.title ORDER BY CASE d.code WHEN 'rights' THEN 1 WHEN 'society' THEN 2 WHEN 'education-public' THEN 3 WHEN 'economy' THEN 4 WHEN 'multimedia' THEN 5 WHEN 'world' THEN 6 WHEN 'daily-report' THEN 7 WHEN 'daily-report' THEN 7 END").all(),
+      env.DB.prepare(publishedByDeskSql).all(),
       env.DB.prepare("SELECT COUNT(*) count FROM editorial_review_queue WHERE status='manager_review'").first(),
       env.DB.prepare("SELECT COUNT(*) count FROM articles a WHERE a.status NOT IN ('published','corrected','archived') AND (a.status='approved' OR EXISTS (SELECT 1 FROM publication_workflows w WHERE w.article_id=a.id AND w.status IN ('waiting_user','waiting_manager','ready_to_publish')) OR EXISTS (SELECT 1 FROM editorial_review_queue qq WHERE qq.article_id=a.id AND (qq.status='manager_review' OR (qq.status='awaiting_fact_check' AND qq.classification='standard'))))").first()
     ]);

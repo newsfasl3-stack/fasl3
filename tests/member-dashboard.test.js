@@ -279,8 +279,8 @@ test("login lands on members dashboard by default", () => {
 test("open headers are mustard and open subsections a distinct blue", () => {
   const panel = readFileSync(new URL("../src/panel.js", import.meta.url), "utf8");
   assert.match(panel, /\.nav-group\[open\] summary\{background:#daa521/);
-  assert.match(panel, /\.nav-group-items button\{[^}]*background:#dcecff/);
-  assert.match(panel, /\.nav-group-items button\.on\{background:#1769d2/);
+  assert.match(panel, /\.nav-group-items button\{[^}]*background:#dbeafe/);
+  assert.match(panel, /\.nav-group-items button\.on\{background:#2563eb/);
   assert.match(MEMBER_PANEL_HTML, /\.acc\.open \.acc-head\{background:var\(--gold\)/);
   assert.match(MEMBER_PANEL_HTML, /\.acc\.open \.acc-body\{background:#e8f1fb/);
   assert.match(MEMBER_PANEL_HTML, /\.welcome-panel\{background:#e8f1fb/);
@@ -337,8 +337,8 @@ test("account view opens only from its own sub-header click, never below another
   assert.match(panel, /setTab\(t\.id,false,t\.id==="account"\)/);
   assert.match(panel, /if\(S\.tab==="account"&&!S\.accountExplicit\)closeAccountView\(\)/);
   assert.match(panel, /S\.tab=tabFromPath\(\);if\(S\.tab==="account"\)S\.tab="dashboard"/);
-  assert.match(panel, /group\.id!=="account"\)\{closeAccountView\(\);S\.openNavGroup=group\.id;render\(\)\}/);
-  assert.match(panel, /group\.id==="account"&&details\.open\)\{closeAccountView\(\);S\.openNavGroup=null;render\(\)\}/);
+  assert.match(panel, /group\.id!=="account"\)\{closeAccountView\(\);S\.openNavGroup=group\.id;S\.closedNavGroup=null;render\(\)\}/);
+  assert.match(panel, /group\.id==="account"&&details\.open\)\{closeAccountView\(\);S\.openNavGroup=null;S\.closedNavGroup=group\.id;render\(\)\}/);
   assert.match(panel, /mem\("active-role",S\.activeRole\);broadcastSession\("role"\);closeAccountView\(\)/);
   assert.equal((panel.match(/accountView\(main\)/g) || []).length, 1);
 });
