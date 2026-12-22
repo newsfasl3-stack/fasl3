@@ -89,5 +89,6 @@ test("هدر موبایل همه صفحات پس از ورود مرتب و بد�
     assert.match(html, /@media\(max-width:700px\)\{[\s\S]*\.site-masthead \.header-actions\{display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
     assert.match(html, /\.site-masthead #role-switch\{grid-column:1\/-1;width:100%\}/);
     assert.match(html, /panel-masthead-title/);
+    assert.match(html, /#active-role-select[^}]*background:#fff!important;color:#013765!important;border:2px solid #daa521/);
   }
 });

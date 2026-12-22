@@ -17,7 +17,9 @@ export const PANEL_HEADER_CSS = `
 .site-masthead .header-actions>*{min-width:0}
 .site-masthead #role-switch{display:flex;align-items:center;gap:8px;min-width:0;color:#fff}
 .site-masthead #role-switch label{white-space:nowrap;color:#fff;font-weight:700}
-.site-masthead #role-switch select{min-width:0;max-width:100%;background:#fff;color:#172633;border:1px solid #dbe4ef}
+.site-masthead #role-switch select,.site-masthead #active-role-select,.site-masthead .role-view-select{min-width:0;max-width:100%;background:#fff!important;color:#013765!important;border:2px solid #daa521;border-radius:12px;font-weight:800;opacity:1}
+.site-masthead #role-switch option,.site-masthead .role-view-select option{background:#fff;color:#013765}
+.site-masthead .role-view{color:#fff;font-weight:700}
 .panel-access-nav{background:#fff;color:#22668d;border-bottom:1px solid #e2e8eb}
 .panel-access-nav[hidden]{display:none}
 .panel-access-nav-inner{width:min(1200px,calc(100% - 40px));margin:auto;display:flex;align-items:center;justify-content:center;min-height:46px;overflow-x:auto;scrollbar-width:none}
