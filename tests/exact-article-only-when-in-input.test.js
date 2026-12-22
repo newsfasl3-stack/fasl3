@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import { assessLegalAnalysisRelevance, assessDraftQuality, evidenceHasArticleReference } from "../src/drafts.js";
 
 // تحلیل بدون شماره ماده اما با نام نهاد، حق، تکلیف و مسیر شهروند.
-const noArticle = "وزارت کار موظف است مصوبه را ابلاغ کند و کارگران حق اعتراض دارند؛ کارگر می‌تواند شکایت کند. برای ارزیابی قطعی، متن سند حقوقی مرتبط لازم است.";
+const noArticle = "وزارت کار طبق قانون کار موظف است مصوبه را ابلاغ کند و کارگران حق اعتراض دارند؛ کارگر می‌تواند در اداره کار شکایت خود را ثبت کند.";
 
-test("بدون ماده در ورودی، شماره دقیق ماده الزامی نیست و جمله نبود سند پذیرفته می‌شود", () => {
+test("بدون ماده در ورودی، شماره دقیق ماده الزامی نیست و نام قانون کافی است", () => {
   const r = assessLegalAnalysisRelevance(noArticle, { evidenceHasArticle: false });
   assert.ok(!r.issues.includes("missing_exact_article"));
   assert.ok(!r.issues.includes("missing_named_law"));
@@ -16,8 +16,10 @@ test("بدون گزینه یا وقتی ماده در ورودی هست، ذکر
   assert.ok(assessLegalAnalysisRelevance(noArticle, { evidenceHasArticle: true }).issues.includes("missing_exact_article"));
 });
 
-test("جمله نبود سند بدون پرچم نبود ماده در ورودی، نقص نام قانون را پنهان نمی‌کند", () => {
-  assert.ok(assessLegalAnalysisRelevance("برای ارزیابی قطعی، متن سند حقوقی مرتبط لازم است.", { evidenceHasArticle: true }).issues.includes("missing_named_law"));
+test("جمله داخلی نبود سند نقص نام قانون را پنهان نمی‌کند و پرکننده است", () => {
+  const r = assessLegalAnalysisRelevance("برای ارزیابی قطعی، متن سند حقوقی مرتبط لازم است.", { evidenceHasArticle: false });
+  assert.ok(r.issues.includes("missing_named_law"));
+  assert.ok(r.issues.includes("generic_filler"));
 });
 
 test("تشخیص ماده در متن ورودی", () => {

@@ -75,3 +75,17 @@ test("peace-court test defects are caught without false speaker or figure flags"
   assert.ok(!quality.issues.includes("lead_missing_source"), quality.issues.join(","));
   assert.ok(!quality.issues.includes("unattributed_figure"), quality.issues.join(","));
 });
+
+test("quality gate rejects internal filler and mismatched birth unit", () => {
+  const body = [
+    "تولدها از یک میلیون مورد به کمتر از نهصد هزار مورد رسیده و افت ۶۸۰ هزار تومانی ثبت شده است.",
+    "برای ارزیابی قطعی ضمانت اجرا، متن سند حقوقی مرتبط لازم است.",
+    "خانواده‌ها برای دریافت تسهیلات قانونی به بانک مراجعه می‌کنند.",
+    "اصل ۲۹ قانون اساسی حق تأمین اجتماعی را همگانی می‌داند.",
+    "بانک مرکزی موظف است تسهیلات فرزندآوری را طبق قانون حمایت از خانواده و جوانی جمعیت بپردازد.",
+    "خانواده واجد شرایط درخواست خود را در سامانه بانک مرکزی ثبت می‌کند؟"
+  ].join("\n\n");
+  const issues = assessWritingQuality({ title: "تولدها در یک دهه ۴۳ درصد کم شد", body }, "news");
+  assert.ok(issues.includes("internal_filler"), issues.join(","));
+  assert.ok(issues.includes("mismatched_unit"), issues.join(","));
+});
