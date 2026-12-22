@@ -266,9 +266,71 @@ test("welcome card greets member with photo, title, missing items and guide link
   assert.match(MEMBER_PANEL_HTML, /greeting_name/);
 });
 
-test("display title is reporter plus a single position, never the role list", async () => {
+test("display title is reporter plus a single position; role management sits under each member name", async () => {
   const { MEMBER_PANEL_HTML } = await import("../src/member-panel.js");
-  assert.doesNotMatch(MEMBER_PANEL_HTML, /نقش‌ها/);
+  assert.match(MEMBER_PANEL_HTML, /esc\(title\)/);
+  assert.match(MEMBER_PANEL_HTML, /نقش‌های فعلی/);
+  assert.match(MEMBER_PANEL_HTML, /مدیریت نقش‌ها ـ دادن یا برداشتن نقش/);
+  assert.match(MEMBER_PANEL_HTML, /data-action="save-member-roles"/);
+  assert.match(MEMBER_PANEL_HTML, /name="member-role"/);
+  assert.match(MEMBER_PANEL_HTML, /roleSection\(m\)/);
+  // بخش نقش‌ها زیر سربرگ نام عضو و پیش از ردیف‌های مشخصات می‌آید
+  assert.ok(MEMBER_PANEL_HTML.indexOf("roleSection(m)") < MEMBER_PANEL_HTML.indexOf('class="member-rows"'));
+  assert.match(MEMBER_PANEL_HTML, /\.role-options\{display:grid;grid-template-columns:1fr/);
+});
+
+test("senior manager gives and removes member roles under the member name; others cannot", async () => {
+  const { db, actor, call } = setup();
+  const admin = actor("49041eae-6a2f-4a83-96e4-97320c1a9e4a", ["admin"]);
+  const member = actor("u-member", ["desk_editor"]);
+  const granted = { id: "u-finmgr", roles: ["finance_manager"], panelAccess: ["members"] };
+
+  // فهرست: نقش‌های فعلی ساخت‌یافته و فهرست همه نقش‌ها فقط برای مدیر ارشد
+  let r = await call("/api/members", "GET", undefined, admin);
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.data.can_manage_roles, true);
+  assert.ok(r.data.available_roles.length >= 29, "همه نقش‌ها برای انتخاب هست");
+  const listed = r.data.items.find(m => m.user_id === "u-member");
+  assert.deepEqual(listed.roles.map(x => x.code), ["desk_editor"]);
+  r = await call("/api/members", "GET", undefined, granted);
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.data.can_manage_roles, false);
+  assert.deepEqual(r.data.available_roles, []);
+  assert.ok(r.data.items.find(m => m.user_id === "u-member").roles.length, "نقش فعلی دیده می‌شود");
+
+  // دادن نقش تازه و برداشتن نقش قبلی، ذخیره و اعمال در پایگاه داده
+  r = await call("/api/members/u-member/roles", "PUT",
+    { roles: ["reporter", "dept_business_editor"] }, admin);
+  assert.equal(r.status, 200, r.text);
+  assert.deepEqual(r.data.roles.map(x => x.code).sort(), ["dept_business_editor", "reporter"]);
+  assert.match(r.data.message, /ذخیره و اعمال شد/);
+  assert.deepEqual(
+    db.prepare("SELECT r.code FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id='u-member' ORDER BY r.code")
+      .all().map(x => x.code),
+    ["dept_business_editor", "reporter"]);
+  assert.ok(db.prepare("SELECT id FROM audit_logs WHERE action='member:roles_changed' AND entity_id='u-member'").get());
+  r = await call("/api/members?q=" + encodeURIComponent("عضو نمونه"), "GET", undefined, admin);
+  assert.deepEqual(r.data.items[0].roles.map(x => x.code).sort(), ["dept_business_editor", "reporter"]);
+
+  // دیگران، حتی دارای دسترسی پیشخوان اعضا، نقش نمی‌دهند و برنمی‌دارند
+  for (const who of [member, granted]) {
+    r = await call("/api/members/u-member/roles", "PUT", { roles: ["admin"] }, who);
+    assert.equal(r.status, 403);
+  }
+  // نقش خالی یا نامعتبر رد می‌شود و نقش‌های قبلی می‌مانند
+  r = await call("/api/members/u-member/roles", "PUT", { roles: [] }, admin);
+  assert.equal(r.status, 400);
+  r = await call("/api/members/u-member/roles", "PUT", { roles: ["no_such_role"] }, admin);
+  assert.equal(r.status, 400);
+  assert.equal(db.prepare("SELECT COUNT(*) c FROM user_roles WHERE user_id='u-member'").get().c, 2);
+  // مدیر ارشد نقش خودش و آخرین مدیر ارشد را برنمی‌دارد
+  r = await call("/api/members/49041eae-6a2f-4a83-96e4-97320c1a9e4a/roles", "PUT", { roles: ["reporter"] }, admin);
+  assert.equal(r.status, 400);
+  r = await call("/api/members/49041eae-6a2f-4a83-96e4-97320c1a9e4a/roles", "PUT",
+    { roles: ["reporter"] }, actor("u-other", ["admin"]));
+  assert.equal(r.status, 400);
+  assert.ok(db.prepare(`SELECT 1 ok FROM user_roles ur JOIN roles r ON r.id=ur.role_id
+    WHERE ur.user_id='49041eae-6a2f-4a83-96e4-97320c1a9e4a' AND r.code='admin'`).get());
 });
 
 test("login lands on members dashboard by default", () => {

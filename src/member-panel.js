@@ -226,6 +226,20 @@ async function canAccessFinanceManagement(db, actor) {
     return Boolean(row);
   } catch { return false; }
 }
+async function roleCatalog(db) {
+  const r = await db.prepare("SELECT code,title FROM roles ORDER BY title").all();
+  return r.results || [];
+}
+async function rolesByUser(db) {
+  const r = await db.prepare(`SELECT ur.user_id,r.code,r.title FROM user_roles ur
+    JOIN roles r ON r.id=ur.role_id ORDER BY r.title`).all();
+  const map = new Map();
+  for (const row of r.results || []) {
+    if (!map.has(row.user_id)) map.set(row.user_id, []);
+    map.get(row.user_id).push({ code: row.code, title: row.title });
+  }
+  return map;
+}
 async function memberList(env, actor, db, q) {
   const rows = await db.prepare(`SELECT u.id FROM users u
     LEFT JOIN member_profiles m ON m.user_id=u.id
@@ -237,7 +251,12 @@ async function memberList(env, actor, db, q) {
       OR EXISTS (SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=u.id AND r.title LIKE '%'||?||'%'))
     ORDER BY u.display_name LIMIT 300`).bind(q, q, q, q, q, q, q, q, q).all();
   const items = [];
-  for (const r of rows.results || []) items.push(await presentMember(env, actor, await memberRow(db, r.id), { includePending: true }));
+  const roleMap = await rolesByUser(db);
+  for (const r of rows.results || []) {
+    const item = await presentMember(env, actor, await memberRow(db, r.id), { includePending: true });
+    item.roles = roleMap.get(r.id) || [];
+    items.push(item);
+  }
   return items;
 }
 function exportColumns(url) {
@@ -500,6 +519,8 @@ export async function memberFetch(req, env, actor) {
       const q = clean(url.searchParams.get("q"), 120);
       const items = await memberList(env, actor, db, q);
       return json({ ok: true, items, count: items.length,
+        can_manage_roles: isManager(actor),
+        available_roles: isManager(actor) ? await roleCatalog(db) : [],
         desks: await deskList(db), export_columns: Object.entries(MEMBER_EXPORT_COLUMNS).map(([key, [label]]) => ({ key, label })) });
     }
     const approveMatch = path.match(/^\/api\/members\/([^/]+)\/approve-changes$/);
@@ -520,6 +541,39 @@ export async function memberFetch(req, env, actor) {
         { fields: Object.keys(pending).filter(k => !k.includes("ciphertext") && !k.includes("_iv")) });
       return json({ ok: true, status: "approved",
         member: await presentMember(env, actor, await memberRow(db, userId), { includePending: true }) });
+    }
+    const rolesMatch = path.match(/^\/api\/members\/([^/]+)\/roles$/);
+    if (rolesMatch && method === "PUT") {
+      if (!isManager(actor)) return json({ error: "دادن یا برداشتن نقش فقط با مدیر ارشد است." }, 403);
+      const userId = decodeURIComponent(rolesMatch[1]), b = await body();
+      const target = await db.prepare("SELECT id,display_name FROM users WHERE id=?").bind(userId).first();
+      if (!target) return json({ error: "عضو پیدا نشد." }, 404);
+      const codes = Array.isArray(b.roles) ? [...new Set(b.roles.map(x => clean(x, 60)).filter(Boolean))] : [];
+      if (!codes.length) return json({ error: "دست‌کم یک نقش برای عضو لازم است." }, 400);
+      if (userId === actor.id && !codes.includes("admin"))
+        return json({ error: "نمی‌توانید نقش مدیر ارشد خودتان را بردارید." }, 400);
+      const found = await db.prepare("SELECT id,code,title FROM roles WHERE code IN (" + codes.map(() => "?").join(",") + ")")
+        .bind(...codes).all();
+      if ((found.results || []).length !== codes.length) return json({ error: "یکی از نقش‌های انتخاب‌شده معتبر نیست." }, 400);
+      const before = (await rolesByUser(db)).get(userId) || [];
+      if (before.some(r => r.code === "admin") && !codes.includes("admin")) {
+        const admins = await db.prepare(`SELECT COUNT(DISTINCT ur.user_id) count FROM user_roles ur
+          JOIN roles r ON r.id=ur.role_id JOIN users u ON u.id=ur.user_id
+          WHERE r.code='admin' AND u.status='active'`).first();
+        if (Number(admins?.count || 0) <= 1)
+          return json({ error: "آخرین مدیر ارشد سایت را نمی‌توان از این نقش برداشت." }, 400);
+      }
+      const statements = [db.prepare("DELETE FROM user_roles WHERE user_id=?").bind(userId)];
+      for (const role of found.results)
+        statements.push(db.prepare("INSERT INTO user_roles(user_id,role_id) VALUES(?,?)").bind(userId, role.id));
+      await db.batch(statements);
+      const roles = (await rolesByUser(db)).get(userId) || [];
+      await auditMember(db, actor, "roles_changed", userId,
+        { before: before.map(r => r.code), after: roles.map(r => r.code) });
+      const member = await presentMember(env, actor, await memberRow(db, userId), { includePending: true });
+      member.roles = roles;
+      return json({ ok: true, roles, member,
+        message: "نقش‌های " + target.display_name + " ذخیره و اعمال شد." });
     }
     const positionMatch = path.match(/^\/api\/members\/([^/]+)\/position$/);
     if (positionMatch && method === "POST") {
@@ -704,6 +758,16 @@ button.primary{background:var(--gold);border-color:var(--gold);color:#2c2100}
 .member-row .k{color:var(--muted);font-weight:700}
 .member-row .v{min-width:0;overflow-wrap:anywhere}
 .member-row .v.email{direction:ltr;text-align:right;word-break:break-all}
+.member-roles{margin:10px 0;border:1px solid var(--line);border-radius:12px;padding:10px;background:#f2f6fb}
+.member-roles-title{font-weight:800;color:var(--blue);font-size:13px;margin-bottom:6px}
+.role-chips{display:flex;flex-wrap:wrap;gap:6px}.role-chips .badge{background:#fff;border:1px solid #b9cfe6;color:var(--blue)}
+.member-roles details{margin-top:10px}.member-roles summary{cursor:pointer;min-height:44px;display:flex;align-items:center;justify-content:center;background:var(--blue);color:#fff;border-radius:10px;font-weight:800;padding:8px 12px;list-style:none}
+.member-roles summary::-webkit-details-marker{display:none}
+.role-options{display:grid;grid-template-columns:1fr;gap:7px;margin:10px 0}
+.role-options label{flex-direction:row;align-items:center;gap:8px;color:var(--ink);font-weight:600;background:#fff;border:1px solid var(--line);border-radius:10px;padding:9px 10px;min-height:44px;overflow-wrap:anywhere}
+.role-options input{width:20px;height:20px;min-height:auto;flex:0 0 auto}
+.member-roles .save-roles{width:100%;min-height:48px}
+@media(min-width:701px){.role-options{grid-template-columns:1fr 1fr}}
 .member-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}
 .member-actions button{min-height:48px;padding:8px 6px;font-size:13px;line-height:1.6}
 .member-actions button.wide{grid-column:1/-1}
@@ -846,11 +910,24 @@ function exportMembers(format){
   else{var w=window.open("","_blank");w.document.write(out);w.document.close();
    notice.textContent="خروجی PDF مشخصات اعضا باز شد؛ از دکمه چاپ یا ذخیره PDF استفاده کنید.";}
  }).catch(showError);}
-var membersById={};
+var membersById={},availableRoles=[];
+function memberRoleCodes(m){return (m.roles&&m.roles.length?m.roles.map(function(r){return r.code}):String(m.role_codes||"").split(",").filter(Boolean))}
+function roleChips(m){var roles=m.roles&&m.roles.length?m.roles:String(m.role_titles||"").split(",").filter(Boolean).map(function(t){return {title:t}});
+ return roles.length?'<div class="role-chips">'+roles.map(function(r){return '<span class="badge">'+esc(r.title)+'</span>'}).join("")+'</div>':'<p class="muted" style="margin:0">هنوز نقشی ندارد.</p>'}
+function roleSection(m){
+ var head='<section class="member-roles" data-roles-for="'+esc(m.user_id)+'"><div class="member-roles-title">نقش‌های فعلی</div><div class="role-chips-wrap">'+roleChips(m)+'</div>';
+ if(!me.is_manager)return head+'</section>';
+ var current=memberRoleCodes(m);
+ return head+'<details><summary>مدیریت نقش‌ها ـ دادن یا برداشتن نقش</summary>'+
+ '<p class="muted">نقش‌های این عضو را انتخاب کنید و ذخیره بزنید؛ دست‌کم یک نقش لازم است و نقش مدیر ارشد خودتان برداشته نمی‌شود.</p>'+
+ '<div class="role-options">'+availableRoles.map(function(r){
+  return '<label><input type="checkbox" name="member-role" value="'+esc(r.code)+'"'+(current.indexOf(r.code)>=0?' checked':'')+'> '+esc(r.title)+'</label>'}).join("")+'</div>'+
+ '<button type="button" class="primary save-roles" data-action="save-member-roles" data-id="'+esc(m.user_id)+'">ذخیره نقش‌های '+esc(m.display_name)+'</button></details></section>';
+}
 function loadMembers(q){
  api("/api/members"+(q?"?q="+encodeURIComponent(q):"")).then(function(d){
   var el=document.getElementById("members-list");if(!el)return;
-  membersById={};d.items.forEach(function(m){membersById[m.user_id]=m});
+  membersById={};availableRoles=d.available_roles||[];d.items.forEach(function(m){membersById[m.user_id]=m});
   if(!d.items.length){el.innerHTML='<p class="muted">عضوی پیدا نشد.</p>';return}
   function row(k,v,cls){return '<div class="member-row"><span class="k">'+k+'</span><span class="v'+(cls?' '+cls:'')+'">'+v+'</span></div>'}
   el.innerHTML='<div class="member-list">'+
@@ -864,6 +941,7 @@ function loadMembers(q){
    '<div><div class="member-name">'+esc(m.display_name)+'</div>'+
    (m.full_name_en?'<div class="member-title" dir="ltr" style="text-align:right">'+esc(m.full_name_en)+'</div>':'')+
    '<div class="member-title">'+esc(title)+'</div></div></div>'+
+   roleSection(m)+
    '<div class="member-rows">'+
    row("ایمیل",esc(m.email),"email")+
    row("تلفن همراه",fa(m.mobile||"ثبت نشده"))+
@@ -1046,6 +1124,18 @@ root.addEventListener("click",function(e){
   openCard=null;openPanel=openPanel===panelName?null:panelName;render();
   var target=document.getElementById(panelName==="photo"?"photo-card":panelName==="iban"?"iban-card":"profile-panel");
   if(target&&openPanel)target.scrollIntoView({behavior:"smooth",block:"start"});return}
+ if(b.dataset.action==="save-member-roles"){
+  var article=b.closest(".member-item");
+  var codes=Array.prototype.map.call(article.querySelectorAll('input[name="member-role"]:checked'),function(x){return x.value});
+  if(!codes.length){notice.textContent="دست‌کم یک نقش برای عضو لازم است.";return}
+  b.disabled=true;
+  api("/api/members/"+encodeURIComponent(b.dataset.id)+"/roles","PUT",{roles:codes})
+  .then(function(d){
+   if(membersById[b.dataset.id])membersById[b.dataset.id].roles=d.roles;
+   var wrap=article.querySelector(".role-chips-wrap");if(wrap)wrap.innerHTML=roleChips({roles:d.roles});
+   notice.textContent=d.message;
+   if(me.member&&b.dataset.id===me.member.user_id)load();
+  }).catch(showError).then(function(){b.disabled=false});return}
  if(b.dataset.action==="edit-member"){renderMemberEditor(membersById[b.dataset.id]);return}
  if(b.dataset.action==="close-editor"){var ed=document.getElementById("member-editor");if(ed)ed.innerHTML="";return}
  if(b.dataset.action==="export-members-xlsx"){exportMembers("xlsx");return}
