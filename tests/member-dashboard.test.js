@@ -312,3 +312,11 @@ test("finance manager dashboard and view-as panel expose every finance section d
   assert.match(panel, /financeOnly\?"بخش مالی":"بخش تحریریه"/);
   assert.match(finance, /"admin","reports","permissions"/);
 });
+
+test("account view is not the finance manager landing content below the headers", () => {
+  const panel = read("../src/panel.js");
+  assert.ok(panel.includes('var tabs=financeOnly?[["finance","بخش مالی"],["account","حساب کاربری"]]'));
+  assert.ok(panel.includes('S.tab=financeOnly?"finance":"dashboard"'));
+  assert.ok(panel.includes('else if(S.tab==="finance")financeHomeView(main);else if(S.tab==="account")accountView(main);'));
+  assert.doesNotMatch(panel, /financeOnly\?"account"/);
+});
