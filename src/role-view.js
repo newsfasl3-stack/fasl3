@@ -27,7 +27,13 @@ export function requestedActiveRole(req) {
 export function applyRoleView(actor, requested) {
   if (!actor) return actor;
   const allRoles = [...(actor.roles || [])];
-  if (!requested) return { ...actor, allRoles, activeRole: null };
+  if (!requested) {
+    if (allRoles.length === 0) return { ...actor, allRoles, activeRole: null, roleSelectionRequired: false };
+    if (allRoles.length === 1) return applyRoleView(actor, allRoles[0]);
+    return { ...actor, allRoles, activeRole: null, roleSelectionRequired: allRoles.length > 1,
+      roles: [], panelAccess: [], panelAccessLevels: {}, panelAccessPermissions: {},
+      departmentDeskIds: [], departmentDeskCodes: [] };
+  }
   if (!allRoles.includes(requested)) return null;
   const deskCode = DEPT_ROLE_DESK[requested] || null;
   const deskIds = actor.departmentDeskIds || [];
@@ -41,6 +47,7 @@ export function applyRoleView(actor, requested) {
     ...actor,
     allRoles,
     activeRole: requested,
+    roleSelectionRequired: false,
     roles: [requested],
     panelAccess: keepGrants ? (actor.panelAccess || []) : [],
     panelAccessLevels: keepGrants ? (actor.panelAccessLevels || {}) : {},

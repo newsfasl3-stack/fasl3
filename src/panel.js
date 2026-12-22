@@ -394,7 +394,9 @@ var ST={"new":"تازه",reviewing:"در حال بررسی",approved:"پذیرف
 var US={active:"فعال",suspended:"تعلیق‌شده",invited:"دعوت‌شده"};
 var S={token:null,user:null,tab:"dashboard",page:null,auth:"login",desks:[],roles:[],history:[],renderedTab:null,chatTimer:null,workflowTimer:null,managerReviewCount:null,managerCountLoading:false,awaitingPublishCount:null,activeRole:null,assignmentScope:"",accountExplicit:false,openNavGroup:null};
 
-function mem(k,v){try{if(v===undefined)return sessionStorage.getItem(k);if(v===null)sessionStorage.removeItem(k);else sessionStorage.setItem(k,v)}catch(e){return null}}
+function mem(k,v){try{if(k==="active-role"){if(v===undefined)return localStorage.getItem("fasl3-active-role")||sessionStorage.getItem(k);if(v===null){localStorage.removeItem("fasl3-active-role");sessionStorage.removeItem(k)}else{localStorage.setItem("fasl3-active-role",v);sessionStorage.setItem(k,v)}return v}if(v===undefined)return sessionStorage.getItem(k);if(v===null)sessionStorage.removeItem(k);else sessionStorage.setItem(k,v)}catch(e){return null}}
+function broadcastSession(kind){try{localStorage.setItem("fasl3-session-event",JSON.stringify({kind:kind,role:S.activeRole||null,at:Date.now()}))}catch(e){}}
+window.addEventListener("storage",function(e){if(e.key==="fasl3-active-role"){var next=e.newValue||null;if(next!==S.activeRole){S.activeRole=next;mem("active-role",next);if(S.user)api("/api/auth/me").then(function(d){if(d.user)S.user=d.user;render()}).catch(function(){render()})}}if(e.key==="fasl3-session-event"&&e.newValue){try{var ev=JSON.parse(e.newValue);if(ev.kind==="logout"&&S.user){S.activeRole=null;mem("active-role",null);S.token=null;S.user=null;mem("t",null);render()}else if(ev.kind==="login"&&!S.user)window.location.reload()}catch(err){}}});
 function themePref(v){try{if(v===undefined){var t=localStorage.getItem("fasl3-panel-theme")||mem("theme");return t==="graphite"?"graphite":"navy"}localStorage.setItem("fasl3-panel-theme",v);mem("theme",null)}catch(e){}return v}
 function applyTheme(){document.documentElement.setAttribute("data-theme",themePref())}
 var PANEL_TABS=["dashboard","publication","essays","ideas","radar","articles","factcheck","finalapproval","editorialreview","smart","telegram","instagram","assignments","sources","desks","account","users","analytics","organization","chat"];
@@ -755,10 +757,10 @@ function uploadImage(path,file,meta){
  return fetch(path,{method:"POST",headers:headers,body:fd}).then(function(r){return r.json().catch(function(){return {}}).then(function(d){if(!r.ok)throw new Error(d.error||("خطا ("+fa(r.status)+")"));return d})});
  });
 }
-function chooseRole(code){S.activeRole=code;mem("active-role",code);window.location.assign("/panel/members")}
-function enter(d){S.token=d.token;mem("t",d.token);var options=(d.user&&d.user.roleOptions)||[];if(options.length>1){S.user=d.user;S.activeRole=null;mem("active-role",null);render();return}S.activeRole=options.length?options[0].code:null;mem("active-role",S.activeRole);window.location.assign("/panel/members")}
+function chooseRole(code){S.activeRole=code;mem("active-role",code);broadcastSession("role");window.location.assign("/panel/members")}
+function enter(d){S.token=d.token;mem("t",d.token);var options=(d.user&&d.user.roleOptions)||[];broadcastSession("login");if(options.length>1){S.user=d.user;S.activeRole=null;mem("active-role",null);render();return}S.activeRole=options.length?options[0].code:null;mem("active-role",S.activeRole);broadcastSession("role");window.location.assign("/panel/members")}
 function roleChoiceView(){var options=(S.user&&S.user.roleOptions)||[];var card=h("div",{class:"card"},[h("strong",{},["با کدام نقش وارد می‌شوید؟"]),h("p",{class:"mut"},["پیشخوان، پنل و همه بخش‌ها بر اساس نقش انتخابی دیده می‌شوند؛ تغییر نقش در سربرگ پیشخوان ممکن است."])]);options.forEach(function(o){card.appendChild(h("button",{class:"btn",type:"button",style:"width:100%;margin-top:8px;min-height:50px",onclick:function(){chooseRole(o.code)}},[o.title]))});root.appendChild(h("div",{class:"auth-shell"},[h("div",{class:"auth-brand"},[brandMark(),h("h1",{},["فصل سوم"]),h("span",{class:"mut"},["انتخاب نقش ورود"])]),card]))}
-function logout(){try{fetch("/api/auth/logout",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:"{}"}).catch(function(){})}catch(e){}if(S.workflowTimer){clearTimeout(S.workflowTimer);S.workflowTimer=null}S.managerReviewCount=null;S.awaitingPublishCount=null;S.activeRole=null;mem("active-role",null);S.token=null;S.user=null;S.tab="dashboard";S.accountExplicit=false;S.openNavGroup=null;S.page=null;S.history=[];S.renderedTab=null;mem("t",null);if(!inviteToken)window.history.replaceState({},"","/panel");render();loadInvite()}
+function logout(){try{fetch("/api/auth/logout",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:"{}"}).catch(function(){})}catch(e){}if(S.workflowTimer){clearTimeout(S.workflowTimer);S.workflowTimer=null}S.managerReviewCount=null;S.awaitingPublishCount=null;S.activeRole=null;mem("active-role",null);broadcastSession("logout");S.token=null;S.user=null;S.tab="dashboard";S.accountExplicit=false;S.openNavGroup=null;S.page=null;S.history=[];S.renderedTab=null;mem("t",null);if(!inviteToken)window.history.replaceState({},"","/panel");render();loadInvite()}
 function loadDesks(){return api("/api/desks").then(function(d){S.desks=d.desks||[]}).catch(function(){S.desks=[]})}
 
 function deskSel(allLabel,withInactive,withArticles){
@@ -2920,7 +2922,7 @@ function roleViewSwitcher(){
  var select=h("select",{"aria-label":"تغییر نقش فعال","class":"role-view-select"},options.map(function(o){return h("option",{value:o.code},[o.title])}));
  select.value=S.activeRole||"";
  select.addEventListener("change",function(){
-  S.activeRole=select.value;mem("active-role",S.activeRole);closeAccountView();S.openNavGroup=null;
+  S.activeRole=select.value;mem("active-role",S.activeRole);broadcastSession("role");closeAccountView();S.openNavGroup=null;
   S.managerReviewCount=null;S.awaitingPublishCount=null;
   api("/api/auth/me").then(function(d){if(d.user)S.user=d.user;render()}).catch(function(){render()});
  });
@@ -2973,6 +2975,7 @@ function appView(){
   nav.appendChild(details);
  });
  navGroups.forEach(function(group){
+  if(group.id==="account"&&deptUser){navNo++;nav.appendChild(h("button",{type:"button",onclick:function(){window.location.href="/panel/finance#my-expense"}},[navIcon("finance"),fa(navNo)+". ثبت هزینه ایاب‌وذهاب و مأموریت"]))}
   if(group.id==="account"&&has(["admin"])&&!financeOnly){navNo++;nav.appendChild(h("button",{type:"button",onclick:function(){S.accountExplicit=false;window.location.href="/panel/finance#summary"}},[navIcon("finance"),fa(navNo)+". مدیریت مالی"]))}
   var items=group.items.map(function(item){if(typeof item==="string"){var tab=tabs.find(function(t){return t[0]===item});return tab?{id:tab[0],label:tab[1]}:null}return tabs.some(function(t){return t[0]===item.id})?item:null}).filter(Boolean);
   if(!items.length)return;

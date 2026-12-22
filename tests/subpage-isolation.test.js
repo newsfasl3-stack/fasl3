@@ -11,7 +11,7 @@ test("each finance subsection opens as its own page without sibling finance card
   assert.match(ui, /بازگشت به زیربخش‌های مالی/);
   assert.match(ui, /openCard=openCard===ah\.dataset\.acc\?null:ah\.dataset\.acc;render\(\)/);
   assert.match(ui, /applyFinanceSubpage\(\);/);
-  assert.match(ui, /tabs\.hidden=!!\(open&&openCard\)/);
+  assert.match(ui, /tabs\.hidden=!!active/);
   assert.match(ui, /\[hidden\]\{display:none!important\}/);
 });
 

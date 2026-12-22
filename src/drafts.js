@@ -2267,6 +2267,7 @@ export async function draftsFetch(request, env, ctx) {
   if (!env.DB) return json({ error: "پایگاه داده در دسترس نیست." }, 503);
   const actor = await auth(request, env);
   if (!actor) return json({ error: "برای دسترسی باید وارد شوید." }, 401);
+  if (actor.roleSelectionRequired) return json({ error: "با کدام نقش وارد می‌شوید؟ نخست نقش ورود را انتخاب کنید.", code: "ROLE_SELECTION_REQUIRED" }, 409);
   const deptIds=actor.departmentDeskIds||[],manager=canManage(actor);
   if (request.method !== "POST") return json({ error: "روش درخواست معتبر نیست." }, 405);
   let body = {};

@@ -184,7 +184,7 @@ async function actorOf(req, env) {
   if (!sessionToken || !env.AUTH_SECRET || env.AUTH_SECRET.length < 32) return null;
   const p = await readToken(sessionToken, env.AUTH_SECRET);
   if (!p) return null;
-  const user = await env.DB.prepare("SELECT id, display_name, email, username, status FROM users WHERE id = ?").bind(p.sub).first();
+  const user = await env.DB.prepare("SELECT u.id, u.display_name, u.email, u.username, u.status, m.gender FROM users u LEFT JOIN member_profiles m ON m.user_id=u.id WHERE u.id = ?").bind(p.sub).first();
   if (!user || user.status !== "active") return null;
   const rs = await env.DB.prepare("SELECT r.code,r.title FROM roles r JOIN user_roles ur ON ur.role_id = r.id WHERE ur.user_id = ? ORDER BY r.title").bind(user.id).all();
   const departments = await env.DB.prepare("SELECT DISTINCT o.linked_desk_id AS desk_id,d.code AS desk_code FROM org_unit_members m JOIN roles r ON r.id=m.role_id JOIN org_units o ON o.id=m.org_unit_id JOIN desks d ON d.id=o.linked_desk_id WHERE m.user_id=? AND o.is_active=1 AND o.unit_type='editorial' AND o.linked_desk_id IS NOT NULL AND ((r.code='dept_citizenship_editor' AND o.code='department-citizenship') OR (r.code='dept_society_editor' AND o.code='department-law-society') OR (r.code='dept_education_editor' AND o.code='department-public-education') OR (r.code='dept_business_editor' AND o.code='department-business-innovation-economy') OR (r.code='dept_multimedia_editor' AND o.code='department-multimedia-social') OR (r.code='dept_international_editor' AND o.code='department-international') OR (r.code='dept_other_editor' AND o.code='department-other'))").bind(user.id).all();
@@ -194,7 +194,7 @@ async function actorOf(req, env) {
   const panelAccessLevels = Object.fromEntries((accessRows.results || []).map(x => [x.section_code, x.access_level === "manager" ? "manager" : "standard"]));
   const panelAccessPermissions = Object.fromEntries((accessRows.results || []).map(x => { let actions={}; try { actions=JSON.parse(x.actions_json||"{}"); } catch {} return [x.section_code, actions]; }));
   const panelAccess = Object.keys(panelAccessLevels);
-  const actor = { ...user, roles: roleRows.map(x => x.code), departmentDeskIds: (departments.results || []).map(x => x.desk_id), departmentDeskCodes: deskCodes,
+  const actor = { ...user, greeting_name: (user.gender === "male" ? "جناب آقای " : user.gender === "female" ? "سرکار خانم " : "") + user.display_name, roles: roleRows.map(x => x.code), departmentDeskIds: (departments.results || []).map(x => x.desk_id), departmentDeskCodes: deskCodes,
     panelAccess, panelAccessLevels, panelAccessPermissions,
     roleOptions: roleRows.map(x => ({ code: x.code, title: x.title || x.code, desk_code: DEPT_ROLE_DESK[x.code] && deskCodes.includes(DEPT_ROLE_DESK[x.code]) ? DEPT_ROLE_DESK[x.code] : null })) };
   return applyRoleView(actor, requestedActiveRole(req));
@@ -659,6 +659,9 @@ async function api(req, env, ctx) {
 
   const actor = await actorOf(req, env);
   if (!actor) return json({ error: "برای دسترسی به این بخش باید وارد شوید." }, 401);
+  if (actor.roleSelectionRequired && path !== "/api/auth/me" && path !== "/api/auth/logout") {
+    return json({ error: "با کدام نقش وارد می‌شوید؟ نخست نقش ورود را انتخاب کنید.", code: "ROLE_SELECTION_REQUIRED", role_options: actor.roleOptions || [] }, 409);
+  }
   // بازرس فقط پنل تحریریه را می‌بیند و خبر خودش را ارسال می‌کند؛
   // بخش‌های مدیریتی و فنی (کاربران، تنظیمات، مالی، تیکت مدیریتی،
   // کانال‌ها، منابع، تحلیل و ساختار سازمانی) برای او بسته است.

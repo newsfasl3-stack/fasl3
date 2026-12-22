@@ -390,7 +390,7 @@ export async function runSmartPublicationMonitor(env){
 }
 export async function publicationWorkflowFetch(request,env){
  if(!env.DB)return json({error:"پایگاه داده در دسترس نیست."},503);
- const actor=await actorOf(request,env);if(!actor)return json({error:"برای دسترسی باید وارد شوید."},401);
+ const actor=await actorOf(request,env);if(!actor)return json({error:"برای دسترسی باید وارد شوید."},401);if(actor.roleSelectionRequired)return json({error:"با کدام نقش وارد می‌شوید؟ نخست نقش ورود را انتخاب کنید.",code:"ROLE_SELECTION_REQUIRED"},409);
  const url=new URL(request.url),path=url.pathname,method=request.method;
  const canUse=actor.roles.some(x=>["admin","media_manager","chief_editor","desk_editor","reporter","researcher","fact_checker"].includes(x));
  if(!canUse)return json({error:"اجازه استفاده از گردش‌های تولید و انتشار را ندارید."},403);

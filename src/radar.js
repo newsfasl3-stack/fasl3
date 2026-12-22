@@ -775,7 +775,7 @@ export async function telegramWebhook(request,env,ctx){
 
 export async function radarFetch(request,env,ctx){
  if(!env.DB)return json({error:"پایگاه داده در دسترس نیست."},503);
- const actor=await auth(request,env);if(!actor)return json({error:"برای دسترسی باید وارد شوید."},401);
+ const actor=await auth(request,env);if(!actor)return json({error:"برای دسترسی باید وارد شوید."},401);if(actor.roleSelectionRequired)return json({error:"با کدام نقش وارد می‌شوید؟ نخست نقش ورود را انتخاب کنید.",code:"ROLE_SELECTION_REQUIRED"},409);
  if(!canRead(actor))return json({error:"اجازه دسترسی ندارید."},403);
  const url=new URL(request.url),path=url.pathname,method=request.method;
  const auditorRestricted=actor.roles.includes("auditor")&&!actor.roles.some(x=>["admin","development_manager","media_manager","chief_editor","managing_director" ].includes(x));

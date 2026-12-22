@@ -339,7 +339,7 @@ test("account view opens only from its own sub-header click, never below another
   assert.match(panel, /S\.tab=tabFromPath\(\);if\(S\.tab==="account"\)S\.tab="dashboard"/);
   assert.match(panel, /group\.id!=="account"\)\{closeAccountView\(\);S\.openNavGroup=group\.id;render\(\)\}/);
   assert.match(panel, /group\.id==="account"&&details\.open\)\{closeAccountView\(\);S\.openNavGroup=null;render\(\)\}/);
-  assert.match(panel, /mem\("active-role",S\.activeRole\);closeAccountView\(\)/);
+  assert.match(panel, /mem\("active-role",S\.activeRole\);broadcastSession\("role"\);closeAccountView\(\)/);
   assert.equal((panel.match(/accountView\(main\)/g) || []).length, 1);
 });
 
@@ -360,7 +360,7 @@ test("each role sees only its own dashboard headers; honorary expense stays for 
   assert.equal(r.data.can_manage_members, false);
   assert.equal(r.data.is_manager, false);
   assert.match(MEMBER_PANEL_HTML, /ثبت هزینه ایاب‌وذهاب و مأموریت/);
-  assert.match(MEMBER_PANEL_HTML, /financeSections=\(me\.is_finance_manager\|\|me\.is_manager\)\?/);
+  assert.match(MEMBER_PANEL_HTML, /financeSections=\(me\.is_finance_manager\|\|me\.is_manager\|\|me\.is_development_manager\)\?/);
   // خبرنگار/کارکنان مشمول حق‌التحریر: فقط مطالب و مبالغ و فیش و درخواست خودش، نه مدیریت مالی دیگران
   for (const role of ["reporter", "provincial_reporter", "employee"]) {
     r = await call("/api/members/me", "GET", undefined, actor("u-other", [role]));
@@ -387,7 +387,7 @@ test("each role sees only its own dashboard headers; honorary expense stays for 
   // نقش فعال مشاهده به‌عنوان در پیشخوان، مالی و تیکتینگ فرستاده می‌شود
   for (const f of ["../src/member-panel.js", "../src/finance-panel.js", "../src/tickets.js"]) {
     const src = read(f);
-    assert.match(src, /activeRole=sessionStorage\.getItem\("active-role"\)/, f);
+    assert.match(src, /activeRole=localStorage\.getItem\("fasl3-active-role"\)\|\|sessionStorage\.getItem\("active-role"\)/, f);
     assert.match(src, /headers\["x-active-role"\]=activeRole/, f);
   }
 });

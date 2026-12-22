@@ -385,7 +385,7 @@ export async function memberFetch(req, env, actor) {
       const row = await memberRow(db, actor.id);
       return json({ ok: true, member: await presentMember(env, actor, row, { includePending: true }),
         is_manager: isManager(actor), can_manage_members: canExportMembers(actor), can_access_finance_management: await canAccessFinanceManagement(db, actor),
-        is_finance_manager: (actor.roles || []).includes("finance_manager"), role_options: actor.roleOptions || [], active_role: actor.activeRole || null, can_access_editorial: !((actor.roles || []).length === 1 && (actor.roles || []).includes("finance_manager") && !(actor.panelAccess || []).some(code => code !== "members")), desks: await deskList(db),
+        is_finance_manager: (actor.roles || []).includes("finance_manager"), is_development_manager: (actor.roles || []).includes("development_manager"), role_options: actor.roleOptions || [], active_role: actor.activeRole || null, can_access_editorial: !((actor.roles || []).length === 1 && (actor.roles || []).includes("finance_manager") && !(actor.panelAccess || []).some(code => code !== "members")), desks: await deskList(db),
         sensitive_fields_note: "نام فارسی و انگلیسی، نام پدر، شماره ملی و تاریخ تولد فیلد حساس‌اند و تغییرشان پس از تأیید مدیر اعمال می‌شود." });
     }
     if (path === "/api/members/me" && method === "PUT") {
@@ -674,7 +674,10 @@ button.primary{background:var(--gold);border-color:var(--gold);color:#2c2100}
 (function(){
 "use strict";
 var root=document.getElementById("content"),notice=document.getElementById("notice"),token=null,activeRole=null,me=null;
-try{token=sessionStorage.getItem("t");activeRole=sessionStorage.getItem("active-role")}catch(e){}
+try{token=sessionStorage.getItem("t");activeRole=localStorage.getItem("fasl3-active-role")||sessionStorage.getItem("active-role")}catch(e){}
+function setActiveRole(v){activeRole=v||null;try{if(activeRole){localStorage.setItem("fasl3-active-role",activeRole);sessionStorage.setItem("active-role",activeRole)}else{localStorage.removeItem("fasl3-active-role");sessionStorage.removeItem("active-role")}}catch(e){}}
+function broadcastSession(kind){try{localStorage.setItem("fasl3-session-event",JSON.stringify({kind:kind,role:activeRole,at:Date.now()}))}catch(e){}}
+window.addEventListener("storage",function(e){if(e.key==="fasl3-active-role"&&(e.newValue||null)!==activeRole)window.location.reload();if(e.key==="fasl3-session-event"&&e.newValue){try{var ev=JSON.parse(e.newValue);if(ev.kind==="logout"){try{sessionStorage.removeItem("t");sessionStorage.removeItem("active-role")}catch(err){}window.location.assign("/panel")}else if(ev.kind==="login"&&!me)window.location.reload()}catch(err){}}});
 function authHeaders(extra){var headers=Object.assign({},extra||{});if(token)headers.Authorization="Bearer "+token;if(activeRole)headers["x-active-role"]=activeRole;return headers}
 function esc(v){return String(v==null?"":v).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
 function fa(v){return String(v==null?"":v).replace(/[0-9]/g,function(d){return "۰۱۲۳۴۵۶۷۸۹"[Number(d)]})}
@@ -682,12 +685,12 @@ function api(path,method,body){var headers=authHeaders({"Content-Type":"applicat
  return fetch(path,{method:method||"GET",credentials:"same-origin",headers:headers,body:body?JSON.stringify(body):undefined}).then(function(r){
   return r.json().catch(function(){return {}}).then(function(d){if(!r.ok){var e=new Error(d.error||"خطا در دریافت اطلاعات");e.status=r.status;throw e}return d})})}
 function showError(e){notice.textContent=e.message||"خطای نامشخص"}
-function logout(){fetch("/api/auth/logout",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:"{}"}).catch(function(){}).then(function(){try{sessionStorage.removeItem("t");sessionStorage.removeItem("active-role")}catch(e){}token=null;window.location.assign("/panel")})}
+function logout(){fetch("/api/auth/logout",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:"{}"}).catch(function(){}).then(function(){try{sessionStorage.removeItem("t")}catch(e){}setActiveRole(null);broadcastSession("logout");token=null;window.location.assign("/panel")})}
 var openCard=null,openPanel=null;
 function card(title,body){var isOpen=openCard===title;return '<section class="card acc'+(isOpen?' open':'')+'"><h2><button type="button" class="acc-head" data-acc="'+esc(title)+'" aria-expanded="'+isOpen+'"><span>'+esc(title)+'</span><span class="chev" aria-hidden="true">▾</span></button></h2><div class="acc-body"'+(isOpen?'':' hidden')+'>'+body+'</div></section>'}
 function applyMemberSubpage(){var back=document.createElement("button");back.type="button";back.className="subpage-back";back.dataset.action="member-subpage-back";back.textContent="بازگشت به سربرگ‌های پیشخوان";if(openPanel){var panel=document.getElementById(openPanel==="photo"?"photo-card":openPanel==="iban"?"iban-card":"profile-panel");var welcome=root.querySelector(".welcome");if(welcome)Array.prototype.forEach.call(welcome.children,function(child){if(child!==panel)child.hidden=true});var list=root.querySelector(".acc");if(list)list.hidden=true;if(panel)panel.insertBefore(back,panel.firstChild);return}if(openCard){var welcome2=root.querySelector(".welcome");if(welcome2)welcome2.hidden=true;root.insertBefore(back,root.firstChild)}}
 function loadPhoto(img,path){if(!path)return;fetch(path,{credentials:"same-origin",headers:authHeaders()}).then(function(r){return r.blob()}).then(function(b){img.src=URL.createObjectURL(b)}).catch(function(){})}
-function renderRoleSwitch(){var el=document.getElementById("role-switch");if(!el||!me)return;var opts=me.role_options||[];if(opts.length<2){el.innerHTML=opts.length?'<span>'+esc(opts[0].title)+'</span>':"";return}el.innerHTML='<label for="active-role-select">تغییر نقش:</label><select id="active-role-select" aria-label="تغییر نقش فعال">'+opts.map(function(o){return '<option value="'+esc(o.code)+'"'+(o.code===activeRole?' selected':'')+'>'+esc(o.title)+'</option>'}).join("")+'</select>';document.getElementById("active-role-select").addEventListener("change",function(e){activeRole=e.target.value;try{sessionStorage.setItem("active-role",activeRole)}catch(err){}openCard=null;openPanel=null;load()})}
+function renderRoleSwitch(){var el=document.getElementById("role-switch");if(!el||!me)return;var opts=me.role_options||[];if(opts.length<2){el.innerHTML=opts.length?'<span>'+esc(opts[0].title)+'</span>':"";return}el.innerHTML='<label for="active-role-select">تغییر نقش:</label><select id="active-role-select" aria-label="تغییر نقش فعال">'+opts.map(function(o){return '<option value="'+esc(o.code)+'"'+(o.code===activeRole?' selected':'')+'>'+esc(o.title)+'</option>'}).join("")+'</select>';document.getElementById("active-role-select").addEventListener("change",function(e){setActiveRole(e.target.value);broadcastSession("role");openCard=null;openPanel=null;load()})}
 function render(){
  renderRoleSwitch();
  var m=me.member;
@@ -728,7 +731,7 @@ function render(){
  '<form id="iban-form"><label class="span2">شماره شبا (با IR شروع می‌شود)<input name="iban" dir="ltr" inputmode="text" autocomplete="off" placeholder="IR00 0000 0000 0000 0000 0000 00" required></label><button class="primary span2" type="submit">ثبت یا ویرایش شبا</button></form>'+
  '<p class="muted">'+esc(m.iban_note)+' شبا با اعتبارسنجی و به‌صورت رمزنگاری‌شده در خزانه نگه داشته و فقط ماسک‌شده نمایش داده می‌شود؛ ویرایش شبا تأیید قبلی را باطل می‌کند و تأیید مستقل تازه می‌خواهد.</p></div>';
  var tehranHour=Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Tehran',hour:'numeric',hourCycle:'h23'}).format(new Date()));var timeGreeting=tehranHour>=5&&tehranHour<12?'صبح بخیر':tehranHour>=12&&tehranHour<19?'عصر بخیر':'شب بخیر';
- var selectedRole=(me.role_options||[]).find(function(o){return o.code===activeRole});var selectedRoleTitle=selectedRole?selectedRole.title:(m.display_title||"عضو فصل سوم");var financeSections=(me.is_finance_manager||me.is_manager)?[["summary","مدیریت مالی ـ نمای کلی"],["royalties","حق‌التحریر"],["payments","پرداخت‌ها"],["staff","خبرنگاران و کارکنان"],["records","بودجه و اسناد"],["rates","نرخ‌نامه"],["disputes","اعتراض‌ها"],["admin","پروفایل و اسناد مالی"],["reports","گزارش محرمانه مالی"],["permissions","مجوزهای مالی"]]:[];
+ var selectedRole=(me.role_options||[]).find(function(o){return o.code===activeRole});var selectedRoleTitle=selectedRole?selectedRole.title:(m.display_title||"عضو فصل سوم");var financeSections=(me.is_finance_manager||me.is_manager||me.is_development_manager)?[["summary","مدیریت مالی ـ نمای کلی"],["royalties","حق‌التحریر"],["payments","پرداخت‌ها"],["staff","خبرنگاران و کارکنان"],["records","بودجه و اسناد"],["rates","نرخ‌نامه"],["disputes","اعتراض‌ها"],["admin","پروفایل و اسناد مالی"],["reports","گزارش محرمانه مالی"],["permissions","مجوزهای مالی"]]:[];
  var hasFinanceGroup=financeSections.length>0||me.can_access_finance_management;
  var financeGroupNo=hasFinanceGroup?3:null,ticketGroupNo=hasFinanceGroup?4:3,editorialGroupNo=me.can_access_editorial?ticketGroupNo+1:null,logoutGroupNo=(editorialGroupNo||ticketGroupNo)+1;
  var financeLinks=financeSections.length?financeSections.map(function(x,i){return '<a class="btn" href="/panel/finance#'+x[0]+'">'+fa(financeGroupNo)+'-'+fa(i+1)+'. '+x[1]+'</a>'}).join(""):(hasFinanceGroup?'<a class="btn" href="/panel/finance#summary">'+fa(financeGroupNo)+'-۱. نمای کلی مالی</a>':'');
@@ -812,10 +815,27 @@ function loadMembers(q){
   Array.prototype.forEach.call(el.querySelectorAll("img[data-photo]"),function(img){loadPhoto(img,img.dataset.photo)});
  }).catch(showError);
 }
-function load(){
- api("/api/members/me").then(function(d){me=d;var opts=d.role_options||[];if(opts.length===1&&!activeRole){activeRole=opts[0].code;try{sessionStorage.setItem("active-role",activeRole)}catch(e){}}if(opts.length>1&&!activeRole){notice.textContent="با کدام نقش وارد می‌شوید؟";root.innerHTML='<section class="card"><h2>انتخاب نقش ورود</h2><p class="muted">پیشخوان و همه بخش‌ها بر اساس نقش انتخابی دیده می‌شوند.</p>'+opts.map(function(o){return '<button type="button" class="primary" data-role-choice="'+esc(o.code)+'" style="width:100%;margin-top:8px;min-height:50px">'+esc(o.title)+'</button>'}).join("")+'</section>';Array.prototype.forEach.call(root.querySelectorAll("[data-role-choice]"),function(b){b.addEventListener("click",function(){activeRole=b.dataset.roleChoice;try{sessionStorage.setItem("active-role",activeRole)}catch(e){}load()})});return}notice.textContent=d.sensitive_fields_note;render()}).catch(function(e){
+function ensureRole(done){
+ api("/api/auth/me").then(function(d){
+  if(!d.user&&activeRole){setActiveRole(null);return ensureRole(done)}
+  if(!d.user){var e=new Error("نشست معتبر نیست.");e.status=401;throw e}
+  var opts=d.user.roleOptions||[];
+  if(opts.length===1&&activeRole!==opts[0].code)setActiveRole(opts[0].code);
+  if(opts.length>1&&!activeRole){
+   notice.textContent="با کدام نقش وارد می‌شوید؟";
+   root.innerHTML='<section class="card"><h2>انتخاب نقش ورود</h2><p class="muted">پیشخوان و همه بخش‌ها بر اساس نقش انتخابی دیده می‌شوند.</p>'+opts.map(function(o){return '<button type="button" class="primary" data-role-choice="'+esc(o.code)+'" style="width:100%;margin-top:8px;min-height:50px">'+esc(o.title)+'</button>'}).join("")+'</section>';
+   Array.prototype.forEach.call(root.querySelectorAll("[data-role-choice]"),function(b){b.addEventListener("click",function(){setActiveRole(b.dataset.roleChoice);broadcastSession("role");load()})});
+   return;
+  }
+  done();
+ }).catch(function(e){
   if(e.status===401){notice.textContent="برای مشاهده پیشخوان نخست وارد پنل شوید؛ پس از ورود، همین صفحه نشست شما را می‌شناسد.";
    root.innerHTML='<div class="card"><a class="btn" href="/panel">ورود به پنل</a></div>'}else showError(e)});
+}
+function load(){
+ ensureRole(function(){
+  api("/api/members/me").then(function(d){me=d;notice.textContent=d.sensitive_fields_note;render()}).catch(showError);
+ });
 }
 function preparePhoto(file){
  return new Promise(function(resolve,reject){

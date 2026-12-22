@@ -367,16 +367,19 @@ button:disabled{opacity:.6;cursor:wait}
 .note{border:1px solid var(--line);border-radius:12px;padding:10px 13px;margin-bottom:8px;background:#fff}
 .note.unread{border-color:var(--gold);background:#fffaf0}
 .search{display:grid;grid-template-columns:minmax(0,1fr) 180px auto;gap:9px;align-items:end;margin-bottom:14px}
-@media(max-width:700px){form{grid-template-columns:1fr}.span2{grid-column:auto}main{padding:0 10px 40px}.card{padding:14px}.search{grid-template-columns:1fr}.search button{width:100%}input,textarea,select{font-size:16px}}
+#role-switch{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700}#role-switch select{width:auto;min-height:46px}#role-switch label{color:#fff}@media(max-width:700px){#role-switch{width:100%}#role-switch select{flex:1}form{grid-template-columns:1fr}.span2{grid-column:auto}main{padding:0 10px 40px}.card{padding:14px}.search{grid-template-columns:1fr}.search button{width:100%}input,textarea,select{font-size:16px}}
 </style></head><body>
-<header><div><h1>تیکتینگ فصل سوم</h1><p>درخواست فنی و اشکال‌های استفاده از امکانات سایت</p></div>
-<div><a class="btn" href="/panel/members" aria-label="بازگشت به پیشخوان" title="بازگشت به پیشخوان">⌂ بازگشت به پیشخوان</a></div></header>
+<header><div><h1>تیکتینگ فصل سوم</h1><p id="role-greeting">درخواست فنی و اشکال‌های استفاده از امکانات سایت</p></div>
+<div id="role-switch"></div><div><a class="btn" href="/panel/members" aria-label="بازگشت به پیشخوان" title="بازگشت به پیشخوان">⌂ بازگشت به پیشخوان</a></div></header>
 <main><div id="notice" class="notice">در حال بارگذاری…</div><section id="content"></section></main>
 <script>
 (function(){
 "use strict";
-var root=document.getElementById("content"),notice=document.getElementById("notice"),token=null,activeRole=null,state=null;
-try{token=localStorage.getItem("t");activeRole=sessionStorage.getItem("active-role")}catch(e){}
+var root=document.getElementById("content"),notice=document.getElementById("notice"),token=null,activeRole=null,state=null,authUser=null;
+try{token=sessionStorage.getItem("t");activeRole=localStorage.getItem("fasl3-active-role")||sessionStorage.getItem("active-role")}catch(e){}
+function setActiveRole(v){activeRole=v||null;try{if(activeRole){localStorage.setItem("fasl3-active-role",activeRole);sessionStorage.setItem("active-role",activeRole)}else{localStorage.removeItem("fasl3-active-role");sessionStorage.removeItem("active-role")}}catch(e){}}
+function broadcastSession(kind){try{localStorage.setItem("fasl3-session-event",JSON.stringify({kind:kind,role:activeRole,at:Date.now()}))}catch(e){}}
+window.addEventListener("storage",function(e){if(e.key==="fasl3-active-role"&&(e.newValue||null)!==activeRole)window.location.reload();if(e.key==="fasl3-session-event"&&e.newValue){try{var ev=JSON.parse(e.newValue);if(ev.kind==="logout"){try{sessionStorage.removeItem("t");sessionStorage.removeItem("active-role")}catch(err){}window.location.assign("/panel")}else if(ev.kind==="login"&&!state)window.location.reload()}catch(err){}}});
 function authHeaders(extra){var headers=Object.assign({},extra||{});if(token)headers.Authorization="Bearer "+token;if(activeRole)headers["x-active-role"]=activeRole;return headers}
 function esc(v){return String(v==null?"":v).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
 function fa(v){return String(v==null?"":v).replace(/[0-9]/g,function(d){return "۰۱۲۳۴۵۶۷۸۹"[Number(d)]})}
@@ -385,6 +388,23 @@ function api(path,method,body){var headers=authHeaders({"Content-Type":"applicat
  return fetch(path,{method:method||"GET",credentials:"same-origin",headers:headers,body:body?JSON.stringify(body):undefined}).then(function(r){
   return r.json().catch(function(){return {}}).then(function(d){if(!r.ok){var e=new Error(d.error||"خطا در دریافت اطلاعات");e.status=r.status;throw e}return d})})}
 function showError(e){notice.textContent=e.message||"خطای نامشخص"}
+function renderRoleHeader(){var el=document.getElementById("role-switch"),g=document.getElementById("role-greeting");if(!authUser)return;var opts=authUser.roleOptions||[],sel=opts.find(function(o){return o.code===activeRole});var hr=Number(new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Tehran",hour:"numeric",hourCycle:"h23"}).format(new Date()));if(g)g.textContent=(authUser.greeting_name||authUser.display_name||"")+"، "+(hr>=5&&hr<12?"صبح بخیر":hr>=12&&hr<19?"عصر بخیر":"شب بخیر")+(sel?" ـ به‌عنوان «"+sel.title+"» وارد شده‌اید.":"");if(!el)return;if(opts.length<2){el.innerHTML=opts.length?'<span>'+esc(opts[0].title)+'</span>':"";return}el.innerHTML='<label for="active-role-select">تغییر نقش:</label><select id="active-role-select" aria-label="تغییر نقش فعال">'+opts.map(function(o){return '<option value="'+esc(o.code)+'"'+(o.code===activeRole?' selected':'')+'>'+esc(o.title)+'</option>'}).join("")+'</select>';document.getElementById("active-role-select").addEventListener("change",function(e){setActiveRole(e.target.value);broadcastSession("role");state=null;load()})}
+function ensureRole(done){
+ api("/api/auth/me").then(function(d){
+  if(!d.user&&activeRole){setActiveRole(null);return ensureRole(done)}
+  if(!d.user){var e=new Error("نشست معتبر نیست.");e.status=401;throw e}
+  authUser=d.user;var opts=d.user.roleOptions||[];
+  if(opts.length===1&&activeRole!==opts[0].code)setActiveRole(opts[0].code);
+  renderRoleHeader();
+  if(opts.length>1&&!activeRole){
+   notice.textContent="با کدام نقش وارد می‌شوید؟";
+   root.innerHTML='<section class="card"><h2>انتخاب نقش ورود</h2><p class="muted">تیکتینگ و همه بخش‌ها بر اساس نقش انتخابی دیده می‌شوند.</p>'+opts.map(function(o){return '<button type="button" class="primary" data-role-choice="'+esc(o.code)+'" style="width:100%;margin-top:8px;min-height:50px">'+esc(o.title)+'</button>'}).join("")+'</section>';
+   Array.prototype.forEach.call(root.querySelectorAll("[data-role-choice]"),function(b){b.addEventListener("click",function(){setActiveRole(b.dataset.roleChoice);broadcastSession("role");load()})});
+   return;
+  }
+  done();
+ }).catch(function(e){if(e.status===401){notice.textContent="برای ثبت تیکت نخست وارد پنل شوید؛ پس از ورود، همین صفحه نشست شما را می‌شناسد.";root.innerHTML='<div class="card"><a class="btn" href="/panel">ورود به پنل</a></div>'}else showError(e)});
+}
 function statusBadge(t){var cls=t.status==="answered"?"gold":t.status==="closed"?"closed":"warn";
  return '<span class="badge '+cls+'">'+esc(t.status_label)+'</span>'}
 function ticketHtml(t,admin){
@@ -454,11 +474,13 @@ function loadAdmin(q,status){
  }).catch(function(e){box.innerHTML='<p class="muted">'+esc(e.message)+'</p>'});
 }
 function load(){
+ ensureRole(function(){
  api("/api/tickets/me").then(function(d){state=d;
   notice.textContent=d.unread?("شما "+fa(d.unread)+" اعلان تازه تیکت دارید؛ نتیجه بررسی در تیکت‌های شما ثبت شده است."):
    "درخواست فنی یا اشکال خود را ثبت کنید؛ نتیجه پس از بررسی به اطلاع شما می‌رسد.";
   render()}).catch(function(e){if(e.status===401){notice.textContent="برای ثبت تیکت نخست وارد پنل شوید؛ پس از ورود، همین صفحه نشست شما را می‌شناسد.";
    root.innerHTML='<div class="card"><a class="btn" href="/panel">ورود به پنل</a></div>'}else showError(e)});
+ });
 }
 function readAttachment(file){
  return new Promise(function(resolve,reject){

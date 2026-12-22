@@ -10,6 +10,9 @@ import { applyRoleView } from "../src/role-view.js";
 // دسترسی را محدود می‌کند، هرگز مجوز تازه نمی‌سازد.
 
 const panel = readFileSync(new URL("../src/panel.js", import.meta.url), "utf8");
+const memberPanel = readFileSync(new URL("../src/member-panel.js", import.meta.url), "utf8");
+const financePanel = readFileSync(new URL("../src/finance-panel.js", import.meta.url), "utf8");
+const ticketsPanel = readFileSync(new URL("../src/tickets.js", import.meta.url), "utf8");
 
 test("login asks multi-role user which role; switcher has no all-roles", () => {
   assert.ok(panel.includes("با کدام نقش وارد می‌شوید؟"));
@@ -29,7 +32,13 @@ test("applyRoleView scopes roles and departments, refuses unheld role", () => {
   };
   const all = applyRoleView(actor, null);
   assert.equal(all.activeRole, null);
-  assert.deepEqual(all.roles, actor.roles);
+  assert.equal(all.roleSelectionRequired, true);
+  assert.deepEqual(all.roles, []);
+  assert.deepEqual(all.departmentDeskCodes, []);
+  assert.deepEqual(all.allRoles, actor.roles);
+  const singleAuto = applyRoleView({ id: "u3", roles: ["finance_manager"] }, null);
+  assert.equal(singleAuto.activeRole, "finance_manager");
+  assert.deepEqual(singleAuto.roles, ["finance_manager"]);
   const society = applyRoleView(actor, "dept_society_editor");
   assert.deepEqual(society.roles, ["dept_society_editor"]);
   assert.deepEqual(society.departmentDeskIds, ["desk-society"]);
@@ -122,13 +131,20 @@ test("multi-role user switches view; scope enforced server-side; escalation refu
       body: method === "GET" ? undefined : JSON.stringify(body || {})
     }), env, { waitUntil() {} });
 
-  // نمای همه نقش‌ها: نقش‌ها، عنوان‌ها و دپارتمان‌ها کامل‌اند
+  // بدون نقش فعال، هیچ نمای همه‌نقشه‌ای وجود ندارد؛ فقط گزینه‌های انتخاب می‌آیند
   const meAll = await (await call("/api/auth/me", "GET")).json();
   assert.equal(meAll.user.activeRole, null);
+  assert.equal(meAll.user.roleSelectionRequired, true);
+  assert.deepEqual(meAll.user.roles, []);
   assert.deepEqual([...meAll.user.allRoles].sort(), ["admin", "auditor", "dept_citizenship_editor", "dept_society_editor"]);
   assert.equal(meAll.user.roleOptions.length, 4);
   assert.ok(meAll.user.roleOptions.every((o) => o.title && o.title !== o.code));
-  assert.deepEqual([...meAll.user.departmentDeskCodes].sort(), ["rights", "society"]);
+  assert.deepEqual(meAll.user.departmentDeskCodes, []);
+  for (const path of ["/api/finance/me", "/api/members/me", "/api/tickets/me", "/api/dashboard/summary", "/api/articles?limit=5", "/api/radar/items?active=1"]) {
+    const direct = await call(path, "GET");
+    assert.equal(direct.status, 409, path + " " + await direct.clone().text());
+    assert.equal((await direct.json()).code, "ROLE_SELECTION_REQUIRED", path);
+  }
 
   // نمای دبیر حقوق و جامعه: فقط همان نقش و همان دپارتمان
   const meSociety = await (await call("/api/auth/me", "GET", { role: "dept_society_editor" })).json();
@@ -169,12 +185,37 @@ test("multi-role user switches view; scope enforced server-side; escalation refu
   const radarForged = await call("/api/radar/items?active=1", "GET", { role: "chief_editor" });
   assert.equal(radarForged.status, 401, await radarForged.clone().text());
 
-  // بازگشت به همه نقش‌ها فوری و بدون ورود دوباره است
+  // all هم دیگر نمای همه نقش‌ها نیست و به انتخاب نقش برمی‌گردد
   const meBack = await (await call("/api/auth/me", "GET", { role: "all" })).json();
   assert.equal(meBack.user.activeRole, null);
-  assert.equal(meBack.user.roles.length, 4);
+  assert.equal(meBack.user.roleSelectionRequired, true);
+  assert.deepEqual(meBack.user.roles, []);
 
   // کاربر تک‌نقشه فقط یک گزینه دارد؛ گزینشگر برای او نشان داده نمی‌شود
   const meSingle = await (await call("/api/auth/me", "GET", { user: "single-1" })).json();
   assert.equal(meSingle.user.roleOptions.length, 1);
+  assert.equal(meSingle.user.activeRole, "dept_society_editor");
+  const singleDirect = await call("/api/dashboard/summary", "GET", { user: "single-1" });
+  assert.equal(singleDirect.status, 200, await singleDirect.clone().text());
+});
+
+test("all four pages share role selection, switch, greeting and cross-tab session", () => {
+  for (const src of [panel, memberPanel, financePanel, ticketsPanel]) {
+    assert.ok(src.includes("با کدام نقش وارد می‌شوید؟"));
+    assert.ok(src.includes("تغییر نقش:"));
+    assert.ok(src.includes("fasl3-active-role"));
+    assert.ok(src.includes("fasl3-session-event"));
+    assert.ok(src.includes('addEventListener("storage"'));
+  }
+  assert.ok(financePanel.includes('id="role-greeting"'));
+  assert.ok(ticketsPanel.includes('id="role-greeting"'));
+  assert.ok(financePanel.includes("به‌عنوان «"));
+  assert.ok(ticketsPanel.includes("به‌عنوان «"));
+  assert.ok(memberPanel.includes("is_development_manager"));
+  assert.ok(memberPanel.includes("me.is_finance_manager||me.is_manager||me.is_development_manager"));
+  assert.ok(financePanel.includes("در حال بارگذاری همین زیرصفحه مالی"));
+  assert.ok(financePanel.includes("tabs.hidden=true;root.innerHTML"));
+  assert.ok(financePanel.includes("بازگشت به بخش‌های مالی"));
+  assert.ok(panel.includes("ثبت هزینه ایاب‌وذهاب و مأموریت"));
+  assert.ok(panel.includes('window.location.href="/panel/finance#my-expense"'));
 });
