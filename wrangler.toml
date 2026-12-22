@@ -33,6 +33,9 @@ custom_domain = true
 crons = ["0 * * * *", "*/15 * * * *", "* * * * *"]
 
 [vars]
+# فرستنده ایمیل‌های فصل سوم از مسیر Resend؛ کلید در سرّ RESEND_API_KEY است.
+EMAIL_FROM = "فصل سوم <no-reply@faslesevom.ir>"
+INVITE_EMAIL_SENDING_ENABLED = "true"
 # مدل سبک برای دسته‌بندی، ترجمه و راستی‌آزمایی؛ مدل قوی‌تر فقط برای نگارش خبر و گزارش
 GEMINI_MODEL = "gemini-3.5-flash-lite"
 GEMINI_WRITING_MODEL = "gemini-3.6-flash"
