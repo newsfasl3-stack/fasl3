@@ -331,7 +331,7 @@ test("each role sees only its own dashboard headers; honorary expense stays for 
   assert.equal(r.data.can_manage_members, false);
   assert.equal(r.data.is_manager, false);
   assert.match(MEMBER_PANEL_HTML, /ثبت هزینه ایاب‌وذهاب و مأموریت/);
-  assert.match(MEMBER_PANEL_HTML, /financeSections=me\.is_finance_manager\?/);
+  assert.match(MEMBER_PANEL_HTML, /financeSections=\(me\.is_finance_manager\|\|me\.is_manager\)\?/);
   // خبرنگار/کارکنان مشمول حق‌التحریر: فقط مطالب و مبالغ و فیش و درخواست خودش، نه مدیریت مالی دیگران
   for (const role of ["reporter", "provincial_reporter", "employee"]) {
     r = await call("/api/members/me", "GET", undefined, actor("u-other", [role]));
@@ -349,6 +349,12 @@ test("each role sees only its own dashboard headers; honorary expense stays for 
   r = await call("/api/members/me", "GET", undefined, actor("49041eae-6a2f-4a83-96e4-97320c1a9e4a", ["admin"]));
   assert.equal(r.data.is_manager, true);
   assert.equal(r.data.can_access_finance_management, true);
+  assert.match(MEMBER_PANEL_HTML, /مدیریت مالی ـ نمای کلی/);
+  // ارجاعات سردبیر زیر نمای کلی برای هیچ نقشی نیست؛ سربرگ مستقلش می‌ماند
+  const panelSrc = read("../src/panel.js");
+  assert.doesNotMatch(panelSrc, /ارجاعات سردبیر به دپارتمان/);
+  assert.doesNotMatch(panelSrc, /مشاهده همه ارجاعات/);
+  assert.match(panelSrc, /label:"ارجاعات سردبیر"/);
   // نقش فعال مشاهده به‌عنوان در پیشخوان، مالی و تیکتینگ فرستاده می‌شود
   for (const f of ["../src/member-panel.js", "../src/finance-panel.js", "../src/tickets.js"]) {
     const src = read(f);

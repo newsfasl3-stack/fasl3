@@ -212,7 +212,8 @@ export const MEMBER_EXPORT_COLUMNS = {
 };
 const canExportMembers = (actor) => hasMembersAccess(actor);
 async function canAccessFinanceManagement(db, actor) {
-  if ((actor.roles || []).includes("finance_manager")) return true;
+  // مدیر ارشد به همه بخش‌ها دسترسی دارد و نقش و دسترسی اعطا می‌کند.
+  if ((actor.roles || []).includes("admin") || (actor.roles || []).includes("finance_manager")) return true;
   const roles = (actor.roles || []).filter(Boolean);
   if (!roles.length) return false;
   try {
@@ -725,8 +726,8 @@ function render(){
  '<form id="iban-form"><label class="span2">شماره شبا (با IR شروع می‌شود)<input name="iban" dir="ltr" inputmode="text" autocomplete="off" placeholder="IR00 0000 0000 0000 0000 0000 00" required></label><button class="primary span2" type="submit">ثبت یا ویرایش شبا</button></form>'+
  '<p class="muted">'+esc(m.iban_note)+' شبا با اعتبارسنجی و به‌صورت رمزنگاری‌شده در خزانه نگه داشته و فقط ماسک‌شده نمایش داده می‌شود؛ ویرایش شبا تأیید قبلی را باطل می‌کند و تأیید مستقل تازه می‌خواهد.</p></div>';
  var tehranHour=Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Tehran',hour:'numeric',hourCycle:'h23'}).format(new Date()));var timeGreeting=tehranHour>=5&&tehranHour<12?'صبح بخیر':tehranHour>=12&&tehranHour<19?'عصر بخیر':'شب بخیر';
- var financeSections=me.is_finance_manager?[["summary","نمای کلی مالی"],["royalties","حق‌التحریر"],["payments","پرداخت‌ها"],["staff","خبرنگاران و کارکنان"],["records","بودجه و اسناد"],["rates","نرخ‌نامه"],["disputes","اعتراض‌ها"],["admin","پروفایل و اسناد مالی"],["reports","گزارش محرمانه مالی"],["permissions","مجوزهای مالی"]]:[];
- var stepNo=5,financeStep=me.can_access_finance_management&&!me.is_finance_manager?++stepNo:null;
+ var financeSections=(me.is_finance_manager||me.is_manager)?[["summary","مدیریت مالی ـ نمای کلی"],["royalties","حق‌التحریر"],["payments","پرداخت‌ها"],["staff","خبرنگاران و کارکنان"],["records","بودجه و اسناد"],["rates","نرخ‌نامه"],["disputes","اعتراض‌ها"],["admin","پروفایل و اسناد مالی"],["reports","گزارش محرمانه مالی"],["permissions","مجوزهای مالی"]]:[];
+ var stepNo=5,financeStep=me.can_access_finance_management&&!me.is_finance_manager&&!me.is_manager?++stepNo:null;
  var financeLinks=financeSections.map(function(x){return '<a class="btn" href="/panel/finance#'+x[0]+'">'+fa(++stepNo)+'. '+x[1]+'</a>'}).join("");
  var ticketStep=++stepNo,editorialStep=me.can_access_editorial?++stepNo:null,logoutStep=++stepNo;
  var welcome='<section class="card welcome"><div class="member-head">'+photo+'<div>'+
