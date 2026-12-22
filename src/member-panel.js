@@ -660,7 +660,7 @@ button.primary{background:var(--gold);border-color:var(--gold);color:#2c2100}
 .welcome h2{color:#fff;font-size:19px;margin:0 0 2px}.welcome .muted{color:#cfe0ef}
 .welcome .photo{width:84px;height:84px;border-radius:50%}
 .welcome .photo-empty{width:84px;height:84px;border-radius:50%;background:#ffffff22;border-color:#ffffff55;color:#fff}
-.welcome-steps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:14px}
+.welcome-steps{display:grid;grid-template-columns:1fr;gap:9px;margin-top:14px}.welcome-group>summary{list-style:none;cursor:pointer;min-height:50px;display:flex;align-items:center;justify-content:center;background:#fff;color:var(--blue);border:1px solid #fff;border-radius:12px;font-weight:800;padding:10px 12px}.welcome-group>summary::-webkit-details-marker{display:none}.welcome-group[open]>summary{background:var(--gold);border-color:var(--gold);color:#2c2100}.welcome-sub{display:grid;gap:8px;margin-top:8px}.welcome-steps .welcome-sub a,.welcome-steps .welcome-sub button{background:#dbeafe;color:#0b3d66;border:1px solid #93c5fd}.welcome-steps .welcome-sub a.active,.welcome-steps .welcome-sub button.active{background:#2563eb;border-color:#2563eb;color:#fff}
 .welcome-steps a,.welcome-steps button{min-height:50px;text-align:center;line-height:1.7;background:#fff;color:var(--blue)}.welcome-steps a.active,.welcome-steps button.active{background:var(--gold);border-color:var(--gold);color:#2c2100}
 .welcome-panel{background:#e8f1fb;border:2px solid #9fc3ee;color:#17324f;border-radius:14px;padding:16px;margin-top:14px;text-align:right}.welcome-panel h3{margin:0 0 10px;color:var(--blue);font-size:16px}.welcome-missing{margin-top:12px;background:#ffffff1a;border:1px solid #ffffff33;border-radius:12px;padding:10px 13px;font-size:13px}
 @media(max-width:700px){.welcome-steps{grid-template-columns:1fr}.welcome .member-head{flex-direction:column;text-align:center;justify-content:center}}
@@ -727,9 +727,9 @@ function render(){
  '<p class="muted">'+esc(m.iban_note)+' شبا با اعتبارسنجی و به‌صورت رمزنگاری‌شده در خزانه نگه داشته و فقط ماسک‌شده نمایش داده می‌شود؛ ویرایش شبا تأیید قبلی را باطل می‌کند و تأیید مستقل تازه می‌خواهد.</p></div>';
  var tehranHour=Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Tehran',hour:'numeric',hourCycle:'h23'}).format(new Date()));var timeGreeting=tehranHour>=5&&tehranHour<12?'صبح بخیر':tehranHour>=12&&tehranHour<19?'عصر بخیر':'شب بخیر';
  var financeSections=(me.is_finance_manager||me.is_manager)?[["summary","مدیریت مالی ـ نمای کلی"],["royalties","حق‌التحریر"],["payments","پرداخت‌ها"],["staff","خبرنگاران و کارکنان"],["records","بودجه و اسناد"],["rates","نرخ‌نامه"],["disputes","اعتراض‌ها"],["admin","پروفایل و اسناد مالی"],["reports","گزارش محرمانه مالی"],["permissions","مجوزهای مالی"]]:[];
- var stepNo=5,financeStep=me.can_access_finance_management&&!me.is_finance_manager&&!me.is_manager?++stepNo:null;
- var financeLinks=financeSections.map(function(x){return '<a class="btn" href="/panel/finance#'+x[0]+'">'+fa(++stepNo)+'. '+x[1]+'</a>'}).join("");
- var ticketStep=++stepNo,editorialStep=me.can_access_editorial?++stepNo:null,logoutStep=++stepNo;
+ var hasFinanceGroup=financeSections.length>0||me.can_access_finance_management;
+ var financeGroupNo=hasFinanceGroup?3:null,ticketGroupNo=hasFinanceGroup?4:3,editorialGroupNo=me.can_access_editorial?ticketGroupNo+1:null,logoutGroupNo=(editorialGroupNo||ticketGroupNo)+1;
+ var financeLinks=financeSections.length?financeSections.map(function(x,i){return '<a class="btn" href="/panel/finance#'+x[0]+'">'+fa(financeGroupNo)+'-'+fa(i+1)+'. '+x[1]+'</a>'}).join(""):(hasFinanceGroup?'<a class="btn" href="/panel/finance#summary">'+fa(financeGroupNo)+'-۱. نمای کلی مالی</a>':'');
  var welcome='<section class="card welcome"><div class="member-head">'+photo+'<div>'+
  '<h2>'+esc(m.greeting_name||m.display_name)+'، '+timeGreeting+'</h2>'+
  '<div class="muted">'+esc(m.display_title||"عضو فصل سوم")+(m.desk_title?" ـ "+esc(m.desk_title):"")+' ـ '+esc(m.employment_label)+'</div>'+
@@ -737,16 +737,18 @@ function render(){
  '</div></div>'+
  (missing.length?'<div class="welcome-missing"><strong>اقلام ناقص شما:</strong> '+esc(missing.join("، "))+' ـ برای تکمیل، از پیوندهای زیر شروع کنید.</div>'
   :'<div class="welcome-missing">مشخصات اصلی شما کامل است؛ سپاس از همراهی‌تان با فصل سوم.</div>')+
- '<nav class="welcome-steps" aria-label="راهنمای قدم‌های بعدی">'+
-  '<button type="button" class="'+(openPanel==="profile"?'active':'')+'" data-action="edit-my-profile">۱. ویرایش مشخصات من</button>'+
-  '<button type="button" class="'+(openPanel==="photo"?'active':'')+'" data-action="goto-photo">۲. بارگذاری عکس</button>'+
-  '<button type="button" class="'+(openPanel==="iban"?'active':'')+'" data-action="goto-iban">۳. ثبت یا ویرایش شبا</button>'+
- '<a class="btn" href="/panel/finance#my-articles">۴. مطالب و مبالغ و فیش‌های من</a>'+
- '<a class="btn" href="/panel/finance#my-expense">۵. ثبت هزینه ایاب‌وذهاب و مأموریت</a>'+
- financeLinks+(financeStep?'<a class="btn" href="/panel/finance#summary">'+fa(financeStep)+'. مدیریت مالی</a>':'')+
- '<a class="btn" href="/panel/tickets">'+fa(ticketStep)+'. تیکتینگ و درخواست فنی</a>'+
- (editorialStep?'<a class="btn" href="/panel">'+fa(editorialStep)+'. بخش تحریریه</a>':'')+
- '<button type="button" data-action="logout">'+fa(logoutStep)+'. خروج</button>'+
+ '<nav class="welcome-steps" aria-label="سربرگ‌های پیشخوان">'+
+  '<details class="welcome-group"'+(openPanel?' open':'')+'><summary>۱. مشخصات من</summary><div class="welcome-sub">'+
+  '<button type="button" class="'+(openPanel==="profile"?'active':'')+'" data-action="edit-my-profile">۱-۱. ویرایش مشخصات من</button>'+
+  '<button type="button" class="'+(openPanel==="photo"?'active':'')+'" data-action="goto-photo">۱-۲. بارگذاری عکس</button>'+
+  '<button type="button" class="'+(openPanel==="iban"?'active':'')+'" data-action="goto-iban">۱-۳. ثبت یا ویرایش شبا</button></div></details>'+
+  '<details class="welcome-group"><summary>۲. مالی من</summary><div class="welcome-sub">'+
+  '<a class="btn" href="/panel/finance#my-articles">۲-۱. مطالب و مبالغ و فیش‌های من</a>'+
+  '<a class="btn" href="/panel/finance#my-expense">۲-۲. ثبت هزینه ایاب‌وذهاب و مأموریت</a></div></details>'+
+  (hasFinanceGroup?'<details class="welcome-group"><summary>'+fa(financeGroupNo)+'. مدیریت مالی</summary><div class="welcome-sub">'+financeLinks+'</div></details>':'')+
+  '<details class="welcome-group"><summary>'+fa(ticketGroupNo)+'. تیکتینگ</summary><div class="welcome-sub"><a class="btn" href="/panel/tickets">'+fa(ticketGroupNo)+'-۱. تیکتینگ و درخواست فنی</a></div></details>'+
+  (editorialGroupNo?'<details class="welcome-group"><summary>'+fa(editorialGroupNo)+'. بخش تحریریه</summary><div class="welcome-sub"><a class="btn" href="/panel">'+fa(editorialGroupNo)+'-۱. ورود به بخش تحریریه</a></div></details>':'')+
+  '<button type="button" data-action="logout">'+fa(logoutGroupNo)+'. خروج</button>'+
  '</nav>'+profilePanel+photoPanel+ibanPanel+'</section>';
  root.innerHTML=welcome+
  (me.can_manage_members?card("فهرست همه اعضای فصل سوم",'<form id="search-form"><label class="span2">جست‌وجو با نام، سمت، بخش یا کد پرسنلی<input name="q" id="members-q"></label><button class="primary" type="submit">جست‌وجو</button></form>'+
@@ -934,6 +936,7 @@ root.addEventListener("submit",function(e){
  if(f.id==="search-form"){e.preventDefault();loadMembers(new FormData(f).get("q")||"");return}
 });
 root.addEventListener("click",function(e){
+ var groupSummary=e.target.closest(".welcome-group>summary");if(groupSummary){var group=groupSummary.parentElement;Array.prototype.forEach.call(root.querySelectorAll(".welcome-group"),function(x){if(x!==group)x.open=false})}
  var step=e.target.closest(".welcome-steps a,.welcome-steps button");if(step){Array.prototype.forEach.call(root.querySelectorAll(".welcome-steps .active"),function(x){x.classList.remove("active")});step.classList.add("active")}
  var calBtn=e.target.closest("button[data-cal],button[data-cal-day]");
  if(calBtn){

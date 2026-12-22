@@ -291,13 +291,22 @@ test("logout is a numbered header in members dashboard and editorial section, no
   assert.doesNotMatch(panel, /top-nav-logout/);
   assert.ok(panel.includes('class:"logout-nav",type:"button",onclick:logout},[fa(navNo)+". خروج"]'));
   assert.ok(MEMBER_PANEL_HTML.includes('data-action="logout"'));
-  assert.ok(MEMBER_PANEL_HTML.includes("fa(logoutStep)"));
+  assert.ok(MEMBER_PANEL_HTML.includes("fa(logoutGroupNo)"));
   assert.ok(MEMBER_PANEL_HTML.includes(". خروج"));
   assert.match(MEMBER_PANEL_HTML, /fetch\("\/api\/auth\/logout",\{method:"POST",credentials:"same-origin"/);
   assert.match(MEMBER_PANEL_HTML, /sessionStorage\.removeItem\("t"\)/);
   assert.match(MEMBER_PANEL_HTML, /sessionStorage\.removeItem\("active-role"\)/);
   const memberHeader = MEMBER_PANEL_HTML.slice(MEMBER_PANEL_HTML.indexOf("<header>"), MEMBER_PANEL_HTML.indexOf("</header>"));
   assert.doesNotMatch(memberHeader, /خروج|logout/);
+});
+
+test("members dashboard headers are grouped with sub-pages, not a flat list", () => {
+  for (const group of ["۱. مشخصات من","۲. مالی من","مدیریت مالی","تیکتینگ","بخش تحریریه"]) assert.ok(MEMBER_PANEL_HTML.includes(group), group);
+  assert.match(MEMBER_PANEL_HTML, /class="welcome-group"/);
+  assert.match(MEMBER_PANEL_HTML, /class="welcome-sub"/);
+  assert.match(MEMBER_PANEL_HTML, /\.welcome-group\[open\]>summary\{background:var\(--gold\)/);
+  assert.match(MEMBER_PANEL_HTML, /\.welcome-sub a,\.welcome-steps \.welcome-sub button\{background:#dbeafe/);
+  assert.match(MEMBER_PANEL_HTML, /welcome-sub a\.active.*background:#2563eb/);
 });
 
 test("finance manager dashboard and view-as panel expose every finance section directly", () => {
