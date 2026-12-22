@@ -12,6 +12,7 @@ import { syncSourceBank, sourceDomain, homepageUrl, sourceCategory, SOURCE_CATEG
 import { ensureMeaningfulSlug } from "./slug.js";
 import { financeFetch, financeWebhookFetch, recordFinancePublishEvent } from "./finance.js";
 import { memberFetch } from "./member-panel.js";
+import { ticketsFetch } from "./tickets.js";
 import { normalizeBodyHtml } from "./paragraphs.js";
 import { timingSafeEqualStr } from "./security.js";
 const HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" };
@@ -643,6 +644,7 @@ async function api(req, env, ctx) {
   if (!actor) return json({ error: "برای دسترسی به این بخش باید وارد شوید." }, 401);
   if (path.startsWith("/api/members")) return memberFetch(req, env, actor);
   if (path.startsWith("/api/finance")) return financeFetch(req, env, actor);
+  if (path.startsWith("/api/tickets")) return ticketsFetch(req, env, actor);
   // دسترسی هر بخش، مجوز اقدام را نیز در سمت سرور کنترل می‌کند.
   // مدیر ارشد از این محدودیت‌های بخشی مستثناست؛ نقش‌های دیگر همچنان تابع مجوزهای صریح‌اند.
   const scopedSection = panelSectionForPath(path);

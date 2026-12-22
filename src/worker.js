@@ -12,6 +12,7 @@ import { shortCode } from "./slug.js";
 import { handleImageProxy } from "./image-proxy.js";
 import { handleShareImage, handleShareCardText } from "./share-image.js";
 import { renderCooperation, handleCooperationSubmit } from "./cooperation.js";
+import { TICKETS_PANEL_HTML } from "./tickets.js";
 
 const PANEL_HEADERS = {
   "content-type": "text/html; charset=utf-8",
@@ -250,6 +251,9 @@ export default {
     }
     if (pathname === "/panel/members" && (request.method === "GET" || request.method === "HEAD")) {
       return new Response(request.method === "HEAD" ? null : MEMBER_PANEL_HTML, { headers: PANEL_HEADERS });
+    }
+    if (pathname === "/panel/tickets" && (request.method === "GET" || request.method === "HEAD")) {
+      return new Response(request.method === "HEAD" ? null : TICKETS_PANEL_HTML, { headers: PANEL_HEADERS });
     }
     if ((pathname === "/panel" || pathname.startsWith("/panel/")) && (request.method === "GET" || request.method === "HEAD")) {
       return new Response(request.method === "HEAD" ? null : PANEL_HTML, { headers: PANEL_HEADERS });
