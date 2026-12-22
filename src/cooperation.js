@@ -213,6 +213,7 @@ const callText = `
 <span class="kicker">فراخوان همکاری</span>
 <h1>فراخوان همکاری با پایگاه خبری «فصل سوم»</h1>
 <p class="lead">دعوت از وکلای جوان و کارآموزان وکالت برای پیوستن به خانواده رسانه‌ای نهاد وکالت</p>
+<figure class="coop-cover"><img src="/cover-cooperation-call.jpg" alt="فراخوان همکاری با پایگاه خبری فصل سوم" width="2048" height="1152" loading="eager" decoding="async"></figure>
 <p>پایگاه خبری «فصل سوم»، رسانه وابسته به اتحادیه سراسری کانون‌های وکلای دادگستری ایران (اسکودا)، در راستای تقویت صدای مستقل نهاد وکالت، گسترش آگاهی‌های حقوقی جامعه و توسعه روزنامه‌نگاری تخصصی در حوزه حقوق و مسائل اجتماعی، از وکلای جوان و کارآموزان وکالت علاقه‌مند و مستعد در سراسر کشور برای همکاری در بخش‌های مختلف تحریریه دعوت می‌کند.</p>
 <p>اگر به نوشتن، روایت واقعیت‌های اجتماعی، پیگیری مسائل حرفه‌ای و کلان نهاد وکالت و تحلیل رویدادهای حقوقی علاقه‌مندید و مایل هستید دانش و تجربه حقوقی خود را در مسیر اطلاع‌رسانی عمومی به کار بگیرید، «فصل سوم» فرصت مناسبی برای حضور و نقش‌آفرینی شماست.</p>
 <p>ما به دنبال افرادی هستیم که علاوه بر دانش حقوقی، از نگاه نقادانه، قلم توانمند، دقت حرفه‌ای و انگیزه یادگیری برخوردار باشند و بخواهند در شکل‌گیری و توسعه یک رسانه تخصصی و اثرگذار مشارکت کنند.</p>
@@ -294,6 +295,9 @@ ${COOPERATION_AREAS.map(a => `<label class="coop-check"><input type="checkbox" n
 </section>
 <style>
 .coop-article ul{margin:0 0 22px;padding-right:22px;line-height:2.2;font-size:14px;text-align:justify}
+.coop-cover{margin:18px 0 24px;border-radius:14px;overflow:hidden;border:2px solid var(--gold);box-shadow:0 10px 28px rgba(1,55,101,.18);background:#013765}
+.coop-cover img{display:block;width:100%;height:auto;aspect-ratio:16/9;object-fit:cover}
+@media(max-width:600px){.coop-cover{margin:14px 0 20px;border-radius:10px}}
 .coop-form-card{margin-top:0}
 .coop-form-card form{display:grid;gap:14px}
 .coop-form-card label{display:grid;gap:6px;font-size:13px;font-weight:700;color:#013765}
