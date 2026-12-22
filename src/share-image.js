@@ -21,7 +21,7 @@ export const SHARE_HEIGHT = 630;
 // لبه چپ تا لبه راست بوم ۱۲۰۰ پیکسلی است و حاشیه جانبی ندارد.
 export const SHARE_SAFE_AREA = { top: 115, bottom: 515 };
 export const SHARE_PHOTO = { width: 374, height: 263, left: 38, top: 213 };
-export const SHARE_CARD_VERSION = "fullwidth1";
+export const SHARE_CARD_VERSION = "lalezar1";
 const SITE = "https://faslesevom.ir";
 const GENERIC_IMAGE = SITE + "/og-image.jpg";
 
@@ -39,7 +39,7 @@ export const STATIC_SHARE_PAGES = {
     production_format: "news"
   }
 };
-export const COOPERATION_SHARE_IMAGE_PATH = "/share/cooperation.jpg?v=" + SHARE_CARD_VERSION + "-coop1";
+export const COOPERATION_SHARE_IMAGE_PATH = "/share/cooperation.jpg?v=" + SHARE_CARD_VERSION + "-coop2";
 
 // هش کوتاه و پایدار از نشانی عکس و زمان به‌روزرسانی خبر؛ با تغییر عکس
 // جلد، نشانی og:image عوض می‌شود و کش پیش‌نمایش‌ها تازه می‌گردد.
@@ -154,20 +154,22 @@ export function shareCardTextSvg(article, assets = {}) {
   const isReport=article?.production_format==="analytical_report";
   const label=article?.content_type==="article"?"مقالات":isReport?"تحلیل روز":plainText(article?.desk_title||"خبر روز");
   const title=plainText(article?.title||"فصل سوم");
-  const font=title.length<=36?40:title.length<=60?36:32;
-  const lines=wrapFa(title,font>=40?28:font>=36?32:36,3);
-  const lineH=Math.round(font*1.35);
+  // تیتر قاب اشتراک مانند اینستاگرام و کانال واتس‌اپ با لاله‌زار است؛
+  // لید و برچسب بخش با وزیرمتن می‌مانند تا خوانایی متن کوچک حفظ شود.
+  const font=title.length<=34?46:title.length<=60?42:38;
+  const lines=wrapFa(title,font>=46?34:title.length<=42?44:font>=42?37:41,3);
+  const lineH=Math.round(font*1.22);
   const startY=lines.length===1?288:lines.length===2?264:240;
   const lead=plainText(article?.lead||article?.meta_description||"").replace(/^به گزارش فصل سوم،?\s*/,"");
   const leadLines=wrapFa(lead||"شرح کامل خبر و تحلیل حقوقی آن را در فصل سوم بخوانید",58,3);
   const labelWidth=Math.max(104,Math.min(220,label.length*11+30));
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${SHARE_WIDTH}" height="${SHARE_HEIGHT}" viewBox="0 0 ${SHARE_WIDTH} ${SHARE_HEIGHT}">
-<style>text{font-family:Vazirmatn,Tahoma,sans-serif;direction:rtl}.latin{direction:ltr}</style>
+<style>text{font-family:Vazirmatn,Tahoma,sans-serif;direction:rtl}.headline{font-family:Lalezar,Vazirmatn,Tahoma,sans-serif}.latin{direction:ltr}</style>
 <rect x="18" y="143" width="${labelWidth}" height="36" fill="#0a2c4e"/>
 <rect x="${18+labelWidth}" y="143" width="36" height="36" fill="#e9a51f"/>
 <text x="${18+labelWidth/2}" y="168" text-anchor="middle" font-size="20" font-weight="800" fill="#ffffff">${escXml(label)}</text>
 <g stroke="#ffffff" stroke-width="2.2" fill="none"><rect x="${25+labelWidth}" y="151" width="21" height="19"/><path d="M${29+labelWidth} 157h13M${29+labelWidth} 163h13"/></g>
-${lines.map((l,i)=>`<text x="1145" y="${startY+i*lineH}" text-anchor="end" font-size="${font}" font-weight="900" fill="${i===0?"#f0be37":"#ffffff"}">${escXml(l)}</text>`).join("\n")}
+${lines.map((l,i)=>`<text class="headline" x="1145" y="${startY+i*lineH}" text-anchor="end" font-size="${font}" fill="${i===0?"#f0be37":"#ffffff"}">${escXml(l)}</text>`).join("\n")}
 ${leadLines.map((l,i)=>`<text x="1145" y="${392+i*29}" text-anchor="end" font-size="20" font-weight="700" fill="#172633">${escXml(l)}</text>`).join("\n")}
 </svg>`;
 }
@@ -197,10 +199,12 @@ async function renderShareTextPng(article) {
     resvgReady = initWasm(wasmModule);
   }
   await resvgReady;
-  const fontData = (await import("./vendor/Vazirmatn.ttf")).default;
-  const font = new Uint8Array(fontData);
+  const [vazirData, lalezarData] = await Promise.all([
+    import("./vendor/Vazirmatn.ttf").then((m) => m.default),
+    import("./vendor/Lalezar.ttf").then((m) => m.default)
+  ]);
   const svg = shareCardTextSvg(article);
-  const rendered = new Resvg(svg, { font: { fontBuffers: [font], loadSystemFonts: false, defaultFontFamily: "Vazirmatn" } });
+  const rendered = new Resvg(svg, { font: { fontBuffers: [new Uint8Array(vazirData), new Uint8Array(lalezarData)], loadSystemFonts: false, defaultFontFamily: "Vazirmatn" } });
   return rendered.render().asPng();
 }
 export async function handleShareCardText(env, slug) {

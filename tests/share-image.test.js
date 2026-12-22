@@ -143,8 +143,11 @@ test("تیتر بلند داخل بخش سرمه‌ای و زیرتیتر نثر
     production_format: "analytical_report"
   });
   assert.match(svg, /width="1200" height="630"/);
+  assert.match(svg, /\.headline\{font-family:Lalezar/, "تیتر قاب اشتراک باید لاله‌زار باشد");
+  assert.match(svg, /<text class="headline"/, "خط‌های تیتر باید کلاس لاله‌زار بگیرند");
+  assert.match(svg, /text\{font-family:Vazirmatn/, "لید و برچسب باید خوانا و وزیرمتن بمانند");
   assert.doesNotMatch(svg, /scale\(0\.63\)/, "متن نباید با مقیاس کوچک قالب قبلی باشد");
-  const texts = [...svg.matchAll(/<text x="(\d+)" y="(\d+)"[^>]*>([^<]*)<\/text>/g)]
+  const texts = [...svg.matchAll(/<text(?: class="headline")? x="(\d+)" y="(\d+)"[^>]*>([^<]*)<\/text>/g)]
     .map((m) => ({ x: Number(m[1]), y: Number(m[2]), text: m[3] }));
   const headline = texts.filter((t) => t.x === 1145 && t.y < 340);
   const lead = texts.filter((t) => t.x === 1145 && t.y >= 340);
@@ -163,6 +166,7 @@ test("صفحه ثابت فراخوان از قاب اشتراک با تیتر و
   const svg = shareCardTextSvg(STATIC_SHARE_PAGES.cooperation);
   assert.match(svg, /فراخوان همکاری/);
   assert.match(svg, /وکلای جوان/);
+  assert.match(svg, /<text class="headline"[^>]*>فراخوان همکاری/, "تیتر فراخوان هم باید لاله‌زار باشد");
   let requested = "";
   const fetchImpl = async (url, init) => {
     requested = String(url);
