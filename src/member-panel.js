@@ -602,7 +602,7 @@ export const MEMBER_PANEL_HTML = String.raw`<!doctype html>
 <style>
 @font-face{font-family:"Vazirmatn";src:url("/fonts/Vazirmatn.ttf") format("truetype");font-weight:100 900;font-display:swap}
 :root{--blue:#013765;--gold:#daa521;--line:#dbe4ef;--muted:#64748c;--ink:#16283f}
-*{box-sizing:border-box}body{margin:0;background:#eef2f7;color:var(--ink);font:14px/1.9 Vazirmatn,Tahoma,sans-serif;overflow-x:hidden}
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:#eef2f7;color:var(--ink);font:14px/1.9 Vazirmatn,Tahoma,sans-serif;overflow-x:hidden}
 header{background:linear-gradient(135deg,#01294e,var(--blue));color:#fff;padding:20px max(16px,calc((100vw - 1120px)/2));border-bottom:3px solid var(--gold);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center}
 h1{font-size:21px;margin:0}header p{margin:2px 0 0;color:#cfe0ef;font-size:12.5px}
 main{max-width:1120px;margin:18px auto;padding:0 14px 44px}
@@ -662,7 +662,7 @@ button.primary{background:var(--gold);border-color:var(--gold);color:#2c2100}
 .welcome .photo-empty{width:84px;height:84px;border-radius:50%;background:#ffffff22;border-color:#ffffff55;color:#fff}
 .welcome-steps{display:grid;grid-template-columns:1fr;gap:9px;margin-top:14px}.welcome-group>summary{list-style:none;cursor:pointer;min-height:50px;display:flex;align-items:center;justify-content:center;background:#fff;color:var(--blue);border:1px solid #fff;border-radius:12px;font-weight:800;padding:10px 12px}.welcome-group>summary::-webkit-details-marker{display:none}.welcome-group[open]>summary{background:var(--gold);border-color:var(--gold);color:#2c2100}.welcome-sub{display:grid;gap:8px;margin-top:8px}.welcome-steps .welcome-sub a,.welcome-steps .welcome-sub button{background:#dbeafe;color:#0b3d66;border:1px solid #93c5fd}.welcome-steps .welcome-sub a.active,.welcome-steps .welcome-sub button.active{background:#2563eb;border-color:#2563eb;color:#fff}
 .welcome-steps a,.welcome-steps button{min-height:50px;text-align:center;line-height:1.7;background:#fff;color:var(--blue)}.welcome-steps a.active,.welcome-steps button.active{background:var(--gold);border-color:var(--gold);color:#2c2100}
-.welcome-panel{background:#e8f1fb;border:2px solid #9fc3ee;color:#17324f;border-radius:14px;padding:16px;margin-top:14px;text-align:right}.welcome-panel h3{margin:0 0 10px;color:var(--blue);font-size:16px}.welcome-missing{margin-top:12px;background:#ffffff1a;border:1px solid #ffffff33;border-radius:12px;padding:10px 13px;font-size:13px}
+.subpage-back{margin:0 0 14px;background:#fff;color:var(--blue)}.welcome-panel{background:#e8f1fb;border:2px solid #9fc3ee;color:#17324f;border-radius:14px;padding:16px;margin-top:14px;text-align:right}.welcome-panel h3{margin:0 0 10px;color:var(--blue);font-size:16px}.welcome-missing{margin-top:12px;background:#ffffff1a;border:1px solid #ffffff33;border-radius:12px;padding:10px 13px;font-size:13px}
 @media(max-width:700px){.welcome-steps{grid-template-columns:1fr}.welcome .member-head{flex-direction:column;text-align:center;justify-content:center}}
 .thumb{width:44px;height:44px;border-radius:10px;object-fit:cover;background:#e7edf5}
 @media(max-width:700px){.grid,form,.member-list{grid-template-columns:1fr}.span2{grid-column:auto}main{padding:0 10px 40px}.card{padding:14px}.member-row{grid-template-columns:88px minmax(0,1fr)}.export-cols{grid-template-columns:1fr 1fr}#search-form{grid-template-columns:1fr}#search-form button{width:100%}}
@@ -686,6 +686,7 @@ function showError(e){notice.textContent=e.message||"خطای نامشخص"}
 function logout(){fetch("/api/auth/logout",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:"{}"}).catch(function(){}).then(function(){try{sessionStorage.removeItem("t");sessionStorage.removeItem("active-role")}catch(e){}token=null;window.location.assign("/panel")})}
 var openCard=null,openPanel=null;
 function card(title,body){var isOpen=openCard===title;return '<section class="card acc'+(isOpen?' open':'')+'"><h2><button type="button" class="acc-head" data-acc="'+esc(title)+'" aria-expanded="'+isOpen+'"><span>'+esc(title)+'</span><span class="chev" aria-hidden="true">▾</span></button></h2><div class="acc-body"'+(isOpen?'':' hidden')+'>'+body+'</div></section>'}
+function applyMemberSubpage(){var back=document.createElement("button");back.type="button";back.className="subpage-back";back.dataset.action="member-subpage-back";back.textContent="بازگشت به سربرگ‌های پیشخوان";if(openPanel){var panel=document.getElementById(openPanel==="photo"?"photo-card":openPanel==="iban"?"iban-card":"profile-panel");var welcome=root.querySelector(".welcome");if(welcome)Array.prototype.forEach.call(welcome.children,function(child){if(child!==panel)child.hidden=true});var list=root.querySelector(".acc");if(list)list.hidden=true;if(panel)panel.insertBefore(back,panel.firstChild);return}if(openCard){var welcome2=root.querySelector(".welcome");if(welcome2)welcome2.hidden=true;root.insertBefore(back,root.firstChild)}}
 function loadPhoto(img,path){if(!path)return;fetch(path,{credentials:"same-origin",headers:authHeaders()}).then(function(r){return r.blob()}).then(function(b){img.src=URL.createObjectURL(b)}).catch(function(){})}
 function render(){
  var m=me.member;
@@ -757,6 +758,7 @@ function render(){
  '<div class="export-actions"><button class="primary" data-action="export-members-xlsx">خروجی اکسل</button><button data-action="export-members-pdf">خروجی PDF و چاپ</button></div>'+
  '<div id="member-editor"></div><div id="members-list" style="margin-top:12px"></div>'):"");
  loadPhoto(document.getElementById("my-photo"),m.photo_path);loadPhoto(document.getElementById("photo-preview"),m.photo_path);
+ applyMemberSubpage();
  if(me.can_manage_members){renderExportColumns();loadMembers("");}
 }
 var EXPORT_COLUMNS=[["membership_number","شماره عضویت"],["display_name","نام و نام خانوادگی"],["full_name_en","نام انگلیسی"],["father_name","نام پدر"],["gender_label","جنسیت"],["national_code_masked","شماره ملی (ماسک‌شده)"],["birth_date","تاریخ تولد (شمسی)"],["mobile","تلفن همراه"],["phone","تلفن ثابت"],["email","ایمیل"],["address","نشانی"],["display_title","سمت"],["desk_title","بخش"],["employment_label","وضعیت همکاری"],["personnel_code","کد پرسنلی"],["iban_masked","شبا (ماسک‌شده)"],["iban_verified","وضعیت تأیید شبا"],["card_status_label","وضعیت کارت"],["user_status","وضعیت حساب"]];
@@ -948,16 +950,13 @@ root.addEventListener("click",function(e){
   if(calBtn.dataset.cal==="clear"){input.value="";calEl.innerHTML="";return}
   if(calBtn.dataset.cal==="close"){calEl.innerHTML="";return}
  }
- var ah=e.target.closest("button[data-acc]");if(ah){var sec=ah.closest(".acc"),wasOpen=sec.classList.contains("open");
-  Array.prototype.forEach.call(root.querySelectorAll(".acc.open"),function(x){x.classList.remove("open");x.querySelector(".acc-body").hidden=true;x.querySelector(".acc-head").setAttribute("aria-expanded","false")});
-  if(!wasOpen){sec.classList.add("open");sec.querySelector(".acc-body").hidden=false;ah.setAttribute("aria-expanded","true");openCard=ah.dataset.acc;
-   if(openCard==="فهرست همه اعضای فصل سوم")loadMembers((document.getElementById("members-q")||{}).value||"");}
-  else openCard=null;return}
+ var backBtn=e.target.closest("button[data-action=\"member-subpage-back\"]");if(backBtn){openPanel=null;openCard=null;render();return}
+ var ah=e.target.closest("button[data-acc]");if(ah){openPanel=null;openCard=openCard===ah.dataset.acc?null:ah.dataset.acc;render();return}
  var b=e.target.closest("button[data-action]");if(!b)return;
  if(b.dataset.action==="logout"){logout();return}
  if(b.dataset.action==="goto-photo"||b.dataset.action==="goto-iban"||b.dataset.action==="edit-my-profile"){
   var panelName=b.dataset.action==="goto-photo"?"photo":b.dataset.action==="goto-iban"?"iban":"profile";
-  openPanel=openPanel===panelName?null:panelName;render();
+  openCard=null;openPanel=openPanel===panelName?null:panelName;render();
   var target=document.getElementById(panelName==="photo"?"photo-card":panelName==="iban"?"iban-card":"profile-panel");
   if(target&&openPanel)target.scrollIntoView({behavior:"smooth",block:"start"});return}
  if(b.dataset.action==="edit-member"){renderMemberEditor(membersById[b.dataset.id]);return}
