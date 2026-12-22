@@ -3,11 +3,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   COOPERATION_EMAIL, validateCooperationRequest, buildCooperationEmail,
-  sendCooperationEmail, handleCooperationSubmit, renderCooperation
+  sendCooperationEmail, buildCooperationReceiptEmail, sendCooperationReceiptEmail, cooperationHonorific, handleCooperationSubmit, renderCooperation
 } from "../src/cooperation.js";
 
 const valid = {
-  fullName: "سارا محمدی", phone: "09121234567", email: "Sara@Example.com",
+  fullName: "سارا محمدی", gender: "زن", phone: "09121234567", email: "Sara@Example.com",
   bar: "کانون وکلای دادگستری مرکز", status: "کارآموز وکالت", licenseYear: "۱۴۰۳",
   areas: ["حقوقی و قضایی", "چندرسانه‌ای و ارتباطات دیجیتال"], format: "خبر و گزارش",
   sample: "نمونه مطلب پیشنهادی درباره حقوق ملت.", sampleLink: "", note: "سابقه نشریه دانشجویی دارم."
@@ -34,7 +34,7 @@ test("cooperation page carries the full call text and the form fields", async ()
     "مزایای همکاری با فصل سوم", "تا پایان دی‌ماه ۱۴۰۵", COOPERATION_EMAIL,
     "فصل سوم؛ روایت حقوق ملت، پیگیری مسائل جامعه",
     "فرم زیر را با دقت تکمیل و ارسال کنید. درخواست شما پس از دریافت، در تحریریه فصل سوم بررسی می‌شود و نتیجه بررسی از طریق نشانی ایمیلی که در فرم ثبت کرده‌اید به اطلاع شما خواهد رسید. لطفاً پیش از ارسال، از درستی شماره تماس و نشانی ایمیل خود مطمئن شوید.",
-    'id="coopForm"', 'name="fullName"', 'name="phone"', 'name="email"', 'name="bar"',
+    'id="coopForm"', 'name="fullName"', 'name="gender"', 'جنسیت *', 'name="phone"', 'name="email"', 'name="bar"',
     'name="status"', 'name="licenseYear"', 'name="areas"', 'name="format"',
     'name="sample"', 'name="sampleLink"', 'name="note"', "/api/cooperation"
   ]) assert.ok(html.includes(phrase), "missing: " + phrase);
@@ -75,8 +75,8 @@ function fakeDb() {
       return {
         bind(...args) { this.args = args; return this; },
         async run() {
-          if (/^INSERT INTO cooperation_requests/.test(sql)) rows.push({ args: this.args, emailStatus: this.args[12] });
-          if (/^UPDATE cooperation_requests/.test(sql) && rows.length) rows[rows.length - 1].emailStatus = this.args[0];
+          if (/^INSERT INTO cooperation_requests/.test(sql)) rows.push({ args: this.args, emailStatus: this.args[13], receiptStatus: this.args[14] });
+          if (/^UPDATE cooperation_requests/.test(sql) && rows.length) { rows[rows.length - 1].emailStatus = this.args[0]; rows[rows.length - 1].receiptStatus = this.args[1]; }
           return { meta: { changes: 1 } };
         }
       };
@@ -97,6 +97,8 @@ test("submit stores the request and answers clearly when email is not configured
   assert.equal(body.mailto, undefined);
   assert.equal(db.rows.length, 1);
   assert.equal(db.rows[0].emailStatus, "not_configured");
+  assert.equal(db.rows[0].receiptStatus, "not_configured");
+  assert.equal(body.receiptEmailSent, false);
 });
 
 test("submit rejects invalid data and ignores honeypot spam", async () => {
@@ -118,4 +120,22 @@ test("worker routes the cooperation page and form endpoint", () => {
   assert.match(worker, /pathname === "\/cooperation"/);
   assert.match(worker, /pathname === "\/api\/cooperation" && request\.method === "POST"/);
   assert.match(worker, /\/cooperation<\/loc>/);
+});
+
+test("receipt email addresses the applicant respectfully by gender", async () => {
+  const { data } = validateCooperationRequest(valid);
+  assert.equal(cooperationHonorific(data), "سرکار خانم سارا محمدی");
+  const receipt = buildCooperationReceiptEmail(data);
+  assert.match(receipt.text, /سرکار خانم سارا محمدی گرامی/);
+  assert.match(receipt.text, /رسیدن درخواست شما تأیید می‌شود/);
+  assert.match(receipt.text, /نتیجه از طریق همین نشانی ایمیل/);
+  const male = validateCooperationRequest({ ...valid, fullName: "علی رضایی", gender: "مرد" }).data;
+  assert.equal(cooperationHonorific(male), "جناب آقای علی رضایی");
+  let sentBody = null;
+  const fetchSpy = async (url, init) => { sentBody = JSON.parse(init.body); return { ok: true, status: 200 }; };
+  const result = await sendCooperationReceiptEmail({ RESEND_API_KEY: "test-key", EMAIL_FROM: "invite@faslesevom.ir" }, data, fetchSpy);
+  assert.deepEqual(result, { sent: true, status: "sent" });
+  assert.deepEqual(sentBody.to, ["sara@example.com"]);
+  assert.equal(sentBody.reply_to, COOPERATION_EMAIL);
+  assert.match(sentBody.subject, /رسید دریافت درخواست همکاری/);
 });

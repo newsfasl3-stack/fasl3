@@ -35,6 +35,7 @@ export function validateCooperationRequest(input = {}) {
   const errors = [];
   const data = {
     fullName: clean(input.fullName, 120),
+    gender: clean(input.gender, 20),
     phone: clean(input.phone, 40),
     email: clean(input.email, 160).toLowerCase(),
     bar: clean(input.bar, 160),
@@ -47,6 +48,7 @@ export function validateCooperationRequest(input = {}) {
     note: cleanBlock(input.note, 4000)
   };
   if (data.fullName.length < 3) errors.push("نام و نام خانوادگی را کامل بنویسید.");
+  if (!["مرد", "زن"].includes(data.gender)) errors.push("جنسیت را انتخاب کنید.");
   if (!/^[0-9۰-۹+\-() ]{7,}$/.test(data.phone)) errors.push("شماره تماس معتبر وارد کنید.");
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(data.email)) errors.push("ایمیل معتبر وارد کنید.");
   if (!data.bar) errors.push("نام کانون وکلای دادگستری محل عضویت را بنویسید.");
@@ -64,6 +66,7 @@ export function buildCooperationEmail(data) {
     "درخواست همکاری با پایگاه خبری «فصل سوم»",
     "",
     "نام و نام خانوادگی: " + data.fullName,
+    "جنسیت: " + data.gender,
     "شماره تماس: " + data.phone,
     "ایمیل: " + data.email,
     "کانون وکلای دادگستری محل عضویت: " + data.bar,
@@ -86,23 +89,56 @@ export function buildCooperationEmail(data) {
   return { subject, text, html };
 }
 
-export async function sendCooperationEmail(env, data, fetchImpl = fetch) {
+export function cooperationHonorific(data) {
+  return (data.gender === "زن" ? "سرکار خانم " : "جناب آقای ") + data.fullName;
+}
+
+export function buildCooperationReceiptEmail(data) {
+  const honorific = cooperationHonorific(data);
+  const subject = "رسید دریافت درخواست همکاری با فصل سوم";
+  const lines = [
+    honorific + " گرامی،",
+    "",
+    "با سلام و احترام،",
+    "از علاقه‌مندی و ارسال درخواست همکاری با پایگاه خبری «فصل سوم» صمیمانه سپاسگزاریم. بدین‌وسیله رسیدن درخواست شما تأیید می‌شود و درخواستتان برای بررسی در تحریریه فصل سوم ثبت گردید.",
+    "پس از بررسی، نتیجه از طریق همین نشانی ایمیل به اطلاع شما خواهد رسید. لطفاً تا اعلام نتیجه، از ارسال دوباره درخواست خودداری فرمایید.",
+    "",
+    "با احترام و آرزوی موفقیت،",
+    "مدیریت توسعه و برنامه‌ریزی پایگاه خبری فصل سوم",
+    "https://faslesevom.ir"
+  ];
+  const text = lines.join("\n");
+  const html = "<div dir=\"rtl\" lang=\"fa\" style=\"font-family:Tahoma,Arial,sans-serif;line-height:2;color:#17263d;max-width:640px;margin:0 auto;padding:24px\">"
+    + "<h1 style=\"font-size:19px;color:#013765\">رسید دریافت درخواست همکاری با فصل سوم</h1>"
+    + lines.map(l => l ? "<p style=\"margin:4px 0\">" + esc(l) + "</p>" : "").join("")
+    + "</div>";
+  return { subject, text, html };
+}
+
+async function sendResend(env, payload, fetchImpl) {
   if (!emailConfigured(env)) return { sent: false, status: "not_configured" };
   const fromRaw = String(env.EMAIL_FROM).trim();
   const from = fromRaw.includes("<") ? fromRaw : "فصل سوم <" + fromRaw + ">";
-  const message = buildCooperationEmail(data);
   let response;
   try {
     response = await fetchImpl("https://api.resend.com/emails", {
       method: "POST",
       headers: { "authorization": "Bearer " + String(env.RESEND_API_KEY).trim(), "content-type": "application/json" },
-      body: JSON.stringify({ from, to: [COOPERATION_EMAIL], reply_to: data.email, subject: message.subject, text: message.text, html: message.html })
+      body: JSON.stringify({ from, ...payload })
     });
-  } catch {
-    return { sent: false, status: "failed" };
-  }
+  } catch { return { sent: false, status: "failed" }; }
   if (!response || !response.ok) return { sent: false, status: "failed" };
   return { sent: true, status: "sent" };
+}
+
+export async function sendCooperationReceiptEmail(env, data, fetchImpl = fetch) {
+  const message = buildCooperationReceiptEmail(data);
+  return sendResend(env, { to: [data.email], reply_to: COOPERATION_EMAIL, subject: message.subject, text: message.text, html: message.html }, fetchImpl);
+}
+
+export async function sendCooperationEmail(env, data, fetchImpl = fetch) {
+  const message = buildCooperationEmail(data);
+  return sendResend(env, { to: [COOPERATION_EMAIL], reply_to: data.email, subject: message.subject, text: message.text, html: message.html }, fetchImpl);
 }
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
@@ -132,17 +168,19 @@ export async function handleCooperationSubmit(request, env) {
   let stored = false;
   try {
     await env.DB.prepare(`CREATE TABLE IF NOT EXISTS cooperation_requests (
-      id TEXT PRIMARY KEY, full_name TEXT NOT NULL, phone TEXT NOT NULL, email TEXT NOT NULL,
+      id TEXT PRIMARY KEY, full_name TEXT NOT NULL, gender TEXT, phone TEXT NOT NULL, email TEXT NOT NULL,
       bar_name TEXT NOT NULL, professional_status TEXT NOT NULL, license_year TEXT,
       areas_json TEXT NOT NULL, format TEXT, sample_text TEXT, sample_link TEXT, note TEXT,
-      email_status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL)`)
+      email_status TEXT NOT NULL DEFAULT 'pending', receipt_email_status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL)`)
       .run();
+    try { await env.DB.prepare("ALTER TABLE cooperation_requests ADD COLUMN gender TEXT").run(); } catch {}
+    try { await env.DB.prepare("ALTER TABLE cooperation_requests ADD COLUMN receipt_email_status TEXT NOT NULL DEFAULT 'pending'").run(); } catch {}
     await env.DB.prepare(`INSERT INTO cooperation_requests
-      (id,full_name,phone,email,bar_name,professional_status,license_year,areas_json,format,sample_text,sample_link,note,email_status,created_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-      .bind(id, data.fullName, data.phone, data.email, data.bar, data.status, data.licenseYear || null,
+      (id,full_name,gender,phone,email,bar_name,professional_status,license_year,areas_json,format,sample_text,sample_link,note,email_status,receipt_email_status,created_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .bind(id, data.fullName, data.gender, data.phone, data.email, data.bar, data.status, data.licenseYear || null,
         JSON.stringify(data.areas), data.format || null, data.sample || null, data.sampleLink || null,
-        data.note || null, "pending", now)
+        data.note || null, "pending", "pending", now)
       .run();
     stored = true;
   } catch (error) {
@@ -150,15 +188,16 @@ export async function handleCooperationSubmit(request, env) {
   }
 
   const email = await sendCooperationEmail(env, data);
+  const receipt = (stored || email.sent) ? await sendCooperationReceiptEmail(env, data) : { sent: false, status: "failed" };
   if (stored) {
     try {
-      await env.DB.prepare("UPDATE cooperation_requests SET email_status=? WHERE id=?")
-        .bind(email.sent ? "sent" : email.status, id).run();
+      await env.DB.prepare("UPDATE cooperation_requests SET email_status=?, receipt_email_status=? WHERE id=?")
+        .bind(email.sent ? "sent" : email.status, receipt.sent ? "sent" : receipt.status, id).run();
     } catch {}
   }
   if (stored || email.sent) {
     return json({
-      ok: true, emailSent: email.sent,
+      ok: true, emailSent: email.sent, receiptEmailSent: receipt.sent,
       message: "درخواست شما در فصل سوم ثبت شد و پس از بررسی نتیجه از طریق ایمیل به شما اعلام می‌گردد."
     });
   }
@@ -229,7 +268,10 @@ const formHtml = `
 <h2>فرم درخواست همکاری</h2>
 <p>فرم زیر را با دقت تکمیل و ارسال کنید. درخواست شما پس از دریافت، در تحریریه فصل سوم بررسی می‌شود و نتیجه بررسی از طریق نشانی ایمیلی که در فرم ثبت کرده‌اید به اطلاع شما خواهد رسید. لطفاً پیش از ارسال، از درستی شماره تماس و نشانی ایمیل خود مطمئن شوید.</p>
 <form id="coopForm" novalidate>
+<div class="coop-grid">
 <label>نام و نام خانوادگی *<input name="fullName" required autocomplete="name" maxlength="120"></label>
+<label>جنسیت *<select name="gender" required><option value="">انتخاب کنید</option><option value="مرد">مرد</option><option value="زن">زن</option></select></label>
+</div>
 <label>شماره تماس *<input name="phone" required inputmode="tel" autocomplete="tel" maxlength="40" placeholder="۰۹۱۲…"></label>
 <label>ایمیل *<input name="email" required type="email" dir="ltr" autocomplete="email" maxlength="160"></label>
 <label>کانون وکلای دادگستری محل عضویت *<input name="bar" required maxlength="160" placeholder="مثلاً کانون وکلای دادگستری مرکز"></label>
@@ -278,7 +320,7 @@ ev.preventDefault();
 var btn=form.querySelector(".coop-submit");btn.disabled=true;btn.textContent="در حال ارسال…";
 result.className="coop-result";result.textContent="";
 var fd=new FormData(form);
-var payload={fullName:fd.get("fullName"),phone:fd.get("phone"),email:fd.get("email"),bar:fd.get("bar"),status:fd.get("status"),licenseYear:fd.get("licenseYear"),areas:fd.getAll("areas"),format:fd.get("format"),sample:fd.get("sample"),sampleLink:fd.get("sampleLink"),note:fd.get("note"),website:fd.get("website")};
+var payload={fullName:fd.get("fullName"),gender:fd.get("gender"),phone:fd.get("phone"),email:fd.get("email"),bar:fd.get("bar"),status:fd.get("status"),licenseYear:fd.get("licenseYear"),areas:fd.getAll("areas"),format:fd.get("format"),sample:fd.get("sample"),sampleLink:fd.get("sampleLink"),note:fd.get("note"),website:fd.get("website")};
 fetch("/api/cooperation",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(payload)})
 .then(function(r){return r.json().then(function(j){return{status:r.status,j:j}})})
 .then(function(out){
