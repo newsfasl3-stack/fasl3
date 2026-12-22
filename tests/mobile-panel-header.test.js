@@ -13,7 +13,7 @@ test("panel title and subtitle never wrap", () => {
   assert.ok(panel.includes("header h1{font-size:20px;line-height:1.4;margin:0;font-weight:800;white-space:nowrap}"));
   assert.ok(header.includes(".site-brand-text strong{font-size:16px;color:#fff;white-space:nowrap}"));
   assert.ok(header.includes(".site-brand-text small{font-size:11px;color:#cfe0ee;white-space:nowrap}"));
-  assert.ok(panel.includes('class="site-brand-text"'));
+  assert.ok(header.includes('class="site-brand-text"'));
 });
 
 test("role switcher takes its own full-width row on mobile", () => {

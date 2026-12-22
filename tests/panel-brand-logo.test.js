@@ -6,12 +6,14 @@ import { readFileSync } from "node:fs";
 // جایگزین کنید»): نشان «ف» با ترازوی سایت جایگزین شد.
 
 const panel = readFileSync(new URL("../src/panel.js", import.meta.url), "utf8");
+const header = readFileSync(new URL("../src/panel-header.js", import.meta.url), "utf8");
 
 test("panel brand mark is the site logo, not the letter ف", () => {
   assert.ok(panel.includes('src:"/advocate-scales.png",alt:"فصل سوم"'));
   assert.ok(!panel.includes('h("div",{class:"brand-mark"},["ف"])'));
   assert.equal(panel.split("brandMark()").length - 1, 4); // تعریف + ورود + دعوت + انتخاب نقش؛ سربرگ هدر اصلی سایت را دارد
-  assert.ok(panel.includes('<img src="/advocate-scales.png" alt="ترازوی عدالت و کتاب — فصل سوم"'));
+  assert.ok(header.includes('<img src="/advocate-scales.png" alt="ترازوی عدالت و کتاب — فصل سوم"'));
+  assert.ok(panel.includes("panelHeader(\"بخش تحریریه\""));
 });
 
 test("white scales sit on the deep navy site tile, contained", () => {

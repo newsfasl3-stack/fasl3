@@ -16,11 +16,12 @@ import { TICKETS_PANEL_HTML } from "./tickets.js";
 
 const PANEL_HEADERS = {
   "content-type": "text/html; charset=utf-8",
-  "cache-control": "no-store",
+  "cache-control": "no-store, no-cache, must-revalidate",
+  "pragma": "no-cache",
   "x-content-type-options": "nosniff",
   "x-frame-options": "DENY",
   "referrer-policy": "no-referrer",
-  "content-security-policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+  "content-security-policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' blob:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 };
 const SITE = "https://faslesevom.ir";
 // ربات‌های پیش‌نمایش پیوند (واتساپ، تلگرام، فیسبوک و...)؛ این‌ها تغییرمسیر ۳۰۱ را
@@ -67,7 +68,8 @@ async function recordPageView(request, env, pathname) {
 }
 const xml = (value = "") => String(value).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" }[c]));
 const xmlResponse = (body, type = "application/xml; charset=utf-8") => new Response(body, {
-  headers: { "content-type": type, "cache-control": "no-store", "x-content-type-options": "nosniff" }
+  headers: { "content-type": type, "cache-control": "no-store, no-cache, must-revalidate",
+  "pragma": "no-cache", "x-content-type-options": "nosniff" }
 });
 
 async function sitemap(env) {
