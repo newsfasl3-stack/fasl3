@@ -1,7 +1,7 @@
 import { panelActionForRequest, panelPermissionGranted } from "./panel-permissions.js";
 import { classifyEditorialRisk, countEditorialWords, countPublicationWords, trustedSourceAssessment, editorialApprovalEligibility, hasContradictedClaim, isSeniorManager, SENIOR_APPROVAL_REASON, normalizeProductionFormat, stripInternalDraftNotice } from "./editorial-policy.js";
 import { bytesToArrayBuffer, mediaStorageKey, articleImageInsertStatements, articleImageDeleteStatements } from "./images.js";
-import { VIDEO_MAX_BYTES, VIDEO_TYPES, VIDEO_UPLOAD_CHUNK_BYTES, VIDEO_CHUNK_BYTES, detectVideoMime, videoStorageKey, videoUploadPlan, videoChunkStorageRange, articleVideoInsertStatements, articleVideoDeleteStatements } from "./video-upload.js";
+import { VIDEO_MAX_BYTES, VIDEO_TYPES, VIDEO_UPLOAD_CHUNK_BYTES, VIDEO_UPLOAD_PARALLEL, VIDEO_CHUNK_BYTES, detectVideoMime, videoStorageKey, videoUploadPlan, videoChunkStorageRange, articleVideoInsertStatements, articleVideoDeleteStatements } from "./video-upload.js";
 import { sendPublishedArticleToTelegram, sendPendingPublishedArticlesToTelegram, deleteArticleFromTelegram } from "./telegram-publication.js";
 import { evaluateArticleWorkflowState, evaluateAutomaticPublication } from "./workflow-core.js";
 import { startRadarSubjectSelection, beginRadarSubjectDrafting } from "./subject-selection.js";
@@ -1587,8 +1587,11 @@ async function api(req, env, ctx) {
     const publishedEdit=["published","corrected"].includes(article.status);
     if (publishedEdit && !hasRole(actor,["admin","development_manager","chief_editor"]) && !departmentEditor) return json({error:"تغییر ویدیوی خبر منتشرشده فقط برای مدیر، سردبیر یا دبیر همان دپارتمان مجاز است."},403);
     if (article.status==="archived" && !(isEditorialManager(actor)||hasRole(actor,["desk_editor"]))) return json({error:"برای مطلب بایگانی‌شده اجازه تغییر ویدیو ندارید."},403);
-    const videoDesk=article.desk_id?await env.DB.prepare("SELECT title,code FROM desks WHERE id=?").bind(article.desk_id).first():null;
-    const videoRisk=classifyEditorialRisk({title:article.title,lead:article.lead,body:article.body,deskTitle:videoDesk?.title||"",deskCode:videoDesk?.code||""});
+    const videoActionEarly = new URL(req.url).searchParams.get("action");
+    // دسته ممنوعه در آغاز و پایان بارگذاری بررسی می‌شود؛ تکه میانی به‌تنهایی
+    // چیزی منتشر نمی‌کند و تکرار بررسی در هر تکه فقط بارگذاری را کند می‌کند.
+    const videoDesk=videoActionEarly!=="chunk"&&article.desk_id?await env.DB.prepare("SELECT title,code FROM desks WHERE id=?").bind(article.desk_id).first():null;
+    const videoRisk=videoActionEarly==="chunk"?{classification:"allowed"}:classifyEditorialRisk({title:article.title,lead:article.lead,body:article.body,deskTitle:videoDesk?.title||"",deskCode:videoDesk?.code||""});
     if(videoRisk.classification==="blocked"&&article.status!=="archived"){
       await markArticleEditorialBlocked(env,articleId,videoRisk.reason);
       return json({error:videoRisk.reason,classification:"blocked"},409);
@@ -1606,11 +1609,11 @@ async function api(req, env, ctx) {
     const videoAction = new URL(req.url).searchParams.get("action");
     if (videoAction) {
       const receivedChunks = async (upload) => {
-        const per = VIDEO_UPLOAD_CHUNK_BYTES / VIDEO_CHUNK_BYTES;
+        const per = (Number(upload.chunk_bytes)||VIDEO_UPLOAD_CHUNK_BYTES) / VIDEO_CHUNK_BYTES;
         const rows = await env.DB.prepare("SELECT chunk_index FROM article_video_chunks WHERE storage_key=? ORDER BY chunk_index").bind(upload.storage_key).all().catch(() => null);
         const counts = {};
         for (const row of (rows && rows.results) || []) { const i = Math.floor(row.chunk_index / per); counts[i] = (counts[i] || 0) + 1; }
-        const plan = videoUploadPlan(upload.byte_size);
+        const plan = videoUploadPlan(upload.byte_size, upload.chunk_bytes);
         return Object.keys(counts).map(Number).filter((i) => counts[i] >= Math.ceil(plan.chunkLength(i) / VIDEO_CHUNK_BYTES)).sort((a, b) => a - b);
       };
       const loadUpload = async (uploadId) => {
@@ -1630,14 +1633,14 @@ async function api(req, env, ctx) {
         if (!mime || !VIDEO_TYPES[mime]) return json({error:"فقط ویدیوهای MP4، MOV و WebM پذیرفته می‌شوند؛ قالب این فایل شناخته نشد."},415);
         const existing = payload.upload_id ? await loadUpload(String(payload.upload_id)) : null;
         if (existing && Number(existing.byte_size) === size && existing.mime_type === mime) {
-          return json({ok:true,upload_id:existing.upload_id,chunk_bytes:VIDEO_UPLOAD_CHUNK_BYTES,total_chunks:existing.total_chunks,received:await receivedChunks(existing),resumed:true});
+          return json({ok:true,upload_id:existing.upload_id,chunk_bytes:Number(existing.chunk_bytes)||VIDEO_UPLOAD_CHUNK_BYTES,parallel:VIDEO_UPLOAD_PARALLEL,total_chunks:existing.total_chunks,received:await receivedChunks(existing),resumed:true});
         }
         const uploadId = uid();
         const key = "articles/"+articleId+"/"+uid()+"."+VIDEO_TYPES[mime];
         const plan = videoUploadPlan(size);
-        await env.DB.prepare("INSERT INTO article_video_uploads (upload_id,article_id,storage_key,mime_type,byte_size,total_chunks,caption,created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)")
-          .bind(uploadId,articleId,key,mime,size,plan.totalChunks,text(payload.caption,300)||null,actor.id,stamp(),stamp()).run();
-        return json({ok:true,upload_id:uploadId,chunk_bytes:VIDEO_UPLOAD_CHUNK_BYTES,total_chunks:plan.totalChunks,received:[]});
+        await env.DB.prepare("INSERT INTO article_video_uploads (upload_id,article_id,storage_key,mime_type,byte_size,total_chunks,caption,created_by,created_at,updated_at,chunk_bytes) VALUES (?,?,?,?,?,?,?,?,?,?,?)")
+          .bind(uploadId,articleId,key,mime,size,plan.totalChunks,text(payload.caption,300)||null,actor.id,stamp(),stamp(),plan.chunkBytes).run();
+        return json({ok:true,upload_id:uploadId,chunk_bytes:plan.chunkBytes,parallel:VIDEO_UPLOAD_PARALLEL,total_chunks:plan.totalChunks,received:[]});
       }
       if (videoAction === "status" && method === "GET") {
         const upload = await loadUpload(new URL(req.url).searchParams.get("upload_id"));
@@ -1649,11 +1652,11 @@ async function api(req, env, ctx) {
         const upload = await loadUpload(params.get("upload_id"));
         if (!upload) return json({error:"نشست بارگذاری پیدا نشد؛ ویدیو را دوباره انتخاب کنید."},404);
         const index = Number(params.get("index"));
-        const plan = videoUploadPlan(upload.byte_size);
+        const plan = videoUploadPlan(upload.byte_size, upload.chunk_bytes);
         if (!Number.isInteger(index) || index < 0 || index >= plan.totalChunks) return json({error:"شماره تکه ویدیو معتبر نیست."},400);
         const bytes = new Uint8Array(await req.arrayBuffer());
         if (bytes.length !== plan.chunkLength(index)) return json({error:"این تکه کامل نرسید؛ همان تکه دوباره فرستاده می‌شود."},400);
-        const range = videoChunkStorageRange(index);
+        const range = videoChunkStorageRange(index, upload.chunk_bytes);
         const statements = [];
         for (let offset = 0, i = 0; offset < bytes.length; offset += VIDEO_CHUNK_BYTES, i++) {
           statements.push(env.DB.prepare("INSERT OR REPLACE INTO article_video_chunks (storage_key,chunk_index,video_data) VALUES (?,?,?)")
@@ -1664,7 +1667,7 @@ async function api(req, env, ctx) {
           console.error("Video chunk store failed", articleId, index, String(error && error.message || error).slice(0,220));
           return json({error:"ذخیره این تکه انجام نشد؛ دوباره تلاش می‌شود."},503);
         }
-        return json({ok:true,index,received:await receivedChunks(upload)});
+        return json({ok:true,index});
       }
       if (videoAction === "complete" && method === "POST") {
         const payload = await req.json().catch(() => ({}));
