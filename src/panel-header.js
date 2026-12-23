@@ -69,7 +69,7 @@ window.renderPanelAccessNav=function(){
   var links=[["پیشخوان من","/panel/members"]];
   if(d.can_access_editorial)links.push(["بخش تحریریه","/panel/dashboard"]);
   var videoRoles=["admin","media_manager","managing_director","development_manager","chief_editor","dept_multimedia_editor","multimedia_producer"];
-  if(((d.roles||[]).some(function(r){return videoRoles.indexOf(r)>=0}))||((d.panelAccess||[]).indexOf("video_production")>=0))links.push(["تولید کلیپ تحلیلی","/panel/video"]);
+  if((((d.allRoles||d.roles)||[]).some(function(r){return videoRoles.indexOf(r)>=0}))||((d.panelAccess||[]).indexOf("video_production")>=0))links.push(["تولید کلیپ تحلیلی","/panel/video"]);
   if(d.can_access_finance_management)links.push(["مدیریت مالی","/panel/finance#summary"]);
   links.push(["مالی من","/panel/finance#my-articles"]);
   links.push(["ثبت هزینه ایاب‌وذهاب و مأموریت","/panel/finance#my-expense"]);
