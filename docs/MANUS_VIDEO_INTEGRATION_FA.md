@@ -6,8 +6,8 @@
 
 ## تنظیمات لازم در Cloudflare
 - Secret: `MANUS_API_KEY` (از Manus Developers)
-- اجرای migration: `migrations/00xx_manus_video_jobs.sql` از طریق مسیر کنترل‌شده انتشار D1
-- دسترسی پنل: یکی از نقش‌های مدیر سامانه/سردبیر/مدیر چندرسانه‌ای یا مجوز `video_production`
+- اجرای migration: `migrations/0205_manus_video_jobs.sql` از طریق مسیر کنترل‌شده انتشار D1
+- دسترسی پنل: یکی از نقش‌های مدیر ارشد سایت، مدیریت رسانه، سردبیر، دبیر دپارتمان چندرسانه‌ای یا تولیدکننده چندرسانه‌ای یا مجوز `video_production`
 
 ## API
 - `POST /api/video/jobs`: ایجاد Task در Manus با `agent_profile=lite` و `share_visibility=private`
