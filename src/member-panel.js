@@ -473,7 +473,7 @@ export async function memberFetch(req, env, actor) {
       const row = await memberRow(db, actor.id);
       return json({ ok: true, member: await presentMember(env, actor, row, { includePending: true }),
         is_manager: isManager(actor), can_manage_members: canExportMembers(actor), can_access_finance_management: await canAccessFinanceManagement(db, actor),
-        is_finance_manager: (actor.roles || []).includes("finance_manager"), is_development_manager: (actor.roles || []).includes("development_manager"), role_options: actor.roleOptions || [], active_role: actor.activeRole || null, can_access_editorial: editorialMenuFor(actor).length > 0, editorial_menu: editorialMenuFor(actor),
+        is_finance_manager: (actor.roles || []).includes("finance_manager"), is_development_manager: (actor.roles || []).includes("development_manager"), role_options: actor.roleOptions || [], active_role: actor.activeRole || null, allRoles: actor.allRoles || actor.roles || [], panelAccess: actor.allPanelAccess || actor.panelAccess || [], can_access_editorial: editorialMenuFor(actor).length > 0, editorial_menu: editorialMenuFor(actor),
         can_use_assignments: (actor.roles||[]).some(r=>["admin","media_manager","chief_editor","desk_editor","reporter","provincial_reporter","provincial_coordinator","volunteer_writer","scientific_collaborator"].includes(r)||r.startsWith("dept_")),
         can_assign_reporters: (actor.roles||[]).some(r=>["admin","media_manager","chief_editor","desk_editor"].includes(r)||r.startsWith("dept_")), desks: await deskList(db),
         sensitive_fields_note: "نام فارسی و انگلیسی، نام پدر، شماره ملی و تاریخ تولد فیلد حساس‌اند و تغییرشان پس از تأیید مدیر اعمال می‌شود." });
