@@ -77,7 +77,7 @@ export async function manusVideoFetch(request, env, ctx) {
       return json({job_id:id,status:"setup_required",message:"درخواست در صف ثبت شد؛ برای فعال‌سازی، کلید Manus باید به‌صورت Secret در Cloudflare ثبت شود."},202);
     }
     try {
-      const task=await manusRequest(env,"task.create",{method:"POST",body:JSON.stringify({message:{content:[{type:"text",text:promptFor({title,brief,format,duration,template}),visibility:"visible"}]},title:"فصل سوم | "+title,locale:"fa-IR",agent_profile:"lite",share_visibility:"private",interactive_mode:false})});
+      const task=await manusRequest(env,"task.create",{method:"POST",body:JSON.stringify({message:{content:[{type:"text",text:promptFor({title,brief,format,duration,template}),visibility:"visible"}]},title:"فصل سوم | "+title,agent_profile:"lite",share_visibility:"private",interactive_mode:false})});
       await env.DB.prepare("INSERT INTO video_jobs (id,created_by,title,format,status,manus_task_id,task_url,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)").bind(id,actor.id,title,format,"submitted",task.task_id,task.task_url,now,now).run();
       return json({job_id:id,status:"submitted",task_url:task.task_url,message:"کار در Manus ایجاد شد؛ تولید در پس‌زمینه ادامه دارد."},202);
     } catch(error) {
