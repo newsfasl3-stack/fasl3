@@ -1,6 +1,7 @@
 import { panelActionForRequest, panelPermissionGranted } from "./panel-permissions.js";
 import { classifyEditorialRisk, countEditorialWords, countPublicationWords, trustedSourceAssessment, editorialApprovalEligibility, hasContradictedClaim, isSeniorManager, SENIOR_APPROVAL_REASON, normalizeProductionFormat, stripInternalDraftNotice } from "./editorial-policy.js";
 import { bytesToArrayBuffer, mediaStorageKey, articleImageInsertStatements, articleImageDeleteStatements } from "./images.js";
+import { VIDEO_MAX_BYTES, VIDEO_TYPES, detectVideoMime, videoStorageKey, articleVideoInsertStatements, articleVideoDeleteStatements } from "./video-upload.js";
 import { sendPublishedArticleToTelegram, sendPendingPublishedArticlesToTelegram, deleteArticleFromTelegram } from "./telegram-publication.js";
 import { evaluateArticleWorkflowState, evaluateAutomaticPublication } from "./workflow-core.js";
 import { startRadarSubjectSelection, beginRadarSubjectDrafting } from "./subject-selection.js";
@@ -1393,7 +1394,7 @@ async function api(req, env, ctx) {
       return {id,title,slug:finalSlug,lead,body,desk_id:deskId,author_name:authorName || null,author_title:authorTitle || null,references_text:referencesText || null,status:"editing",content_type:"article",production_format:format};
     };
     if (method === "GET" && !essayMatch[1]) {
-      const rows = await env.DB.prepare("SELECT a.id,a.title,a.slug,a.lead,a.body,a.status,a.desk_id,a.author_id,a.author_name,a.author_title,a.references_text,a.image_url,a.published_at,a.created_at,a.updated_at,a.production_format,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id WHERE a.content_type='article' ORDER BY a.updated_at DESC LIMIT 100").all();
+      const rows = await env.DB.prepare("SELECT a.id,a.title,a.slug,a.lead,a.body,a.status,a.desk_id,a.author_id,a.author_name,a.author_title,a.references_text,a.image_url,a.video_url,a.published_at,a.created_at,a.updated_at,a.production_format,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id WHERE a.content_type='article' ORDER BY a.updated_at DESC LIMIT 100").all();
       // شمار واژه برای دروازه حداقل پنل لازم است؛ بدنه در پاسخ نمی‌ماند.
       const essays=(rows.results || []).filter((r) => globalEditor || isInspector(actor) || deptIds.includes(r.desk_id) || r.author_id === actor.id)
         .map((r)=>{const wordCount=countPublicationWords(r.body||"");const {body:_body,...rest}=r;const minimum=r.production_format==="analytical_report"?800:250;return {...rest,word_count:wordCount,incomplete:Boolean(String(r.body||"").trim())&&wordCount<minimum&&!["published","corrected","archived"].includes(r.status)};});
@@ -1571,6 +1572,57 @@ async function api(req, env, ctx) {
     if (previousKey && previousKey !== key) await env.DB.batch(articleImageDeleteStatements(env.DB,"storage_key=?",previousKey));
     await audit(env.DB,actor,publishedImageEdit?"article_published_image_changed":"article_image_uploaded","article",articleId,{mime,size:file.size,manual:true,published:publishedImageEdit,previous_image_url:article.image_url||null,uploader:actor.display_name||actor.email||actor.id,origin:"عکس پیوست‌شده توسط دبیر"});
     return json({ok:true,published:publishedImageEdit,message:publishedImageEdit?"عکس خبر منتشرشده تغییر کرد و روی سایت به‌روز شد.":undefined,image_url:imageUrl,image_alt:alt||article.title||null,image_credit:credit||actor.display_name||"دبیر فصل سوم",image_license:manualLicense,image_source_url:/^https:\/\//i.test(sourceUrl)?sourceUrl:imageUrl,manual:true});
+  }
+  // ویدیوی خبر: انتخاب فایل از گوشی دبیر، همان مجوزها و دروازه دسته ممنوعه
+  // عکس دستی. تا امروز هیچ مسیر بارگذاری ویدیو وجود نداشت.
+  const videoUploadMatch = path.match(/^\/api\/articles\/([^/]+)\/video$/);
+  if (videoUploadMatch && (method === "POST" || method === "DELETE")) {
+    if (!env.DB) return json({error:"پایگاه داده برای ذخیره ویدیو در دسترس نیست."},503);
+    const articleId = decodeURIComponent(videoUploadMatch[1]);
+    const article = await env.DB.prepare("SELECT id,author_id,desk_id,status,title,lead,body,video_url FROM articles WHERE id=?").bind(articleId).first();
+    if (!article) return json({error:"مطلب پیدا نشد."},404);
+    const globalEditor = (isEditorialManager(actor)||hasRole(actor,["desk_editor"]));
+    const departmentEditor = (actor.departmentDeskIds||[]).includes(article.desk_id);
+    if (!globalEditor && !departmentEditor && article.author_id !== actor.id) return json({error:"اجازه بارگذاری ویدیو برای این مطلب را ندارید."},403);
+    const publishedEdit=["published","corrected"].includes(article.status);
+    if (publishedEdit && !hasRole(actor,["admin","development_manager","chief_editor"]) && !departmentEditor) return json({error:"تغییر ویدیوی خبر منتشرشده فقط برای مدیر، سردبیر یا دبیر همان دپارتمان مجاز است."},403);
+    if (article.status==="archived" && !(isEditorialManager(actor)||hasRole(actor,["desk_editor"]))) return json({error:"برای مطلب بایگانی‌شده اجازه تغییر ویدیو ندارید."},403);
+    const videoDesk=article.desk_id?await env.DB.prepare("SELECT title,code FROM desks WHERE id=?").bind(article.desk_id).first():null;
+    const videoRisk=classifyEditorialRisk({title:article.title,lead:article.lead,body:article.body,deskTitle:videoDesk?.title||"",deskCode:videoDesk?.code||""});
+    if(videoRisk.classification==="blocked"&&article.status!=="archived"){
+      await markArticleEditorialBlocked(env,articleId,videoRisk.reason);
+      return json({error:videoRisk.reason,classification:"blocked"},409);
+    }
+    if (method === "DELETE") {
+      const oldKey = videoStorageKey(article.video_url);
+      await env.DB.prepare("UPDATE articles SET video_url=NULL,video_mime=NULL,video_caption=NULL,updated_at=? WHERE id=?").bind(stamp(),articleId).run();
+      if (oldKey) await env.DB.batch(articleVideoDeleteStatements(env.DB,oldKey));
+      await audit(env.DB,actor,"article_video_removed","article",articleId,{previous_video_url:article.video_url||null});
+      return json({ok:true,message:"ویدیوی خبر حذف شد.",video_url:null});
+    }
+    const form = await req.formData();
+    const file = form.get("video");
+    const caption = text(form.get("video_caption"),300);
+    if (!file || typeof file.arrayBuffer !== "function") return json({error:"فایل ویدیو انتخاب نشده است؛ نخست از گوشی یک ویدیو انتخاب کنید."},400);
+    if (file.size < 1) return json({error:"فایل ویدیو خالی است؛ ویدیوی دیگری انتخاب کنید."},400);
+    if (file.size > VIDEO_MAX_BYTES) return json({error:"حجم ویدیو "+(file.size/1048576).toFixed(1).replace(".", "٫")+" مگابایت است و از سقف ۲۵ مگابایت بیشتر است؛ نسخه کوتاه‌تر یا کم‌حجم‌تری از ویدیو انتخاب کنید."},413);
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const mime = detectVideoMime(bytes);
+    if (!mime || !VIDEO_TYPES[mime]) return json({error:"فقط ویدیوهای MP4، MOV و WebM پذیرفته می‌شوند؛ قالب این فایل شناخته نشد."},415);
+    const key = "articles/"+articleId+"/"+uid()+"."+VIDEO_TYPES[mime];
+    try {
+      await env.DB.batch(articleVideoInsertStatements(env.DB,{key,articleId,mime,bytes,createdAt:stamp(),createdBy:actor.id}));
+    } catch (error) {
+      console.error("Manual video store failed", articleId, file.size, String(error && error.message || error).slice(0,220));
+      return json({error:"ذخیره ویدیو انجام نشد؛ دوباره تلاش کنید و اگر باز هم نشد، نسخه کم‌حجم‌تری انتخاب کنید."},503);
+    }
+    const videoUrl = "https://faslesevom.ir/media-video/"+key;
+    await env.DB.prepare("UPDATE articles SET video_url=?,video_mime=?,video_caption=?,updated_at=? WHERE id=?")
+      .bind(videoUrl,mime,caption||null,stamp(),articleId).run();
+    const previousKey = videoStorageKey(article.video_url);
+    if (previousKey && previousKey !== key) await env.DB.batch(articleVideoDeleteStatements(env.DB,previousKey));
+    await audit(env.DB,actor,publishedEdit?"article_published_video_changed":"article_video_uploaded","article",articleId,{mime,size:file.size,published:publishedEdit,previous_video_url:article.video_url||null,uploader:actor.display_name||actor.email||actor.id});
+    return json({ok:true,published:publishedEdit,message:publishedEdit?"ویدیوی خبر منتشرشده ثبت شد و روی سایت قابل پخش است.":"ویدیو ثبت شد و همراه خبر منتشر می‌شود.",video_url:videoUrl,video_mime:mime,video_caption:caption||null});
   }
   const qualityMatch = path.match(/^\/api\/articles\/([^/]+)\/quality$/);
   if (qualityMatch && method === "GET") {

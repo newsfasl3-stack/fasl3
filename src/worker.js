@@ -13,6 +13,7 @@ import { handleImageProxy } from "./image-proxy.js";
 import { handleShareImage, handleShareCardText } from "./share-image.js";
 import { renderCooperation, handleCooperationSubmit } from "./cooperation.js";
 import { TICKETS_PANEL_HTML } from "./tickets.js";
+import { serveArticleVideo } from "./video-upload.js";
 
 const PANEL_HEADERS = {
   "content-type": "text/html; charset=utf-8",
@@ -167,6 +168,13 @@ export default {
         "content-security-policy":"default-src 'none'; sandbox"
       });
       return new Response(request.method === "HEAD" ? null : bytes, {headers});
+    }
+    // ویدیوی پیوست‌شده توسط دبیر؛ سرو با Range تا پخش در آیفون و مرورگر کار کند.
+    if (pathname.startsWith("/media-video/") && (request.method === "GET" || request.method === "HEAD")) {
+      let key;
+      try { key = decodeURIComponent(pathname.slice("/media-video/".length)); }
+      catch { return new Response("نشانی ویدیو معتبر نیست.", {status:400}); }
+      return serveArticleVideo(request, env, key);
     }
     if (pathname === "/health/images" && (request.method === "GET" || request.method === "HEAD")) {
       let stats = null;

@@ -1,0 +1,51 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { detectVideoMime, parseVideoRange, VIDEO_MAX_BYTES } from "../src/video-upload.js";
+
+const panel = readFileSync(new URL("../src/panel.js", import.meta.url), "utf8");
+const index = readFileSync(new URL("../src/index.js", import.meta.url), "utf8");
+const home = readFileSync(new URL("../src/home.js", import.meta.url), "utf8");
+const worker = readFileSync(new URL("../src/worker.js", import.meta.url), "utf8");
+const migration = readFileSync(new URL("../migrations/0207_article_videos.sql", import.meta.url), "utf8");
+
+const bytes = (head) => new Uint8Array([...head, ...Array(64).fill(0)]);
+
+test("video format is detected from file content, not extension", () => {
+  assert.equal(detectVideoMime(bytes([0, 0, 0, 24, 102, 116, 121, 112, 105, 115, 111, 109])), "video/mp4");
+  assert.equal(detectVideoMime(bytes([0, 0, 0, 20, 102, 116, 121, 112, 113, 116, 32, 32])), "video/quicktime");
+  assert.equal(detectVideoMime(bytes([0x1a, 0x45, 0xdf, 0xa3, 0, 0, 0, 0, 0, 0, 0, 0])), "video/webm");
+  assert.equal(detectVideoMime(bytes([255, 216, 255, 224, 0, 0, 0, 0, 0, 0, 0, 0])), null);
+});
+
+test("range requests for phone playback parse correctly", () => {
+  assert.deepEqual(parseVideoRange("bytes=0-99", 1000), { start: 0, end: 99 });
+  assert.deepEqual(parseVideoRange("bytes=900-", 1000), { start: 900, end: 999 });
+  assert.deepEqual(parseVideoRange("bytes=-100", 1000), { start: 900, end: 999 });
+  assert.deepEqual(parseVideoRange("bytes=1000-", 1000), { unsatisfiable: true });
+  assert.equal(parseVideoRange(null, 1000), null);
+});
+
+test("panel offers video selection with preview, progress and clear errors", () => {
+  assert.ok(panel.includes('video.setAttribute("accept","video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm")'));
+  assert.ok(panel.includes("انتخاب ویدیو از گوشی"));
+  assert.ok(panel.includes("در حال بارگذاری ویدیو"));
+  assert.ok(panel.includes("سقف ۲۵ مگابایت"));
+  assert.ok(panel.includes("حذف ویدیوی خبر"));
+  assert.equal(VIDEO_MAX_BYTES, 25 * 1024 * 1024);
+});
+
+test("upload endpoint keeps editorial permissions and banned-category gate", () => {
+  assert.ok(index.includes("/video$/"));
+  assert.ok(index.includes("اجازه بارگذاری ویدیو برای این مطلب را ندارید"));
+  assert.ok(index.includes('videoRisk.classification==="blocked"'));
+  assert.ok(index.includes("detectVideoMime(bytes)"));
+});
+
+test("public article page plays the attached video and worker serves ranges", () => {
+  assert.ok(home.includes("article-video"));
+  assert.ok(home.includes("playsinline"));
+  assert.ok(worker.includes("/media-video/"));
+  assert.ok(migration.includes("article_video_chunks"));
+  assert.ok(migration.includes("video_url"));
+});
