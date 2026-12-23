@@ -1,7 +1,7 @@
 import { panelActionForRequest, panelPermissionGranted } from "./panel-permissions.js";
 import { classifyEditorialRisk, countEditorialWords, countPublicationWords, trustedSourceAssessment, editorialApprovalEligibility, hasContradictedClaim, isSeniorManager, SENIOR_APPROVAL_REASON, normalizeProductionFormat, stripInternalDraftNotice } from "./editorial-policy.js";
 import { bytesToArrayBuffer, mediaStorageKey, articleImageInsertStatements, articleImageDeleteStatements } from "./images.js";
-import { VIDEO_MAX_BYTES, VIDEO_TYPES, detectVideoMime, videoStorageKey, articleVideoInsertStatements, articleVideoDeleteStatements } from "./video-upload.js";
+import { VIDEO_MAX_BYTES, VIDEO_TYPES, VIDEO_UPLOAD_CHUNK_BYTES, VIDEO_CHUNK_BYTES, detectVideoMime, videoStorageKey, videoUploadPlan, videoChunkStorageRange, articleVideoInsertStatements, articleVideoDeleteStatements } from "./video-upload.js";
 import { sendPublishedArticleToTelegram, sendPendingPublishedArticlesToTelegram, deleteArticleFromTelegram } from "./telegram-publication.js";
 import { evaluateArticleWorkflowState, evaluateAutomaticPublication } from "./workflow-core.js";
 import { startRadarSubjectSelection, beginRadarSubjectDrafting } from "./subject-selection.js";
@@ -1576,7 +1576,7 @@ async function api(req, env, ctx) {
   // ویدیوی خبر: انتخاب فایل از گوشی دبیر، همان مجوزها و دروازه دسته ممنوعه
   // عکس دستی. تا امروز هیچ مسیر بارگذاری ویدیو وجود نداشت.
   const videoUploadMatch = path.match(/^\/api\/articles\/([^/]+)\/video$/);
-  if (videoUploadMatch && (method === "POST" || method === "DELETE")) {
+  if (videoUploadMatch && (method === "POST" || method === "DELETE" || method === "GET")) {
     if (!env.DB) return json({error:"پایگاه داده برای ذخیره ویدیو در دسترس نیست."},503);
     const articleId = decodeURIComponent(videoUploadMatch[1]);
     const article = await env.DB.prepare("SELECT id,author_id,desk_id,status,title,lead,body,video_url FROM articles WHERE id=?").bind(articleId).first();
@@ -1600,12 +1600,99 @@ async function api(req, env, ctx) {
       await audit(env.DB,actor,"article_video_removed","article",articleId,{previous_video_url:article.video_url||null});
       return json({ok:true,message:"ویدیوی خبر حذف شد.",video_url:null});
     }
+    // بارگذاری تکه‌تکه و ادامه‌پذیر ویدیوی بزرگ تا ۳۰۰ مگابایت: هر تکه
+    // ۴ مگابایت جدا می‌رسد، جدا ذخیره می‌شود و قطع اینترنت فقط همان تکه
+    // را عقب می‌اندازد؛ تکه‌های رسیده دوباره فرستاده نمی‌شوند.
+    const videoAction = new URL(req.url).searchParams.get("action");
+    if (videoAction) {
+      const receivedChunks = async (upload) => {
+        const per = VIDEO_UPLOAD_CHUNK_BYTES / VIDEO_CHUNK_BYTES;
+        const rows = await env.DB.prepare("SELECT chunk_index FROM article_video_chunks WHERE storage_key=? ORDER BY chunk_index").bind(upload.storage_key).all().catch(() => null);
+        const counts = {};
+        for (const row of (rows && rows.results) || []) { const i = Math.floor(row.chunk_index / per); counts[i] = (counts[i] || 0) + 1; }
+        const plan = videoUploadPlan(upload.byte_size);
+        return Object.keys(counts).map(Number).filter((i) => counts[i] >= Math.ceil(plan.chunkLength(i) / VIDEO_CHUNK_BYTES)).sort((a, b) => a - b);
+      };
+      const loadUpload = async (uploadId) => {
+        if (!uploadId) return null;
+        const upload = await env.DB.prepare("SELECT * FROM article_video_uploads WHERE upload_id=? AND article_id=?").bind(uploadId, articleId).first().catch(() => null);
+        if (upload && upload.created_by && upload.created_by !== actor.id && !isEditorialManager(actor)) return null;
+        return upload;
+      };
+      if (videoAction === "start" && method === "POST") {
+        const payload = await req.json().catch(() => ({}));
+        const size = Number(payload.size) || 0;
+        if (size < 1) return json({error:"فایل ویدیو خالی است؛ ویدیوی دیگری انتخاب کنید."},400);
+        if (size > VIDEO_MAX_BYTES) return json({error:"حجم ویدیو "+(size/1048576).toFixed(1).replace(".", "٫")+" مگابایت است و از سقف ۳۰۰ مگابایت بیشتر است."},413);
+        let head = new Uint8Array(0);
+        try { head = unb64(String(payload.head || "")); } catch {}
+        const mime = detectVideoMime(head);
+        if (!mime || !VIDEO_TYPES[mime]) return json({error:"فقط ویدیوهای MP4، MOV و WebM پذیرفته می‌شوند؛ قالب این فایل شناخته نشد."},415);
+        const existing = payload.upload_id ? await loadUpload(String(payload.upload_id)) : null;
+        if (existing && Number(existing.byte_size) === size && existing.mime_type === mime) {
+          return json({ok:true,upload_id:existing.upload_id,chunk_bytes:VIDEO_UPLOAD_CHUNK_BYTES,total_chunks:existing.total_chunks,received:await receivedChunks(existing),resumed:true});
+        }
+        const uploadId = uid();
+        const key = "articles/"+articleId+"/"+uid()+"."+VIDEO_TYPES[mime];
+        const plan = videoUploadPlan(size);
+        await env.DB.prepare("INSERT INTO article_video_uploads (upload_id,article_id,storage_key,mime_type,byte_size,total_chunks,caption,created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)")
+          .bind(uploadId,articleId,key,mime,size,plan.totalChunks,text(payload.caption,300)||null,actor.id,stamp(),stamp()).run();
+        return json({ok:true,upload_id:uploadId,chunk_bytes:VIDEO_UPLOAD_CHUNK_BYTES,total_chunks:plan.totalChunks,received:[]});
+      }
+      if (videoAction === "status" && method === "GET") {
+        const upload = await loadUpload(new URL(req.url).searchParams.get("upload_id"));
+        if (!upload) return json({error:"نشست بارگذاری پیدا نشد؛ ویدیو را دوباره انتخاب کنید تا بارگذاری از نو آغاز شود."},404);
+        return json({ok:true,upload_id:upload.upload_id,total_chunks:upload.total_chunks,received:await receivedChunks(upload)});
+      }
+      if (videoAction === "chunk" && method === "POST") {
+        const params = new URL(req.url).searchParams;
+        const upload = await loadUpload(params.get("upload_id"));
+        if (!upload) return json({error:"نشست بارگذاری پیدا نشد؛ ویدیو را دوباره انتخاب کنید."},404);
+        const index = Number(params.get("index"));
+        const plan = videoUploadPlan(upload.byte_size);
+        if (!Number.isInteger(index) || index < 0 || index >= plan.totalChunks) return json({error:"شماره تکه ویدیو معتبر نیست."},400);
+        const bytes = new Uint8Array(await req.arrayBuffer());
+        if (bytes.length !== plan.chunkLength(index)) return json({error:"این تکه کامل نرسید؛ همان تکه دوباره فرستاده می‌شود."},400);
+        const range = videoChunkStorageRange(index);
+        const statements = [];
+        for (let offset = 0, i = 0; offset < bytes.length; offset += VIDEO_CHUNK_BYTES, i++) {
+          statements.push(env.DB.prepare("INSERT OR REPLACE INTO article_video_chunks (storage_key,chunk_index,video_data) VALUES (?,?,?)")
+            .bind(upload.storage_key, range.first + i, bytesToArrayBuffer(bytes.slice(offset, offset + VIDEO_CHUNK_BYTES))));
+        }
+        statements.push(env.DB.prepare("UPDATE article_video_uploads SET updated_at=? WHERE upload_id=?").bind(stamp(), upload.upload_id));
+        try { await env.DB.batch(statements); } catch (error) {
+          console.error("Video chunk store failed", articleId, index, String(error && error.message || error).slice(0,220));
+          return json({error:"ذخیره این تکه انجام نشد؛ دوباره تلاش می‌شود."},503);
+        }
+        return json({ok:true,index,received:await receivedChunks(upload)});
+      }
+      if (videoAction === "complete" && method === "POST") {
+        const payload = await req.json().catch(() => ({}));
+        const upload = await loadUpload(String(payload.upload_id || ""));
+        if (!upload) return json({error:"نشست بارگذاری پیدا نشد؛ ویدیو را دوباره انتخاب کنید."},404);
+        const received = await receivedChunks(upload);
+        if (received.length < upload.total_chunks) return json({error:"هنوز "+(upload.total_chunks-received.length)+" تکه از ویدیو نرسیده است؛ بارگذاری ادامه پیدا می‌کند.",received},409);
+        const sum = await env.DB.prepare("SELECT COALESCE(SUM(LENGTH(video_data)),0) AS total FROM article_video_chunks WHERE storage_key=?").bind(upload.storage_key).first().catch(() => null);
+        if (!sum || Number(sum.total) !== Number(upload.byte_size)) return json({error:"حجم ویدیوی رسیده با فایل اصلی برابر نیست؛ تکه‌های ناقص دوباره فرستاده می‌شوند.",received:[]},409);
+        const caption = text(payload.caption,300) || upload.caption || null;
+        await env.DB.batch([
+          env.DB.prepare("INSERT OR REPLACE INTO article_videos (storage_key,article_id,mime_type,byte_size,created_at,created_by) VALUES (?,?,?,?,?,?)").bind(upload.storage_key,articleId,upload.mime_type,upload.byte_size,stamp(),actor.id),
+          env.DB.prepare("UPDATE articles SET video_url=?,video_mime=?,video_caption=?,updated_at=? WHERE id=?").bind("https://faslesevom.ir/media-video/"+upload.storage_key,upload.mime_type,caption,stamp(),articleId),
+          env.DB.prepare("DELETE FROM article_video_uploads WHERE upload_id=?").bind(upload.upload_id)
+        ]);
+        const previousKey = videoStorageKey(article.video_url);
+        if (previousKey && previousKey !== upload.storage_key) await env.DB.batch(articleVideoDeleteStatements(env.DB,previousKey));
+        await audit(env.DB,actor,publishedEdit?"article_published_video_changed":"article_video_uploaded","article",articleId,{mime:upload.mime_type,size:upload.byte_size,published:publishedEdit,chunked:true,previous_video_url:article.video_url||null,uploader:actor.display_name||actor.email||actor.id});
+        return json({ok:true,published:publishedEdit,message:publishedEdit?"ویدیوی خبر منتشرشده ثبت شد و روی سایت قابل پخش است.":"ویدیو ثبت شد و همراه خبر منتشر می‌شود.",video_url:"https://faslesevom.ir/media-video/"+upload.storage_key,video_mime:upload.mime_type,video_caption:caption});
+      }
+      return json({error:"درخواست بارگذاری ویدیو شناخته نشد."},400);
+    }
     const form = await req.formData();
     const file = form.get("video");
     const caption = text(form.get("video_caption"),300);
     if (!file || typeof file.arrayBuffer !== "function") return json({error:"فایل ویدیو انتخاب نشده است؛ نخست از گوشی یک ویدیو انتخاب کنید."},400);
     if (file.size < 1) return json({error:"فایل ویدیو خالی است؛ ویدیوی دیگری انتخاب کنید."},400);
-    if (file.size > VIDEO_MAX_BYTES) return json({error:"حجم ویدیو "+(file.size/1048576).toFixed(1).replace(".", "٫")+" مگابایت است و از سقف ۲۵ مگابایت بیشتر است؛ نسخه کوتاه‌تر یا کم‌حجم‌تری از ویدیو انتخاب کنید."},413);
+    if (file.size > VIDEO_MAX_BYTES) return json({error:"حجم ویدیو "+(file.size/1048576).toFixed(1).replace(".", "٫")+" مگابایت است و از سقف ۳۰۰ مگابایت بیشتر است."},413);
     const bytes = new Uint8Array(await file.arrayBuffer());
     const mime = detectVideoMime(bytes);
     if (!mime || !VIDEO_TYPES[mime]) return json({error:"فقط ویدیوهای MP4، MOV و WebM پذیرفته می‌شوند؛ قالب این فایل شناخته نشد."},415);
