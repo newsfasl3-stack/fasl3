@@ -3,6 +3,7 @@ import { classifyEditorialRisk, countEditorialWords, countPublicationWords, trus
 import { bytesToArrayBuffer, mediaStorageKey, articleImageInsertStatements, articleImageDeleteStatements } from "./images.js";
 import { VIDEO_MAX_BYTES, VIDEO_TYPES, VIDEO_UPLOAD_CHUNK_BYTES, VIDEO_UPLOAD_PARALLEL, VIDEO_CHUNK_BYTES, detectVideoMime, videoStorageKey, videoUploadPlan, videoChunkStorageRange, articleVideoInsertStatements, articleVideoDeleteStatements } from "./video-upload.js";
 import { normalizeVideoImportUrl, videoImportProgress, processPendingVideoImports } from "./video-import.js";
+import { parseVideoEmbedUrl } from "./video-embed.js";
 import { sendPublishedArticleToTelegram, sendPendingPublishedArticlesToTelegram, deleteArticleFromTelegram } from "./telegram-publication.js";
 import { evaluateArticleWorkflowState, evaluateAutomaticPublication } from "./workflow-core.js";
 import { startRadarSubjectSelection, beginRadarSubjectDrafting } from "./subject-selection.js";
@@ -1775,6 +1776,18 @@ async function api(req, env, ctx) {
         const task = processPendingVideoImports(env,{limit:1}).catch(()=>{});
         if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(task);
         return json({ok:true,import_id:importId,status:"queued",message:"آوردن ویدیو از پیوند در پس‌زمینه آغاز شد؛ می‌توانید صفحه را ترک کنید و وضعیت را در همین پیش‌نویس ببینید."});
+      }
+      if (videoAction === "embed" && method === "POST") {
+        const payload = await req.json().catch(() => ({}));
+        const embed = parseVideoEmbedUrl(payload.url);
+        if (!embed) return json({error:"این پیوند برای پخش مستقیم شناخته نشد؛ پیوند اشتراک Google Drive یا YouTube یا Vimeo را بگذارید و اشتراک فایل درایو را روی «هر کس که پیوند را دارد» بگذارید."},400);
+        const caption = text(payload.caption,300) || null;
+        await env.DB.prepare("UPDATE articles SET video_url=?,video_mime=?,video_caption=?,updated_at=? WHERE id=?")
+          .bind(embed.embedUrl,embed.mime,caption,stamp(),articleId).run();
+        const previousKey = videoStorageKey(article.video_url);
+        if (previousKey) await env.DB.batch(articleVideoDeleteStatements(env.DB,previousKey)).catch(()=>{});
+        await audit(env.DB,actor,publishedEdit?"article_published_video_changed":"article_video_embedded","article",articleId,{provider:embed.provider,embed_id:embed.id,published:publishedEdit,previous_video_url:article.video_url||null});
+        return json({ok:true,published:publishedEdit,message:"ویدیو از پیوند وصل شد و در صفحه خبر با پخش‌کننده همان سرویس پخش می‌شود؛ بارگذاری فایل لازم نیست.",video_url:embed.embedUrl,video_mime:embed.mime,video_caption:caption});
       }
       if (videoAction === "import-status" && method === "GET") {
         const row = await env.DB.prepare("SELECT * FROM article_video_imports WHERE article_id=? ORDER BY created_at DESC LIMIT 1").bind(articleId).first().catch(()=>null);

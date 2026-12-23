@@ -940,13 +940,31 @@ function uploadVideo(path,file,caption,onProgress){
   throw new Error((e.message||"بارگذاری ویدیو انجام نشد.")+" تکه‌های رسیده نگه داشته شده‌اند؛ همان ویدیو را دوباره انتخاب و ذخیره کنید تا بارگذاری از همان‌جا ادامه پیدا کند.");
  });
 }
+function parseEmbedLink(raw){
+ var url;try{url=new URL(String(raw||"").trim())}catch(e){return null}
+ if(url.protocol!=="https:"||url.username||url.password)return null;
+ var host=url.hostname.toLowerCase(),m,id;
+ if(host==="drive.google.com"||host==="docs.google.com"){m=url.pathname.match(/\/file\/d\/([A-Za-z0-9_-]+)/);id=(m&&m[1])||url.searchParams.get("id")||"";if(!/^[A-Za-z0-9_-]{10,128}$/.test(id))return null;return{provider:"drive",embedUrl:"https://drive.google.com/file/d/"+id+"/preview"}}
+ if(["youtu.be","youtube.com","www.youtube.com","m.youtube.com","youtube-nocookie.com","www.youtube-nocookie.com"].indexOf(host)>=0){m=url.pathname.match(/^\/(?:shorts|embed|live|v)\/([A-Za-z0-9_-]+)/);id=m?m[1]:(host==="youtu.be"?url.pathname.replace(/^\//,"").split("/")[0]:(url.searchParams.get("v")||""));if(!/^[A-Za-z0-9_-]{6,20}$/.test(id))return null;return{provider:"youtube",embedUrl:"https://www.youtube-nocookie.com/embed/"+id}}
+ if(["vimeo.com","www.vimeo.com","player.vimeo.com"].indexOf(host)>=0){m=url.pathname.match(/\/(?:video\/)?(\d{5,15})(?:\/|$)/);id=m?m[1]:"";if(!/^\d{5,15}$/.test(id))return null;return{provider:"vimeo",embedUrl:"https://player.vimeo.com/video/"+id}}
+ return null;
+}
 function videoImportField(getArticleId,getCaption,onStatus){
- // آوردن ویدیو از پیوند اشتراک: سرور در پس‌زمینه می‌گیرد و دبیر روی
- // صفحه نمی‌ماند؛ وضعیت در همین پیش‌نویس دیده می‌شود.
- var link=inp("url","پیوند اشتراک ویدیو از iCloud یا Google Drive");
+ // سه مسیر ویدیو: پخش مستقیم از پیوند درایو/یوتیوب/ویمئو بدون
+ // بارگذاری، آوردن فایل در پس‌زمینه سرور، و بارگذاری مستقیم فایل.
+ var link=inp("url","پیوند اشتراک ویدیو از Google Drive یا YouTube یا Vimeo یا iCloud");
  link.setAttribute("dir","ltr");link.style.textAlign="left";
- var btn=h("button",{class:"btn ghost",type:"button",style:"display:block;width:100%;text-align:center;padding:14px;font-size:16px;margin-top:8px"},["آوردن ویدیو از پیوند در پس‌زمینه"]);
- var note=h("span",{class:"mut",style:"display:block;margin-top:6px"},["پیوند اشتراک ویدیو را بگذارید؛ سرور خودش فایل را می‌گیرد و به همین مطلب وصل می‌کند و لازم نیست روی این صفحه بمانید. پیوند باید برای هر کس که آن را دارد باز باشد."]);
+ var preview=h("div",{class:"video-embed-preview"});
+ var embedBtn=h("button",{class:"btn",type:"button",style:"display:block;width:100%;text-align:center;padding:14px;font-size:16px;margin-top:8px"},["پخش ویدیو از همین پیوند"]);
+ var btn=h("button",{class:"btn ghost",type:"button",style:"display:block;width:100%;text-align:center;padding:14px;font-size:16px;margin-top:8px"},["آوردن فایل ویدیو از پیوند در پس‌زمینه"]);
+ var note=h("span",{class:"mut",style:"display:block;margin-top:6px"},["پیوند اشتراک Google Drive را بگذارید و «پخش ویدیو از همین پیوند» را بزنید؛ ویدیو بدون بارگذاری، با پخش‌کننده خود درایو در صفحه خبر پخش می‌شود. اشتراک فایل باید «هر کس که پیوند را دارد» باشد. اگر خواستید فایل روی سایت بنشیند، «آوردن فایل در پس‌زمینه» را بزنید؛ لازم نیست روی این صفحه بمانید."]);
+ function showPreview(){
+  preview.textContent="";
+  var embed=parseEmbedLink(link.value);
+  if(embed){var f=h("iframe",{src:embed.embedUrl,title:"پیش‌نمایش ویدیو",loading:"lazy",allow:"autoplay; encrypted-media; picture-in-picture",allowfullscreen:"",referrerpolicy:"no-referrer",style:"display:block;width:100%;aspect-ratio:16/9;border:0;border-radius:10px;background:#000;margin-top:8px"});preview.appendChild(f);onStatus("پیش‌نمایش پخش‌کننده آماده است؛ اگر ویدیو اینجا دیده نمی‌شود، اشتراک فایل را روی «هر کس که پیوند را دارد» بگذارید.")}
+ }
+ link.addEventListener("input",showPreview);
+ link.addEventListener("change",showPreview);
  function showImport(d){
   var im=d&&d.import;if(!im)return;
   if(im.status==="done"){onStatus("ویدیو از پیوند گرفته و به مطلب وصل شد؛ همراه خبر منتشر و پخش می‌شود.");return}
@@ -954,6 +972,19 @@ function videoImportField(getArticleId,getCaption,onStatus){
   var pct=im.percent==null?"":(" "+fa(im.percent)+"٪");
   onStatus("سرور در پس‌زمینه ویدیو را از پیوند می‌گیرد…"+pct+" می‌توانید صفحه را ترک کنید؛ وضعیت در همین پیش‌نویس می‌ماند.");
  }
+ function applyEmbed(articleId){
+  return api("/api/articles/"+encodeURIComponent(articleId)+"/video?action=embed","POST",{url:(link.value||"").trim(),caption:getCaption?getCaption():""})
+   .then(function(d){onStatus(d.message||"ویدیو از پیوند وصل شد و در صفحه خبر پخش می‌شود.");toast("ویدیو از پیوند وصل شد.");return d});
+ }
+ embedBtn.addEventListener("click",function(){
+  var embed=parseEmbedLink(link.value);
+  if(!embed){onStatus("این پیوند برای پخش مستقیم شناخته نشد؛ پیوند اشتراک Google Drive یا YouTube یا Vimeo را بگذارید و اشتراک فایل درایو را روی «هر کس که پیوند را دارد» بگذارید.");toast("پیوند پخش ویدیو معتبر نیست.",true);return}
+  showPreview();
+  var articleId=getArticleId();
+  if(!articleId){onStatus("پیش‌نمایش آماده است؛ خبر را با «ذخیره پیش‌نویس» یا انتشار ذخیره کنید تا ویدیو از همین پیوند به آن وصل شود.");toast("با ذخیره خبر، ویدیو از پیوند وصل می‌شود.");return}
+  embedBtn.disabled=true;onStatus("در حال وصل‌کردن ویدیو از پیوند…");
+  applyEmbed(articleId).catch(function(e){onStatus(e.message||"وصل‌کردن ویدیو از پیوند انجام نشد.");fail(e)}).finally(function(){embedBtn.disabled=false});
+ });
  btn.addEventListener("click",function(){
   var articleId=getArticleId();
   if(!articleId){onStatus("نخست خبر را با «ذخیره پیش‌نویس» ذخیره کنید، بعد پیوند ویدیو را بگذارید تا سرور در پس‌زمینه آن را بیاورد.");toast("نخست پیش‌نویس را ذخیره کنید.",true);return}
@@ -965,10 +996,13 @@ function videoImportField(getArticleId,getCaption,onStatus){
    .catch(function(e){onStatus(e.message||"ثبت پیوند ویدیو انجام نشد.");fail(e)})
    .finally(function(){btn.disabled=false});
  });
- return {node:h("div",{class:"f video-import"},[link,btn,note]),refresh:function(){
+ return {node:h("div",{class:"f video-import"},[link,preview,embedBtn,btn,note]),refresh:function(){
   var articleId=getArticleId();if(!articleId)return;
   api("/api/articles/"+encodeURIComponent(articleId)+"/video?action=import-status").then(showImport).catch(function(){});
- }};
+ },pendingEmbedUrl:function(){return parseEmbedLink(link.value)?(link.value||"").trim():""},applyPendingEmbed:function(articleId){
+  if(!parseEmbedLink(link.value))return Promise.resolve(null);
+  return applyEmbed(articleId);
+ },clearPending:function(){link.value="";preview.textContent=""}};
 }
 function safePanelReturnPath(pathname,search){var path=String(pathname||"");if(!/^\/panel\/[A-Za-z0-9][A-Za-z0-9_\/-]*$/.test(path))return "/panel/members";if(path.indexOf("/panel/invite/")===0)return "/panel/members";var q=String(search||"");if(q&&!/^\?[A-Za-z0-9_=&%+.-]+$/.test(q))q="";return path+q}
 function afterLoginDestination(){return safePanelReturnPath(window.location.pathname,window.location.search)}
@@ -1577,17 +1611,18 @@ function essaysView(box){
  var mPhoto=inp("file");mPhoto.accept="image/*";
  var mVideo=inp("file");mVideo.accept="video/*,video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm";
  var mFormat=productionFormatField("news");
+ var mVideoImport=videoImportField(function(){return null},function(){return ""},function(msg){status.textContent=msg});
  var mSave=h("button",{class:"btn",type:"button"},["ذخیره مقاله دستی"]);
  var mDraftSave=h("button",{class:"btn ghost",type:"button"},["ذخیره پیش‌نویس"]);
  function saveManualEssay(saveAsDraft){var vf=mVideo.files&&mVideo.files[0];if(vf){var vErr=videoFileError(vf);if(vErr){status.textContent=vErr;toast(vErr,true);return}}mSave.disabled=true;mDraftSave.disabled=true;status.textContent=saveAsDraft?"در حال ذخیره پیش‌نویس مقاله…":"در حال ذخیره مقاله…";
   api("/api/essays","POST",{title:mTitle.value,lead:mLead.value,body:mBody.value,author_name:mAuthor.value,author_title:mAuthorTitle.value,references_text:mRefs.value,desk_id:mDesk.value,production_format:mFormat.value(),save_as_draft:saveAsDraft})
-  .then(function(d){var file=mPhoto.files&&mPhoto.files[0];var chain=file?uploadImage("/api/articles/"+encodeURIComponent(d.essay.id)+"/image",file,{}):Promise.resolve();return chain.then(function(){var vf=mVideo.files&&mVideo.files[0];if(!vf)return d;status.textContent="در حال بارگذاری ویدیوی مقاله… ۰٪";return uploadVideo("/api/articles/"+encodeURIComponent(d.essay.id)+"/video",vf,"",function(pct,detail){status.textContent=detail||("در حال بارگذاری ویدیوی مقاله… "+fa(pct)+"٪")}).then(function(){return d})})})
+  .then(function(d){var file=mPhoto.files&&mPhoto.files[0];var chain=file?uploadImage("/api/articles/"+encodeURIComponent(d.essay.id)+"/image",file,{}):Promise.resolve();return chain.then(function(){var vf=mVideo.files&&mVideo.files[0];if(!vf)return mVideoImport.applyPendingEmbed(d.essay.id).then(function(){return d});mVideoImport.clearPending();status.textContent="در حال بارگذاری ویدیوی مقاله… ۰٪";return uploadVideo("/api/articles/"+encodeURIComponent(d.essay.id)+"/video",vf,"",function(pct,detail){status.textContent=detail||("در حال بارگذاری ویدیوی مقاله… "+fa(pct)+"٪")}).then(function(){return d})})})
   .then(function(d){status.textContent=saveAsDraft?"پیش‌نویس مقاله ذخیره شد؛ در فهرست زیر و «فهرست خبرها ← پیش‌نویس‌های من» پیدایش می‌کنید و بعداً عکس، ویدیو یا فایل به آن اضافه می‌شود.":"مقاله ذخیره شد و در فهرست زیر منتظر تأیید تحریریه است.";toast(saveAsDraft?"پیش‌نویس مقاله ذخیره شد.":"مقاله ذخیره شد.");load()})
   .catch(function(e){status.textContent="ذخیره مقاله انجام نشد: "+(e&&e.message?e.message:e);fail(e)})
   .finally(function(){mSave.disabled=false;mDraftSave.disabled=false})}
  mSave.addEventListener("click",function(){saveManualEssay(false)});
  mDraftSave.addEventListener("click",function(){saveManualEssay(true)});
- box.appendChild(h("div",{class:"card"},[h("strong",{},["ساخت دستی مقاله"]),field("عنوان",mTitle),field("لید",mLead),field("نام نویسنده (اختیاری)",mAuthor),field("سمت نویسنده (اختیاری)",mAuthorTitle),field("دپارتمان",mDesk),mFormat.node,bodyField("متن مقاله",mBody),field("منابع و مستندات (اختیاری)",mRefs),field("عکس مقاله",mPhoto),videoAttachField(mVideo),mDraftSave,mSave]));
+ box.appendChild(h("div",{class:"card"},[h("strong",{},["ساخت دستی مقاله"]),field("عنوان",mTitle),field("لید",mLead),field("نام نویسنده (اختیاری)",mAuthor),field("سمت نویسنده (اختیاری)",mAuthorTitle),field("دپارتمان",mDesk),mFormat.node,bodyField("متن مقاله",mBody),field("منابع و مستندات (اختیاری)",mRefs),field("عکس مقاله",mPhoto),videoAttachField(mVideo),mVideoImport.node,mDraftSave,mSave]));
  // ساخت خودکار
  var aSubject=inp("text","موضوع مقاله"),aLead=inp("text","لید یا زاویه مقاله (اختیاری)"),aAuthor=inp("text","نام نویسنده (اختیاری)"),aAuthorTitle=inp("text","سمت نویسنده (اختیاری)"),aDesk=deskOptions(h("select",{"aria-label":"دپارتمان مقاله خودکار"}));
  var aFormat=productionFormatField("news");
@@ -1989,7 +2024,7 @@ function articleEditorView(box,id){
  queueLinkBtn.addEventListener("click",function(){var target=queueLinkBtn.dataset.target;if(target)openPage(target,"view")});
  var videoImport=videoImportField(function(){return id},function(){return videoCaption.value},function(msg){videoStatus.textContent=msg});form.insertBefore(videoImport.node,videoPanel.nextSibling);
  videoRemoveBtn.hidden=true;
- function showVideoPreview(src,label){videoPreviewWrap.textContent="";if(src){var v=h("video",{src:src,controls:"",playsinline:"",preload:"metadata",style:"display:block;max-width:100%;max-height:280px;border-radius:10px;background:#000"});videoPreviewWrap.appendChild(v)}if(label)videoStatus.textContent=label}
+ function showVideoPreview(src,label){videoPreviewWrap.textContent="";if(src){var embed=parseEmbedLink(src);if(embed&&embed.embedUrl===src){videoPreviewWrap.appendChild(h("iframe",{src:embed.embedUrl,title:"ویدیوی خبر",loading:"lazy",allow:"autoplay; encrypted-media; picture-in-picture",allowfullscreen:"",referrerpolicy:"no-referrer",style:"display:block;width:100%;aspect-ratio:16/9;border:0;border-radius:10px;background:#000"}))}else{var v=h("video",{src:src,controls:"",playsinline:"",preload:"metadata",style:"display:block;max-width:100%;max-height:280px;border-radius:10px;background:#000"});videoPreviewWrap.appendChild(v)}}if(label)videoStatus.textContent=label}
  video.addEventListener("change",function(){var file=video.files&&video.files[0];if(!file){videoStatus.textContent="ویدیویی انتخاب نشده است.";return}var err=videoFileError(file);if(err){videoStatus.textContent=err;toast(err,true);return}showVideoPreview(URL.createObjectURL(file),"ویدیو انتخاب شد: "+file.name+" ("+fa((file.size/1048576).toFixed(1))+" مگابایت). با ذخیره خبر بارگذاری و همراه آن منتشر می‌شود.")});
  videoRemoveBtn.addEventListener("click",function(){if(!id)return;videoRemoveBtn.disabled=true;videoStatus.textContent="در حال حذف ویدیو…";api("/api/articles/"+encodeURIComponent(id)+"/video","DELETE").then(function(d){showVideoPreview("","ویدیوی خبر حذف شد.");videoRemoveBtn.hidden=true;if(currentArticle)currentArticle.video_url=null;toast(d.message||"ویدیوی خبر حذف شد.")}).catch(function(e){videoStatus.textContent=e.message||"حذف ویدیو انجام نشد.";fail(e)}).finally(function(){videoRemoveBtn.disabled=false})});
  deptApproveBtn.addEventListener("click",function(){if(!id||editorDirty())return;deptApproveBtn.disabled=true;api("/api/articles/"+encodeURIComponent(id)+"/editorial-approval","POST",{}).then(function(){toast("تأیید تحریریه دبیر دپارتمان ثبت شد؛ وضعیت انتشار دوباره بررسی می‌شود.");openPage("articles","edit",id)}).catch(function(e){fail(e);deptApproveBtn.disabled=false})});
@@ -2144,7 +2179,7 @@ function articleEditorView(box,id){
   }).catch(function(error){generationStatus.textContent="دریافت پرونده ناموفق بود: "+(error.message||"خطای ارتباط");submit.disabled=false});
  }
  form.addEventListener("submit",function(e){e.preventDefault();var chosenVideo=video.files&&video.files[0];if(chosenVideo){var vErr=videoFileError(chosenVideo);if(vErr){videoStatus.textContent=vErr;toast(vErr,true);video.scrollIntoView({behavior:"smooth",block:"center"});return}}submit.disabled=true;var textChanged=!!(id&&(kicker.value!==originalText.kicker||title.value!==originalText.title||lead.value!==originalText.lead||body.value!==originalText.body));var draftMode=saveDraftMode;saveDraftMode=false;var payload={kicker:kicker.value,title:title.value,lead:lead.value,body:body.value,author_name:authorName.value,author_title:authorTitle.value,references_text:referencesText.value,seo_title:seoTitle.value,meta_description:metaDescription.value,desk_id:desk.value,save_as_draft:draftMode},request=id?api("/api/articles/"+encodeURIComponent(id),"PATCH",Object.assign(payload,currentArticle&&currentArticle.content_type==="article"?{production_format:formatField.value()}:{},!draftMode&&currentArticle&&currentArticle.manual_draft?{status:"editing"}:{}, {change_note:draftMode?"ذخیره پیش‌نویس دستی":"ویرایش در صفحه اختصاصی پرونده خبر"})):api("/api/articles","POST",Object.assign(payload,{slug:makeArticleSlug(title.value),production_format:formatField.value()}));
-  request.then(function(d){var articleId=id||(d.article&&d.article.id);var file=image.files&&image.files[0];var afterImage=file?uploadImage("/api/articles/"+encodeURIComponent(articleId)+"/image",file,{}).then(function(){try{image.value=""}catch(e){}}):Promise.resolve();return afterImage.then(function(){var aFile=attachment.files&&attachment.files[0];if(!aFile)return articleId;attachmentStatus.textContent="در حال بارگذاری فایل پیوست…";return uploadAttachment(articleId,aFile).then(function(){attachmentStatus.textContent="فایل پیوست ثبت شد.";try{attachment.value=""}catch(e){}return articleId})}).then(function(articleId){var vFile=video.files&&video.files[0];if(!vFile)return articleId;videoStatus.textContent="در حال بارگذاری ویدیو… ۰٪";return uploadVideo("/api/articles/"+encodeURIComponent(articleId)+"/video",vFile,videoCaption.value,function(pct,detail){videoStatus.textContent=detail||("در حال بارگذاری ویدیو… "+fa(pct)+"٪")}).then(function(d){videoStatus.textContent=d.message||"ویدیو ثبت شد.";try{video.value=""}catch(e){}return articleId})})}).then(function(articleId){if(!id&&pastedUsed&&!(image.files&&image.files[0])){api("/api/drafts/run","POST",{action:"attach_image",article_id:articleId}).catch(function(){})}var wasPublished=!!(currentArticle&&["published","corrected"].includes(currentArticle.status));var autoEditChanged=textChanged&&!wasPublished&&!draftMode;
+  request.then(function(d){var articleId=id||(d.article&&d.article.id);var file=image.files&&image.files[0];var afterImage=file?uploadImage("/api/articles/"+encodeURIComponent(articleId)+"/image",file,{}).then(function(){try{image.value=""}catch(e){}}):Promise.resolve();return afterImage.then(function(){var aFile=attachment.files&&attachment.files[0];if(!aFile)return articleId;attachmentStatus.textContent="در حال بارگذاری فایل پیوست…";return uploadAttachment(articleId,aFile).then(function(){attachmentStatus.textContent="فایل پیوست ثبت شد.";try{attachment.value=""}catch(e){}return articleId})}).then(function(articleId){var vFile=video.files&&video.files[0];if(!vFile)return articleId;videoImport.clearPending();videoStatus.textContent="در حال بارگذاری ویدیو… ۰٪";return uploadVideo("/api/articles/"+encodeURIComponent(articleId)+"/video",vFile,videoCaption.value,function(pct,detail){videoStatus.textContent=detail||("در حال بارگذاری ویدیو… "+fa(pct)+"٪")}).then(function(d){videoStatus.textContent=d.message||"ویدیو ثبت شد.";try{video.value=""}catch(e){}return articleId})}).then(function(articleId){return videoImport.applyPendingEmbed(articleId).then(function(){return articleId})})}).then(function(articleId){if(!id&&pastedUsed&&!(image.files&&image.files[0])){api("/api/drafts/run","POST",{action:"attach_image",article_id:articleId}).catch(function(){})}var wasPublished=!!(currentArticle&&["published","corrected"].includes(currentArticle.status));var autoEditChanged=textChanged&&!wasPublished&&!draftMode;
  if(draftMode){toast("پیش‌نویس ذخیره شد؛ از «فهرست خبرها ← پیش‌نویس‌های من» دوباره بازش کنید.");if(!id){openPage("articles","edit",articleId);return}return api("/api/articles/"+encodeURIComponent(articleId)).then(function(latest){fillArticle(latest.article||{});loadAttachments();generationStatus.textContent="پیش‌نویس ذخیره شد و منتشر نشده است؛ عکس، ویدیو یا فایل پیوست را همین‌جا اضافه کنید و هر وقت آماده بود منتشر کنید."})}var workflowId=!id?mem("manualWorkflowId"):null;if(workflowId){var steps=["ثبت سوژه","تکمیل اطلاعات","بررسی منابع","راستی‌آزمایی","بررسی تصویر","تدوین و بازبینی","تأیید و انتشار"].map(function(label,index){return {key:String(index+1),label,status:index<2?"completed":index===2?"in_progress":"pending"}});return api("/api/publication-workflows/"+encodeURIComponent(workflowId),"PATCH",{status:"in_progress",current_step:"بررسی منابع",progress:30,article_id:articleId,steps:steps}).then(function(){mem("manualWorkflowId",null);toast("خبر ثبت شد؛ گردش دستی در مرحله بررسی منابع قرار گرفت.");openPage("articles","detail",articleId)})}if(autoEditChanged){return api("/api/drafts/run","POST",{action:"reverify_article",article_id:articleId}).then(function(){toast("ویرایش ذخیره شد؛ راستی‌آزمایی دوباره آغاز شد.");return api("/api/articles/"+encodeURIComponent(articleId))}).then(function(latest){fillArticle(latest.article||{});generationStatus.textContent="ویرایش ذخیره شد؛ وضعیت واقعی پرونده به‌روزرسانی شد. "+(latest.article&&latest.article.editorial_classification==="manager_review"?"در انتظار تصمیم مدیر یا سردبیر.":"برای انتشار، کنترل نهایی را بررسی کنید.")})}return api("/api/articles/"+encodeURIComponent(articleId)).then(function(latest){fillArticle(latest.article||{});toast(wasPublished?"ویرایش خبر منتشرشده ذخیره و روی سایت اعمال شد.":id?"ویرایش خبر ذخیره شد.":"خبر ثبت شد.");generationStatus.textContent=wasPublished?"ویرایش ذخیره شد و خبر با همان نشانی و تاریخ انتشار نخست روی سایت به‌روز است.":"اطلاعات ذخیره شد؛ وضعیت پرونده به‌روز است. در صورت نبود مانع، انتشار از همین صفحه انجام می‌شود."})}).catch(fail).finally(function(){submit.disabled=false;draftSaveBtn.disabled=false;draftSaveBtn.textContent="ذخیره پیش‌نویس"})
  });
  publishBtn.addEventListener("click",function(){
