@@ -1,0 +1,31 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const panel = readFileSync(new URL("../src/panel.js", import.meta.url), "utf8");
+
+test("photo and video live in one compact collapsible section", () => {
+  assert.ok(panel.includes('function mediaSection(children)'));
+  assert.ok(panel.includes('class:"media-compact"'));
+  assert.ok(panel.includes('"عکس و ویدیو"'));
+  // فرم خبر: یک بخش واحد، بدون دو تیتر جدا و دکمه‌های بزرگ تمام‌عرض
+  assert.ok(panel.includes("mediaSection([imageAttachField(image),imagePanel,videoAttachField(video)"));
+  assert.ok(!panel.includes('h("h3",{},["پیوست ویدیوی خبر (اختیاری)"])'));
+  assert.ok(!panel.includes('h("h3",{},["تصویر خبر"])'));
+  assert.ok(!panel.includes("padding:14px;font-size:16px"));
+  // گزینه‌های کوچک کنار هم
+  assert.ok(panel.includes(".media-actions{display:flex;flex-wrap:wrap;gap:6px}"));
+  assert.ok(panel.includes(".media-actions .btn{flex:1 1 44%;min-height:38px"));
+  // همه مسیرها سر جایشان‌اند
+  for (const label of ["انتخاب عکس", "انتخاب ویدیو از گالری", "انتخاب فایل پیوست ویدیو", "پخش ویدیو از همین پیوند", "آوردن فایل ویدیو از پیوند در پس‌زمینه", "حذف ویدیوی خبر"]) {
+    assert.ok(panel.includes(label), label);
+  }
+  assert.ok(panel.includes('pick("video/*")'));
+  assert.ok(panel.includes("۳۰۰ مگابایت"));
+  // مسیرهای خواهر: ساخت دستی مقاله و کارت مقاله هم همان بخش را دارند
+  assert.ok(panel.includes('mediaSection([imageAttachField(mPhoto,"انتخاب عکس مقاله"),videoAttachField(mVideo),mVideoImport.node])'));
+  assert.ok(panel.includes('mediaSection([imageAttachField(photo,"انتخاب عکس مقاله"),photoBtn,videoAttachField(vFile),cardVideoImport.node,vBtn,vStatus])'));
+  // پیوند ویدیو داخل همان بخش درج می‌شود و تغییر عکس بخش را باز می‌کند
+  assert.ok(panel.includes("videoPanel.parentNode.insertBefore(videoImport.node,videoPanel.nextSibling)"));
+  assert.ok(panel.includes('image.closest("details.media-compact")'));
+});
