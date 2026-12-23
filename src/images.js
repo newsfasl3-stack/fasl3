@@ -642,6 +642,24 @@ export const AI_IMAGE_FALLBACK_MODEL = "@cf/black-forest-labs/flux-1-schnell";
 const AI_IMAGE_MAX_BYTES = 3 * 1024 * 1024;
 const AI_IMAGE_TIMEOUT_MS = 18000;
 
+// قاعده شهرام (۲ دی ۱۴۰۵): در عکس تولیدی خبر، کلیدواژه یا عبارت کوتاه
+// موضوع خبر روی عنصر طبیعی صحنه (مانیتور، پوشه، سند، تابلو، جلد کتاب)
+// با املای درست و خوانا بیاید تا تناسب عکس با خبر در نگاه اول روشن شود؛
+// نوشته غلط، ناقص یا نامرتبط ممنوع است و هر عکس پیش از پذیرش بصری
+// بررسی می‌شود. نمونه شهرام: خبر اساسنامه شرکت‌ها با نوشته «اساسنامه
+// شرکت‌ها» یا «سامانه کاتب» روی مانیتور.
+const COVER_PHRASE_STOP = new Set(["در", "به", "از", "با", "را", "و", "که", "شد", "می‌شود", "است", "بود", "برای", "تا", "بر", "نیز", "هم", "این", "آن"]);
+export function coverKeywordPhrase(title = "") {
+  const words = strip(title).replace(/[؟?!.:؛«»"()]/g, " ").split(/\s+/).filter(Boolean);
+  const picked = [];
+  for (const word of words) {
+    if (picked.length >= 4 || (picked.length >= 2 && COVER_PHRASE_STOP.has(word))) break;
+    if (!picked.length && COVER_PHRASE_STOP.has(word)) continue;
+    picked.push(word);
+  }
+  return picked.length >= 2 ? picked.join(" ") : "";
+}
+
 export function buildAiImagePrompt(article = {}, queries = []) {
   const supplied = (Array.isArray(queries) ? queries : [queries])
     .map((q) => strip(q).slice(0, 120)).filter((q) => /[a-z]/i.test(q));
@@ -649,9 +667,13 @@ export function buildAiImagePrompt(article = {}, queries = []) {
   const broad = plan.find((stage) => stage.kind === "documentary-broad");
   const subject = (supplied[0] || (broad && broad.queries[0]) || "scales of justice and law books")
     .replace(/\b(empty|exterior|illustration|photo|image)\b/gi, " ").replace(/\s+/g, " ").trim();
+  const phrase = coverKeywordPhrase(article.title || "");
+  const textRule = phrase
+    ? "a natural element of the scene (computer monitor, document folder, official document, sign or book cover) displays one large clearly readable Persian headline reading exactly «" + phrase + "» in correct Persian spelling, perfectly legible, and this is the only readable text in the entire image; no other text, no Latin letters, no numbers, no logos, no watermark"
+    : "no text, no letters, no numbers, no logos, no watermark";
   return ("Editorial news cover image of " + subject +
-    ", wide landscape composition, photorealistic, natural light, high detail, " +
-    "no people, no faces, no hands, no text, no letters, no numbers, no logos, no watermark").slice(0, 500);
+    ", wide landscape composition, photorealistic, natural light, high detail, dignified and elegant, " +
+    "no people, no faces, no hands, " + textRule).slice(0, 700);
 }
 
 function decodeGeneratedImage(result) {
