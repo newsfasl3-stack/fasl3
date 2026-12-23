@@ -63,7 +63,7 @@ test("automatic mode exposes only subject selection, news editing and publicatio
  assert.ok(smart.includes('["cancelled","blocked","failed","completed"].includes(old.status)'));
  // کوئری گردش با پیوند مقاله/سوژه دامنه مالکیت را هم می‌سنجد؛ گردش
  // دیگران فقط برای مدیر یا صاحب پرونده/دپارتمان باز است.
- assert.ok(drafts.includes("SELECT w.id,w.actor_user_id,w.mode,w.status,w.radar_item_id,w.article_id,w.updated_at,json_extract(w.input_json,'$.stop_code') AS stop_code,a.desk_id AS article_desk_id,a.author_id AS article_author_id,si.desk_id AS story_desk_id,si.created_by AS story_created_by FROM publication_workflows w LEFT JOIN articles a ON a.id=w.article_id LEFT JOIN story_ideas si ON si.id=w.story_idea_id WHERE w.id=?"));
+ assert.ok(drafts.includes("SELECT w.id,w.actor_user_id,w.mode,w.status,w.radar_item_id,w.article_id,w.updated_at,json_extract(w.input_json,'$.stop_code') AS stop_code,a.desk_id AS article_desk_id,a.author_id AS article_author_id,si.desk_id AS story_desk_id,si.created_by AS story_created_by,si.title AS story_title,si.summary AS story_summary,json_extract(w.input_json,'$.manual_subject_research') AS manual_subject_research FROM publication_workflows w LEFT JOIN articles a ON a.id=w.article_id LEFT JOIN story_ideas si ON si.id=w.story_idea_id WHERE w.id=?"));
  assert.ok(drafts.includes("const workflowOwn=manager||w?.actor_user_id===actor.id||canRunDrafts(actor,"));
  assert.ok(drafts.includes("workflow_id"));
  assert.ok(drafts.includes("workflowActive"));
