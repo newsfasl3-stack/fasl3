@@ -40,14 +40,16 @@ function fakeDb({ aiToday = 0, aiMine = 0 } = {}) {
   };
 }
 
-test("AI prompt is subject-specific with no people, text or logos", () => {
+test("AI prompt carries the news keyword phrase as the only readable text on a natural scene element", () => {
   const prompt = buildAiImagePrompt(
-    { title: "قیمت سکه چقدر شد؟", lead: "بازار طلا" },
-    ["gold coins Tehran bazaar"]
+    { title: "استعلام الکترونیکی اساسنامه شرکت‌ها در سکوی کاتب راه‌اندازی شد", lead: "ثبت شرکت‌ها" },
+    ["company registration office monitor"]
   );
-  assert.match(prompt, /gold coins Tehran bazaar/);
+  assert.match(prompt, /company registration office monitor/);
   assert.match(prompt, /no people/);
-  assert.match(prompt, /no text/);
+  assert.match(prompt, /«استعلام الکترونیکی اساسنامه شرکت‌ها»/);
+  assert.match(prompt, /only readable text/);
+  assert.match(prompt, /no other text/);
   assert.match(prompt, /no logos/);
   assert.match(prompt, /wide landscape/);
 });
