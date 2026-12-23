@@ -1364,7 +1364,7 @@ async function api(req, env, ctx) {
     const departmentDeskIds = actor.departmentDeskIds || [];
     // بازرس پنل را می‌بیند (مشاهده همه مطالب) اما ویرایش/حذف/تأیید ندارد.
     const canSeeAll = globalArticleEditor || hasRole(actor,["auditor"]);
-    let sql = "SELECT a.id,a.title,a.slug,a.lead,a.body,a.production_format,a.kicker,a.content_type,substr(COALESCE(a.lead,''),1,190) AS lead_excerpt,a.status,a.seo_title,a.meta_description,a.image_url,a.image_alt,a.image_credit,a.image_license,a.image_source_url,"+IMAGE_VISUAL_COLUMNS+",a.desk_id,a.author_id,a.editor_id,a.published_at,a.created_at,a.updated_at,a.manual_draft,a.video_url,d.title desk_title,COALESCE(NULLIF(a.author_name,''),u.display_name) author_name,a.author_title,q.status editorial_status,q.classification editorial_classification,q.reason editorial_reason,q.decision_note manager_decision_note,(SELECT COUNT(*) FROM editorial_review_comments ec WHERE ec.queue_id=q.id) editorial_comment_count,(SELECT COUNT(*) FROM article_telegram_deliveries td WHERE td.article_id=a.id AND td.status='sent' AND td.deleted_at IS NULL AND td.telegram_message_id IS NOT NULL) telegram_sent_count,(SELECT COUNT(*) FROM article_telegram_deliveries td WHERE td.article_id=a.id AND td.deleted_at IS NOT NULL) telegram_deleted_count FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 LEFT JOIN users u ON u.id=a.author_id LEFT JOIN editorial_review_queue q ON q.id=(SELECT q2.id FROM editorial_review_queue q2 WHERE q2.article_id=a.id ORDER BY q2.updated_at DESC LIMIT 1)";
+    let sql = "SELECT a.id,a.title,a.slug,a.lead,a.body,a.production_format,a.kicker,a.content_type,substr(COALESCE(a.lead,''),1,190) AS lead_excerpt,a.status,a.seo_title,a.meta_description,a.image_url,a.image_alt,a.image_credit,a.image_license,a.image_source_url,"+IMAGE_VISUAL_COLUMNS+",a.desk_id,a.author_id,a.editor_id,a.published_at,a.created_at,a.updated_at,a.manual_draft,a.video_url,(SELECT vu.byte_size FROM article_video_uploads vu WHERE vu.article_id=a.id ORDER BY vu.updated_at DESC LIMIT 1) video_upload_byte_size,(SELECT COUNT(*) FROM article_video_chunks vc WHERE vc.storage_key=(SELECT vu2.storage_key FROM article_video_uploads vu2 WHERE vu2.article_id=a.id ORDER BY vu2.updated_at DESC LIMIT 1)) video_upload_stored_chunks,d.title desk_title,COALESCE(NULLIF(a.author_name,''),u.display_name) author_name,a.author_title,q.status editorial_status,q.classification editorial_classification,q.reason editorial_reason,q.decision_note manager_decision_note,(SELECT COUNT(*) FROM editorial_review_comments ec WHERE ec.queue_id=q.id) editorial_comment_count,(SELECT COUNT(*) FROM article_telegram_deliveries td WHERE td.article_id=a.id AND td.status='sent' AND td.deleted_at IS NULL AND td.telegram_message_id IS NOT NULL) telegram_sent_count,(SELECT COUNT(*) FROM article_telegram_deliveries td WHERE td.article_id=a.id AND td.deleted_at IS NOT NULL) telegram_deleted_count FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 LEFT JOIN users u ON u.id=a.author_id LEFT JOIN editorial_review_queue q ON q.id=(SELECT q2.id FROM editorial_review_queue q2 WHERE q2.article_id=a.id ORDER BY q2.updated_at DESC LIMIT 1)";
     const where=[status==="my_drafts" ? "1=1" : requestedDeskId==="__articles__" ? "a.content_type='article'" : "COALESCE(a.content_type,'news')='news'"], values=[];
     if (status === "my_drafts") { where.push("a.manual_draft=1 AND a.status='draft'"); if (!isSeniorManager(actor)) { where.push("a.author_id=?"); values.push(actor.id); } }
     else if (status === "workflow") { where.push("a.status NOT IN ('published','corrected','archived')"); }
@@ -1706,6 +1706,16 @@ async function api(req, env, ctx) {
         try { head = unb64(String(payload.head || "")); } catch {}
         const mime = detectVideoMime(head);
         if (!mime || !VIDEO_TYPES[mime]) return json({error:"فقط ویدیوهای MP4، MOV و WebM پذیرفته می‌شوند؛ قالب این فایل شناخته نشد."},415);
+        // اگر همین فایل قبلاً کامل رسیده و به مطلب وصل شده است، بارگذاری
+        // دوباره آغاز نمی‌شود؛ پرونده فراخوان همکاری ویدیوی کامل داشت ولی
+        // انتخاب دوباره همان فایل از صفر شروع می‌کرد و خطا می‌داد.
+        const attachedKey = videoStorageKey(article.video_url);
+        if (attachedKey) {
+          const attached = await env.DB.prepare("SELECT byte_size,mime_type FROM article_videos WHERE storage_key=?").bind(attachedKey).first().catch(() => null);
+          if (attached && Number(attached.byte_size) === size && attached.mime_type === mime) {
+            return json({ok:true,already_complete:true,video_url:article.video_url,video_mime:mime,message:"ویدیو قبلاً کامل رسیده و به این مطلب وصل است؛ نیازی به بارگذاری دوباره نیست."});
+          }
+        }
         const existing = payload.upload_id ? await loadUpload(String(payload.upload_id)) : null;
         if (existing && Number(existing.byte_size) === size && existing.mime_type === mime) {
           return json({ok:true,upload_id:existing.upload_id,chunk_bytes:Number(existing.chunk_bytes)||VIDEO_UPLOAD_CHUNK_BYTES,parallel:VIDEO_UPLOAD_PARALLEL,total_chunks:existing.total_chunks,received:await receivedChunks(existing),resumed:true});
@@ -1750,8 +1760,13 @@ async function api(req, env, ctx) {
         if (!upload) return json({error:"نشست بارگذاری پیدا نشد؛ ویدیو را دوباره انتخاب کنید."},404);
         const received = await receivedChunks(upload);
         if (received.length < upload.total_chunks) return json({error:"هنوز "+(upload.total_chunks-received.length)+" تکه از ویدیو نرسیده است؛ بارگذاری ادامه پیدا می‌کند.",received},409);
-        const sum = await env.DB.prepare("SELECT COALESCE(SUM(LENGTH(video_data)),0) AS total FROM article_video_chunks WHERE storage_key=?").bind(upload.storage_key).first().catch(() => null);
-        if (!sum || Number(sum.total) !== Number(upload.byte_size)) return json({error:"حجم ویدیوی رسیده با فایل اصلی برابر نیست؛ تکه‌های ناقص دوباره فرستاده می‌شوند.",received:[]},409);
+        // کامل‌بودن از شمار تکه‌های ذخیره هر تکه بارگذاری ثابت می‌شود و
+        // طول هر تکه هنگام دریافت دقیق بررسی شده است. جمع‌کردن LENGTH همه
+        // تکه‌های ویدیوی بزرگ در D1 بسیار کند بود و پایان بارگذاری را به
+        // خطا می‌رساند، در حالی که فایل کامل رسیده بود.
+        const storedCount = await env.DB.prepare("SELECT COUNT(*) AS c FROM article_video_chunks WHERE storage_key=?").bind(upload.storage_key).first().catch(() => null);
+        const expectedStored = Math.ceil(Number(upload.byte_size) / VIDEO_CHUNK_BYTES);
+        if (!storedCount || Number(storedCount.c) !== expectedStored) return json({error:"هنوز همه تکه‌های ویدیو نرسیده‌اند؛ بارگذاری از همان‌جا ادامه پیدا می‌کند.",received},409);
         const caption = text(payload.caption,300) || upload.caption || null;
         await env.DB.batch([
           env.DB.prepare("INSERT OR REPLACE INTO article_videos (storage_key,article_id,mime_type,byte_size,created_at,created_by) VALUES (?,?,?,?,?,?)").bind(upload.storage_key,articleId,upload.mime_type,upload.byte_size,stamp(),actor.id),
