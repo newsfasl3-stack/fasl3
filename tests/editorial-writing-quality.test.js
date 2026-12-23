@@ -89,3 +89,18 @@ test("quality gate rejects internal filler and mismatched birth unit", () => {
   assert.ok(issues.includes("internal_filler"), issues.join(","));
   assert.ok(issues.includes("mismatched_unit"), issues.join(","));
 });
+
+test("writing standard demands connected fluent prose, not staccato fragments", () => {
+  for (const format of ["news", "analytical_report"]) {
+    const prompt = systemPromptForFormat(format);
+    assert.match(prompt, /نه تکه‌تکه/);
+    assert.match(prompt, /روایت پیوسته/);
+    assert.match(prompt, /با صدای بلند/);
+    assert.doesNotMatch(prompt, /جمله‌ها کوتاه و خوش‌خوان باشند/);
+  }
+  assert.doesNotMatch(drafts, /حداکثر سه جمله/);
+  const fragmented = Array.from({ length: 6 }, (_, i) =>
+    `این نکته شماره ${i + 1} در خبر امروز آمده است. وکیل آن را بررسی می‌کند.`).join("\n\n");
+  const issues = assessWritingQuality({ title: "کانون‌های وکلا آثار برتر خود را می‌فرستند", body: fragmented }, "news");
+  assert.ok(issues.includes("fragmented_prose"), issues.join(","));
+});
