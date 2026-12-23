@@ -2,9 +2,8 @@ import { actorOf } from "./index.js";
 
 const json = (data, status=200) => new Response(JSON.stringify(data), { status, headers: { "content-type":"application/json; charset=utf-8", "cache-control":"no-store" } });
 const allowed = (actor) => Boolean(actor && (
-  ["admin","media_manager","managing_director","development_manager","chief_editor","dept_multimedia_editor","multimedia_producer"].some(r => actor.roles?.includes(r)) ||
-  actor.panelAccess?.includes("video_production") ||
-  actor.roles?.includes("dept_multimedia_editor")
+  ["admin","media_manager","managing_director","development_manager","chief_editor","dept_multimedia_editor","multimedia_producer"].some(r => (actor.allRoles || actor.roles || []).includes(r)) ||
+  (actor.allPanelAccess || actor.panelAccess || []).includes("video_production")
 ));
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const page = () => new Response(`<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>تولید کلیپ تحلیلی | فصل سوم</title><style>
