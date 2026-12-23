@@ -68,8 +68,9 @@ test("a run without any update for 2 minutes is flagged as possibly stopped", ()
   const b = { node, text, started: NOW - 20 * 60 * 1000, updated: NOW - 6 * 60 * 1000 };
   livePaint(b, NOW);
   assert.equal(node.className, "live-activity stale");
-  assert.ok(text.textContent.includes("بیش از ۶ دقیقه است به‌روزرسانی نشده"));
-  assert.ok(text.textContent.includes("پردازش متوقف شده و بازیابی خودکار"));
+  assert.ok(text.textContent.includes("پردازش از سقف معقول گذشت"));
+  assert.ok(text.textContent.includes("وضعیت واقعی و قدم بعدی"));
+  b.started = NOW - 3 * 60 * 1000;
   b.updated = NOW - 1 * 60 * 1000;
   livePaint(b, NOW);
   assert.equal(node.className, "live-activity");

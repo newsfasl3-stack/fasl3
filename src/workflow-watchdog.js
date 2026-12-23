@@ -16,12 +16,15 @@
 //    تا در پنل دیده شود. بازیابی پردازش متوقف و تلاش دوباره زمان‌بندی
 //    شده در drafts.js/images.js انجام می‌شود؛ این نگهبان لایه آخر است.
 
+import { isInformationalArticle } from "./editorial-policy.js";
+
 const uid = () => crypto.randomUUID();
 const stamp = (now) => new Date(now).toISOString();
 
 export const STALE_APPROVED_MS = 48 * 3600 * 1000;
 export const ACTIVE_FRESH_MS = 30 * 60 * 1000;
 export const WAITING_WATCHDOG_MS = 30 * 60 * 1000;
+export const STUCK_PROCESSING_MS = 15 * 60 * 1000;
 
 export const WAITING_FOR = {
   waiting_manager: "تأیید نهایی مدیر ارشد",
@@ -140,6 +143,67 @@ export async function releaseFalsePositiveSensitiveItems(_env, _options = {}) {
   return 0;
 }
 
+
+// گردش دستی فقط برچسب مرحله است و پردازشگری آن را جلو نمی‌برد؛ اگر بیش
+// از سقف معقول «در حال پردازش» بماند (مثل پرونده فراخوان همکاری با
+// ۳۹ دقیقه)، خودکار از آن حالت بیرون می‌آید و با علت و قدم بعدی در
+// انتظار کاربر می‌نشیند. خبر اطلاع‌رسانی به پیش‌نویس دستی برمی‌گردد تا
+// عکس و ویدیوی پیوستش حفظ شود و تولید مجدد نخواهد.
+export async function releaseStuckProcessingWorkflows(env, options = {}) {
+  const now = options.now || Date.now();
+  const nowIso = stamp(now);
+  const cutoff = stamp(now - STUCK_PROCESSING_MS);
+  const limit = Math.max(1, Math.min(100, Number(options.limit) || 50));
+  const rows = await env.DB.prepare(
+    "SELECT w.id,w.mode,w.status,w.current_step,w.article_id,w.radar_item_id,w.created_at,w.updated_at," +
+    "a.title AS article_title,a.lead AS article_lead,a.kicker AS article_kicker,a.slug AS article_slug,a.status AS article_status," +
+    "ri.title AS radar_title,ri.summary AS radar_summary,ri.item_url AS radar_url " +
+    "FROM publication_workflows w LEFT JOIN articles a ON a.id=w.article_id LEFT JOIN radar_items ri ON ri.id=w.radar_item_id " +
+    "WHERE w.status='in_progress' AND (w.mode='manual' OR w.created_at<=?) AND (w.created_at<=? OR w.updated_at<=?) " +
+    "ORDER BY w.created_at ASC LIMIT ?"
+  ).bind(cutoff, cutoff, cutoff, limit).all();
+  let released = 0;
+  for (const row of rows.results || []) {
+    const informational = isInformationalArticle({
+      title: row.article_title || row.radar_title, lead: row.article_lead,
+      kicker: row.article_kicker, slug: row.article_slug,
+      summary: row.radar_summary, item_url: row.radar_url
+    });
+    if (row.mode !== "manual" && !informational) continue;
+    const reason = informational
+      ? "این مورد صفحه ثابت، فراخوان یا خبر صرفاً اطلاع‌رسانی است و وارد چرخه تولید نمی‌شود؛ پرونده از صف تولید بیرون آمد و به‌صورت پیش‌نویس دستی آماده ادامه و انتشار است."
+      : "پردازش از سقف معقول گذشت و متوقف شد؛ پرونده آماده ادامه دستی است و قدم بعدی بازبینی متن و انتشار یا تولید مجدد با دستور دبیر است.";
+    const code = informational ? "INFORMATIONAL_MANUAL" : "STUCK_PROCESSING_RELEASED";
+    if (row.article_id && informational && !["published","corrected","archived"].includes(row.article_status)) {
+      await env.DB.prepare("UPDATE articles SET status='draft',manual_draft=1,updated_at=? WHERE id=? AND status NOT IN ('published','corrected','archived')")
+        .bind(nowIso, row.article_id).run();
+      await env.DB.prepare("DELETE FROM editorial_review_queue WHERE article_id=? AND status IN ('awaiting_fact_check','manager_review','approved')")
+        .bind(row.article_id).run();
+    } else if (row.article_id && row.article_status === "fact_check") {
+      await env.DB.prepare("UPDATE articles SET status='editing',updated_at=? WHERE id=? AND status='fact_check'")
+        .bind(nowIso, row.article_id).run();
+    }
+    const upd = await env.DB.prepare(
+      "UPDATE publication_workflows SET status=?,current_step=?,progress=?,input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason',?,'$.stop_code',?,'$.waiting_for',?,'$.waiting_since',?),updated_at=? WHERE id=? AND status='in_progress'"
+    ).bind(
+      row.article_id ? "waiting_user" : "failed",
+      informational ? "پیش‌نویس اطلاع‌رسانی آماده ادامه" : "پردازش متوقف شد؛ آماده ادامه دستی",
+      row.article_id ? 85 : 0,
+      reason, code,
+      informational ? "ادامه پیش‌نویس و انتشار" : "بازبینی دستی پرونده",
+      nowIso, nowIso, row.id
+    ).run();
+    if (Number(upd.meta?.changes || 0) > 0) {
+      released++;
+      await audit(env, "stuck_processing_released", "publication_workflow", row.id, {
+        article_id: row.article_id || null, mode: row.mode, informational,
+        previous_step: row.current_step || null, created_at: row.created_at, reason, code
+      });
+    }
+  }
+  return { checked: (rows.results || []).length, released };
+}
+
 export async function auditCleanStaleApprovedAndWatchdog(env, options = {}) {
   const now = options.now || Date.now();
   const nowIso = stamp(now);
@@ -150,8 +214,9 @@ export async function auditCleanStaleApprovedAndWatchdog(env, options = {}) {
     audited: 0, published: 0, active: 0, waiting: 0, fresh: 0,
     stale_cleaned: 0, workflows_cancelled: 0, queue_rejected: 0,
     radar_dismissed: 0, watchdog_flagged: 0, waiting_named: 0,
-    awaiting_expired: 0, sensitive_released: 0
+    awaiting_expired: 0, sensitive_released: 0, stuck_released: 0
   };
+  result.stuck_released = (await releaseStuckProcessingWorkflows(env, { now, limit })).released;
 
   // --- ۰. آزادسازی خودکار حساس قدیمی ممنوع است (sensitive_released=۰) ---
   result.sensitive_released = await releaseFalsePositiveSensitiveItems(env, { now, limit });

@@ -1,7 +1,7 @@
 import { attachRelevantImage } from "./images.js";
 import { sessionTokenOf } from "./session.js";
 import { generate, verifyArticleClaims, resolveFinalUrl } from "./drafts.js";
-import { classifyEditorialRisk, countEditorialWords, trustedSourceAssessment } from "./editorial-policy.js";
+import { classifyEditorialRisk, countEditorialWords, trustedSourceAssessment, isInformationalArticle } from "./editorial-policy.js";
 import { publishAutomaticArticle } from "./index.js";
 import { applyRoleView, requestedActiveRole, canUseWorkflows, isEditorialManager, isDepartmentEditor, departmentScopeMatches, AI_DESK_CODE } from "./role-view.js";
 const HEADERS={"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"};
@@ -168,6 +168,11 @@ async function processSmartCandidate(env,policy,primary,related){
  if(preRisk.classification==="blocked"){
   await markSmartBlocked(env,{itemId:primary.id,reason:preRisk.reason});
   return {processed:true,status:"blocked"};
+ }
+ if(isInformationalArticle(primary)){
+  await env.DB.prepare("UPDATE smart_publication_items SET status='manager_review',decision_reason=?,processed_at=? WHERE id=?")
+   .bind("صفحه ثابت، فراخوان یا خبر صرفاً اطلاع‌رسانی وارد چرخه تولید هوشمند نمی‌شود؛ در صورت نیاز دبیر آن را دستی ثبت و منتشر کند.",stamp(),primary.id).run();
+  return {processed:true,status:"manager_review",informational:true};
  }
  if(await sharedDailyDraftCapReached(env))return {processed:false,skipped:"daily_cap"};
  const lock=await env.DB.prepare("UPDATE smart_publication_items SET status='processing' WHERE id=? AND status='eligible'").bind(primary.id).run();

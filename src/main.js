@@ -4,7 +4,7 @@ import { draftsFetch, processQueuedRegenerates, recoverStaleAutomaticWorkflows, 
 import { runImagePlan, imagesFetch } from "./images.js";
 import { runSmartPublicationMonitor } from "./publication-workflows.js";
 import { sendPendingPublishedArticlesToTelegram, processTelegramDeletionRequests } from "./telegram-publication.js";
-import { auditCleanStaleApprovedAndWatchdog } from "./workflow-watchdog.js";
+import { auditCleanStaleApprovedAndWatchdog, releaseStuckProcessingWorkflows } from "./workflow-watchdog.js";
 import { syncSourceBank } from "./source-bank.js";
 import { httpsRedirect, withSecurityHeaders } from "./security.js";
 import { ensureTelegramWebhook } from "./radar.js";
@@ -45,6 +45,7 @@ export default {
       // آوردن ویدیو از پیوند در پس‌زمینه: هر دقیقه یک گام ۳۲ مگابایتی
       // از هر آوردن در صف گرفته می‌شود تا دبیر روی صفحه نماند.
       try { await processPendingVideoImports(env, { limit: 2 }); } catch (e) { console.error("Minute video import failed", e); }
+      try { await releaseStuckProcessingWorkflows(env, { limit: 20 }); } catch (e) { console.error("Minute stuck workflow release failed", e); }
       return;
     }
     // ارسال تلگرام اول اجرا می‌شود: سریع و مستقل است و نباید پشت

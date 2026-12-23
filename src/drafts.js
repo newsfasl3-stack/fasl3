@@ -2,7 +2,8 @@ import { ANALYTICAL_REPORT_PROMPT } from "./analytical-report-prompt.js";
 import { sessionTokenOf } from "./session.js";
 import { LEGAL_CITATION_POLICY_NEWS } from "./legal-citation-policy.js";
 import { EDITORIAL_WRITING_STANDARD } from "./editorial-writing-standard.js";
-import { classifyEditorialRisk, countEditorialWords, countPublicationWords, AUTO_DRAFT_BANNER, stripInternalDraftNotice, trustedSourceAssessment, editorialApprovalEligibility, normalizeProductionFormat, productionFormatSpec } from "./editorial-policy.js";
+import { classifyEditorialRisk, countEditorialWords, countPublicationWords, AUTO_DRAFT_BANNER, stripInternalDraftNotice, trustedSourceAssessment, editorialApprovalEligibility, normalizeProductionFormat, productionFormatSpec, articleMinimumWords, isFixedPageSubject, isInformationalArticle, isInformationalNews } from "./editorial-policy.js";
+export { INFORMATIONAL_NEWS_PATTERN, isInformationalNews } from "./editorial-policy.js";
 import { applyRoleView, requestedActiveRole, canRunDrafts, canManageDrafts, isDepartmentEditor, departmentScopeMatches, AI_DESK_CODE } from "./role-view.js";
 import { attachRelevantImageWithResult, draftImageQuerySteps, imageMetadataRelevant } from "./images.js";
 import { beginRadarSubjectDrafting } from "./subject-selection.js";
@@ -520,10 +521,6 @@ export function evidenceHasArticleReference(...parts) {
 // آن) لازم نیست مستند به قانون شود؛ تحلیل حقوقی تحمیلی و استناد قانونی
 // برای پرکردن متن ممنوع است. تحلیل حقوقی فقط وقتی می‌آید که خبر واقعاً
 // حق و تکلیف و راه عملی شهروند دارد.
-export const INFORMATIONAL_NEWS_PATTERN = /(?:معرفی|رونمایی|انتشار|منتشر شدن|منتشر شد|به بازار آمدن|در دسترس قرار گرفتن)[^.؟!]{0,80}(?:کتاب|جلد|نشریه|مجله|ماهنامه|فصلنامه)|(?:کتاب|جلد|نشریه|مجله)[^.؟!]{0,80}(?:منتشر شد|رونمایی شد|معرفی شد|به بازار آمد)|(?:برگزاری|برگزار می‌شود|برگزار شد)[^.؟!]{0,60}(?:نشست|همایش|وبینار|جشنواره|نمایشگاه|مراسم)|فراخوان[^.؟!]{0,60}(?:مقاله|همایش|جشنواره)/;
-export function isInformationalNews(...parts) {
-  return INFORMATIONAL_NEWS_PATTERN.test(parts.flat(Infinity).map((part) => String(part || "")).join(" "));
-}
 export function assessLegalAnalysisRelevance(body, options = {}) {
   const plain = String(body || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
   const issues = [];
@@ -683,7 +680,8 @@ export function assessDraftQuality(out = {}, item = {}) {
   for (const issue of assessLiteralTranslation(out)) issues.push(issue);
   for (const issue of assessWritingQuality(out, format)) issues.push(issue);
   const words = countPublicationWords(draftBodyToHtml(body));
-  if (words < spec.minWords) issues.push(format === "analytical_report" ? "report_too_short" : "too_short");
+  const minimumWords = articleMinimumWords({ ...item, title, lead, production_format: format });
+  if (words < minimumWords) issues.push(format === "analytical_report" ? "report_too_short" : "too_short");
   if (words > spec.maxWords) issues.push("too_long");
   const paragraphs = body.split(/\n\s*\n/).filter(Boolean);
   if (format === "news" && !informational && (!paragraphs.length || !paragraphs[paragraphs.length - 1].trim().endsWith("؟"))) issues.push("missing_closing_question");
@@ -747,6 +745,7 @@ export async function generate(env, item, _model, corroboratingSources = [], edi
   const productionFormat = normalizeProductionFormat(options.productionFormat || item.production_format);
   const formatSpec = productionFormatSpec(productionFormat);
   const isReport = productionFormat === "analytical_report";
+  const effectiveMinWords = articleMinimumWords({ ...item, production_format: productionFormat });
   const bodyCap = isReport ? 14000 : 6000;
   const systemPrompt = systemPromptForFormat(productionFormat);
   // گزارش‌های اخیر فقط برای جلوگیری از تکرار تیتر و میان‌تیتر خوانده می‌شوند.
@@ -798,7 +797,7 @@ export async function generate(env, item, _model, corroboratingSources = [], edi
     const assessed = assessDraftQuality(candidate, qualityItem);
     const words = countPublicationWords(draftBodyToHtml(text(candidate.body, bodyCap)));
     const similarity = options.previousVersion ? assessRegenerateSimilarity(candidate, options.previousVersion) : null;
-    return (words < formatSpec.minWords ? 100 : 0) + assessed.issues.length * 10 + (similarity?.nearDuplicate ? 50 : 0);
+    return (words < effectiveMinWords ? 100 : 0) + assessed.issues.length * 10 + (similarity?.nearDuplicate ? 50 : 0);
   };
   bestScore = candidateScore(out);
   for (let expansion = 0; expansion < 3; expansion++) {
@@ -813,7 +812,7 @@ export async function generate(env, item, _model, corroboratingSources = [], edi
     // نقص‌های دقیق دروازه کیفیت؛ بهترین نسخه نگه داشته می‌شود و نسخه
     // بدتر جای نسخه بهتر را نمی‌گیرد.
     const problems = [];
-    if (words < formatSpec.minWords) problems.push("خروجی قبلی فقط "+words+" واژه داشت و کمتر از حداقل "+formatSpec.minWords+" واژه بود؛ آن را به حدود "+formatSpec.targetWords+" واژه برسان");
+    if (words < effectiveMinWords) problems.push("خروجی قبلی فقط "+words+" واژه داشت و کمتر از حداقل "+effectiveMinWords+" واژه بود؛ آن را به حدود "+formatSpec.targetWords+" واژه برسان");
     if (!quality.ok) problems.push(isReport
       ? "چک‌لیست کیفیت گزارش رد شد ("+quality.issues.map((code) => DRAFT_QUALITY_ISSUE_LABELS_FA[code] || code).join("؛ ")+")؛ ساختار و زاویه را متناسب با همین سوژه بازطراحی کن، تیتر اصلی و میان‌تیترها را اختصاصی و غیرتکراری بنویس، استناد و ادعا را فقط از منابع موجود بیاور و هر حق، تکلیف یا مسیر عملی را دقیق و مستند توضیح بده؛ مثال و توصیه عملی را فقط در صورت تناسب نگه دار."
       : "چک‌لیست کیفیت خبر رد شد ("+quality.issues.map((code) => DRAFT_QUALITY_ISSUE_LABELS_FA[code] || code).join("؛ ")+")؛ تیتر خبری روان و مشخص، لید دارای رویداد و گوینده، هر رقم منتسب به گوینده، تحلیل گره‌خورده به همین رویداد با نام کامل قانون حاکم و تکلیف مشخص، بدون عبارت پرکننده یا ممنوعه، بدون نام منبع در هیچ جای متن و با پرسش پایانی مشخص باشد؛ اگر توسعه حقوقی واقعی نیست، پل حقوقی کوتاه و صادقانه با استناد دقیق باشد");
@@ -833,14 +832,14 @@ export async function generate(env, item, _model, corroboratingSources = [], edi
   // دقیق به فهرست تأیید نهایی می‌رود، نه بی‌صدا به‌عنوان آماده.
   const draftDefects = (candidate) => [...new Set([...assessLegalAnalysisRelevance(text(candidate.body, bodyCap), { evidenceHasArticle, informational: !isReport && isInformationalNews(item.title, candidate.title, candidate.lead) }).issues, ...assessSourceNameInText(candidate, item), ...assessLiteralTranslation(candidate), ...assessHeadlineFluency(candidate), ...assessWritingQuality(candidate, productionFormat)])];
   let analysisIssues = draftDefects(out);
-  if (!isReport && analysisIssues.length && countPublicationWords(draftBodyToHtml(text(out.body, bodyCap))) >= formatSpec.minWords) {
+  if (!isReport && analysisIssues.length && countPublicationWords(draftBodyToHtml(text(out.body, bodyCap))) >= effectiveMinWords) {
     try {
       const defects = analysisIssues.map((code) => ANALYSIS_ISSUE_LABELS_FA[code] || code).join("؛ ");
       const retry = await geminiJson(env, systemPrompt, basePrompt + "\n\nبندهای تحلیلی خبر زیر را اصلاح کن و اگر نقص «ترجمه لفظی» هست، تیتر و لید و ساختار متن را هم مفهومی بازنویسی کن تا برای خواننده فارسی در یک نگاه معنا داشته باشد؛ نقص‌ها: " + defects + ". واقعیت‌ها، ارقام و انتساب‌ها را تغییر نده و هیچ واقعیت یا استناد تازه‌ای نساز: تحلیل نهایی باید چهار جزء داشته باشد: حق مشخص شهروند، نام کامل قانون با اصل یا ماده دقیق، نهاد مسئول با نام مشخص و راه عملی شهروند؛ هرگز ننویس نام قانون یا ماده‌ای ذکر نشده یا راهکاری نیامده است. استناد دقیق را فقط از ورودی یا چارچوب قانونی قطعی و شناخته‌شده همین موضوع بیاور و ماده‌ای نساز. جمله‌های پرکننده و قالب «پرسش اصلی این است که…» را حذف، نام منبع را از همه جای متن حذف کن و انتساب را با «وی/او/این مقام» یا نام گوینده نگه دار و پایان‌بندی را با پرسشی مشخص و تازه تمام کن.\nخروجی قبلی:\n" + JSON.stringify(out), { temperature: 0.3, maxOutputTokens: isReport ? 9000 : 4000, model });
       const candidate = retry.out;
       const candidateIssues = draftDefects(candidate);
       if (line(candidate.title, 200) && line(candidate.lead, 400)
-        && countPublicationWords(draftBodyToHtml(text(candidate.body, bodyCap))) >= formatSpec.minWords
+        && countPublicationWords(draftBodyToHtml(text(candidate.body, bodyCap))) >= effectiveMinWords
         && !(options.previousVersion && assessRegenerateSimilarity(candidate, options.previousVersion).nearDuplicate)
         && candidateIssues.length < analysisIssues.length) {
         out = candidate;
@@ -855,7 +854,7 @@ export async function generate(env, item, _model, corroboratingSources = [], edi
   // شمارش نهایی روی بدنه HTML ذخیره‌شونده است (پس از حذف برچسب تحلیل
   // حقوقی) و دقیقاً همان شمارش دروازه انتشار است؛ پیش‌نویس زیر ۲۵۰
   // واژه هرگز به‌عنوان آماده ذخیره نمی‌شود.
-  if (!title || !lead || countPublicationWords(draftBodyToHtml(body)) < formatSpec.minWords) {
+  if (!title || !lead || countPublicationWords(draftBodyToHtml(body)) < effectiveMinWords) {
     const error = new Error(isReport ? "خروجی گزارش تحلیلی کمتر از حداقل ۸۰۰ واژه است و برای بازتولید متوقف شد." : "خروجی خبر کمتر از حداقل ۲۵۰ واژه است و برای بازتولید متوقف شد.");
     error.code = "SHORT_DRAFT";
     throw error;
@@ -911,7 +910,7 @@ export function draftBodyToHtml(plain = "") {
 
 async function persist(env, item, draft, model, trigger = "scheduled") {
   const persistSpec = productionFormatSpec(draft.production_format || item.production_format);
-  if (countPublicationWords(draft.body) < persistSpec.minWords) {
+  if (countPublicationWords(draft.body) < articleMinimumWords({ ...item, title: draft.title, lead: draft.lead, production_format: draft.production_format || item.production_format })) {
     const error = new Error(persistSpec.code === "analytical_report" ? "خروجی گزارش تحلیلی کمتر از حداقل ۸۰۰ واژه است و برای بازتولید متوقف شد." : "خروجی خبر کمتر از حداقل ۲۵۰ واژه است و برای بازتولید متوقف شد.");
     error.code = "SHORT_DRAFT";
     throw error;
@@ -1276,7 +1275,7 @@ async function draftManualIdeaWithoutSource(env, articleId, research) {
     await markEditorialBlocked(env, { articleId, reason: postRisk.reason });
     return { ok: false, blocked: true, classification: "blocked", error: postRisk.reason };
   }
-  if (countPublicationWords(body) < manualSpec.minWords) return { ok: false, error: "پیش‌نویس سوژه دستی کامل نشد؛ متن را دستی تکمیل کنید یا دوباره تلاش کنید." };
+  if (countPublicationWords(body) < articleMinimumWords({ title: drafted.out?.title || article.title, lead: drafted.out?.lead || article.lead, production_format: manualFormat })) return { ok: false, error: "پیش‌نویس سوژه دستی کامل نشد؛ متن را دستی تکمیل کنید یا دوباره تلاش کنید." };
   await env.DB.prepare("UPDATE articles SET title=?,lead=?,body=?,kicker=?,status='editing',updated_at=? WHERE id=?")
     .bind(line(drafted.out?.title, 300) || article.title, line(drafted.out?.lead, 600) || article.lead, body, line(drafted.out?.kicker, 120) || null, stamp(), articleId).run();
   const manualQualityNote = manualQuality && !manualQuality.ok
@@ -1496,9 +1495,9 @@ async function parkForFinalApproval(env, row, reason, sources, claims) {
     sources: (sources || []).map((x) => ({ url: x.url })), claims: claims || []
   });
   if (!eligibility.eligible) return false;
-  const article = await env.DB.prepare("SELECT body,image_url,image_source_url,image_license FROM articles WHERE id=?").bind(row.id).first();
+  const article = await env.DB.prepare("SELECT title,lead,kicker,body,production_format,image_url,image_source_url,image_license FROM articles WHERE id=?").bind(row.id).first();
   if (!article?.image_url) return false;
-  if (countPublicationWords(article.body || "") < 250) return false;
+  if (countPublicationWords(article.body || "") < articleMinimumWords(article)) return false;
   const cleanBody = stripInternalDraftNotice(article.body);
   await env.DB.prepare("UPDATE articles SET body=?,status='editing',updated_at=? WHERE id=? AND status IN ('draft','editing')")
     .bind(cleanBody, stamp(), row.id).run();
@@ -1635,6 +1634,7 @@ export function isShortAutoDraftBody(body, format) {
 // (مثل خبر سکه با عکس ساختمان اروپایی) هم مثل پیش‌نویس کوتاه از ابتدای
 // ورک‌فلو بازتولید می‌شود و همان‌طور منتشر نمی‌شود.
 export function needsProductionRegeneration(row = {}) {
+  if (isInformationalArticle(row)) return false;
   if (isShortAutoDraftBody(row.body, row.production_format || row.article_production_format)) return true;
   if (hasGenericLegalFiller(row.body)) return true;
   return Boolean(row.image_url) && !imageMetadataRelevant({
@@ -1917,6 +1917,14 @@ export async function runDrafts(env, options = {}) {
     let activeStage = 1;
     if (!(await workflowActive())) return { enabled:true, created, cancelled:true, daily_limit_reached:false };
     if (created >= Math.min(perRun, room)) break;
+    if (isInformationalArticle(item)) {
+      // صفحه ثابت، فراخوان و خبر صرفاً اطلاع‌رسانی وارد تولید خودکار نمی‌شود؛
+      // پرونده با وضعیت روشن برای تدوین/بازبینی دستی می‌ماند.
+      await env.DB.prepare("UPDATE publication_workflows SET status='waiting_user',current_step='تدوین دستی خبر اطلاع‌رسانی',progress=50,input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason','این مورد صفحه ثابت، فراخوان یا خبر صرفاً اطلاع‌رسانی است و وارد چرخه تولید خودکار نمی‌شود؛ متن را دستی تکمیل و برای تأیید نهایی آماده کنید.','$.stop_code','INFORMATIONAL_MANUAL','$.waiting_for','تدوین دستی و تأیید نهایی','$.waiting_since',?),updated_at=? WHERE radar_item_id=? AND mode='automatic' AND status NOT IN ('completed','cancelled') AND (? IS NULL OR id=?)")
+        .bind(stamp(), stamp(), item.item_id, workflowId, workflowId).run();
+      skipped++;
+      continue;
+    }
     const risk = classifyEditorialRisk({ title: item.title, summary: item.summary, deskTitle: item.desk_title, geography: item.ai_geography || null });
     if (risk.classification === "blocked") {
       // مسدود پیش از تدوین: صف و گردش با علت ثبت می‌شوند، نه حذف بی‌صدا.
@@ -2387,7 +2395,7 @@ export async function draftsFetch(request, env, ctx) {
   }
   if (!env.GEMINI_API_KEY) return json({ error: "کلید GEMINI_API_KEY هنوز در تنظیمات محرمانه Worker ثبت نشده است." }, 409);
   if(body.action==="complete_short_draft"&&articleId){
-    const article=await env.DB.prepare("SELECT id,desk_id,author_id,status,title,lead,body,image_url,image_alt,image_source_url,image_credit FROM articles WHERE id=?").bind(articleId).first();
+    const article=await env.DB.prepare("SELECT id,desk_id,author_id,status,title,lead,kicker,slug,production_format,body,image_url,image_alt,image_source_url,image_credit FROM articles WHERE id=?").bind(articleId).first();
     if(!article)return json({error:"پرونده خبر پیدا نشد."},404);
     const ownArticle=ownArticleScope(actor,article);
     if(!manager&&!ownArticle)return json({error:"این پرونده خارج از دپارتمان یا دسترسی شماست."},403);

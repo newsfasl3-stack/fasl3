@@ -1,5 +1,5 @@
 import { panelActionForRequest, panelPermissionGranted } from "./panel-permissions.js";
-import { classifyEditorialRisk, countEditorialWords, countPublicationWords, trustedSourceAssessment, editorialApprovalEligibility, hasContradictedClaim, isSeniorManager, SENIOR_APPROVAL_REASON, normalizeProductionFormat, stripInternalDraftNotice } from "./editorial-policy.js";
+import { classifyEditorialRisk, countEditorialWords, countPublicationWords, trustedSourceAssessment, editorialApprovalEligibility, hasContradictedClaim, isSeniorManager, SENIOR_APPROVAL_REASON, normalizeProductionFormat, stripInternalDraftNotice, articleMinimumWords, isInformationalArticle } from "./editorial-policy.js";
 import { bytesToArrayBuffer, mediaStorageKey, articleImageInsertStatements, articleImageDeleteStatements } from "./images.js";
 import { VIDEO_MAX_BYTES, VIDEO_TYPES, VIDEO_UPLOAD_CHUNK_BYTES, VIDEO_UPLOAD_PARALLEL, VIDEO_CHUNK_BYTES, detectVideoMime, videoStorageKey, videoUploadPlan, videoChunkStorageRange, articleVideoInsertStatements, articleVideoDeleteStatements } from "./video-upload.js";
 import { normalizeVideoImportUrl, videoImportProgress, processPendingVideoImports } from "./video-import.js";
@@ -1385,7 +1385,7 @@ async function api(req, env, ctx) {
     sql += whereSql;
     sql += " ORDER BY a.updated_at DESC LIMIT ? OFFSET ?"; values.push(limit,offset);
     const rows = await env.DB.prepare(sql).bind(...values).all();
-    const articles=(rows.results||[]).map((row)=>{const wordCount=countPublicationWords(row.body||"");const {body:_body,...rest}=row;const minimum=row.production_format==="analytical_report"?800:250;return {...rest,word_count:wordCount,incomplete:!row.manual_draft&&Boolean(String(row.body||"").trim())&&wordCount<minimum&&!["published","corrected","archived"].includes(row.status)};});
+    const articles=(rows.results||[]).map((row)=>{const wordCount=countPublicationWords(row.body||"");const {body:_body,...rest}=row;const minimum=articleMinimumWords(row);return {...rest,word_count:wordCount,incomplete:!row.manual_draft&&Boolean(String(row.body||"").trim())&&wordCount<minimum&&!["published","corrected","archived"].includes(row.status)};});
     return json({articles,total:Number(countRow&&countRow.total||0),limit,offset});
   }
 
@@ -1420,7 +1420,7 @@ async function api(req, env, ctx) {
       const rows = await env.DB.prepare("SELECT a.id,a.title,a.slug,a.lead,a.body,a.status,a.desk_id,a.author_id,a.author_name,a.author_title,a.references_text,a.image_url,a.video_url,a.published_at,a.created_at,a.updated_at,a.production_format,a.manual_draft,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id WHERE a.content_type='article' ORDER BY a.updated_at DESC LIMIT 100").all();
       // شمار واژه برای دروازه حداقل پنل لازم است؛ بدنه در پاسخ نمی‌ماند.
       const essays=(rows.results || []).filter((r) => globalEditor || isInspector(actor) || deptIds.includes(r.desk_id) || r.author_id === actor.id)
-        .map((r)=>{const wordCount=countPublicationWords(r.body||"");const {body:_body,...rest}=r;const minimum=r.production_format==="analytical_report"?800:250;return {...rest,word_count:wordCount,incomplete:!r.manual_draft&&Boolean(String(r.body||"").trim())&&wordCount<minimum&&!["published","corrected","archived"].includes(r.status)};});
+        .map((r)=>{const wordCount=countPublicationWords(r.body||"");const {body:_body,...rest}=r;const minimum=articleMinimumWords(r);return {...rest,word_count:wordCount,incomplete:!r.manual_draft&&Boolean(String(r.body||"").trim())&&wordCount<minimum&&!["published","corrected","archived"].includes(r.status)};});
       return json({essays});
     }
     if (method === "POST" && essayMatch[2] === "publish") {
@@ -1530,14 +1530,15 @@ async function api(req, env, ctx) {
     if(preRisk.classification==="blocked")return json({error:preRisk.reason,classification:"blocked"},409);
     const id=uid();
     const finalSlug=slug||("draft-"+id.slice(0,8));
-    const articleStatus=saveAsDraft?"draft":"fact_check";
+    const informationalManual=!saveAsDraft&&contentType==="news"&&isInformationalArticle({title,lead,kicker,slug:finalSlug,production_format:productionFormat});
+    const articleStatus=saveAsDraft?"draft":informationalManual?"editing":"fact_check";
     await env.DB.prepare("INSERT INTO articles (id,desk_id,story_idea_id,author_id,author_name,author_title,references_text,kicker,title,slug,lead,body,seo_title,meta_description,content_type,production_format,status,manual_draft) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(id,deskId || null,storyIdeaId || null,actor.id,authorName || null,authorTitle || null,referencesText || null,kicker || null,title,finalSlug,lead || null,body,seoTitle || null,metaDescription || null,contentType,productionFormat,articleStatus,saveAsDraft?1:0).run();
     await env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,1,?,?,?)").bind(uid(),id,JSON.stringify({kicker:kicker || null,title,slug:finalSlug,lead,body,seo_title:seoTitle || null,meta_description:metaDescription || null,status:articleStatus}),actor.id,"نسخه نخست").run();
     await audit(env.DB,actor,saveAsDraft?"manual_draft_saved":"manual_news_created","article",id,{slug:finalSlug,manual:true});
     const risk=preRisk;
-    const queueStatus=saveAsDraft?null:(risk.classification==="blocked"?"blocked":risk.classification==="manager_review"?"manager_review":"awaiting_fact_check");
+    const queueStatus=saveAsDraft?null:informationalManual?"approved":(risk.classification==="blocked"?"blocked":risk.classification==="manager_review"?"manager_review":"awaiting_fact_check");
     if (!saveAsDraft) await env.DB.prepare("INSERT INTO editorial_review_queue (id,article_id,classification,status,reason) VALUES (?,?,?,?,?)")
-      .bind(uid(),id,risk.classification,queueStatus,risk.reason||"خبر دستی ثبت شد و در انتظار راستی‌آزمایی است.").run();
+      .bind(uid(),id,risk.classification,queueStatus,informationalManual?"خبر صرفاً اطلاع‌رسانی دستی ثبت شد و وارد چرخه تولید و راستی‌آزمایی خودکار نمی‌شود؛ آماده بازبینی و تأیید نهایی است.":risk.reason||"خبر دستی ثبت شد و در انتظار راستی‌آزمایی است.").run();
     return json({ok:true,article:{id,kicker:kicker || null,title,slug:finalSlug,lead,body,author_name:authorName || null,author_title:authorTitle || null,seo_title:seoTitle || null,meta_description:metaDescription || null,status:articleStatus,manual_draft:saveAsDraft?1:0,production_format:productionFormat,editorial_status:queueStatus},message:saveAsDraft?"پیش‌نویس ذخیره شد؛ از «فهرست خبرها ← پیش‌نویس‌های من» دوباره بازش کنید و عکس، ویدیو یا فایل پیوست اضافه کنید.":undefined},201);
   }
   const attachmentsMatch = path.match(/^\/api\/articles\/([^/]+)\/attachments(?:\/([^/]+))?$/);
@@ -1823,7 +1824,7 @@ async function api(req, env, ctx) {
   const qualityMatch = path.match(/^\/api\/articles\/([^/]+)\/quality$/);
   if (qualityMatch && method === "GET") {
     const id = decodeURIComponent(qualityMatch[1]);
-    const article = await env.DB.prepare("SELECT id,author_id,desk_id,title,slug,lead,body,seo_title,meta_description,status FROM articles WHERE id=?").bind(id).first();
+    const article = await env.DB.prepare("SELECT id,author_id,desk_id,title,slug,kicker,lead,body,production_format,seo_title,meta_description,status FROM articles WHERE id=?").bind(id).first();
     if (!article) return json({ error: "مطلب پیدا نشد." }, 404);
     const canReview = hasRole(actor, ["admin","media_manager","chief_editor","desk_editor","seo_editor","fact_checker"]) || (actor.departmentDeskIds || []).includes(article.desk_id);
     if (!canReview && article.author_id !== actor.id) return json({ error: "اجازه بررسی این مطلب را ندارید." }, 403);
@@ -1841,7 +1842,7 @@ async function api(req, env, ctx) {
     if (titleLength < 30 || titleLength > 70) add("title_length", "warning", "عنوان سئو بهتر است حدود ۳۰ تا ۷۰ نویسه باشد.", 10);
     if (descriptionLength < 120 || descriptionLength > 160) add("meta_description", "warning", "توضیحات متا را به حدود ۱۲۰ تا ۱۶۰ نویسه برسانید.", 15);
     if (leadLength < 80) add("lead_length", "warning", "لید مطلب کوتاه است؛ زمینه و اصل خبر را روشن‌تر بیان کنید.", 10);
-    if (words < 250) add("body_length", "warning", "متن کمتر از حداقل ۲۵۰ واژه است و برای انتشار عمومی باید تکمیل شود.", 15);
+    const qualityMinimum = articleMinimumWords(article); if (words < qualityMinimum) add("body_length", "warning", "متن کمتر از حداقل انتشار است و برای انتشار عمومی باید تکمیل شود.", 15);
     if (!headings && words >= 300) add("structure", "warning", "برای متن بلند، میان‌تیترهای معنادار اضافه کنید.", 10);
     if (missingAlt) add("image_alt", "warning", "برای " + missingAlt + " تصویر، متن جایگزین توصیفی ثبت نشده است.", 10);
     if (!article.seo_title) add("seo_title", "info", "عنوان سئو جداگانه تنظیم نشده و عنوان اصلی استفاده می‌شود.", 5);
@@ -1987,7 +1988,7 @@ async function api(req, env, ctx) {
     const inDepartment=(actor.departmentDeskIds||[]).includes(article.desk_id);
     if (!globalReader && !inDepartment && article.author_id!==actor.id) return json({error:"اجازه مشاهده این مطلب را ندارید."},403);
     article.word_count=countPublicationWords(article.body||"");
-    article.incomplete=Boolean(String(article.body||"").trim())&&article.word_count<(article.production_format==="analytical_report"?800:250)&&!["published","corrected","archived"].includes(article.status);
+    article.incomplete=!article.manual_draft&&Boolean(String(article.body||"").trim())&&article.word_count<articleMinimumWords(article)&&!["published","corrected","archived"].includes(article.status);
     return json({article});
   }
   const artm = path.match(/^\/api\/articles\/([^/]+)$/);
@@ -2092,7 +2093,7 @@ async function api(req, env, ctx) {
     if (!publishedEdit && status==="published" && old.status!=="published" && old.status!=="approved" && !directWorkflowPublish) return json({error:"این خبر هنوز از مراحل الزامی تحریریه عبور نکرده یا مجوز انتشار مستقیم ندارد."},409);
     if (["published","corrected"].includes(status) && (!body.trim() || !lead.trim())) return json({error:"برای انتشار، متن و لید مطلب باید تکمیل باشد."},400);
     const publicationBody = stripInternalDraftNotice(body);
-    const publishMinimum = productionFormat === "analytical_report" ? 800 : 250;
+    const publishMinimum = articleMinimumWords({ title, lead, kicker, slug, production_format: productionFormat });
     if (!publishedEdit && status==="published" && countPublicationWords(publicationBody) < publishMinimum) return json({error:"متن برای انتشار باید دست‌کم " + (publishMinimum === 800 ? "۸۰۰" : "۲۵۰") + " واژه داشته باشد."},409);
     let implicitEditorialApproval=false;
     if (!publishedEdit && status==="published") {
@@ -2311,7 +2312,7 @@ async function api(req, env, ctx) {
 
 export async function publishAutomaticArticle(env, { articleId, workflowId = null } = {}) {
   if (!env?.DB || !articleId) return { published: false, status: "blocked", reason: "پرونده یا پایگاه داده در دسترس نیست." };
-  const article = await env.DB.prepare("SELECT a.id,a.author_id,a.desk_id,a.story_idea_id,a.title,a.slug,a.lead,a.body,a.status,a.seo_title,a.meta_description,a.image_url,a.image_alt,a.image_credit,a.image_license,a.image_source_url,a.published_at,d.title AS desk_title,d.code AS desk_code,d.is_active AS desk_active FROM articles a LEFT JOIN desks d ON d.id=a.desk_id WHERE a.id=?").bind(articleId).first();
+  const article = await env.DB.prepare("SELECT a.id,a.author_id,a.desk_id,a.story_idea_id,a.title,a.slug,a.kicker,a.lead,a.body,a.production_format,a.status,a.seo_title,a.meta_description,a.image_url,a.image_alt,a.image_credit,a.image_license,a.image_source_url,a.published_at,d.title AS desk_title,d.code AS desk_code,d.is_active AS desk_active FROM articles a LEFT JOIN desks d ON d.id=a.desk_id WHERE a.id=?").bind(articleId).first();
   if (!article) return { published: false, status: "blocked", reason: "پرونده خبر پیدا نشد." };
   const workflow = workflowId
     ? await env.DB.prepare("SELECT id,mode,channel,status,current_step,progress,steps_json,input_json,actor_user_id,story_idea_id FROM publication_workflows WHERE id=? AND article_id=?").bind(workflowId,articleId).first()
@@ -2328,7 +2329,7 @@ export async function publishAutomaticArticle(env, { articleId, workflowId = nul
   }
   const imagePresent = Boolean(article.image_url && (/\/media\//.test(article.image_url) || (article.image_source_url && article.image_license)));
   const hardBlockers = imagePresent ? [
-    ...(countPublicationWords(article.body) < 250 ? [{code:"MINIMUM_WORD_COUNT",message:"متن خبر برای انتشار باید دست‌کم ۲۵۰ واژه داشته باشد."}] : []),
+    ...(countPublicationWords(article.body) < articleMinimumWords(article) ? [{code:"MINIMUM_WORD_COUNT",message:"متن خبر برای انتشار به حداقل حجم نرسیده است."}] : []),
     ...(!article.desk_id || article.desk_active !== 1 || !["rights","society","education-public","economy","multimedia","world","daily-report"].includes(article.desk_code) ? [{code:"INVALID_NEWS_DEPARTMENT",message:"دپارتمان خبر فعال یا مجاز نیست."}] : [])
   ] : [];
   const readiness = await publicationReadiness(env.DB, articleId, article);

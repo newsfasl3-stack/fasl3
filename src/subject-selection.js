@@ -6,7 +6,7 @@
  * تولید متن، پیوست تصویر یا انتشار در این مرحله انجام نمی‌شود.
  */
 import { ARTICLE_WORKFLOW_STATUS, ARTICLE_WORKFLOW_STAGES } from "./workflow-core.js";
-import { classifyEditorialRisk, normalizeProductionFormat } from "./editorial-policy.js";
+import { classifyEditorialRisk, normalizeProductionFormat, isInformationalArticle } from "./editorial-policy.js";
 import { canSelectSubject, canUseWorkflows } from "./role-view.js";
 
 const uid = () => crypto.randomUUID();
@@ -167,9 +167,15 @@ export async function startRadarSubjectSelection(env, options = {}) {
       const restartable = refreshed?.status === ARTICLE_WORKFLOW_STATUS.SELECTED ||
         (["blocked","failed","image_blocked"].includes(refreshed?.status) && !["EDITORIAL_POLICY_BLOCKED","FACT_CHECK_CONTRADICTED","FACT_CHECK_NO_CLAIMS"].includes(input.stop_code)) ||
         (refreshed?.status === "in_progress" && Date.now() - Date.parse(refreshed.updated_at || "") >= 2 * 60 * 1000);
+      const informationalExisting = isInformationalArticle(item);
+      if (informationalExisting && !["completed","cancelled"].includes(refreshed?.status)) {
+        await env.DB.prepare("UPDATE publication_workflows SET status='waiting_user',current_step='تدوین دستی خبر اطلاع‌رسانی',progress=50,input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason','این مورد صفحه ثابت، فراخوان یا خبر صرفاً اطلاع‌رسانی است و وارد چرخه تولید خودکار نمی‌شود؛ متن را دستی تکمیل و برای تأیید نهایی آماده کنید.','$.stop_code','INFORMATIONAL_MANUAL','$.waiting_for','تدوین دستی و تأیید نهایی','$.waiting_since',COALESCE(json_extract(input_json,'$.waiting_since'),?)),updated_at=? WHERE id=?")
+          .bind(selectionTime, selectionTime, existingWorkflow.id).run();
+      }
       return {
         ok: true, created: false, alreadySelected: true,
-        shouldStartDraft: restartable,
+        informational: informationalExisting,
+        shouldStartDraft: informationalExisting ? false : restartable,
         status: refreshed?.status || ARTICLE_WORKFLOW_STATUS.SELECTED,
         stage: Number(input.selection_stage || ARTICLE_WORKFLOW_STAGES.SELECT_SUBJECT),
         radarItemId, storyIdeaId: item.story_idea_id, workflowId: existingWorkflow.id,
@@ -329,14 +335,22 @@ export async function startRadarSubjectSelection(env, options = {}) {
 
   const savedInput = (() => { try { return JSON.parse(refreshedWorkflow.input_json || "{}"); } catch { return {}; } })();
   const refreshedInput = (() => { try { return JSON.parse(refreshedWorkflow.input_json || "{}"); } catch { return {}; } })();
+  const informational = isInformationalArticle(item);
+  if (informational && !["completed","cancelled"].includes(refreshedWorkflow.status)) {
+    await env.DB.prepare("UPDATE publication_workflows SET status='waiting_user',current_step='تدوین دستی خبر اطلاع‌رسانی',progress=50,input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason','این مورد صفحه ثابت، فراخوان یا خبر صرفاً اطلاع‌رسانی است و وارد چرخه تولید خودکار نمی‌شود؛ متن را دستی تکمیل و برای تأیید نهایی آماده کنید.','$.stop_code','INFORMATIONAL_MANUAL','$.waiting_for','تدوین دستی و تأیید نهایی','$.waiting_since',COALESCE(json_extract(input_json,'$.waiting_since'),?)),updated_at=? WHERE id=?")
+      .bind(selectedAt, stamp(), workflow.id).run();
+    refreshedWorkflow.status = "waiting_user";
+  }
   const retryable = refreshedWorkflow.status === ARTICLE_WORKFLOW_STATUS.SELECTED ||
     (["blocked", "failed", "image_blocked"].includes(refreshedWorkflow.status) &&
       !["EDITORIAL_POLICY_BLOCKED", "FACT_CHECK_CONTRADICTED", "FACT_CHECK_NO_CLAIMS"].includes(refreshedInput.stop_code));
   return {
     ok: true,
     created: workflowCreated,
-    // کلیک دوم روی گردش selected/failed همان گردش را ادامه می‌دهد.
-    shouldStartDraft: workflowCreated || retryable,
+    informational,
+    // کلیک دوم روی گردش selected/failed همان گردش را ادامه می‌دهد؛
+    // مورد اطلاع‌رسانی هرگز تولید خودکار را شروع نمی‌کند.
+    shouldStartDraft: informational ? false : (workflowCreated || retryable),
     alreadySelected: !workflowCreated,
     status: refreshedWorkflow.status || ARTICLE_WORKFLOW_STATUS.SELECTED,
     stage: Number(savedInput.selection_stage || ARTICLE_WORKFLOW_STAGES.SELECT_SUBJECT),
@@ -367,6 +381,12 @@ export async function beginRadarSubjectDrafting(env, options = {}) {
     "SELECT id,status,steps_json,input_json,updated_at FROM publication_workflows WHERE id=? AND radar_item_id=? AND mode='automatic'"
   ).bind(workflowId, radarItemId).first();
   if (!workflow) return { started: false, status: "missing", reason: "گردش انتخاب سوژه پیدا نشد." };
+  const radarItem = await env.DB.prepare("SELECT title,summary,item_url FROM radar_items WHERE id=?").bind(radarItemId).first().catch(() => null);
+  if (radarItem && isInformationalArticle(radarItem)) {
+    await env.DB.prepare("UPDATE publication_workflows SET status='waiting_user',current_step='تدوین دستی خبر اطلاع‌رسانی',progress=50,input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason','این مورد صفحه ثابت، فراخوان یا خبر صرفاً اطلاع‌رسانی است و وارد چرخه تولید خودکار نمی‌شود؛ متن را دستی تکمیل و برای تأیید نهایی آماده کنید.','$.stop_code','INFORMATIONAL_MANUAL','$.waiting_for','تدوین دستی و تأیید نهایی','$.waiting_since',COALESCE(json_extract(input_json,'$.waiting_since'),?)),updated_at=? WHERE id=? AND status NOT IN ('completed','cancelled')")
+      .bind(stamp(), stamp(), workflowId).run();
+    return { started: false, status: "waiting_user", informational: true, workflowId, radarItemId, reason: "خبر اطلاع‌رسانی وارد تولید خودکار نمی‌شود؛ تدوین دستی و تأیید نهایی لازم است." };
+  }
   let wfInput = {}; try { wfInput = JSON.parse(workflow.input_json || "{}"); } catch {}
   const restartable = workflow.status === ARTICLE_WORKFLOW_STATUS.SELECTED ||
     (["blocked","failed","image_blocked"].includes(workflow.status) && !["EDITORIAL_POLICY_BLOCKED","FACT_CHECK_CONTRADICTED","FACT_CHECK_NO_CLAIMS"].includes(wfInput.stop_code)) ||

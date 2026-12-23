@@ -12,12 +12,12 @@ function makeDb() {
   const db = new DatabaseSync(":memory:");
   db.exec(`
     CREATE TABLE story_ideas (id TEXT PRIMARY KEY, title TEXT, status TEXT, created_at TEXT, updated_at TEXT, summary TEXT, desk_id TEXT);
-    CREATE TABLE radar_items (id TEXT PRIMARY KEY, story_idea_id TEXT, status TEXT, published_at TEXT, discovered_at TEXT, title TEXT, summary TEXT, ai_geography TEXT, ai_desk_code TEXT, source_id TEXT);
-    CREATE TABLE articles (id TEXT PRIMARY KEY, story_idea_id TEXT, status TEXT, title TEXT, desk_id TEXT, created_at TEXT, updated_at TEXT, lead TEXT);
+    CREATE TABLE radar_items (id TEXT PRIMARY KEY, story_idea_id TEXT, status TEXT, published_at TEXT, discovered_at TEXT, title TEXT, summary TEXT, ai_geography TEXT, ai_desk_code TEXT, source_id TEXT, item_url TEXT);
+    CREATE TABLE articles (id TEXT PRIMARY KEY, story_idea_id TEXT, status TEXT, title TEXT, desk_id TEXT, created_at TEXT, updated_at TEXT, lead TEXT, kicker TEXT, slug TEXT, manual_draft INTEGER);
     CREATE TABLE editorial_review_queue (id TEXT PRIMARY KEY, radar_item_id TEXT, article_id TEXT, status TEXT, reason TEXT, updated_at TEXT, created_at TEXT, decision_at TEXT, decision_note TEXT, dept_editor_approved_by TEXT, dept_editor_approved_at TEXT, dept_editor_approval_note TEXT, classification TEXT, decision_by TEXT, chief_decision_by TEXT, chief_decision_at TEXT, site_manager_decision_by TEXT, site_manager_decision_at TEXT);
     CREATE TABLE desks (id TEXT PRIMARY KEY, code TEXT, title TEXT);
     CREATE TABLE radar_sources (id TEXT PRIMARY KEY, desk_id TEXT);
-    CREATE TABLE publication_workflows (id TEXT PRIMARY KEY, story_idea_id TEXT, radar_item_id TEXT, article_id TEXT, status TEXT, current_step TEXT, input_json TEXT, updated_at TEXT);
+    CREATE TABLE publication_workflows (id TEXT PRIMARY KEY, story_idea_id TEXT, radar_item_id TEXT, article_id TEXT, status TEXT, current_step TEXT, input_json TEXT, updated_at TEXT, mode TEXT, progress INTEGER, created_at TEXT);
     CREATE TABLE audit_logs (id TEXT PRIMARY KEY, actor_user_id TEXT, action TEXT, entity_type TEXT, entity_id TEXT, details_json TEXT);
   `);
   const DB = {
@@ -52,16 +52,16 @@ test("stale approved subject leaves every queue with audit; fresh and published 
   const { db, env } = makeDb();
   db.exec(`
     INSERT INTO story_ideas VALUES ('old','کهنه','approved','${hoursAgo(72)}','${hoursAgo(72)}',NULL,NULL);
-    INSERT INTO radar_items VALUES ('r-old','old','promoted','${hoursAgo(72)}','${hoursAgo(72)}',NULL,NULL,NULL,NULL,NULL);
-    INSERT INTO articles VALUES ('a-old','old','draft','کهنه',NULL,'${hoursAgo(72)}','${hoursAgo(72)}',NULL);
+    INSERT INTO radar_items VALUES ('r-old','old','promoted','${hoursAgo(72)}','${hoursAgo(72)}',NULL,NULL,NULL,NULL,NULL,NULL);
+    INSERT INTO articles VALUES ('a-old','old','draft','کهنه',NULL,'${hoursAgo(72)}','${hoursAgo(72)}',NULL,NULL,NULL,0);
     INSERT INTO editorial_review_queue (id,radar_item_id,article_id,status,reason,updated_at,created_at) VALUES ('q-old','r-old','a-old','manager_review','x','${hoursAgo(70)}','${hoursAgo(70)}');
-    INSERT INTO publication_workflows VALUES ('w-old','old','r-old','a-old','waiting_manager','بازبینی نهایی','{}','${hoursAgo(70)}');
+    INSERT INTO publication_workflows VALUES ('w-old','old','r-old','a-old','waiting_manager','بازبینی نهایی','{}','${hoursAgo(70)}','automatic',0,NULL);
     INSERT INTO story_ideas VALUES ('new','تازه','approved','${hoursAgo(2)}','${hoursAgo(2)}',NULL,NULL);
-    INSERT INTO radar_items VALUES ('r-new','new','promoted','${hoursAgo(2)}','${hoursAgo(2)}',NULL,NULL,NULL,NULL,NULL);
+    INSERT INTO radar_items VALUES ('r-new','new','promoted','${hoursAgo(2)}','${hoursAgo(2)}',NULL,NULL,NULL,NULL,NULL,NULL);
     INSERT INTO story_ideas VALUES ('pub','منتشرشده','approved','${hoursAgo(100)}','${hoursAgo(100)}',NULL,NULL);
-    INSERT INTO articles VALUES ('a-pub','pub','published','منتشرشده',NULL,'${hoursAgo(100)}','${hoursAgo(100)}',NULL);
+    INSERT INTO articles VALUES ('a-pub','pub','published','منتشرشده',NULL,'${hoursAgo(100)}','${hoursAgo(100)}',NULL,NULL,NULL,0);
     INSERT INTO story_ideas VALUES ('act','در تولید','approved','${hoursAgo(100)}','${minutesAgo(5)}',NULL,NULL);
-    INSERT INTO publication_workflows VALUES ('w-act','act',NULL,NULL,'in_progress','تدوین خبر','{}','${minutesAgo(5)}');
+    INSERT INTO publication_workflows VALUES ('w-act','act',NULL,NULL,'in_progress','تدوین خبر','{}','${minutesAgo(5)}','automatic',0,NULL);
   `);
   const result = await auditCleanStaleApprovedAndWatchdog(env);
   assert.equal(result.stale_cleaned, 1);
@@ -81,9 +81,9 @@ test("stale approved subject leaves every queue with audit; fresh and published 
 test("no silent waiting: approval wait is named, reasonless wait is flagged", async () => {
   const { db, env } = makeDb();
   db.exec(`
-    INSERT INTO publication_workflows VALUES ('w-wait',NULL,NULL,NULL,'waiting_manager','بازبینی نهایی','{}','${minutesAgo(90)}');
-    INSERT INTO publication_workflows VALUES ('w-silent',NULL,NULL,NULL,'selected','انتخاب سوژه','{}','${minutesAgo(90)}');
-    INSERT INTO publication_workflows VALUES ('w-gate',NULL,NULL,NULL,'blocked','راستی‌آزمایی ادعاها','{"stop_reason":"ادعای متناقض"}','${minutesAgo(90)}');
+    INSERT INTO publication_workflows VALUES ('w-wait',NULL,NULL,NULL,'waiting_manager','بازبینی نهایی','{}','${minutesAgo(90)}','automatic',0,NULL);
+    INSERT INTO publication_workflows VALUES ('w-silent',NULL,NULL,NULL,'selected','انتخاب سوژه','{}','${minutesAgo(90)}','automatic',0,NULL);
+    INSERT INTO publication_workflows VALUES ('w-gate',NULL,NULL,NULL,'blocked','راستی‌آزمایی ادعاها','{"stop_reason":"ادعای متناقض"}','${minutesAgo(90)}','automatic',0,NULL);
   `);
   const result = await auditCleanStaleApprovedAndWatchdog(env);
   assert.equal(result.waiting_named, 1);
@@ -112,11 +112,11 @@ test("instant reject from awaiting list closes article, queue, workflow, story a
   const { db, env } = makeDb();
   db.exec(`
     INSERT INTO story_ideas VALUES ('s1','خبر منتظر','approved','${hoursAgo(5)}','${hoursAgo(5)}',NULL,NULL);
-    INSERT INTO radar_items VALUES ('r1','s1','promoted','${hoursAgo(5)}','${hoursAgo(5)}',NULL,NULL,NULL,NULL,NULL);
-    INSERT INTO articles VALUES ('a1','s1','approved','خبر منتظر',NULL,'${hoursAgo(5)}','${hoursAgo(5)}',NULL);
+    INSERT INTO radar_items VALUES ('r1','s1','promoted','${hoursAgo(5)}','${hoursAgo(5)}',NULL,NULL,NULL,NULL,NULL,NULL);
+    INSERT INTO articles VALUES ('a1','s1','approved','خبر منتظر',NULL,'${hoursAgo(5)}','${hoursAgo(5)}',NULL,NULL,NULL,0);
     INSERT INTO editorial_review_queue (id,radar_item_id,article_id,status,reason,updated_at,created_at) VALUES ('q1','r1','a1','manager_review','x','${hoursAgo(4)}','${hoursAgo(4)}');
-    INSERT INTO publication_workflows VALUES ('w1','s1','r1','a1','waiting_manager','بازبینی نهایی','{}','${hoursAgo(4)}');
-    INSERT INTO articles VALUES ('a2',NULL,'published','منتشرشده',NULL,'${hoursAgo(5)}','${hoursAgo(5)}',NULL);
+    INSERT INTO publication_workflows VALUES ('w1','s1','r1','a1','waiting_manager','بازبینی نهایی','{}','${hoursAgo(4)}','automatic',0,NULL);
+    INSERT INTO articles VALUES ('a2',NULL,'published','منتشرشده',NULL,'${hoursAgo(5)}','${hoursAgo(5)}',NULL,NULL,NULL,0);
   `);
   const result = await closeAwaitingApprovalItem(env, { articleId: "a1", queueId: "q1", workflowId: "w1", actorId: "u1", reason: "سوژه در فهرست منتظر تأیید انتشار رد شد." });
   assert.equal(result.ok, true);
@@ -140,16 +140,16 @@ test("stale awaiting-approval items expire even when story idea was never approv
   const { db, env } = makeDb();
   db.exec(`
     INSERT INTO story_ideas VALUES ('s-old','منتظر از ۱۷ آذر','reviewing','${hoursAgo(144)}','${hoursAgo(144)}',NULL,NULL);
-    INSERT INTO radar_items VALUES ('r-old2','s-old','promoted','${hoursAgo(144)}','${hoursAgo(144)}',NULL,NULL,NULL,NULL,NULL);
-    INSERT INTO articles VALUES ('a-wait','s-old','approved','منتظر از ۱۷ آذر',NULL,'${hoursAgo(144)}','${hoursAgo(144)}',NULL);
+    INSERT INTO radar_items VALUES ('r-old2','s-old','promoted','${hoursAgo(144)}','${hoursAgo(144)}',NULL,NULL,NULL,NULL,NULL,NULL);
+    INSERT INTO articles VALUES ('a-wait','s-old','approved','منتظر از ۱۷ آذر',NULL,'${hoursAgo(144)}','${hoursAgo(144)}',NULL,NULL,NULL,0);
     INSERT INTO editorial_review_queue (id,radar_item_id,article_id,status,reason,updated_at,created_at) VALUES ('q-wait','r-old2','a-wait','manager_review','x','${hoursAgo(144)}','${hoursAgo(144)}');
-    INSERT INTO publication_workflows VALUES ('w-wait2','s-old','r-old2','a-wait','waiting_manager','بازبینی نهایی','{"waiting_since":"${hoursAgo(144)}"}','${hoursAgo(144)}');
-    INSERT INTO articles VALUES ('a-fresh',NULL,'approved','تازه',NULL,'${hoursAgo(2)}','${hoursAgo(2)}',NULL);
-    INSERT INTO articles VALUES ('a-edit',NULL,'approved','در ویرایش فعال',NULL,'${hoursAgo(100)}','${minutesAgo(5)}',NULL);
-    INSERT INTO articles VALUES ('a-pub2',NULL,'published','منتشرشده کهنه',NULL,'${hoursAgo(200)}','${hoursAgo(200)}',NULL);
-    INSERT INTO radar_items VALUES ('r-qonly',NULL,'promoted','${hoursAgo(100)}','${hoursAgo(100)}',NULL,NULL,NULL,NULL,NULL);
+    INSERT INTO publication_workflows VALUES ('w-wait2','s-old','r-old2','a-wait','waiting_manager','بازبینی نهایی','{"waiting_since":"${hoursAgo(144)}"}','${hoursAgo(144)}','automatic',0,NULL);
+    INSERT INTO articles VALUES ('a-fresh',NULL,'approved','تازه',NULL,'${hoursAgo(2)}','${hoursAgo(2)}',NULL,NULL,NULL,0);
+    INSERT INTO articles VALUES ('a-edit',NULL,'approved','در ویرایش فعال',NULL,'${hoursAgo(100)}','${minutesAgo(5)}',NULL,NULL,NULL,0);
+    INSERT INTO articles VALUES ('a-pub2',NULL,'published','منتشرشده کهنه',NULL,'${hoursAgo(200)}','${hoursAgo(200)}',NULL,NULL,NULL,0);
+    INSERT INTO radar_items VALUES ('r-qonly',NULL,'promoted','${hoursAgo(100)}','${hoursAgo(100)}',NULL,NULL,NULL,NULL,NULL,NULL);
     INSERT INTO editorial_review_queue (id,radar_item_id,article_id,status,reason,updated_at,created_at) VALUES ('q-only','r-qonly',NULL,'manager_review','x','${hoursAgo(100)}','${hoursAgo(100)}');
-    INSERT INTO publication_workflows VALUES ('w-only',NULL,NULL,NULL,'waiting_user','بازبینی نهایی','{"waiting_since":"${hoursAgo(100)}"}','${hoursAgo(100)}');
+    INSERT INTO publication_workflows VALUES ('w-only',NULL,NULL,NULL,'waiting_user','بازبینی نهایی','{"waiting_since":"${hoursAgo(100)}"}','${hoursAgo(100)}','automatic',0,NULL);
   `);
   const result = await auditCleanStaleApprovedAndWatchdog(env);
   assert.equal(result.awaiting_expired, 3);
@@ -172,12 +172,12 @@ test("watchdog never auto-releases old sensitive items and preserves manager app
   db.exec(`
     INSERT INTO desks VALUES ('desk-society','society','حقوق و جامعه');
     INSERT INTO story_ideas VALUES ('s-voucher','لقمانی: مهلت اعتراض به کالابرگ الکترونیکی تمدید نمی‌شود','approved','${hoursAgo(2)}','${hoursAgo(2)}','مهلت اعتراض به کالابرگ الکترونیکی تمدید نمی‌شود.','desk-society');
-    INSERT INTO radar_items VALUES ('r-voucher','s-voucher','promoted','${hoursAgo(2)}','${hoursAgo(2)}','لقمانی: مهلت اعتراض به کالابرگ الکترونیکی تمدید نمی‌شود','مهلت اعتراض به کالابرگ الکترونیکی تمدید نمی‌شود.','domestic','society',NULL);
-    INSERT INTO articles VALUES ('a-voucher','s-voucher','editing','لقمانی: مهلت اعتراض به کالابرگ الکترونیکی تمدید نمی‌شود','desk-society','${hoursAgo(2)}','${hoursAgo(2)}','مهلت اعتراض به کالابرگ الکترونیکی تمدید نمی‌شود.');
+    INSERT INTO radar_items VALUES ('r-voucher','s-voucher','promoted','${hoursAgo(2)}','${hoursAgo(2)}','لقمانی: مهلت اعتراض به کالابرگ الکترونیکی تمدید نمی‌شود','مهلت اعتراض به کالابرگ الکترونیکی تمدید نمی‌شود.','domestic','society',NULL,NULL);
+    INSERT INTO articles VALUES ('a-voucher','s-voucher','editing','لقمانی: مهلت اعتراض به کالابرگ الکترونیکی تمدید نمی‌شود','desk-society','${hoursAgo(2)}','${hoursAgo(2)}','مهلت اعتراض به کالابرگ الکترونیکی تمدید نمی‌شود.',NULL,NULL,0);
     INSERT INTO editorial_review_queue (id,radar_item_id,article_id,classification,status,reason,site_manager_decision_by,site_manager_decision_at,updated_at,created_at)
       VALUES ('q-voucher','r-voucher','a-voucher','manager_review','manager_review','گروه اخبار حساس','shahram','${hoursAgo(1)}','${hoursAgo(1)}','${hoursAgo(2)}');
-    INSERT INTO publication_workflows VALUES ('w-voucher','s-voucher','r-voucher','a-voucher','waiting_manager','بازبینی نهایی','{"waiting_for":"تأیید دوگانه سردبیر و مدیر سایت","waiting_since":"${hoursAgo(1)}"}','${hoursAgo(1)}');
-    INSERT INTO radar_items VALUES ('r-protest',NULL,'promoted','${hoursAgo(2)}','${hoursAgo(2)}','تجمع اعتراضی بازنشستگان مقابل مجلس','تجمع اعتراضی برگزار شد.','domestic','society',NULL);
+    INSERT INTO publication_workflows VALUES ('w-voucher','s-voucher','r-voucher','a-voucher','waiting_manager','بازبینی نهایی','{"waiting_for":"تأیید دوگانه سردبیر و مدیر سایت","waiting_since":"${hoursAgo(1)}"}','${hoursAgo(1)}','automatic',0,NULL);
+    INSERT INTO radar_items VALUES ('r-protest',NULL,'promoted','${hoursAgo(2)}','${hoursAgo(2)}','تجمع اعتراضی بازنشستگان مقابل مجلس','تجمع اعتراضی برگزار شد.','domestic','society',NULL,NULL);
     INSERT INTO editorial_review_queue (id,radar_item_id,classification,status,reason,updated_at,created_at)
       VALUES ('q-protest','r-protest','manager_review','manager_review','گروه اخبار حساس','${hoursAgo(1)}','${hoursAgo(2)}');
   `);
