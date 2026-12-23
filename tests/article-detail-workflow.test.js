@@ -189,7 +189,7 @@ test("article cards display a non-interactive three-step path and a single edit 
  assert.ok(panel.includes(".workflow-progress{grid-template-columns:repeat(3,minmax(0,1fr))"));
  assert.ok(panel.includes(".workflow-progress-step{cursor:default;pointer-events:none;user-select:none"));
  assert.ok(list.includes("card.appendChild(articleThreeStageProgressView(a,w))"));
- assert.equal((list.match(/\["ویرایش خبر"\]/g)||[]).length,2);
+ assert.equal((list.match(/"ویرایش خبر"/g)||[]).length,2);
 });
 
 test("editor shows the current image preview and its source/license validity",()=>{

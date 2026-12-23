@@ -68,7 +68,7 @@ test("subject detail leads straight to the editor and the editor ends with a gat
   const editor = panel.slice(panel.indexOf("function articleEditorView(box,id)"), panel.indexOf("function articleBodyPlainText(value)"));
   // دکمه انتشار آخرین کنترل فرم است و پیش‌فرض غیرفعال است.
   assert.ok(editor.includes("imagePanel,h(\"h3\",{},[\"پیوست ویدیوی خبر (اختیاری)\"])"));
-  assert.ok(editor.includes("videoPanel,submit,deptApprovalNote,deptApproveBtn,queueLinkBtn,publishBtn,publishHint]"));
+  assert.ok(editor.includes("draftSaveBtn,submit,deptApprovalNote,deptApproveBtn,queueLinkBtn,publishBtn,publishHint]"));
   assert.ok(editor.includes("publishBtn.hidden=!id;publishBtn.disabled=true;"));
   // فقط در یک شاخه فعال می‌شود: کنترل نهایی کامل، نقش مجاز، لید و متن موجود.
   const enables = editor.match(/publishBtn\.disabled=false/g) || [];
@@ -83,7 +83,7 @@ test("subject detail leads straight to the editor and the editor ends with a gat
 });
 
 test("save re-runs verification: editing text moves the article back to the editing state", () => {
-  assert.ok(index.includes('if(b.status===undefined&&contentChanged&& !["published","corrected","archived"].includes(old.status))status="editing"'));
+  assert.ok(index.includes('if(!saveAsDraft&&b.status===undefined&&contentChanged&& !["published","corrected","archived"].includes(old.status))status="editing"'));
   assert.ok(index.includes('if(b.status===undefined&&contentChanged&&status==="editing"){'));
 });
 

@@ -477,7 +477,12 @@ export async function renderArticle(request, env, slug, contentType = "news") {
     ? `<div class="article-sources"><strong>منابع:</strong><ul>${sourceLinks.map((l) => `<li>${l}</li>`).join("")}</ul></div>`
     : "";
   const cleanBody = cleanArticleHtml(article.body, article.production_format);
-  const referencesHtml = renderReferencesHtml(article.references_text);
+  let attachmentsHtml = "";
+  try {
+    const attRows = (await env.DB.prepare("SELECT id,file_name,byte_size FROM article_attachments WHERE article_id=? ORDER BY created_at").bind(article.id).all()).results || [];
+    if (attRows.length) attachmentsHtml = '<section class="article-references article-attachments"><h2>فایل‌های پیوست</h2><ul>' + attRows.map((a) => '<li><a href="/api/articles/' + encodeURIComponent(article.id) + '/attachments/' + encodeURIComponent(a.id) + '/download">' + esc(a.file_name) + "</a></li>").join("") + "</ul></section>";
+  } catch {}
+  const referencesHtml = renderReferencesHtml(article.references_text) + attachmentsHtml;
   const plainBody = articlePlainText(article.body);
   const description = (article.meta_description || "").trim() || clip(lead || plainBody, 180);
   const eventHtml = rawEventDate ? `<span class="event-date">تاریخ رویداد: ${esc(rawEventDate)}</span>` : "";

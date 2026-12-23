@@ -57,7 +57,7 @@ test("incomplete items show true workflow state with regeneration, never publish
   assert.match(panel, /action:"complete_short_draft"/);
   assert.match(panel, /تولید مجدد/);
   assert.match(drafts, /body\.action==="complete_short_draft"/);
-  assert.match(index, /incomplete:Boolean\(String\(row\.body/);
+  assert.match(index, /incomplete:!row\.manual_draft&&Boolean\(String\(row\.body/);
   assert.match(index, /article\.incomplete=/);
 });
 

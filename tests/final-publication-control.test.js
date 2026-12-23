@@ -46,7 +46,7 @@ test("the server requires an explicit user publication request and calls the sha
 });
 
 test("saving edits returns to the editor and moves changed drafts to editing",()=>{
- assert.ok(index.includes('if(b.status===undefined&&contentChanged&& !["published","corrected","archived"].includes(old.status))status="editing"'));
+ assert.ok(index.includes('if(!saveAsDraft&&b.status===undefined&&contentChanged&& !["published","corrected","archived"].includes(old.status))status="editing"'));
  assert.ok(panel.includes("fillArticle(latest.article||{})"));
  assert.ok(panel.includes("اطلاعات ذخیره شد؛ وضعیت پرونده به‌روز است."));
  assert.ok(panel.includes('["انتشار خبر"]'));
