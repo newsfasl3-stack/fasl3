@@ -420,7 +420,7 @@ ${PANEL_HEADER_CSS}
 var root=document.getElementById("app"),tz=document.getElementById("toast"),tzTimer=null;
 var ST={"new":"تازه",reviewing:"در حال بررسی",approved:"پذیرفته‌شده",assigned:"ارجاع‌شده",rejected:"ردشده",published:"منتشرشده",archived:"بایگانی‌شده"};
 var US={active:"فعال",suspended:"تعلیق‌شده",invited:"دعوت‌شده"};
-var S={token:null,user:null,tab:"dashboard",page:null,auth:"login",desks:[],roles:[],history:[],renderedTab:null,chatTimer:null,workflowTimer:null,managerReviewCount:null,managerCountLoading:false,awaitingPublishCount:null,activeRole:null,assignmentScope:new URLSearchParams(window.location.search).get("scope")||"",accountExplicit:false,openNavGroup:null,closedNavGroup:null,menuHome:true,editorialMenu:null,editorialMenuKey:"",awaitingPublishFromServer:false};
+var S={token:null,user:null,tab:"dashboard",page:null,auth:"login",desks:[],roles:[],history:[],renderedTab:null,chatTimer:null,workflowTimer:null,managerReviewCount:null,managerCountLoading:false,awaitingPublishCount:null,activeRole:null,assignmentScope:new URLSearchParams(window.location.search).get("scope")||"",accountExplicit:false,openNavGroup:null,closedNavGroup:null,menuHome:true,editorialMenu:null,editorialMenuKey:"",awaitingPublishFromServer:false,authChecking:true};
 
 function mem(k,v){try{if(k==="active-role"){if(v===undefined)return localStorage.getItem("fasl3-active-role")||sessionStorage.getItem(k);if(v===null){localStorage.removeItem("fasl3-active-role");sessionStorage.removeItem(k)}else{localStorage.setItem("fasl3-active-role",v);sessionStorage.setItem(k,v)}return v}if(v===undefined)return sessionStorage.getItem(k);if(v===null)sessionStorage.removeItem(k);else sessionStorage.setItem(k,v)}catch(e){return null}}
 function broadcastSession(kind){try{localStorage.setItem("fasl3-session-event",JSON.stringify({kind:kind,role:S.activeRole||null,at:Date.now()}))}catch(e){}}
@@ -836,14 +836,14 @@ function regenerateFeedbackControl(options){
 }
 
 function api(path,method,body,hdr,retried){
- var o={method:method||"GET",headers:hdr||{}};
+ var o={method:method||"GET",headers:hdr||{},credentials:"same-origin"};
  if(S.token)o.headers.Authorization="Bearer "+S.token;
  if(S.activeRole)o.headers["x-active-role"]=S.activeRole;
  if(body){o.headers["Content-Type"]="application/json";o.body=JSON.stringify(body)}
  return fetch(path,o).then(function(r){return r.json().catch(function(){return {}}).then(function(d){
   if(!r.ok){
    if(r.status===401&&S.activeRole&&!retried){S.activeRole=null;mem("active-role",null);return api(path,method,body,hdr,true)}
-   if(r.status===401&&S.token&&path.indexOf("/api/auth/")!==0)logout();
+   if(r.status===401&&S.token&&path.indexOf("/api/auth/")!==0){fetch("/api/auth/me",{credentials:"same-origin",headers:S.token?{Authorization:"Bearer "+S.token}:{}}).then(function(mr){return mr.json().catch(function(){return {}})}).then(function(md){if(!md.user)logout()}).catch(function(){})}
    var error=new Error(d.error||("خطا ("+fa(r.status)+")"));
    error.status=r.status;error.endpoint=path;error.response=d;
    throw error;
@@ -940,8 +940,10 @@ function uploadVideo(path,file,caption,onProgress){
   throw new Error((e.message||"بارگذاری ویدیو انجام نشد.")+" تکه‌های رسیده نگه داشته شده‌اند؛ همان ویدیو را دوباره انتخاب و ذخیره کنید تا بارگذاری از همان‌جا ادامه پیدا کند.");
  });
 }
-function chooseRole(code){S.activeRole=code;mem("active-role",code);broadcastSession("role");window.location.assign("/panel/members")}
-function enter(d){S.token=d.token;mem("t",d.token);var options=(d.user&&d.user.roleOptions)||[];broadcastSession("login");if(options.length>1){S.user=d.user;S.activeRole=null;mem("active-role",null);render();return}S.activeRole=options.length?options[0].code:null;mem("active-role",S.activeRole);broadcastSession("role");window.location.assign("/panel/members")}
+function safePanelReturnPath(pathname,search){var path=String(pathname||"");if(!/^\/panel\/[A-Za-z0-9][A-Za-z0-9_\/-]*$/.test(path))return "/panel/members";if(path.indexOf("/panel/invite/")===0)return "/panel/members";var q=String(search||"");if(q&&!/^\?[A-Za-z0-9_=&%+.-]+$/.test(q))q="";return path+q}
+function afterLoginDestination(){return safePanelReturnPath(window.location.pathname,window.location.search)}
+function chooseRole(code){S.activeRole=code;mem("active-role",code);broadcastSession("role");window.location.assign(afterLoginDestination())}
+function enter(d){S.token=d.token;mem("t",d.token);var options=(d.user&&d.user.roleOptions)||[];broadcastSession("login");if(options.length>1){S.user=d.user;S.activeRole=null;mem("active-role",null);render();return}S.activeRole=options.length?options[0].code:null;mem("active-role",S.activeRole);broadcastSession("role");window.location.assign(afterLoginDestination())}
 function roleChoiceView(){var options=(S.user&&S.user.roleOptions)||[];var card=h("div",{class:"card"},[h("strong",{},["با کدام نقش وارد می‌شوید؟"]),h("p",{class:"mut"},["پیشخوان، پنل و همه بخش‌ها بر اساس نقش انتخابی دیده می‌شوند؛ تغییر نقش در سربرگ پیشخوان ممکن است."])]);options.forEach(function(o){card.appendChild(h("button",{class:"btn",type:"button",style:"width:100%;margin-top:8px;min-height:50px",onclick:function(){chooseRole(o.code)}},[o.title]))});root.appendChild(h("div",{class:"auth-shell"},[h("div",{class:"auth-brand"},[brandMark(),h("h1",{},["فصل سوم"]),h("span",{class:"mut"},["انتخاب نقش ورود"])]),card]))}
 function logout(){try{fetch("/api/auth/logout",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:"{}"}).catch(function(){})}catch(e){}if(S.workflowTimer){clearTimeout(S.workflowTimer);S.workflowTimer=null}S.managerReviewCount=null;S.awaitingPublishCount=null;S.awaitingPublishFromServer=false;S.editorialMenu=null;S.editorialMenuKey="";S.activeRole=null;mem("active-role",null);broadcastSession("logout");S.token=null;S.user=null;S.tab="dashboard";S.accountExplicit=false;S.openNavGroup=null;S.closedNavGroup=null;S.menuHome=true;S.page=null;S.history=[];S.renderedTab=null;mem("t",null);if(!inviteToken)window.history.replaceState({},"","/panel");render();loadInvite()}
 function loadDesks(){return api("/api/desks").then(function(d){S.desks=d.desks||[]}).catch(function(){S.desks=[]})}
@@ -3478,8 +3480,8 @@ function automaticWorkflowView(box,sharedControls){
   api("/api/publication-workflows?mode=automatic").then(function(d){
    runList.textContent="";
    var rows=d.workflows||[];
-   var ready=S.tab==="publication"?rows.find(function(w){return w.article_id&&w.status==="waiting_user"&&!mem("automaticEditorOpened:"+w.article_id)}):null;
-   if(ready){mem("automaticEditorOpened:"+ready.article_id,"1");mem("returnWorkflowMode","automatic");openPage("articles","edit",ready.article_id);return;}
+   // صفحه اصلی تولید خبر هرگز خودکار وارد پرونده یک خبر نمی‌شود؛ خبر آماده
+   // فقط به‌صورت کارت در همین صفحه دیده می‌شود و ورود به آن با کلیک کاربر است.
    rows.slice(0,40).forEach(function(w){
     var card=h("article",{class:"card"}),title=w.article_title||w.story_title||"گردش خودکار";
     card.appendChild(h("strong",{},[title]));
@@ -3546,10 +3548,10 @@ function workflowModeView(box,mode){
   box.appendChild(h("h3",{},["پیشرفت گردش‌های هوشمند"]));box.appendChild(smartFlows);loadSmart();
  }
 }
-function render(){if(S.workflowTimer){clearTimeout(S.workflowTimer);S.workflowTimer=null}if(S.user&&S.renderedTab!==S.tab){if(S.renderedTab)S.history.push(S.renderedTab);S.renderedTab=S.tab}if(!S.user){S.history=[];S.renderedTab=null;if(S.chatTimer){clearInterval(S.chatTimer);S.chatTimer=null}}else if(S.tab!=="chat"&&S.chatTimer){clearInterval(S.chatTimer);S.chatTimer=null}root.textContent="";if(inviteToken)inviteView();else if(S.user&&(S.user.roleOptions||[]).length>1&&!S.activeRole)roleChoiceView();else if(S.user)appView();else authView()}
+function render(){if(S.workflowTimer){clearTimeout(S.workflowTimer);S.workflowTimer=null}if(S.user&&S.renderedTab!==S.tab){if(S.renderedTab)S.history.push(S.renderedTab);S.renderedTab=S.tab}if(!S.user){S.history=[];S.renderedTab=null;if(S.chatTimer){clearInterval(S.chatTimer);S.chatTimer=null}}else if(S.tab!=="chat"&&S.chatTimer){clearInterval(S.chatTimer);S.chatTimer=null}root.textContent="";if(inviteToken)inviteView();else if(S.user&&(S.user.roleOptions||[]).length>1&&!S.activeRole)roleChoiceView();else if(S.user)appView();else if(S.authChecking)root.appendChild(h("div",{class:"auth-shell"},[h("div",{class:"card",role:"status","aria-live":"polite"},[h("strong",{},["در حال بررسی نشست ورود…"]),h("p",{class:"mut"},["اگر نشست شما معتبر باشد، بدون ورود دوباره به همان صفحه برمی‌گردید."])])]));else authView()}
 
 S.activeRole=mem("active-role")||null;var t0=mem("t");syncRouteState();
-S.token=t0||null;render();loadInvite();api("/api/auth/me").then(function(d){if(d.user){S.user=d.user;var opts=d.user.roleOptions||[];if(opts.length===1){S.activeRole=opts[0].code;mem("active-role",S.activeRole)}render()}else if(t0){mem("t",null);S.token=null}}).catch(function(){if(t0){mem("t",null);S.token=null}})
+S.token=t0||null;render();loadInvite();api("/api/auth/me").then(function(d){S.authChecking=false;if(d.user){S.user=d.user;var opts=d.user.roleOptions||[];if(opts.length===1){S.activeRole=opts[0].code;mem("active-role",S.activeRole)}render()}else{if(t0){mem("t",null);S.token=null}render()}}).catch(function(){S.authChecking=false;if(t0){mem("t",null);S.token=null}render()})
 })();
 </script>
 </body>
