@@ -1040,6 +1040,25 @@ function manualPublisherKey(item) {
   return raw.replace(/[^a-z0-9\u0600-\u06ff]+/gi, "-").replace(/^-+|-+$/g, "").slice(0, 48) || "unknown-publisher";
 }
 
+// قاعده شهرام (۲ دی ۱۴۰۵): با ثبت سوژه مطلب خودکار و کامل ساخته شود.
+// منبع پژوهشیِ دسته ممنوعه، سوژه عادی را مسدود نمی‌کند؛ همان منبع کنار
+// گذاشته می‌شود و تولید با منابع دیگر یا از ایده دبیر ادامه می‌یابد.
+// فقط وقتی خود سوژه در دسته ممنوعه است، مسدودی مطلق سر جایش می‌ماند.
+export function filterManualResearchCandidates(subject = {}, candidates = []) {
+  const subjectRisk = classifyEditorialRisk({ title: subject.title, summary: subject.summary, deskTitle: subject.deskTitle });
+  if (subjectRisk.classification === "blocked") {
+    return { usable: [...candidates], excludedBanned: 0, subjectBlocked: true };
+  }
+  const usable = [];
+  let excludedBanned = 0;
+  for (const item of candidates || []) {
+    const risk = classifyEditorialRisk({ title: item.title, summary: item.summary });
+    if (risk.classification === "blocked") { excludedBanned++; continue; }
+    usable.push(item);
+  }
+  return { usable, excludedBanned, subjectBlocked: false };
+}
+
 async function createManualResearchRadarItem(env, storyIdeaId, fallbackDeskId = null) {
   const idea = await env.DB.prepare(
     "SELECT si.id,si.title,si.summary,COALESCE(si.desk_id,?) AS desk_id,d.title AS desk_title,d.code AS desk_code " +
@@ -1084,16 +1103,23 @@ async function createManualResearchRadarItem(env, storyIdeaId, fallbackDeskId = 
     }
   }
   // سهمیه جداگانه مانع می‌شود که نتایج تازه، تمام نتایج تاریخی را از فهرست پژوهش حذف کنند.
-  const candidates = [
+  const discoveredCandidates = [
     ...discovered.filter((item) => item.search_type === "current").slice(0, 10),
     ...discovered.filter((item) => item.search_type === "history").slice(0, 6)
   ];
+  // منبع دسته ممنوعه پیش از انتخاب کنار می‌رود تا سوژه عادی را مسدود نکند
+  // (نمونه ۲ دی ۱۴۰۵: خبر قدیمی بازداشت وکلا منبع «نقش اجتماعی وکلای
+  // دادگستری» شد و کل سوژه با متن صفر واژه گیر کرد).
+  const { usable: candidates, excludedBanned } = filterManualResearchCandidates(
+    { title, summary, deskTitle: idea.desk_title }, discoveredCandidates);
   if (!candidates.length) {
     // بن‌بست نیست: پیش‌نویس از ایده و لید دبیر ساخته می‌شود و با پرچم
     // «نیازمند منبع» به بازبینی می‌رود؛ علت جست‌وجو فارسی و روشن ثبت می‌شود.
     const diagnostics = [...manualSearch.current.diagnostics, ...manualSearch.history.diagnostics];
     return { ok: false, needsSource: true, ideaTitle: title, ideaSummary: summary, deskId: idea.desk_id,
-      error: "منبع مرتبطی در جست‌وجو پیدا نشد (" + describeSearchFailure(diagnostics) + ") پیش‌نویس از متن ایده ساخته و نیازمند منبع علامت خورد." };
+      error: "منبع مرتبط و قابل استفاده‌ای در جست‌وجو پیدا نشد (" + describeSearchFailure(diagnostics) +
+        (excludedBanned ? "؛ " + excludedBanned + " نتیجه دسته ممنوعه کنار گذاشته شد" : "") +
+        ") پیش‌نویس از متن ایده ساخته و نیازمند منبع علامت خورد." };
   }
 
   const selection = await geminiJson(
@@ -1125,10 +1151,16 @@ async function createManualResearchRadarItem(env, storyIdeaId, fallbackDeskId = 
     .sort((a, b) => b.confidence - a.confidence);
   // سوژه پیشینه‌ای (مثل موسسات حقوقی غیرمجاز) خبر تازه ندارد؛ مطلب مرتبط
   // سوابق هم می‌تواند منبع اصلی تدوین باشد، تازه‌ها مقدم‌اند.
+  // نتیجه نامرتبط هرگز با حدس منبع اصلی نمی‌شود؛ اگر هیچ نتیجه‌ای به
+  // آستانه ارتباط نرسید، پیش‌نویس از ایده دبیر ساخته می‌شود، نه از خبر
+  // نامرتبطی که سوژه را مسدود یا منحرف کند.
+  if (!ranked.length) {
+    return { ok: false, needsSource: true, ideaTitle: title, ideaSummary: summary, deskId: idea.desk_id,
+      error: "نتایج جست‌وجو ارتباط کافی با سوژه نداشتند؛ پیش‌نویس از متن ایده ساخته و نیازمند منبع علامت خورد." };
+  }
   const primaryMatch = ranked.find((match) => match.role === "primary" && candidates[match.index]?.search_type === "current")
     || ranked.find((match) => match.role === "primary")
-    || ranked[0]
-    || { index: 0, confidence: 0.5, role: "primary" };
+    || ranked[0];
 
   const stored = [];
   for (const [index, item] of candidates.entries()) {
@@ -2518,7 +2550,20 @@ export async function draftsFetch(request, env, ctx) {
     if(!article.story_idea_id)return json({error:"این پرونده به سوژه تحریریه متصل نیست؛ ابتدا آن را به یک سوژه پیوند دهید."},409);
     targetStoryIdeaId=article.story_idea_id;
     targetArticleOwnerId=article.author_id||null;
-    let linked=await env.DB.prepare("SELECT id FROM radar_items WHERE story_idea_id=? AND status='promoted' ORDER BY discovered_at DESC LIMIT 1").bind(article.story_idea_id).first();
+    let linked=await env.DB.prepare("SELECT id,title,summary FROM radar_items WHERE story_idea_id=? AND status='promoted' ORDER BY discovered_at DESC LIMIT 1").bind(article.story_idea_id).first();
+    if(linked){
+      // منبع پژوهشیِ دسته ممنوعه سوژه عادی را برای همیشه مسدود نمی‌کند:
+      // پیوند آن منبع برداشته و پژوهش تازه انجام می‌شود. خود سوژه ممنوعه
+      // همچنان در مسیر تولید مسدود مطلق می‌ماند.
+      const ideaRow=await env.DB.prepare("SELECT title,summary FROM story_ideas WHERE id=?").bind(article.story_idea_id).first();
+      const subjectRisk=classifyEditorialRisk({title:ideaRow?.title,summary:ideaRow?.summary});
+      const sourceRisk=classifyEditorialRisk({title:linked.title,summary:linked.summary});
+      if(subjectRisk.classification!=="blocked"&&sourceRisk.classification==="blocked"){
+        await env.DB.prepare("UPDATE radar_items SET status='dismissed',story_idea_id=NULL WHERE id=?").bind(linked.id).run();
+        await env.DB.prepare("DELETE FROM editorial_review_queue WHERE radar_item_id=? AND classification='blocked'").bind(linked.id).run();
+        linked=null;
+      }
+    }
     if(!linked){
       let research;
       try { research=await createManualResearchRadarItem(env,article.story_idea_id,article.desk_id); }
@@ -2577,15 +2622,24 @@ export async function draftsFetch(request, env, ctx) {
       }
     }
     if(workflowId){
-      const w=await env.DB.prepare("SELECT w.id,w.actor_user_id,w.mode,w.status,w.radar_item_id,w.article_id,w.updated_at,json_extract(w.input_json,'$.stop_code') AS stop_code,a.desk_id AS article_desk_id,a.author_id AS article_author_id,si.desk_id AS story_desk_id,si.created_by AS story_created_by FROM publication_workflows w LEFT JOIN articles a ON a.id=w.article_id LEFT JOIN story_ideas si ON si.id=w.story_idea_id WHERE w.id=?").bind(workflowId).first();
+      const w=await env.DB.prepare("SELECT w.id,w.actor_user_id,w.mode,w.status,w.radar_item_id,w.article_id,w.updated_at,json_extract(w.input_json,'$.stop_code') AS stop_code,a.desk_id AS article_desk_id,a.author_id AS article_author_id,si.desk_id AS story_desk_id,si.created_by AS story_created_by,si.title AS story_title,si.summary AS story_summary,json_extract(w.input_json,'$.manual_subject_research') AS manual_subject_research FROM publication_workflows w LEFT JOIN articles a ON a.id=w.article_id LEFT JOIN story_ideas si ON si.id=w.story_idea_id WHERE w.id=?").bind(workflowId).first();
       const workflowOwn=manager||w?.actor_user_id===actor.id||canRunDrafts(actor,{deskId:w?.article_desk_id||w?.story_desk_id,authorId:w?.article_author_id,ownerId:w?.story_created_by});
-      if(!w||w.mode!=="automatic"||!["selected","in_progress","failed","blocked","image_blocked"].includes(w.status)||(w.radar_item_id&&w.radar_item_id!==radarItemId)||!workflowOwn)return json({error:"گردش انتخاب سوژه معتبر یا متعلق به شما نیست."},409);
+      const manualSubjectClean=w?.stop_code==="EDITORIAL_POLICY_BLOCKED"&&Number(w?.manual_subject_research)===1&&
+        classifyEditorialRisk({title:w?.story_title,summary:w?.story_summary}).classification!=="blocked";
+      if(!w||w.mode!=="automatic"||!["selected","in_progress","failed","blocked","image_blocked"].includes(w.status)||(w.radar_item_id&&w.radar_item_id!==radarItemId&&!manualSubjectClean)||!workflowOwn)return json({error:"گردش انتخاب سوژه معتبر یا متعلق به شما نیست."},409);
       if(!w.radar_item_id){
         await env.DB.prepare("UPDATE publication_workflows SET radar_item_id=?,story_idea_id=COALESCE(story_idea_id,?),article_id=COALESCE(article_id,?) WHERE id=? AND radar_item_id IS NULL")
           .bind(radarItemId,targetStoryIdeaId,articleId,workflowId).run();
         w.radar_item_id=radarItemId;
       }
-      if(w.status==="blocked"&&NON_RESUMABLE_STOP_CODES.includes(w.stop_code))return json({error:"این گردش به دلیل کنترل سیاستی یا مانع قطعی متوقف است و با ادامه پردازش باز نمی‌شود."},409);
+      // مسدودی ناشی از منبع پژوهشیِ دسته ممنوعه، وقتی خود سوژه عادی است،
+      // مانع قطعی نیست: گردش با منبع تازه دوباره فعال می‌شود. سوژه واقعاً
+      // ممنوعه و ادعای متناقض همچنان هرگز باز نمی‌شوند.
+      if(w.status==="blocked"&&NON_RESUMABLE_STOP_CODES.includes(w.stop_code)&&!manualSubjectClean)return json({error:"این گردش به دلیل کنترل سیاستی یا مانع قطعی متوقف است و با ادامه پردازش باز نمی‌شود."},409);
+      if(manualSubjectClean&&w.radar_item_id&&radarItemId&&w.radar_item_id!==radarItemId){
+        await env.DB.prepare("UPDATE publication_workflows SET radar_item_id=? WHERE id=?").bind(radarItemId,workflowId).run();
+        w.radar_item_id=radarItemId;
+      }
       if(w.status==="image_blocked"&&w.article_id&&body.action==="resume_stalled"){
         // «ادامه پردازش» برای توقف تصویر، همان مرحله تصویر را همین حالا
         // اجرا می‌کند؛ بازتدوین کامل از مرحله منابع لازم نیست و خبر را
