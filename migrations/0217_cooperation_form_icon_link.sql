@@ -9,8 +9,7 @@ SET body=replace(body,
       '<p><a href="https://faslesevom.ir/cooperation">فرم همکاری</a></p>'),
     updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
 WHERE id='a320f032-52ad-436c-99cf-4fd1f96d853c'
-AND status='published'
-AND body LIKE '%<p><a href="https://faslesevom.ir/cooperation">فرم همکاری با فصل سوم</a></p>%';
+AND status='published';
 
 INSERT OR IGNORE INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json)
 VALUES
