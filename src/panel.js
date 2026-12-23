@@ -892,12 +892,13 @@ function uploadVideo(path,file,caption,onProgress){
  function headers(extra){var hd=extra||{};if(S.token)hd.Authorization="Bearer "+S.token;if(S.activeRole)hd["x-active-role"]=S.activeRole;return hd}
  function mb(n){return fa((n/1048576).toFixed(1))}
  function call(url,options){return fetch(url,options).then(function(r){return r.json().catch(function(){return {}}).then(function(d){if(!r.ok){var e=new Error(d.error||("بارگذاری ویدیو انجام نشد (خطای "+fa(r.status)+")"));e.status=r.status;e.data=d;throw e}return d})})}
- function withRetry(fn,label){var attempt=0;function go(){return fn().catch(function(e){attempt++;if(attempt>=4||e.status===400||e.status===403||e.status===404||e.status===413||e.status===415)throw e;
-   if(onProgress)onProgress(null,"ارتباط هنگام "+label+" قطع شد؛ تلاش دوباره "+fa(attempt)+" از ۳…");
-   return new Promise(function(res){setTimeout(res,1500*attempt)}).then(go)})}return go()}
+ function withRetry(fn,label){var attempt=0;function go(){return fn().catch(function(e){attempt++;if(attempt>=7||e.status===400||e.status===403||e.status===404||e.status===413||e.status===415)throw e;
+   if(onProgress)onProgress(null,"ارتباط هنگام "+label+" قطع شد؛ تلاش دوباره "+fa(attempt)+" از ۶…");
+   return new Promise(function(res){setTimeout(res,Math.min(15000,2000*attempt))}).then(go)})}return go()}
  // ارسال تکه با XMLHttpRequest تا درصد واقعی بایت‌های در راه هم دیده شود.
  function sendChunk(url,blob,onSent){return new Promise(function(resolve,reject){
-  var xhr=new XMLHttpRequest();xhr.open("POST",url,true);
+  var xhr=new XMLHttpRequest();xhr.open("POST",url,true);xhr.timeout=240000;
+  xhr.ontimeout=function(){reject(new Error("فرستادن این تکه بیش از حد طول کشید؛ همان تکه دوباره تلاش می‌شود."))};
   var hd=headers({"content-type":"application/octet-stream"});
   Object.keys(hd).forEach(function(k){xhr.setRequestHeader(k,hd[k])});
   if(xhr.upload)xhr.upload.onprogress=function(ev){if(ev.lengthComputable)onSent(ev.loaded)};
@@ -912,6 +913,7 @@ function uploadVideo(path,file,caption,onProgress){
   var saved=null;try{saved=localStorage.getItem(storeKey)}catch(e){}
   return withRetry(function(){return call(path+"?action=start",{method:"POST",headers:headers({"content-type":"application/json"}),body:JSON.stringify({size:file.size,caption:caption||"",head:head,upload_id:saved||undefined})})},"آغاز بارگذاری")
  }).then(function(start){
+  if(start.already_complete){try{localStorage.removeItem(storeKey)}catch(e){}if(onProgress)onProgress(100,start.message||"ویدیو قبلاً کامل رسیده و به این مطلب وصل است؛ نیازی به بارگذاری دوباره نیست.");return start}
   try{localStorage.setItem(storeKey,start.upload_id)}catch(e){}
   var CHUNK=start.chunk_bytes||4*1024*1024,totalChunks=start.total_chunks||Math.ceil(file.size/CHUNK);
   var parallel=Math.max(1,Math.min(6,start.parallel||4));
@@ -1863,7 +1865,7 @@ function articlesView(box){
     }
     if(a.status==="archived")card.appendChild(h("p",{class:"mut"},["این خبر بایگانی‌شده است و از این فهرست مستقیم منتشر نمی‌شود. برای انتشار، نخست با «بازگرداندن به گردش کار» آن را برگردانید؛ تأییدهای قبلی باطل و همه کنترل‌ها از نو اجرا می‌شوند."]));
     else if(["published","corrected"].includes(a.status))card.appendChild(h("p",{class:"mut"},["این خبر منتشر شده است."]));
-    else if(a.manual_draft)card.appendChild(h("p",{class:"mut"},["پیش‌نویس شماست و منتشر نشده است؛ با «ادامه پیش‌نویس» دوباره بازش کنید و عکس، ویدیو یا فایل پیوست اضافه کنید، سپس منتشر کنید."]));
+    else if(a.manual_draft){var draftVideoText=a.video_url?"ویدیوی این پیش‌نویس کامل رسیده و به آن وصل است؛ نیازی به بارگذاری دوباره نیست.":(a.video_upload_byte_size?("بارگذاری ویدیوی این پیش‌نویس نیمه‌کاره است: "+fa(Math.min(100,Math.round((Number(a.video_upload_stored_chunks||0)*512*1024)/Number(a.video_upload_byte_size)*100)))+"٪ رسیده است؛ با «ادامه پیش‌نویس» همان ویدیو را دوباره انتخاب کنید تا از همان‌جا ادامه پیدا کند."):"برای این پیش‌نویس ویدیویی ثبت نشده است.");card.appendChild(h("p",{class:"mut"},["پیش‌نویس شماست و منتشر نشده است؛ "+draftVideoText+" با «ادامه پیش‌نویس» دوباره بازش کنید و عکس، ویدیو یا فایل پیوست اضافه کنید، سپس منتشر کنید."]));}
     else if(!isBelowMinimum(a)&&!awaiting){
      var why=w&&w.status==="in_progress"?"تولید این خبر هنوز در گردش کار ادامه دارد و به مرحله تأیید نهایی نرسیده است.":articleWordCount(a)<minimumWords(a)?belowMinimumText(a):"این خبر هنوز در مرحله «"+(label||a.status)+"» است و به تأیید نهایی نرسیده است.";
      card.appendChild(h("p",{class:"mut"},[why+" پس از تکمیل کنترل‌ها، دکمه «تأیید نهایی و انتشار» روی همین کارت می‌آید."]));

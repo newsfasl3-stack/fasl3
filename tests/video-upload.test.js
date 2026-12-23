@@ -87,3 +87,18 @@ test("a 226 MB phone video fits the cap and uploads in resumable chunks", () => 
   assert.ok(!index.includes("return json({ok:true,index,received:"));
   assert.ok(index.includes("article_video_uploads"));
 });
+
+test("completed cooperation video is not re-uploaded and complete check stays fast", () => {
+  // پرونده فراخوان همکاری: ویدیو کامل رسیده بود ولی انتخاب دوباره همان
+  // فایل بارگذاری را از صفر آغاز می‌کرد و پایان بارگذاری با جمع LENGTH
+  // همه تکه‌ها در D1 کند و خطادار می‌شد.
+  assert.ok(index.includes("already_complete:true"));
+  assert.ok(index.includes("ویدیو قبلاً کامل رسیده و به این مطلب وصل است"));
+  assert.ok(panel.includes("start.already_complete"));
+  assert.ok(!index.includes("SUM(LENGTH(video_data))"));
+  assert.ok(index.includes("expectedStored"));
+  assert.ok(panel.includes("ویدیوی این پیش‌نویس کامل رسیده و به آن وصل است"));
+  assert.ok(panel.includes("بارگذاری ویدیوی این پیش‌نویس نیمه‌کاره است"));
+  assert.ok(index.includes("video_upload_stored_chunks"));
+  assert.ok(panel.includes("xhr.timeout=240000"));
+});
