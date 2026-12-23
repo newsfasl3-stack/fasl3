@@ -940,6 +940,36 @@ function uploadVideo(path,file,caption,onProgress){
   throw new Error((e.message||"بارگذاری ویدیو انجام نشد.")+" تکه‌های رسیده نگه داشته شده‌اند؛ همان ویدیو را دوباره انتخاب و ذخیره کنید تا بارگذاری از همان‌جا ادامه پیدا کند.");
  });
 }
+function videoImportField(getArticleId,getCaption,onStatus){
+ // آوردن ویدیو از پیوند اشتراک: سرور در پس‌زمینه می‌گیرد و دبیر روی
+ // صفحه نمی‌ماند؛ وضعیت در همین پیش‌نویس دیده می‌شود.
+ var link=inp("url","پیوند اشتراک ویدیو از iCloud یا Google Drive");
+ link.setAttribute("dir","ltr");link.style.textAlign="left";
+ var btn=h("button",{class:"btn ghost",type:"button",style:"display:block;width:100%;text-align:center;padding:14px;font-size:16px;margin-top:8px"},["آوردن ویدیو از پیوند در پس‌زمینه"]);
+ var note=h("span",{class:"mut",style:"display:block;margin-top:6px"},["پیوند اشتراک ویدیو را بگذارید؛ سرور خودش فایل را می‌گیرد و به همین مطلب وصل می‌کند و لازم نیست روی این صفحه بمانید. پیوند باید برای هر کس که آن را دارد باز باشد."]);
+ function showImport(d){
+  var im=d&&d.import;if(!im)return;
+  if(im.status==="done"){onStatus("ویدیو از پیوند گرفته و به مطلب وصل شد؛ همراه خبر منتشر و پخش می‌شود.");return}
+  if(im.status==="failed"){onStatus("آوردن ویدیو از پیوند انجام نشد: "+(im.error||"پیوند را بررسی و دوباره تلاش کنید."));return}
+  var pct=im.percent==null?"":(" "+fa(im.percent)+"٪");
+  onStatus("سرور در پس‌زمینه ویدیو را از پیوند می‌گیرد…"+pct+" می‌توانید صفحه را ترک کنید؛ وضعیت در همین پیش‌نویس می‌ماند.");
+ }
+ btn.addEventListener("click",function(){
+  var articleId=getArticleId();
+  if(!articleId){onStatus("نخست خبر را با «ذخیره پیش‌نویس» ذخیره کنید، بعد پیوند ویدیو را بگذارید تا سرور در پس‌زمینه آن را بیاورد.");toast("نخست پیش‌نویس را ذخیره کنید.",true);return}
+  var url=(link.value||"").trim();
+  if(!/^https:\/\//i.test(url)){onStatus("پیوند اشتراک ویدیو را کامل و با https بگذارید.");toast("پیوند ویدیو معتبر نیست.",true);return}
+  btn.disabled=true;onStatus("در حال ثبت پیوند ویدیو…");
+  api("/api/articles/"+encodeURIComponent(articleId)+"/video?action=import","POST",{url:url,caption:getCaption?getCaption():""})
+   .then(function(d){onStatus(d.message||"آوردن ویدیو از پیوند در پس‌زمینه آغاز شد؛ می‌توانید صفحه را ترک کنید.");toast("آوردن ویدیو در پس‌زمینه آغاز شد.")})
+   .catch(function(e){onStatus(e.message||"ثبت پیوند ویدیو انجام نشد.");fail(e)})
+   .finally(function(){btn.disabled=false});
+ });
+ return {node:h("div",{class:"f video-import"},[link,btn,note]),refresh:function(){
+  var articleId=getArticleId();if(!articleId)return;
+  api("/api/articles/"+encodeURIComponent(articleId)+"/video?action=import-status").then(showImport).catch(function(){});
+ }};
+}
 function safePanelReturnPath(pathname,search){var path=String(pathname||"");if(!/^\/panel\/[A-Za-z0-9][A-Za-z0-9_\/-]*$/.test(path))return "/panel/members";if(path.indexOf("/panel/invite/")===0)return "/panel/members";var q=String(search||"");if(q&&!/^\?[A-Za-z0-9_=&%+.-]+$/.test(q))q="";return path+q}
 function afterLoginDestination(){return safePanelReturnPath(window.location.pathname,window.location.search)}
 function chooseRole(code){S.activeRole=code;mem("active-role",code);broadcastSession("role");window.location.assign(afterLoginDestination())}
@@ -1603,7 +1633,7 @@ function essaysView(box){
    var vStatus=h("p",{class:"mut","aria-live":"polite"},[a.video_url?"ویدیوی مقاله ثبت شده است و همراه آن پخش می‌شود.":"ویدیویی برای این مقاله ثبت نشده است."]);
    var vBtn=h("button",{class:"btn ghost",type:"button"},["ثبت ویدیوی مقاله"]);
    vBtn.addEventListener("click",function(){var file=vFile.files&&vFile.files[0];var err=videoFileError(file);if(err){vStatus.textContent=err;toast(err,true);return}vBtn.disabled=true;vStatus.textContent="در حال بارگذاری ویدیو… ۰٪";uploadVideo("/api/articles/"+encodeURIComponent(a.id)+"/video",file,"",function(pct,detail){vStatus.textContent=detail||("در حال بارگذاری ویدیو… "+fa(pct)+"٪")}).then(function(d){vStatus.textContent=d.message||"ویدیوی مقاله ثبت شد.";toast("ویدیوی مقاله ثبت شد.");load()}).catch(function(e){vStatus.textContent=e.message||"بارگذاری ویدیو انجام نشد.";fail(e)}).finally(function(){vBtn.disabled=false})});
-   card.appendChild(videoAttachField(vFile));card.appendChild(vBtn);card.appendChild(vStatus);
+   card.appendChild(videoAttachField(vFile));var cardVideoImport=videoImportField(function(){return a.id},function(){return ""},function(msg){vStatus.textContent=msg});card.appendChild(cardVideoImport.node);cardVideoImport.refresh();card.appendChild(vBtn);card.appendChild(vStatus);
    list.appendChild(card);
   });
  }).catch(function(e){list.textContent="";fail(e)})}
@@ -1957,6 +1987,7 @@ function articleEditorView(box,id){
  function applyDirtyGate(){if(!id)return;deptApproveBtn.disabled=editorDirty();if(currentArticle&&["published","corrected"].includes(currentArticle.status)){publishBtn.hidden=true;publishHint.textContent=editorDirty()?"تغییرات ذخیره نشده است؛ با «ذخیره ویرایش خبر منتشرشده» همان لحظه روی سایت اعمال می‌شود.":"خبر منتشرشده است و ویرایش آن بدون صف تأیید دوباره روی سایت اعمال می‌شود.";return}if(editorDirty()){publishBtn.disabled=true;publishHint.textContent="متن یا اطلاعات خبر تغییر کرده است؛ انتشار تا ذخیره ویرایش و راستی‌آزمایی دوباره غیرفعال است. ابتدا «ذخیره ویرایش» را بزنید تا کنترل‌ها روی نسخه تازه اجرا شوند."}else if(readinessReady){publishBtn.disabled=false;publishHint.textContent="همه کنترل‌ها موفق است. با کلیک روی «انتشار خبر» منتشر می‌شود."}}
  [kicker,title,lead,body,authorName,authorTitle,referencesText,seoTitle,metaDescription,desk,formatField.select,image,video].forEach(function(el){el.addEventListener("input",applyDirtyGate);el.addEventListener("change",applyDirtyGate)});
  queueLinkBtn.addEventListener("click",function(){var target=queueLinkBtn.dataset.target;if(target)openPage(target,"view")});
+ var videoImport=videoImportField(function(){return id},function(){return videoCaption.value},function(msg){videoStatus.textContent=msg});form.insertBefore(videoImport.node,videoPanel.nextSibling);
  videoRemoveBtn.hidden=true;
  function showVideoPreview(src,label){videoPreviewWrap.textContent="";if(src){var v=h("video",{src:src,controls:"",playsinline:"",preload:"metadata",style:"display:block;max-width:100%;max-height:280px;border-radius:10px;background:#000"});videoPreviewWrap.appendChild(v)}if(label)videoStatus.textContent=label}
  video.addEventListener("change",function(){var file=video.files&&video.files[0];if(!file){videoStatus.textContent="ویدیویی انتخاب نشده است.";return}var err=videoFileError(file);if(err){videoStatus.textContent=err;toast(err,true);return}showVideoPreview(URL.createObjectURL(file),"ویدیو انتخاب شد: "+file.name+" ("+fa((file.size/1048576).toFixed(1))+" مگابایت). با ذخیره خبر بارگذاری و همراه آن منتشر می‌شود.")});
@@ -1984,6 +2015,7 @@ function articleEditorView(box,id){
    try{video.value=""}catch(e){}
    if(a.video_url){showVideoPreview(imgSrc(a.video_url),"ویدیوی خبر ثبت شده است و همراه خبر در صفحه عمومی پخش می‌شود؛ برای جایگزینی، ویدیوی تازه انتخاب و ذخیره کنید.");videoRemoveBtn.hidden=false;if(a.video_caption)videoCaption.value=a.video_caption}
    else{showVideoPreview("","ویدیویی برای این خبر ثبت نشده است؛ از گوشی ویدیو انتخاب کنید تا همراه خبر منتشر و پخش شود.");videoRemoveBtn.hidden=true}
+   videoImport.refresh();
    if(a.manual_draft){generationStatus.textContent="پیش‌نویس شما باز شد؛ هنوز منتشر نشده است و می‌توانید بعداً عکس، ویدیو یا فایل پیوست به آن اضافه کنید."}
    else if(isBelowMinimum(a)){generationStatus.textContent=belowMinimumText(a)+" علت: متن به حداقل نرسیده و آماده انتشار نیست؛ تولید مجدد آن در گردش کار انجام می‌شود و پس از تکمیل همه کنترل‌ها، دکمه انتشار فعال خواهد شد. ";var regenBtn=h("button",{class:"btn ghost regenerate-incomplete-action",type:"button"},["تولید مجدد"]);regenBtn.addEventListener("click",function(){regenBtn.disabled=true;regenBtn.textContent="در حال تولید مجدد…";api("/api/drafts/run","POST",{action:"complete_short_draft",article_id:a.id}).then(function(){toast("تولید مجدد در گردش کار آغاز شد.");pollDraft(0)}).catch(function(e){fail(e);regenBtn.disabled=false;regenBtn.textContent="تولید مجدد"})});generationStatus.appendChild(regenBtn)}
    var isPublished=["published","corrected"].includes(a.status);

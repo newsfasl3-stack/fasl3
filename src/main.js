@@ -9,6 +9,7 @@ import { syncSourceBank } from "./source-bank.js";
 import { httpsRedirect, withSecurityHeaders } from "./security.js";
 import { ensureTelegramWebhook } from "./radar.js";
 import { manusVideoFetch } from "./manus-video.js";
+import { processPendingVideoImports } from "./video-import.js";
 
 // خبرهای تازه منتشرشده (از جمله انتشار با مهاجرت پایگاه داده که ارسال
 // خودکار پنل را دور می‌زند) باید بدون اقدام دستی به تلگرام برسند؛ فقط
@@ -41,6 +42,9 @@ export default {
       try { await processQueuedRegenerates(env, env.GEMINI_MODEL || "gemini-3.5-flash-lite"); } catch (e) { console.error("Minute regenerate recovery failed", e); }
       try { await recoverStaleAutomaticWorkflows(env, { limit: 2 }); } catch (e) { console.error("Minute stale recovery failed", e); }
       try { await resumeStoppedAutomaticWorkflows(env, { limit: 1 }); } catch (e) { console.error("Minute stopped resume failed", e); }
+      // آوردن ویدیو از پیوند در پس‌زمینه: هر دقیقه یک گام ۳۲ مگابایتی
+      // از هر آوردن در صف گرفته می‌شود تا دبیر روی صفحه نماند.
+      try { await processPendingVideoImports(env, { limit: 2 }); } catch (e) { console.error("Minute video import failed", e); }
       return;
     }
     // ارسال تلگرام اول اجرا می‌شود: سریع و مستقل است و نباید پشت
