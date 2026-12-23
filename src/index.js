@@ -2,6 +2,7 @@ import { panelActionForRequest, panelPermissionGranted } from "./panel-permissio
 import { classifyEditorialRisk, countEditorialWords, countPublicationWords, trustedSourceAssessment, editorialApprovalEligibility, hasContradictedClaim, isSeniorManager, SENIOR_APPROVAL_REASON, normalizeProductionFormat, stripInternalDraftNotice } from "./editorial-policy.js";
 import { bytesToArrayBuffer, mediaStorageKey, articleImageInsertStatements, articleImageDeleteStatements } from "./images.js";
 import { VIDEO_MAX_BYTES, VIDEO_TYPES, VIDEO_UPLOAD_CHUNK_BYTES, VIDEO_UPLOAD_PARALLEL, VIDEO_CHUNK_BYTES, detectVideoMime, videoStorageKey, videoUploadPlan, videoChunkStorageRange, articleVideoInsertStatements, articleVideoDeleteStatements } from "./video-upload.js";
+import { normalizeVideoImportUrl, videoImportProgress, processPendingVideoImports } from "./video-import.js";
 import { sendPublishedArticleToTelegram, sendPendingPublishedArticlesToTelegram, deleteArticleFromTelegram } from "./telegram-publication.js";
 import { evaluateArticleWorkflowState, evaluateAutomaticPublication } from "./workflow-core.js";
 import { startRadarSubjectSelection, beginRadarSubjectDrafting } from "./subject-selection.js";
@@ -1759,6 +1760,26 @@ async function api(req, env, ctx) {
         if (previousKey && previousKey !== upload.storage_key) await env.DB.batch(articleVideoDeleteStatements(env.DB,previousKey));
         await audit(env.DB,actor,publishedEdit?"article_published_video_changed":"article_video_uploaded","article",articleId,{mime:upload.mime_type,size:upload.byte_size,published:publishedEdit,chunked:true,previous_video_url:article.video_url||null,uploader:actor.display_name||actor.email||actor.id});
         return json({ok:true,published:publishedEdit,message:publishedEdit?"ویدیوی خبر منتشرشده ثبت شد و روی سایت قابل پخش است.":"ویدیو ثبت شد و همراه خبر منتشر می‌شود.",video_url:"https://faslesevom.ir/media-video/"+upload.storage_key,video_mime:upload.mime_type,video_caption:caption});
+      }
+      if (videoAction === "import" && method === "POST") {
+        const payload = await req.json().catch(() => ({}));
+        const sourceUrl = normalizeVideoImportUrl(payload.url);
+        if (!sourceUrl) return json({error:"پیوند معتبر نیست؛ پیوند اشتراک ویدیو از iCloud یا Google Drive یا فضای فایل را با https بگذارید."},400);
+        const importId = uid();
+        const key = "articles/"+articleId+"/"+uid()+".mp4";
+        await env.DB.prepare("INSERT INTO article_video_imports (import_id,article_id,source_url,storage_key,caption,created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)")
+          .bind(importId,articleId,sourceUrl,key,text(payload.caption,300)||null,actor.id,stamp(),stamp()).run();
+        await audit(env.DB,actor,"article_video_import_queued","article",articleId,{import_id:importId});
+        // نخستین گام همین حالا در پس‌زمینه آغاز می‌شود و بقیه را کرون
+        // دقیقه‌ای می‌گیرد؛ دبیر روی صفحه نمی‌ماند.
+        const task = processPendingVideoImports(env,{limit:1}).catch(()=>{});
+        if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(task);
+        return json({ok:true,import_id:importId,status:"queued",message:"آوردن ویدیو از پیوند در پس‌زمینه آغاز شد؛ می‌توانید صفحه را ترک کنید و وضعیت را در همین پیش‌نویس ببینید."});
+      }
+      if (videoAction === "import-status" && method === "GET") {
+        const row = await env.DB.prepare("SELECT * FROM article_video_imports WHERE article_id=? ORDER BY created_at DESC LIMIT 1").bind(articleId).first().catch(()=>null);
+        if (!row) return json({ok:true,import:null});
+        return json({ok:true,import:{import_id:row.import_id,...videoImportProgress(row),video_url:row.status==="done"?"https://faslesevom.ir/media-video/"+row.storage_key:null}});
       }
       return json({error:"درخواست بارگذاری ویدیو شناخته نشد."},400);
     }
