@@ -27,8 +27,16 @@ test("range requests for phone playback parse correctly", () => {
 });
 
 test("panel offers video selection with preview, progress and clear errors", () => {
-  assert.ok(panel.includes('video.setAttribute("accept","video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm")'));
-  assert.ok(panel.includes("انتخاب ویدیو از گوشی"));
+  assert.ok(panel.includes('video.setAttribute("accept","video/*,video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm")'));
+  // هر سه مسیر (ثبت دستی/ویرایش خبر، ساخت مقاله، کارت مقاله) accept ویدیویی یکسان دارند تا آیفون انتخاب‌گر فایل پیوست را باز کند، نه گالری عکس
+  assert.ok(panel.split("video/*,video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm").length - 1 >= 3);
+  assert.ok(panel.includes("انتخاب فایل پیوست ویدیو"));
+  assert.ok(panel.includes("انتخاب ویدیو از گالری"));
+  assert.ok(panel.includes('pick("video/*")'));
+  assert.ok(panel.includes("videoAttachField(video)"));
+  assert.ok(panel.includes("videoAttachField(mVideo)"));
+  assert.ok(panel.includes("videoAttachField(vFile)"));
+  
   assert.ok(panel.includes("در حال بارگذاری ویدیو"));
   assert.ok(panel.includes("سقف ۲۵ مگابایت"));
   assert.ok(panel.includes("حذف ویدیوی خبر"));
