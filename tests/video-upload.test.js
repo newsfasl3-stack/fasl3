@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { detectVideoMime, parseVideoRange, VIDEO_MAX_BYTES } from "../src/video-upload.js";
+import { detectVideoMime, parseVideoRange, videoUploadPlan, videoChunkStorageRange, VIDEO_MAX_BYTES, VIDEO_UPLOAD_CHUNK_BYTES } from "../src/video-upload.js";
 
 const panel = readFileSync(new URL("../src/panel.js", import.meta.url), "utf8");
 const index = readFileSync(new URL("../src/index.js", import.meta.url), "utf8");
@@ -38,9 +38,9 @@ test("panel offers video selection with preview, progress and clear errors", () 
   assert.ok(panel.includes("videoAttachField(vFile)"));
   
   assert.ok(panel.includes("در حال بارگذاری ویدیو"));
-  assert.ok(panel.includes("سقف ۲۵ مگابایت"));
+  assert.ok(panel.includes("۳۰۰ مگابایت"));
   assert.ok(panel.includes("حذف ویدیوی خبر"));
-  assert.equal(VIDEO_MAX_BYTES, 25 * 1024 * 1024);
+  assert.equal(VIDEO_MAX_BYTES, 300 * 1024 * 1024);
 });
 
 test("upload endpoint keeps editorial permissions and banned-category gate", () => {
@@ -56,4 +56,24 @@ test("public article page plays the attached video and worker serves ranges", ()
   assert.ok(worker.includes("/media-video/"));
   assert.ok(migration.includes("article_video_chunks"));
   assert.ok(migration.includes("video_url"));
+});
+
+test("a 226 MB phone video fits the cap and uploads in resumable chunks", () => {
+  const size = 226 * 1024 * 1024;
+  assert.ok(size < VIDEO_MAX_BYTES);
+  const plan = videoUploadPlan(size);
+  assert.equal(plan.chunkBytes, 4 * 1024 * 1024);
+  assert.equal(plan.totalChunks, 57);
+  assert.equal(plan.chunkLength(56), 2 * 1024 * 1024);
+  assert.equal(plan.chunkLength(57), 0);
+  let sum = 0;
+  for (let i = 0; i < plan.totalChunks; i++) sum += plan.chunkLength(i);
+  assert.equal(sum, size);
+  assert.deepEqual(videoChunkStorageRange(1), { first: 8, count: 8 });
+  assert.ok(panel.includes("انتخاب ویدیو از گالری"));
+  assert.ok(panel.includes("انتخاب فایل پیوست ویدیو"));
+  assert.ok(panel.includes("action=chunk"));
+  assert.ok(panel.includes("از همان‌جا ادامه پیدا کند"));
+  assert.ok(index.includes('videoAction === "complete"'));
+  assert.ok(index.includes("article_video_uploads"));
 });

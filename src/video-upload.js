@@ -4,7 +4,11 @@
 // صفحه «تولید کلیپ تحلیلی» فقط درخواست ساخت کلیپ با هوش مصنوعی است.
 import { bytesToArrayBuffer, storedImageToBytes } from "./images.js";
 
-export const VIDEO_MAX_BYTES = 25 * 1024 * 1024;
+export const VIDEO_MAX_BYTES = 300 * 1024 * 1024;
+// هر درخواست بارگذاری حداکثر ۴ مگابایت است تا از سقف بدنه درخواست Cloudflare
+// (۱۰۰ مگابایت) و قطع‌شدن اینترنت گوشی آسیب نبیند؛ هر تکه جدا ذخیره و
+// قابل ادامه است. ذخیره نهایی در D1 با تکه‌های نیم‌مگابایتی انجام می‌شود.
+export const VIDEO_UPLOAD_CHUNK_BYTES = 4 * 1024 * 1024;
 export const VIDEO_CHUNK_BYTES = 512 * 1024;
 export const VIDEO_TYPES = Object.freeze({
   "video/mp4": "mp4",
@@ -23,6 +27,19 @@ export function detectVideoMime(bytes) {
   }
   if (bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3) return "video/webm";
   return null;
+}
+
+export function videoUploadPlan(byteSize) {
+  const size = Number(byteSize) || 0;
+  const totalChunks = Math.ceil(size / VIDEO_UPLOAD_CHUNK_BYTES);
+  return { byteSize: size, chunkBytes: VIDEO_UPLOAD_CHUNK_BYTES, totalChunks,
+    chunkLength: (index) => index < 0 || index >= totalChunks ? 0 : Math.min(VIDEO_UPLOAD_CHUNK_BYTES, size - index * VIDEO_UPLOAD_CHUNK_BYTES) };
+}
+
+// نگاشت تکه بارگذاری (۴ مگابایت) به ردیف‌های ذخیره نیم‌مگابایتی D1.
+export function videoChunkStorageRange(index) {
+  const per = VIDEO_UPLOAD_CHUNK_BYTES / VIDEO_CHUNK_BYTES;
+  return { first: index * per, count: per };
 }
 
 export function videoStorageKey(videoUrl) {
@@ -100,14 +117,23 @@ export async function serveArticleVideo(request, env, key) {
   if (request.method === "HEAD") return new Response(null, { status: range ? 206 : 200, headers });
   const firstChunk = Math.floor(start / VIDEO_CHUNK_BYTES);
   const lastChunk = Math.floor(end / VIDEO_CHUNK_BYTES);
-  const rows = await env.DB.prepare("SELECT chunk_index, video_data FROM article_video_chunks WHERE storage_key=? AND chunk_index BETWEEN ? AND ? ORDER BY chunk_index")
-    .bind(key, firstChunk, lastChunk).all().catch(() => null);
-  const parts = (rows && rows.results || []).map((row) => storedImageToBytes(row.video_data)).filter(Boolean);
-  if (!parts.length) return new Response("ویدیو پیدا نشد.", { status: 404 });
-  const joined = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
-  let offset = 0;
-  for (const part of parts) { joined.set(part, offset); offset += part.length; }
-  const sliceStart = start - firstChunk * VIDEO_CHUNK_BYTES;
-  const body = joined.slice(sliceStart, sliceStart + (end - start + 1));
-  return new Response(body, { status: range ? 206 : 200, headers });
+  // پخش جریانی: هر تکه نیم‌مگابایتی جدا خوانده و فرستاده می‌شود تا ویدیوی
+  // ۲۲۶ مگابایتی در حافظه Worker یکجا ساخته نشود.
+  let chunkIndex = firstChunk;
+  const stream = new ReadableStream({
+    async pull(controller) {
+      if (chunkIndex > lastChunk) { controller.close(); return; }
+      const row = await env.DB.prepare("SELECT video_data FROM article_video_chunks WHERE storage_key=? AND chunk_index=?")
+        .bind(key, chunkIndex).first().catch(() => null);
+      const bytes = row ? storedImageToBytes(row.video_data) : null;
+      if (!bytes || !bytes.length) { controller.error(new Error("video chunk missing")); return; }
+      const chunkStart = chunkIndex * VIDEO_CHUNK_BYTES;
+      const from = Math.max(0, start - chunkStart);
+      const to = Math.min(bytes.length, end - chunkStart + 1);
+      controller.enqueue(bytes.slice(from, to));
+      chunkIndex++;
+      if (chunkIndex > lastChunk) controller.close();
+    }
+  });
+  return new Response(stream, { status: range ? 206 : 200, headers });
 }
