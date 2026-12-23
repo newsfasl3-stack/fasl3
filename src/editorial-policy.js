@@ -168,9 +168,23 @@ export function isFixedPageSubject(row = {}) {
 export function isInformationalArticle(row = {}) {
   return isFixedPageSubject(row) || isInformationalNews(row.title, row.article_title, row.kicker, row.lead, row.summary);
 }
+// دستور شهرام (۲ دی ۱۴۰۵): در بخش چندرسانه‌ای محدودیت ۲۵۰ تا ۴۰۰ واژه
+// برداشته شود؛ متن کلیپ می‌تواند کوتاه یا بلند باشد و با شمار واژه گیر
+// نکند. این معافیت فقط به بخش چندرسانه‌ای است و خبرهای دیگر سر جایشان‌اند.
+export function isMultimediaArticle(row = {}) {
+  const code = String(row.desk_code || row.deskCode || row.ai_desk_code || "").trim().toLowerCase();
+  const deskId = String(row.desk_id || row.deskId || "").trim().toLowerCase();
+  const deskTitle = normalize(row.desk_title || row.deskTitle || "");
+  return code === "multimedia" || deskId === "desk-multimedia" || deskTitle === normalize("چندرسانه‌ای");
+}
 export function articleMinimumWords(row = {}) {
+  if (isMultimediaArticle(row)) return 0;
   if (normalizeProductionFormat(row.production_format || row.article_production_format || row.format) !== "analytical_report" && isInformationalArticle(row)) return 0;
   return productionFormatSpec(row.production_format || row.article_production_format || row.format).minWords;
+}
+export function articleMaximumWords(row = {}) {
+  if (isMultimediaArticle(row)) return null;
+  return productionFormatSpec(row.production_format || row.article_production_format || row.format).maxWords;
 }
 
 export function validateEditorialLength(input = {}) {

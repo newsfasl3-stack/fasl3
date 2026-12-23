@@ -1209,17 +1209,32 @@ async function api(req, env, ctx) {
           await env.DB.prepare("UPDATE story_ideas SET status=?,updated_at=? WHERE id=?").bind(old.status, stamp(), storyId).run();
           return json({ error: risk.reason, production: { started: false, blocked: true } }, 409);
         }
-        const existing = await env.DB.prepare("SELECT id FROM articles WHERE story_idea_id=? ORDER BY updated_at DESC LIMIT 1").bind(storyId).first();
+        const existing = await env.DB.prepare("SELECT id,body,status FROM articles WHERE story_idea_id=? ORDER BY updated_at DESC LIMIT 1").bind(storyId).first();
+        let manualArticleId = existing?.id || null;
         if (existing) {
-          await env.DB.prepare("UPDATE articles SET content_type=?,production_format=?,updated_at=? WHERE id=?").bind(targetType,productionFormat,stamp(),existing.id).run(); production = { started: true, manual: true, article_id: existing.id, production_format: productionFormat, already_selected: true };
+          await env.DB.prepare("UPDATE articles SET content_type=?,production_format=?,desk_id=COALESCE(?,desk_id),updated_at=? WHERE id=?").bind(targetType,productionFormat,deskId || idea?.desk_id || null,stamp(),existing.id).run();
         } else {
-          const articleId = uid();
-          const slug = "khabar-" + Date.now().toString(36) + "-" + articleId.slice(0, 6);
+          manualArticleId = uid();
+          const slug = "khabar-" + Date.now().toString(36) + "-" + manualArticleId.slice(0, 6);
           await env.DB.prepare("INSERT INTO articles (id,desk_id,author_id,story_idea_id,title,slug,lead,body,status,content_type,production_format,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)")
-            .bind(articleId, deskId || idea?.desk_id || null, actor.id, storyId, idea?.title || "", slug, idea?.summary || "", "", "draft", targetType, productionFormat, stamp(), stamp()).run();
-          await audit(env.DB, actor, "article_created_from_story_idea", "article", articleId, { story_idea_id: storyId });
-          production = { started: true, manual: true, article_id: articleId, production_format: productionFormat };
+            .bind(manualArticleId, deskId || idea?.desk_id || null, actor.id, storyId, idea?.title || "", slug, idea?.summary || "", "", "draft", targetType, productionFormat, stamp(), stamp()).run();
+          await audit(env.DB, actor, "article_created_from_story_idea", "article", manualArticleId, { story_idea_id: storyId });
         }
+        // تولید سوژه دستی همان لحظه در سرور آغاز می‌شود و به فراخوان دوم
+        // پنل وابسته نیست؛ پژوهش یا پیش‌نویس از ایده دبیر، متن کامل را در
+        // همین پرونده می‌سازد و شکست هم با علت و قدم بعدی ثبت می‌شود.
+        const manualTask = (async () => {
+          const { produceManualSubjectArticle, markManualSubjectWaiting } = await import("./drafts.js");
+          try { return await produceManualSubjectArticle(env, manualArticleId); }
+          catch (error) {
+            const reason = "تولید خودکار سوژه دستی با خطا متوقف شد: " + String(error?.message || error).slice(0, 220) + "؛ قدم بعدی تولید مجدد از همین پرونده یا تکمیل دستی متن است.";
+            await markManualSubjectWaiting(env, manualArticleId, reason);
+            return { ok: false, error: reason };
+          }
+        })();
+        if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(manualTask);
+        else await manualTask;
+        production = { started: true, manual: true, article_id: manualArticleId, production_format: productionFormat, already_selected: Boolean(existing) };
       }
     }
     return json({ ok: true, production });
@@ -1364,7 +1379,7 @@ async function api(req, env, ctx) {
     const departmentDeskIds = actor.departmentDeskIds || [];
     // بازرس پنل را می‌بیند (مشاهده همه مطالب) اما ویرایش/حذف/تأیید ندارد.
     const canSeeAll = globalArticleEditor || hasRole(actor,["auditor"]);
-    let sql = "SELECT a.id,a.title,a.slug,a.lead,a.body,a.production_format,a.kicker,a.content_type,substr(COALESCE(a.lead,''),1,190) AS lead_excerpt,a.status,a.seo_title,a.meta_description,a.image_url,a.image_alt,a.image_credit,a.image_license,a.image_source_url,"+IMAGE_VISUAL_COLUMNS+",a.desk_id,a.author_id,a.editor_id,a.published_at,a.created_at,a.updated_at,a.manual_draft,a.video_url,(SELECT vu.byte_size FROM article_video_uploads vu WHERE vu.article_id=a.id ORDER BY vu.updated_at DESC LIMIT 1) video_upload_byte_size,(SELECT COUNT(*) FROM article_video_chunks vc WHERE vc.storage_key=(SELECT vu2.storage_key FROM article_video_uploads vu2 WHERE vu2.article_id=a.id ORDER BY vu2.updated_at DESC LIMIT 1)) video_upload_stored_chunks,d.title desk_title,COALESCE(NULLIF(a.author_name,''),u.display_name) author_name,a.author_title,q.status editorial_status,q.classification editorial_classification,q.reason editorial_reason,q.decision_note manager_decision_note,(SELECT COUNT(*) FROM editorial_review_comments ec WHERE ec.queue_id=q.id) editorial_comment_count,(SELECT COUNT(*) FROM article_telegram_deliveries td WHERE td.article_id=a.id AND td.status='sent' AND td.deleted_at IS NULL AND td.telegram_message_id IS NOT NULL) telegram_sent_count,(SELECT COUNT(*) FROM article_telegram_deliveries td WHERE td.article_id=a.id AND td.deleted_at IS NOT NULL) telegram_deleted_count FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 LEFT JOIN users u ON u.id=a.author_id LEFT JOIN editorial_review_queue q ON q.id=(SELECT q2.id FROM editorial_review_queue q2 WHERE q2.article_id=a.id ORDER BY q2.updated_at DESC LIMIT 1)";
+    let sql = "SELECT a.id,a.title,a.slug,a.lead,a.body,a.production_format,a.kicker,a.content_type,substr(COALESCE(a.lead,''),1,190) AS lead_excerpt,a.status,a.seo_title,a.meta_description,a.image_url,a.image_alt,a.image_credit,a.image_license,a.image_source_url,"+IMAGE_VISUAL_COLUMNS+",a.desk_id,a.author_id,a.editor_id,a.published_at,a.created_at,a.updated_at,a.manual_draft,a.video_url,(SELECT vu.byte_size FROM article_video_uploads vu WHERE vu.article_id=a.id ORDER BY vu.updated_at DESC LIMIT 1) video_upload_byte_size,(SELECT COUNT(*) FROM article_video_chunks vc WHERE vc.storage_key=(SELECT vu2.storage_key FROM article_video_uploads vu2 WHERE vu2.article_id=a.id ORDER BY vu2.updated_at DESC LIMIT 1)) video_upload_stored_chunks,d.title desk_title,d.code desk_code,COALESCE(NULLIF(a.author_name,''),u.display_name) author_name,a.author_title,q.status editorial_status,q.classification editorial_classification,q.reason editorial_reason,q.decision_note manager_decision_note,(SELECT COUNT(*) FROM editorial_review_comments ec WHERE ec.queue_id=q.id) editorial_comment_count,(SELECT COUNT(*) FROM article_telegram_deliveries td WHERE td.article_id=a.id AND td.status='sent' AND td.deleted_at IS NULL AND td.telegram_message_id IS NOT NULL) telegram_sent_count,(SELECT COUNT(*) FROM article_telegram_deliveries td WHERE td.article_id=a.id AND td.deleted_at IS NOT NULL) telegram_deleted_count FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 LEFT JOIN users u ON u.id=a.author_id LEFT JOIN editorial_review_queue q ON q.id=(SELECT q2.id FROM editorial_review_queue q2 WHERE q2.article_id=a.id ORDER BY q2.updated_at DESC LIMIT 1)";
     const where=[status==="my_drafts" ? "1=1" : requestedDeskId==="__articles__" ? "a.content_type='article'" : "COALESCE(a.content_type,'news')='news'"], values=[];
     if (status === "my_drafts") { where.push("a.manual_draft=1 AND a.status='draft'"); if (!isSeniorManager(actor)) { where.push("a.author_id=?"); values.push(actor.id); } }
     else if (status === "workflow") { where.push("a.status NOT IN ('published','corrected','archived')"); }
@@ -1417,7 +1432,7 @@ async function api(req, env, ctx) {
       return {id,title,slug:finalSlug,lead,body,desk_id:deskId,author_name:authorName || null,author_title:authorTitle || null,references_text:referencesText || null,status:essayStatus,manual_draft:saveAsDraft?1:0,content_type:"article",production_format:format};
     };
     if (method === "GET" && !essayMatch[1]) {
-      const rows = await env.DB.prepare("SELECT a.id,a.title,a.slug,a.lead,a.body,a.status,a.desk_id,a.author_id,a.author_name,a.author_title,a.references_text,a.image_url,a.video_url,a.published_at,a.created_at,a.updated_at,a.production_format,a.manual_draft,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id WHERE a.content_type='article' ORDER BY a.updated_at DESC LIMIT 100").all();
+      const rows = await env.DB.prepare("SELECT a.id,a.title,a.slug,a.lead,a.body,a.status,a.desk_id,a.author_id,a.author_name,a.author_title,a.references_text,a.image_url,a.video_url,a.published_at,a.created_at,a.updated_at,a.production_format,a.manual_draft,d.title AS desk_title,d.code AS desk_code FROM articles a LEFT JOIN desks d ON d.id=a.desk_id WHERE a.content_type='article' ORDER BY a.updated_at DESC LIMIT 100").all();
       // شمار واژه برای دروازه حداقل پنل لازم است؛ بدنه در پاسخ نمی‌ماند.
       const essays=(rows.results || []).filter((r) => globalEditor || isInspector(actor) || deptIds.includes(r.desk_id) || r.author_id === actor.id)
         .map((r)=>{const wordCount=countPublicationWords(r.body||"");const {body:_body,...rest}=r;const minimum=articleMinimumWords(r);return {...rest,word_count:wordCount,incomplete:!r.manual_draft&&Boolean(String(r.body||"").trim())&&wordCount<minimum&&!["published","corrected","archived"].includes(r.status)};});
@@ -1997,7 +2012,7 @@ async function api(req, env, ctx) {
   const articleDetailMatch = path.match(/^\/api\/articles\/([^/]+)$/);
   if (articleDetailMatch && method === "GET") {
     const id=decodeURIComponent(articleDetailMatch[1]);
-    const article=await env.DB.prepare("SELECT a.*,"+IMAGE_VISUAL_COLUMNS+",d.title desk_title,COALESCE(NULLIF(a.author_name,''),u.display_name) author_name,a.author_title,q.status editorial_status,q.classification editorial_classification,q.reason editorial_reason,q.decision_by manager_approved_by,q.decision_note manager_decision_note,q.chief_decision_by,q.chief_decision_at,q.site_manager_decision_by,q.site_manager_decision_at,q.dept_editor_approved_by,q.dept_editor_approved_at,(SELECT COUNT(*) FROM editorial_review_comments ec WHERE ec.queue_id=q.id) editorial_comment_count FROM articles a LEFT JOIN desks d ON d.id=a.desk_id LEFT JOIN users u ON u.id=a.author_id LEFT JOIN editorial_review_queue q ON q.id=(SELECT q2.id FROM editorial_review_queue q2 WHERE q2.article_id=a.id ORDER BY q2.updated_at DESC LIMIT 1) WHERE a.id=?").bind(id).first();
+    const article=await env.DB.prepare("SELECT a.*,"+IMAGE_VISUAL_COLUMNS+",d.title desk_title,d.code desk_code,COALESCE(NULLIF(a.author_name,''),u.display_name) author_name,a.author_title,q.status editorial_status,q.classification editorial_classification,q.reason editorial_reason,q.decision_by manager_approved_by,q.decision_note manager_decision_note,q.chief_decision_by,q.chief_decision_at,q.site_manager_decision_by,q.site_manager_decision_at,q.dept_editor_approved_by,q.dept_editor_approved_at,(SELECT COUNT(*) FROM editorial_review_comments ec WHERE ec.queue_id=q.id) editorial_comment_count FROM articles a LEFT JOIN desks d ON d.id=a.desk_id LEFT JOIN users u ON u.id=a.author_id LEFT JOIN editorial_review_queue q ON q.id=(SELECT q2.id FROM editorial_review_queue q2 WHERE q2.article_id=a.id ORDER BY q2.updated_at DESC LIMIT 1) WHERE a.id=?").bind(id).first();
     if (!article) return json({error:"مطلب پیدا نشد."},404);
     const globalReader=isEditorialManager(actor)||hasRole(actor,["desk_editor","seo_editor","fact_checker","auditor"]);
     const inDepartment=(actor.departmentDeskIds||[]).includes(article.desk_id);
@@ -2009,7 +2024,7 @@ async function api(req, env, ctx) {
   const artm = path.match(/^\/api\/articles\/([^/]+)$/);
   if (artm && method === "GET") {
     const id=decodeURIComponent(artm[1]);
-    const article=await env.DB.prepare("SELECT a.id,a.title,a.slug,a.lead,a.body,a.status,a.seo_title,a.meta_description,a.image_url,a.image_alt,a.image_credit,a.image_license,a.image_source_url,"+IMAGE_VISUAL_COLUMNS+",a.desk_id,a.author_id,a.editor_id,a.published_at,a.created_at,a.updated_at,d.title desk_title,COALESCE(NULLIF(a.author_name,''),u.display_name) author_name,a.author_name stored_author_name,a.author_title,a.references_text,a.content_type,a.production_format,a.kicker,a.manual_draft,a.video_url,a.video_caption,q.status editorial_status,q.reason editorial_reason,q.decision_note manager_decision_note,(SELECT COUNT(*) FROM editorial_review_comments ec WHERE ec.queue_id=q.id) editorial_comment_count,(SELECT COUNT(*) FROM article_telegram_deliveries td WHERE td.article_id=a.id AND td.status='sent' AND td.deleted_at IS NULL AND td.telegram_message_id IS NOT NULL) telegram_sent_count,(SELECT COUNT(*) FROM article_telegram_deliveries td WHERE td.article_id=a.id AND td.deleted_at IS NOT NULL) telegram_deleted_count FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 LEFT JOIN users u ON u.id=a.author_id LEFT JOIN editorial_review_queue q ON q.id=(SELECT q2.id FROM editorial_review_queue q2 WHERE q2.article_id=a.id ORDER BY q2.updated_at DESC LIMIT 1) WHERE a.id=?").bind(id).first();
+    const article=await env.DB.prepare("SELECT a.id,a.title,a.slug,a.lead,a.body,a.status,a.seo_title,a.meta_description,a.image_url,a.image_alt,a.image_credit,a.image_license,a.image_source_url,"+IMAGE_VISUAL_COLUMNS+",a.desk_id,a.author_id,a.editor_id,a.published_at,a.created_at,a.updated_at,d.title desk_title,d.code desk_code,COALESCE(NULLIF(a.author_name,''),u.display_name) author_name,a.author_name stored_author_name,a.author_title,a.references_text,a.content_type,a.production_format,a.kicker,a.manual_draft,a.video_url,a.video_caption,q.status editorial_status,q.reason editorial_reason,q.decision_note manager_decision_note,(SELECT COUNT(*) FROM editorial_review_comments ec WHERE ec.queue_id=q.id) editorial_comment_count,(SELECT COUNT(*) FROM article_telegram_deliveries td WHERE td.article_id=a.id AND td.status='sent' AND td.deleted_at IS NULL AND td.telegram_message_id IS NOT NULL) telegram_sent_count,(SELECT COUNT(*) FROM article_telegram_deliveries td WHERE td.article_id=a.id AND td.deleted_at IS NOT NULL) telegram_deleted_count FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 LEFT JOIN users u ON u.id=a.author_id LEFT JOIN editorial_review_queue q ON q.id=(SELECT q2.id FROM editorial_review_queue q2 WHERE q2.article_id=a.id ORDER BY q2.updated_at DESC LIMIT 1) WHERE a.id=?").bind(id).first();
     if (!article) return json({error:"مطلب پیدا نشد."},404);
     const globalArticleEditor=isEditorialManager(actor)||hasRole(actor,["desk_editor","seo_editor","fact_checker","auditor"]);
     const departmentDeskIds=actor.departmentDeskIds||[];
@@ -2108,7 +2123,7 @@ async function api(req, env, ctx) {
     if (!publishedEdit && status==="published" && old.status!=="published" && old.status!=="approved" && !directWorkflowPublish) return json({error:"این خبر هنوز از مراحل الزامی تحریریه عبور نکرده یا مجوز انتشار مستقیم ندارد."},409);
     if (["published","corrected"].includes(status) && (!body.trim() || !lead.trim())) return json({error:"برای انتشار، متن و لید مطلب باید تکمیل باشد."},400);
     const publicationBody = stripInternalDraftNotice(body);
-    const publishMinimum = articleMinimumWords({ title, lead, kicker, slug, production_format: productionFormat });
+    const publishMinimum = articleMinimumWords({ title, lead, kicker, slug, desk_id: deskId, production_format: productionFormat });
     if (!publishedEdit && status==="published" && countPublicationWords(publicationBody) < publishMinimum) return json({error:"متن برای انتشار باید دست‌کم " + (publishMinimum === 800 ? "۸۰۰" : "۲۵۰") + " واژه داشته باشد."},409);
     let implicitEditorialApproval=false;
     if (!publishedEdit && status==="published") {
