@@ -99,9 +99,9 @@ export async function manusVideoFetch(request, env, ctx) {
         const events=await manusRequest(env,"task.listMessages?task_id="+encodeURIComponent(job.manus_task_id)+"&order=desc&limit=30");
         const attachments=(events.messages||[]).flatMap(m=>m.assistant_message?.attachments||[]);
         const output=job.format==="audio_voice"
-          ? attachments.find(a=>/^audio\\//i.test(a.content_type||"") || /\\.(mp3|wav|m4a|aac|ogg|flac)(?:$|[?#])/i.test(a.filename||""))
-          : attachments.find(a=>/^video\\//i.test(a.content_type||"") || /\\.(mp4|mov|webm)(?:$|[?#])/i.test(a.filename||""));
-        if(output?.url && /^https:\\/\\//i.test(output.url)){outputUrl=output.url;status="done";}
+          ? attachments.find(a=>/^audio\//i.test(a.content_type||"") || /\.(mp3|wav|m4a|aac|ogg|flac)(?:$|[?#])/i.test(a.filename||""))
+          : attachments.find(a=>/^video\//i.test(a.content_type||"") || /\.(mp4|mov|webm)(?:$|[?#])/i.test(a.filename||""));
+        if(output?.url && /^https:\/\/\//i.test(output.url)){outputUrl=output.url;status="done";}
         await env.DB.prepare("UPDATE video_jobs SET status=?,output_url=COALESCE(?,output_url),credit_usage=?,updated_at=? WHERE id=?").bind(status,outputUrl,remote.task?.credit_usage??null,new Date().toISOString(),job.id).run();
         job.status=status;job.output_url=outputUrl;job.credit_usage=remote.task?.credit_usage??null;
       }catch(error){job.error=String(error.message||error).slice(0,500)}
