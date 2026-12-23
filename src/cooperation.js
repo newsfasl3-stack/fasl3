@@ -267,7 +267,7 @@ const callText = `
 </article>`;
 
 const formHtml = `
-<section class="article coop-form-card" id="cooperation-form">
+<section class="article coop-form-card" id="form">
 <h2>فرم درخواست همکاری</h2>
 <p>فرم زیر را با دقت تکمیل و ارسال کنید. درخواست شما پس از دریافت، در تحریریه فصل سوم بررسی می‌شود و نتیجه بررسی از طریق نشانی ایمیلی که در فرم ثبت کرده‌اید به اطلاع شما خواهد رسید. لطفاً پیش از ارسال، از درستی شماره تماس و نشانی ایمیل خود مطمئن شوید.</p>
 <form id="coopForm" novalidate>
@@ -299,7 +299,7 @@ ${COOPERATION_AREAS.map(a => `<label class="coop-check"><input type="checkbox" n
 .coop-cover{margin:18px 0 24px;border-radius:14px;overflow:hidden;border:2px solid var(--gold);box-shadow:0 10px 28px rgba(1,55,101,.18);background:#013765}
 .coop-cover img{display:block;width:100%;height:auto;aspect-ratio:16/9;object-fit:cover}
 @media(max-width:600px){.coop-cover{margin:14px 0 20px;border-radius:10px}}
-.coop-form-card{margin-top:0}
+.coop-form-card{margin-top:0;scroll-margin-top:16px}
 .coop-form-card form{display:grid;gap:14px}
 .coop-form-card label{display:grid;gap:6px;font-size:13px;font-weight:700;color:#013765}
 .coop-form-card input,.coop-form-card select,.coop-form-card textarea{width:100%;border:1px solid #c9d4dd;border-radius:8px;padding:11px 13px;font:14px/1.9 "Vazirmatn",Tahoma,sans-serif;color:#172633;background:#fff}
@@ -321,6 +321,7 @@ ${COOPERATION_AREAS.map(a => `<label class="coop-check"><input type="checkbox" n
 <script>
 (function(){
 var form=document.getElementById("coopForm"),result=document.getElementById("coopResult");
+if(location.hash==="#form"){var goForm=function(){var el=document.getElementById("form");if(el)el.scrollIntoView({block:"start"})};if(document.readyState==="complete")goForm();else addEventListener("load",goForm);if(document.fonts&&document.fonts.ready)document.fonts.ready.then(goForm);}
 form.addEventListener("submit",function(ev){
 ev.preventDefault();
 var btn=form.querySelector(".coop-submit");btn.disabled=true;btn.textContent="در حال ارسال…";

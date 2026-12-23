@@ -24,7 +24,7 @@ test("خبر بدون ویدیو عکس جلد را نشان می‌دهد", () 
 
 test("پیوند فرم همکاری آیکن بزرگ قابل کلیک با برچسب کوتاه می‌شود", () => {
   const html = cooperationFormIconHtml('<p>متن خبر</p><p><a href="https://faslesevom.ir/cooperation" rel="nofollow noopener" target="_blank">فرم همکاری با فصل سوم</a></p>');
-  assert.match(html, /class="cooperation-form-icon" href="https:\/\/faslesevom\.ir\/cooperation"/);
+  assert.match(html, /class="cooperation-form-icon" href="https:\/\/faslesevom\.ir\/cooperation#form"/);
   assert.match(html, /<svg /);
   assert.match(html, /<span>فرم همکاری<\/span>/);
   assert.doesNotMatch(html, /فرم همکاری با فصل سوم<\/a>/);
