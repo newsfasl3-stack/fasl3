@@ -15,7 +15,7 @@ const valid = {
 
 test("cooperation banner with special icon sits below the header on public pages", () => {
   const home = readFileSync(new URL("../src/home.js", import.meta.url), "utf8");
-  assert.match(home, /class="coop-call" href="\/cooperation"/);
+  assert.match(home, /class="coop-call" href="\/cooperation#form"/);
   assert.match(home, /فراخوان همکاری با پایگاه خبری «فصل سوم»/);
   assert.match(home, /coopPulse/);
   const headerAt = home.indexOf("</header>");
@@ -43,6 +43,9 @@ test("cooperation page carries the full call text and the form fields", async ()
   assert.ok(html.includes("https://faslesevom.ir/n/2qefi7"), "short link must be shown");
   assert.equal((html.match(/data-url="https:\/\/faslesevom\.ir\/n\/2qefi7"/g) || []).length, 2);
   assert.ok(html.includes('<figure class="coop-cover"><img src="/cover-cooperation-call.jpg"'), "cooperation cover image must be on the page");
+  assert.ok(html.includes('<section class="article coop-form-card" id="form">'), "form section must carry the fixed #form anchor");
+  assert.match(html, /\.coop-form-card\{[^}]*scroll-margin-top:/, "anchor must clear the page top");
+  assert.match(html, /location\.hash==="#form"/, "page must land on the form when opened with #form");
   assert.ok(html.includes("اشتراک‌گذاری فراخوان"));
   assert.ok(html.includes("کپی پیوند فراخوان"));
   assert.ok(html.includes('<link rel="canonical" href="https://faslesevom.ir/cooperation">'));
