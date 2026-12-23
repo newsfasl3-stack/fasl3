@@ -218,7 +218,7 @@ function respectfulRoleTitle(code, title) {
   const parts = clean.split(/\s+/);
   return parts.length > 1 ? parts[0] + " محترم " + parts.slice(1).join(" ") : clean + " محترم";
 }
-async function actorOf(req, env) {
+export async function actorOf(req, env) {
   const sessionToken = sessionTokenOf(req);
   if (!sessionToken || !env.AUTH_SECRET || env.AUTH_SECRET.length < 32) return null;
   const p = await readToken(sessionToken, env.AUTH_SECRET);
