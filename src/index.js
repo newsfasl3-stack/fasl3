@@ -694,6 +694,24 @@ async function api(req, env, ctx) {
     return json({ ok: true, upserted, instagram: await instagramState() });
   }
 
+  const attachmentDownloadMatch = path.match(/^\/api\/articles\/([^/]+)\/attachments\/([^/]+)\/download$/);
+  if (attachmentDownloadMatch && (method === "GET" || method === "HEAD")) {
+    const articleId = decodeURIComponent(attachmentDownloadMatch[1]);
+    const attachmentId = decodeURIComponent(attachmentDownloadMatch[2]);
+    const att = await env.DB.prepare("SELECT att.id,att.file_name,att.mime_type,att.byte_size,a.status AS article_status,a.author_id,a.desk_id FROM article_attachments att JOIN articles a ON a.id=att.article_id WHERE att.id=? AND att.article_id=?").bind(attachmentId,articleId).first().catch(()=>null);
+    if (!att) return json({error:"فایل پیوست پیدا نشد."},404);
+    if (!["published","corrected"].includes(att.article_status)) {
+      const reader = await actorOf(req, env);
+      const allowed = reader && (isSeniorManager(reader) || isEditorialManager(reader) || hasRole(reader,["desk_editor"]) || (reader.departmentDeskIds||[]).includes(att.desk_id) || att.author_id===reader.id);
+      if (!allowed) return json({error:"این فایل پیوست هنوز منتشر نشده است."},403);
+    }
+    const chunks = await env.DB.prepare("SELECT file_data FROM article_attachment_chunks WHERE attachment_id=? ORDER BY chunk_index").bind(attachmentId).all();
+    const parts=(chunks.results||[]).map(r=>r.file_data instanceof ArrayBuffer?new Uint8Array(r.file_data):new Uint8Array(r.file_data||[]));
+    const total=parts.reduce((n,x)=>n+x.length,0);
+    const bytes=new Uint8Array(total); let off=0; for(const part of parts){bytes.set(part,off);off+=part.length}
+    const safeName=String(att.file_name||"attachment").replace(/["\r\n]/g,"_");
+    return new Response(method==="HEAD"?null:bytes,{status:200,headers:{"content-type":att.mime_type||"application/octet-stream","content-length":String(total),"content-disposition":"attachment; filename*=UTF-8''"+encodeURIComponent(safeName),"cache-control":"private, no-store","x-content-type-options":"nosniff"}});
+  }
   const webhookResponse = await financeWebhookFetch(req, env);
   if (webhookResponse) return webhookResponse;
 
@@ -1344,9 +1362,10 @@ async function api(req, env, ctx) {
     const departmentDeskIds = actor.departmentDeskIds || [];
     // بازرس پنل را می‌بیند (مشاهده همه مطالب) اما ویرایش/حذف/تأیید ندارد.
     const canSeeAll = globalArticleEditor || hasRole(actor,["auditor"]);
-    let sql = "SELECT a.id,a.title,a.slug,a.lead,a.body,a.production_format,a.kicker,a.content_type,substr(COALESCE(a.lead,''),1,190) AS lead_excerpt,a.status,a.seo_title,a.meta_description,a.image_url,a.image_alt,a.image_credit,a.image_license,a.image_source_url,"+IMAGE_VISUAL_COLUMNS+",a.desk_id,a.author_id,a.editor_id,a.published_at,a.created_at,a.updated_at,d.title desk_title,COALESCE(NULLIF(a.author_name,''),u.display_name) author_name,a.author_title,q.status editorial_status,q.classification editorial_classification,q.reason editorial_reason,q.decision_note manager_decision_note,(SELECT COUNT(*) FROM editorial_review_comments ec WHERE ec.queue_id=q.id) editorial_comment_count,(SELECT COUNT(*) FROM article_telegram_deliveries td WHERE td.article_id=a.id AND td.status='sent' AND td.deleted_at IS NULL AND td.telegram_message_id IS NOT NULL) telegram_sent_count,(SELECT COUNT(*) FROM article_telegram_deliveries td WHERE td.article_id=a.id AND td.deleted_at IS NOT NULL) telegram_deleted_count FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 LEFT JOIN users u ON u.id=a.author_id LEFT JOIN editorial_review_queue q ON q.id=(SELECT q2.id FROM editorial_review_queue q2 WHERE q2.article_id=a.id ORDER BY q2.updated_at DESC LIMIT 1)";
-    const where=[requestedDeskId==="__articles__" ? "a.content_type='article'" : "COALESCE(a.content_type,'news')='news'"], values=[];
-    if (status === "workflow") { where.push("a.status NOT IN ('published','corrected','archived')"); }
+    let sql = "SELECT a.id,a.title,a.slug,a.lead,a.body,a.production_format,a.kicker,a.content_type,substr(COALESCE(a.lead,''),1,190) AS lead_excerpt,a.status,a.seo_title,a.meta_description,a.image_url,a.image_alt,a.image_credit,a.image_license,a.image_source_url,"+IMAGE_VISUAL_COLUMNS+",a.desk_id,a.author_id,a.editor_id,a.published_at,a.created_at,a.updated_at,a.manual_draft,a.video_url,d.title desk_title,COALESCE(NULLIF(a.author_name,''),u.display_name) author_name,a.author_title,q.status editorial_status,q.classification editorial_classification,q.reason editorial_reason,q.decision_note manager_decision_note,(SELECT COUNT(*) FROM editorial_review_comments ec WHERE ec.queue_id=q.id) editorial_comment_count,(SELECT COUNT(*) FROM article_telegram_deliveries td WHERE td.article_id=a.id AND td.status='sent' AND td.deleted_at IS NULL AND td.telegram_message_id IS NOT NULL) telegram_sent_count,(SELECT COUNT(*) FROM article_telegram_deliveries td WHERE td.article_id=a.id AND td.deleted_at IS NOT NULL) telegram_deleted_count FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 LEFT JOIN users u ON u.id=a.author_id LEFT JOIN editorial_review_queue q ON q.id=(SELECT q2.id FROM editorial_review_queue q2 WHERE q2.article_id=a.id ORDER BY q2.updated_at DESC LIMIT 1)";
+    const where=[status==="my_drafts" ? "1=1" : requestedDeskId==="__articles__" ? "a.content_type='article'" : "COALESCE(a.content_type,'news')='news'"], values=[];
+    if (status === "my_drafts") { where.push("a.manual_draft=1 AND a.status='draft'"); if (!isSeniorManager(actor)) { where.push("a.author_id=?"); values.push(actor.id); } }
+    else if (status === "workflow") { where.push("a.status NOT IN ('published','corrected','archived')"); }
     else if (status === "published_all") { where.push("a.status IN ('published','corrected')"); }
     else if (status) { where.push("a.status=?"); values.push(status); }
     if (searchQuery) {
@@ -1356,14 +1375,15 @@ async function api(req, env, ctx) {
       values.push(...fields.map(()=>like));
     }
     if (requestedDeskId && requestedDeskId!=="__articles__") { const allowed = canSeeAll || departmentDeskIds.includes(requestedDeskId) || isEditorialContributor(actor); if (!allowed) return json({error:"اجازه مشاهده مطالب این دپارتمان را ندارید."},403); const desk = await env.DB.prepare("SELECT id FROM desks WHERE id=? AND is_active=1").bind(requestedDeskId).first(); if (!desk) return json({error:"دپارتمان معتبر نیست."},404); where.push("a.desk_id=?"); values.push(requestedDeskId); }
-    if (!canSeeAll && departmentDeskIds.length) { where.push("a.desk_id IN (" + departmentDeskIds.map(() => "?").join(",") + ")"); values.push(...departmentDeskIds); }
+    if (status === "my_drafts") { /* پیش‌نویس دستی: خود کاربر؛ مدیر ارشد همه را می‌بیند */ }
+    else if (!canSeeAll && departmentDeskIds.length) { where.push("a.desk_id IN (" + departmentDeskIds.map(() => "?").join(",") + ")"); values.push(...departmentDeskIds); }
     else if (!canSeeAll) { where.push("a.author_id=?"); values.push(actor.id); }
     const whereSql = where.length ? " WHERE " + where.join(" AND ") : "";
     const countRow = await env.DB.prepare("SELECT COUNT(*) AS total FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1" + whereSql).bind(...values).first();
     sql += whereSql;
     sql += " ORDER BY a.updated_at DESC LIMIT ? OFFSET ?"; values.push(limit,offset);
     const rows = await env.DB.prepare(sql).bind(...values).all();
-    const articles=(rows.results||[]).map((row)=>{const wordCount=countPublicationWords(row.body||"");const {body:_body,...rest}=row;const minimum=row.production_format==="analytical_report"?800:250;return {...rest,word_count:wordCount,incomplete:Boolean(String(row.body||"").trim())&&wordCount<minimum&&!["published","corrected","archived"].includes(row.status)};});
+    const articles=(rows.results||[]).map((row)=>{const wordCount=countPublicationWords(row.body||"");const {body:_body,...rest}=row;const minimum=row.production_format==="analytical_report"?800:250;return {...rest,word_count:wordCount,incomplete:!row.manual_draft&&Boolean(String(row.body||"").trim())&&wordCount<minimum&&!["published","corrected","archived"].includes(row.status)};});
     return json({articles,total:Number(countRow&&countRow.total||0),limit,offset});
   }
 
@@ -1374,7 +1394,7 @@ async function api(req, env, ctx) {
     const deptIds = actor.departmentDeskIds || [];
     if (!canReadEditorial(actor)) return json({error:"اجازه دسترسی به مقالات را ندارید."},403);
     const slugify = (v) => text(v,180).toLowerCase().replace(/[^a-z0-9-]/g,"-").replace(/-+/g,"-").replace(/^-|-$/g,"");
-    const insertEssay = async ({title,lead,body:rawBody,deskId,authorName,authorTitle,referencesText,slug,productionFormat}) => {
+    const insertEssay = async ({title,lead,body:rawBody,deskId,authorName,authorTitle,referencesText,slug,productionFormat,saveAsDraft}) => {
       const format = normalizeProductionFormat(productionFormat);
       const body = normalizeBodyHtml(rawBody);
       const preDesk = deskId ? await env.DB.prepare("SELECT title,code FROM desks WHERE id=?").bind(deskId).first() : null;
@@ -1382,22 +1402,23 @@ async function api(req, env, ctx) {
       if (preRisk.classification === "blocked") return { blocked: true, classification: "blocked", error: preRisk.reason };
       const id = uid();
       const finalSlug = slug || ("article-" + id.slice(0,8));
-      await env.DB.prepare("INSERT INTO articles (id,desk_id,author_id,author_name,author_title,references_text,content_type,production_format,title,slug,lead,body,status) VALUES (?,?,?,?,?,?,'article',?,?,?,?,?,'editing')")
-        .bind(id,deskId || null,actor.id,authorName || null,authorTitle || null,referencesText || null,format,title,finalSlug,lead || null,body).run();
+      const essayStatus = saveAsDraft ? "draft" : "editing";
+      await env.DB.prepare("INSERT INTO articles (id,desk_id,author_id,author_name,author_title,references_text,content_type,production_format,title,slug,lead,body,status,manual_draft) VALUES (?,?,?,?,?,?,'article',?,?,?,?,?,?,?)")
+        .bind(id,deskId || null,actor.id,authorName || null,authorTitle || null,referencesText || null,format,title,finalSlug,lead || null,body,essayStatus,saveAsDraft?1:0).run();
       await env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,1,?,?,?)")
-        .bind(uid(),id,JSON.stringify({title,slug:finalSlug,lead,body,status:"editing",content_type:"article"}),actor.id,"نسخه نخست مقاله").run();
+        .bind(uid(),id,JSON.stringify({title,slug:finalSlug,lead,body,status:essayStatus,content_type:"article"}),actor.id,"نسخه نخست مقاله").run();
       const riskDesk = deskId ? await env.DB.prepare("SELECT title,code FROM desks WHERE id=?").bind(deskId).first() : null;
       const risk = classifyEditorialRisk({title,lead,body,deskTitle:riskDesk?.title || "",deskCode:riskDesk?.code || ""});
-      await env.DB.prepare("INSERT INTO editorial_review_queue (id,article_id,classification,status,reason) VALUES (?,?,?,?,?)")
+      if (!saveAsDraft) await env.DB.prepare("INSERT INTO editorial_review_queue (id,article_id,classification,status,reason) VALUES (?,?,?,?,?)")
         .bind(uid(),id,risk.classification,risk.classification==="blocked"?"blocked":risk.classification==="manager_review"?"manager_review":"awaiting_fact_check",risk.reason || "مقاله در انتظار تأیید تحریریه است.").run();
-      await audit(env.DB,actor,"essay_created","article",id,{slug:finalSlug});
-      return {id,title,slug:finalSlug,lead,body,desk_id:deskId,author_name:authorName || null,author_title:authorTitle || null,references_text:referencesText || null,status:"editing",content_type:"article",production_format:format};
+      await audit(env.DB,actor,saveAsDraft?"essay_draft_saved":"essay_created","article",id,{slug:finalSlug});
+      return {id,title,slug:finalSlug,lead,body,desk_id:deskId,author_name:authorName || null,author_title:authorTitle || null,references_text:referencesText || null,status:essayStatus,manual_draft:saveAsDraft?1:0,content_type:"article",production_format:format};
     };
     if (method === "GET" && !essayMatch[1]) {
-      const rows = await env.DB.prepare("SELECT a.id,a.title,a.slug,a.lead,a.body,a.status,a.desk_id,a.author_id,a.author_name,a.author_title,a.references_text,a.image_url,a.video_url,a.published_at,a.created_at,a.updated_at,a.production_format,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id WHERE a.content_type='article' ORDER BY a.updated_at DESC LIMIT 100").all();
+      const rows = await env.DB.prepare("SELECT a.id,a.title,a.slug,a.lead,a.body,a.status,a.desk_id,a.author_id,a.author_name,a.author_title,a.references_text,a.image_url,a.video_url,a.published_at,a.created_at,a.updated_at,a.production_format,a.manual_draft,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id WHERE a.content_type='article' ORDER BY a.updated_at DESC LIMIT 100").all();
       // شمار واژه برای دروازه حداقل پنل لازم است؛ بدنه در پاسخ نمی‌ماند.
       const essays=(rows.results || []).filter((r) => globalEditor || isInspector(actor) || deptIds.includes(r.desk_id) || r.author_id === actor.id)
-        .map((r)=>{const wordCount=countPublicationWords(r.body||"");const {body:_body,...rest}=r;const minimum=r.production_format==="analytical_report"?800:250;return {...rest,word_count:wordCount,incomplete:Boolean(String(r.body||"").trim())&&wordCount<minimum&&!["published","corrected","archived"].includes(r.status)};});
+        .map((r)=>{const wordCount=countPublicationWords(r.body||"");const {body:_body,...rest}=r;const minimum=r.production_format==="analytical_report"?800:250;return {...rest,word_count:wordCount,incomplete:!r.manual_draft&&Boolean(String(r.body||"").trim())&&wordCount<minimum&&!["published","corrected","archived"].includes(r.status)};});
       return json({essays});
     }
     if (method === "POST" && essayMatch[2] === "publish") {
@@ -1465,9 +1486,10 @@ async function api(req, env, ctx) {
           return json({error:"تولید خودکار مقاله انجام نشد: " + String(error && error.message || "خطای نامشخص").slice(0,200)},503);
         }
       }
-      const title = text(b.title,240), lead = text(b.lead,1200), body = text(b.body,50000);
-      if (!title || !body) return json({error:"عنوان و متن مقاله الزامی است."},400);
-      const essay = await insertEssay({title,lead,body,deskId,authorName,authorTitle,referencesText,slug:slugify(b.slug),productionFormat:b.production_format});
+      const saveAsDraft = b.save_as_draft === true;
+      const title = text(b.title,240) || (saveAsDraft ? "پیش‌نویس بدون عنوان" : ""), lead = text(b.lead,1200), body = text(b.body,50000);
+      if (!saveAsDraft && (!title || !body)) return json({error:"عنوان و متن مقاله الزامی است."},400);
+      const essay = await insertEssay({title,lead,body,deskId,authorName,authorTitle,referencesText,slug:slugify(b.slug),productionFormat:b.production_format,saveAsDraft});
       if (essay.blocked) return json({error:essay.error,classification:"blocked"},409);
       return json({ok:true,essay},201);
     }
@@ -1487,9 +1509,10 @@ async function api(req, env, ctx) {
     const departmentEditor = isDepartmentEditor(actor) && !globalArticleEditor;
     // خبر دستی خود شخص: ۲۳ نقش تولیدی و بازرس (فقط خبر خودش)؛ غیرتحریریه رد.
     if (!canReadEditorial(actor)) return json({error:"اجازه ایجاد مطلب ندارید."},403);
-    const b = await bodyOf(req), kicker=text(b.kicker,240), title=text(b.title,240), slug=text(b.slug,180).toLowerCase().replace(/[^a-z0-9-]/g,"-").replace(/-+/g,"-").replace(/^-|-$/g,""), lead=text(b.lead,1200), body=normalizeBodyHtml(text(b.body,50000)), rawDeskId=text(b.desk_id,80), contentType=rawDeskId==="__articles__"?"article":"news", deskId=contentType==="article"?"":rawDeskId, seoTitle=text(b.seo_title,240), metaDescription=text(b.meta_description,320), authorName=text(b.author_name,160), authorTitle=text(b.author_title,200), referencesText=text(b.references_text,20000), productionFormat=normalizeProductionFormat(b.production_format);
-    if (!title || !slug) return json({error:"عنوان و نشانی یکتای مطلب الزامی است."},400);
-    if (departmentEditor && (!deskId || !departmentDeskIds.includes(deskId))) return json({error:"هر دپارتمان فقط می‌تواند مطلب را در بخش خبری اختصاصی خود ثبت کند."},403);
+    const b = await bodyOf(req), saveAsDraft=b.save_as_draft===true, kicker=text(b.kicker,240), title=text(b.title,240)||(saveAsDraft?"پیش‌نویس بدون عنوان":""), slug=text(b.slug,180).toLowerCase().replace(/[^a-z0-9-]/g,"-").replace(/-+/g,"-").replace(/^-|-$/g,""), lead=text(b.lead,1200), body=normalizeBodyHtml(text(b.body,50000)), rawDeskId=text(b.desk_id,80), contentType=rawDeskId==="__articles__"?"article":"news", deskId=contentType==="article"?"":rawDeskId, seoTitle=text(b.seo_title,240), metaDescription=text(b.meta_description,320), authorName=text(b.author_name,160), authorTitle=text(b.author_title,200), referencesText=text(b.references_text,20000), productionFormat=normalizeProductionFormat(b.production_format);
+    if (!saveAsDraft && (!title || !slug)) return json({error:"عنوان و نشانی یکتای مطلب الزامی است."},400);
+    if (departmentEditor && deskId && !departmentDeskIds.includes(deskId)) return json({error:"هر دپارتمان فقط می‌تواند مطلب را در بخش خبری اختصاصی خود ثبت کند."},403);
+    if (departmentEditor && !saveAsDraft && !deskId) return json({error:"هر دپارتمان فقط می‌تواند مطلب را در بخش خبری اختصاصی خود ثبت کند."},403);
     if (deskId && !(await env.DB.prepare("SELECT id FROM desks WHERE id=? AND is_active=1 AND code IN ('rights','society','education-public','economy','multimedia','world','daily-report')").bind(deskId).first())) return json({error:"فقط یکی از هفت دپارتمان خبری فصل سوم قابل انتخاب است."},400);
     const storyIdeaId=text(b.story_idea_id,80);
     if(storyIdeaId){
@@ -1504,14 +1527,63 @@ async function api(req, env, ctx) {
     const preRisk=classifyEditorialRisk({title:[kicker,title].filter(Boolean).join(" "),lead,body,deskTitle:riskDeskPre?.title||"",deskCode:riskDeskPre?.code||""});
     if(preRisk.classification==="blocked")return json({error:preRisk.reason,classification:"blocked"},409);
     const id=uid();
-    await env.DB.prepare("INSERT INTO articles (id,desk_id,story_idea_id,author_id,author_name,author_title,references_text,kicker,title,slug,lead,body,seo_title,meta_description,content_type,production_format,status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'fact_check')").bind(id,deskId || null,storyIdeaId || null,actor.id,authorName || null,authorTitle || null,referencesText || null,kicker || null,title,slug,lead || null,body,seoTitle || null,metaDescription || null,contentType,productionFormat).run();
-    await env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,1,?,?,?)").bind(uid(),id,JSON.stringify({kicker:kicker || null,title,slug,lead,body,seo_title:seoTitle || null,meta_description:metaDescription || null,status:"fact_check"}),actor.id,"نسخه نخست").run();
-    await audit(env.DB,actor,"manual_news_created","article",id,{slug,manual:true});
+    const finalSlug=slug||("draft-"+id.slice(0,8));
+    const articleStatus=saveAsDraft?"draft":"fact_check";
+    await env.DB.prepare("INSERT INTO articles (id,desk_id,story_idea_id,author_id,author_name,author_title,references_text,kicker,title,slug,lead,body,seo_title,meta_description,content_type,production_format,status,manual_draft) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(id,deskId || null,storyIdeaId || null,actor.id,authorName || null,authorTitle || null,referencesText || null,kicker || null,title,finalSlug,lead || null,body,seoTitle || null,metaDescription || null,contentType,productionFormat,articleStatus,saveAsDraft?1:0).run();
+    await env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,1,?,?,?)").bind(uid(),id,JSON.stringify({kicker:kicker || null,title,slug:finalSlug,lead,body,seo_title:seoTitle || null,meta_description:metaDescription || null,status:articleStatus}),actor.id,"نسخه نخست").run();
+    await audit(env.DB,actor,saveAsDraft?"manual_draft_saved":"manual_news_created","article",id,{slug:finalSlug,manual:true});
     const risk=preRisk;
-    const queueStatus=risk.classification==="blocked"?"blocked":risk.classification==="manager_review"?"manager_review":"awaiting_fact_check";
-    await env.DB.prepare("INSERT INTO editorial_review_queue (id,article_id,classification,status,reason) VALUES (?,?,?,?,?)")
+    const queueStatus=saveAsDraft?null:(risk.classification==="blocked"?"blocked":risk.classification==="manager_review"?"manager_review":"awaiting_fact_check");
+    if (!saveAsDraft) await env.DB.prepare("INSERT INTO editorial_review_queue (id,article_id,classification,status,reason) VALUES (?,?,?,?,?)")
       .bind(uid(),id,risk.classification,queueStatus,risk.reason||"خبر دستی ثبت شد و در انتظار راستی‌آزمایی است.").run();
-    return json({ok:true,article:{id,kicker:kicker || null,title,slug,lead,body,author_name:authorName || null,author_title:authorTitle || null,seo_title:seoTitle || null,meta_description:metaDescription || null,status:"fact_check",production_format:productionFormat,editorial_status:queueStatus}},201);
+    return json({ok:true,article:{id,kicker:kicker || null,title,slug:finalSlug,lead,body,author_name:authorName || null,author_title:authorTitle || null,seo_title:seoTitle || null,meta_description:metaDescription || null,status:articleStatus,manual_draft:saveAsDraft?1:0,production_format:productionFormat,editorial_status:queueStatus},message:saveAsDraft?"پیش‌نویس ذخیره شد؛ از «فهرست خبرها ← پیش‌نویس‌های من» دوباره بازش کنید و عکس، ویدیو یا فایل پیوست اضافه کنید.":undefined},201);
+  }
+  const attachmentsMatch = path.match(/^\/api\/articles\/([^/]+)\/attachments(?:\/([^/]+))?$/);
+  if (attachmentsMatch && ["GET","POST","DELETE"].includes(method)) {
+    const articleId = decodeURIComponent(attachmentsMatch[1]);
+    const article = await env.DB.prepare("SELECT id,author_id,desk_id,status,title,lead,body FROM articles WHERE id=?").bind(articleId).first();
+    if (!article) return json({error:"مطلب پیدا نشد."},404);
+    const canManage = isSeniorManager(actor) || isEditorialManager(actor) || hasRole(actor,["desk_editor"]) || (actor.departmentDeskIds||[]).includes(article.desk_id) || article.author_id===actor.id;
+    if (!canManage) return json({error:"اجازه دسترسی به فایل‌های پیوست این مطلب را ندارید."},403);
+    if (method === "GET" && !attachmentsMatch[2]) {
+      const rows = await env.DB.prepare("SELECT id,file_name,mime_type,byte_size,created_at FROM article_attachments WHERE article_id=? ORDER BY created_at DESC").bind(articleId).all().catch(()=>({results:[]}));
+      return json({ok:true,attachments:(rows.results||[]).map(r=>({...r,download_url:"/api/articles/"+encodeURIComponent(articleId)+"/attachments/"+encodeURIComponent(r.id)+"/download"}))});
+    }
+    if (method === "DELETE" && attachmentsMatch[2]) {
+      const attachmentId = decodeURIComponent(attachmentsMatch[2]);
+      const att = await env.DB.prepare("SELECT id,file_name FROM article_attachments WHERE id=? AND article_id=?").bind(attachmentId,articleId).first().catch(()=>null);
+      if (!att) return json({error:"فایل پیوست پیدا نشد."},404);
+      await env.DB.batch([
+        env.DB.prepare("DELETE FROM article_attachment_chunks WHERE attachment_id=?").bind(attachmentId),
+        env.DB.prepare("DELETE FROM article_attachments WHERE id=?").bind(attachmentId),
+        env.DB.prepare("UPDATE articles SET updated_at=? WHERE id=?").bind(stamp(),articleId)
+      ]);
+      await audit(env.DB,actor,"article_attachment_deleted","article",articleId,{attachment_id:attachmentId,file_name:att.file_name});
+      return json({ok:true,message:"فایل پیوست حذف شد."});
+    }
+    if (method === "POST" && !attachmentsMatch[2]) {
+      const riskDesk=article.desk_id?await env.DB.prepare("SELECT title,code FROM desks WHERE id=?").bind(article.desk_id).first():null;
+      const risk=classifyEditorialRisk({title:article.title,lead:article.lead,body:article.body,deskTitle:riskDesk?.title||"",deskCode:riskDesk?.code||""});
+      if (risk.classification==="blocked" && article.status!=="archived") return json({error:risk.reason,classification:"blocked"},409);
+      const form = await req.formData();
+      const file = form.get("file");
+      if (!file || typeof file.arrayBuffer !== "function") return json({error:"فایل پیوست انتخاب نشده است."},400);
+      if (file.size < 1 || file.size > 25 * 1024 * 1024) return json({error:"حجم فایل پیوست باید حداکثر ۲۵ مگابایت باشد."},413);
+      const mime = String(file.type || "application/octet-stream").toLowerCase();
+      const blockedMime = /^(application\/x-msdownload|application\/x-executable|application\/x-sh|text\/x-shellscript)/.test(mime) || /\.(exe|msi|bat|cmd|sh|ps1|dll|com|scr)$/i.test(file.name||"");
+      if (blockedMime) return json({error:"این قالب فایل برای پیوست مجاز نیست."},415);
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const attachmentId = uid();
+      const fileName = text(file.name,240) || "attachment";
+      const statements=[env.DB.prepare("INSERT INTO article_attachments (id,article_id,file_name,mime_type,byte_size,created_at,created_by) VALUES (?,?,?,?,?,?,?)").bind(attachmentId,articleId,fileName,mime,bytes.length,stamp(),actor.id)];
+      const CHUNK=512*1024;
+      for (let i=0,idx=0;i<bytes.length;i+=CHUNK,idx++) statements.push(env.DB.prepare("INSERT INTO article_attachment_chunks (attachment_id,chunk_index,file_data) VALUES (?,?,?)").bind(attachmentId,idx,bytes.slice(i,i+CHUNK)));
+      statements.push(env.DB.prepare("UPDATE articles SET updated_at=? WHERE id=?").bind(stamp(),articleId));
+      await env.DB.batch(statements);
+      await audit(env.DB,actor,"article_attachment_uploaded","article",articleId,{attachment_id:attachmentId,file_name:fileName,size:bytes.length});
+      return json({ok:true,attachment:{id:attachmentId,file_name:fileName,mime_type:mime,byte_size:bytes.length,download_url:"/api/articles/"+encodeURIComponent(articleId)+"/attachments/"+encodeURIComponent(attachmentId)+"/download"},message:"فایل پیوست ثبت شد."},201);
+    }
+    return json({error:"روش نامعتبر است."},405);
   }
   const imageUploadMatch = path.match(/^\/api\/articles\/([^/]+)\/image$/);
   if (imageUploadMatch && method === "POST") {
@@ -1887,7 +1959,7 @@ async function api(req, env, ctx) {
   const artm = path.match(/^\/api\/articles\/([^/]+)$/);
   if (artm && method === "GET") {
     const id=decodeURIComponent(artm[1]);
-    const article=await env.DB.prepare("SELECT a.id,a.title,a.slug,a.lead,a.body,a.status,a.seo_title,a.meta_description,a.image_url,a.image_alt,a.image_credit,a.image_license,a.image_source_url,"+IMAGE_VISUAL_COLUMNS+",a.desk_id,a.author_id,a.editor_id,a.published_at,a.created_at,a.updated_at,d.title desk_title,COALESCE(NULLIF(a.author_name,''),u.display_name) author_name,a.author_name stored_author_name,a.author_title,a.references_text,a.content_type,a.production_format,a.kicker,q.status editorial_status,q.reason editorial_reason,q.decision_note manager_decision_note,(SELECT COUNT(*) FROM editorial_review_comments ec WHERE ec.queue_id=q.id) editorial_comment_count,(SELECT COUNT(*) FROM article_telegram_deliveries td WHERE td.article_id=a.id AND td.status='sent' AND td.deleted_at IS NULL AND td.telegram_message_id IS NOT NULL) telegram_sent_count,(SELECT COUNT(*) FROM article_telegram_deliveries td WHERE td.article_id=a.id AND td.deleted_at IS NOT NULL) telegram_deleted_count FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 LEFT JOIN users u ON u.id=a.author_id LEFT JOIN editorial_review_queue q ON q.id=(SELECT q2.id FROM editorial_review_queue q2 WHERE q2.article_id=a.id ORDER BY q2.updated_at DESC LIMIT 1) WHERE a.id=?").bind(id).first();
+    const article=await env.DB.prepare("SELECT a.id,a.title,a.slug,a.lead,a.body,a.status,a.seo_title,a.meta_description,a.image_url,a.image_alt,a.image_credit,a.image_license,a.image_source_url,"+IMAGE_VISUAL_COLUMNS+",a.desk_id,a.author_id,a.editor_id,a.published_at,a.created_at,a.updated_at,d.title desk_title,COALESCE(NULLIF(a.author_name,''),u.display_name) author_name,a.author_name stored_author_name,a.author_title,a.references_text,a.content_type,a.production_format,a.kicker,a.manual_draft,a.video_url,a.video_caption,q.status editorial_status,q.reason editorial_reason,q.decision_note manager_decision_note,(SELECT COUNT(*) FROM editorial_review_comments ec WHERE ec.queue_id=q.id) editorial_comment_count,(SELECT COUNT(*) FROM article_telegram_deliveries td WHERE td.article_id=a.id AND td.status='sent' AND td.deleted_at IS NULL AND td.telegram_message_id IS NOT NULL) telegram_sent_count,(SELECT COUNT(*) FROM article_telegram_deliveries td WHERE td.article_id=a.id AND td.deleted_at IS NOT NULL) telegram_deleted_count FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 LEFT JOIN users u ON u.id=a.author_id LEFT JOIN editorial_review_queue q ON q.id=(SELECT q2.id FROM editorial_review_queue q2 WHERE q2.article_id=a.id ORDER BY q2.updated_at DESC LIMIT 1) WHERE a.id=?").bind(id).first();
     if (!article) return json({error:"مطلب پیدا نشد."},404);
     const globalArticleEditor=isEditorialManager(actor)||hasRole(actor,["desk_editor","seo_editor","fact_checker","auditor"]);
     const departmentDeskIds=actor.departmentDeskIds||[];
@@ -1925,16 +1997,17 @@ async function api(req, env, ctx) {
     const seoTitle=b.seo_title===undefined?old.seo_title:(seo?text(b.seo_title,240):old.seo_title), meta=b.meta_description===undefined?old.meta_description:(seo?text(b.meta_description,320):old.meta_description);
     const imageUrl=normalizeImageUrl(b.image_url===undefined?old.image_url:(text(b.image_url,2000)||null)), imageAlt=b.image_alt===undefined?old.image_alt:(text(b.image_alt,300)||null), imageCredit=b.image_credit===undefined?old.image_credit:text(b.image_credit,300), imageLicense=b.image_license===undefined?old.image_license:(text(b.image_license,300)||null), imageSource=normalizeImageUrl(b.image_source_url===undefined?old.image_source_url:(text(b.image_source_url,2000)||null));
     if(imageUrl && !/^https:\/\//i.test(imageUrl)) return json({error:"نشانی تصویر باید HTTPS باشد."},400);
-    let status=b.status===undefined?old.status:text(b.status,30);
+    const saveAsDraft=b.save_as_draft===true&&!["published","corrected","archived"].includes(old.status);
+    let status=saveAsDraft?"draft":(b.status===undefined?old.status:text(b.status,30));
     const contentChanged=kicker!==(old.kicker||"")||title!==old.title||lead!==old.lead||body!==old.body;
-    if(b.status===undefined&&contentChanged&& !["published","corrected","archived"].includes(old.status))status="editing";
+    if(!saveAsDraft&&b.status===undefined&&contentChanged&& !["published","corrected","archived"].includes(old.status))status="editing";
     if(status==="published"&&old.status!=="published"&&b.explicit_publish!==true)return json({error:"انتشار فقط از مسیر نهایی صفحه ویرایش و با تأیید صریح کاربر مجاز است."},403);
     if(status==="published"&&!deskId)return json({error:"دپارتمان خبر مشخص نیست؛ ابتدا یکی از هفت دپارتمان خبری را انتخاب کنید، سپس دوباره «تأیید نهایی و انتشار» را بزنید.",code:"DEPARTMENT_REQUIRED",next_action:"انتخاب دپارتمان خبر روی همان کارت منتظر تأیید انتشار"},409);
     const statuses=["draft","fact_check","editing","seo_review","approved","published","corrected","archived"];
-    if (!title || !slug || !statuses.includes(status)) return json({error:"عنوان، نشانی یا وضعیت مطلب معتبر نیست."},400);
+    if ((!title && !saveAsDraft) || !slug || !statuses.includes(status)) return json({error:"عنوان، نشانی یا وضعیت مطلب معتبر نیست."},400);
     if (departmentEditor && (!deskId || !departmentDeskIds.includes(deskId))) return json({error:"مطلب باید در بخش اختصاصی دپارتمان باقی بماند."},403);
     if (departmentEditor && !["draft","fact_check","editing","approved","published","corrected"].includes(status)) return json({error:"این مرحله برای دپارتمان مجاز نیست."},403);
-    if (b.status!==undefined && status!==old.status && !editor && !(status==="fact_check" && hasRole(actor,["fact_checker"])) && !(status==="seo_review" && hasRole(actor,["seo_editor"]))) return json({error:"اجازه تغییر مرحله مطلب را ندارید."},403);
+    if (b.status!==undefined && status!==old.status && !editor && !(ownArticle && (status==="draft" || (old.manual_draft && status==="editing"))) && !(status==="fact_check" && hasRole(actor,["fact_checker"])) && !(status==="seo_review" && hasRole(actor,["seo_editor"]))) return json({error:"اجازه تغییر مرحله مطلب را ندارید."},403);
     const riskDesk = deskId ? await env.DB.prepare("SELECT title,code FROM desks WHERE id=?").bind(deskId).first() : null;
     const currentRisk = classifyEditorialRisk({ title: [kicker,title].filter(Boolean).join(" "), lead, body, deskTitle: riskDesk?.title || "", deskCode: riskDesk?.code || "" });
     const editorialQueue = await env.DB.prepare("SELECT id,classification,status,decision_by,chief_decision_by,site_manager_decision_by,dept_editor_approved_by FROM editorial_review_queue WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(id).first();
@@ -2026,7 +2099,7 @@ async function api(req, env, ctx) {
     const publishedAt=publishedEdit?old.published_at:(status==="published"?(old.published_at || stamp()):old.published_at);
     await env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,?,?,?,?)").bind(uid(),id,Number((await env.DB.prepare("SELECT COALESCE(MAX(version_number),0)+1 n FROM article_versions WHERE article_id=?").bind(id).first()).n),JSON.stringify({kicker:old.kicker,title:old.title,slug:old.slug,lead:old.lead,body:old.body,status:old.status,seo_title:old.seo_title,meta_description:old.meta_description,image_url:old.image_url,image_alt:old.image_alt,image_credit:old.image_credit,image_license:old.image_license,image_source_url:old.image_source_url}),actor.id,text(b.change_note,300) || "ثبت نسخه پیش از ویرایش").run();
     const imageManual = !imageUrl ? 0 : (imageUrl !== old.image_url ? 1 : Number(old.image_manual || 0));
-    await env.DB.prepare("UPDATE articles SET kicker=?,title=?,slug=?,lead=?,body=?,desk_id=?,author_name=?,author_title=?,references_text=?,content_type=?,production_format=?,seo_title=?,meta_description=?,image_url=?,image_alt=?,image_credit=?,image_license=?,image_source_url=?,image_manual=?,status=?,published_at=?,editor_id=?,updated_at=? WHERE id=?").bind(kicker || null,title,slug,lead || null,publicationBody,deskId,authorName,authorTitle,referencesText,contentType,productionFormat,seoTitle || null,meta || null,imageUrl,imageAlt||null,imageCredit||null,imageLicense||null,imageSource,imageManual,status,publishedAt,editor?actor.id:old.editor_id,stamp(),id).run();
+    await env.DB.prepare("UPDATE articles SET kicker=?,title=?,slug=?,lead=?,body=?,desk_id=?,author_name=?,author_title=?,references_text=?,content_type=?,production_format=?,seo_title=?,meta_description=?,image_url=?,image_alt=?,image_credit=?,image_license=?,image_source_url=?,image_manual=?,status=?,manual_draft=?,published_at=?,editor_id=?,updated_at=? WHERE id=?").bind(kicker || null,title||"پیش‌نویس بدون عنوان",slug,lead || null,publicationBody,deskId,authorName,authorTitle,referencesText,contentType,productionFormat,seoTitle || null,meta || null,imageUrl,imageAlt||null,imageCredit||null,imageLicense||null,imageSource,imageManual,status,saveAsDraft?1:(status==="published"?0:Number(old.manual_draft||0)),publishedAt,editor?actor.id:old.editor_id,stamp(),id).run();
     if(old.status==="archived"&&status==="editing"){
       // بازگرداندن از بایگانی میان‌بُر انتشار نیست: تأیید دوگانه و تأیید
       // دبیر قبلی باطل، ادعاها بازنشانی و گردش به مرحله ویرایش برمی‌گردد
@@ -2056,7 +2129,7 @@ async function api(req, env, ctx) {
       await env.DB.prepare("UPDATE publication_workflows SET status='completed',current_step='منتشرشده',progress=100,steps_json=?,updated_at=? WHERE article_id=?")
         .bind(JSON.stringify(finalSteps),stamp(),id).run();
     }
-    if (!publishedEdit && editorialTextChanged && editorialQueue) {
+    if (!publishedEdit && !saveAsDraft && editorialTextChanged && editorialQueue) {
       // ویرایش متن همه تأییدها را باطل می‌کند: تأیید دوگانه و تأیید دبیر.
       if (currentRisk.classification === "blocked") {
         await env.DB.prepare("UPDATE editorial_review_queue SET classification='blocked',status='blocked'," + QUEUE_DECISION_RESET + ",reason=?,updated_at=? WHERE id=?")
