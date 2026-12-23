@@ -70,7 +70,7 @@ window.renderPanelAccessNav=function(){
   if(d.can_access_editorial)links.push(["بخش تحریریه","/panel/dashboard"]);
   // این گزینه در منوی نقش «مدیر ارشد» نمایش داده می‌شود؛
   // ورود به صفحه نیز همان نقش را به‌صورت امن و قابل اعتبارسنجی منتقل می‌کند.
-  if(d.activeRole==="admin"||(d.roles||[]).indexOf("admin")>=0)links.push(["تولید کلیپ تحلیلی","/panel/video?role=admin"]);
+  if(d.active_role==="admin")links.push(["تولید کلیپ تحلیلی","/panel/video?role=admin"]);
   if(d.can_access_finance_management)links.push(["مدیریت مالی","/panel/finance#summary"]);
   links.push(["مالی من","/panel/finance#my-articles"]);
   links.push(["ثبت هزینه ایاب‌وذهاب و مأموریت","/panel/finance#my-expense"]);
