@@ -8,6 +8,7 @@ import { auditCleanStaleApprovedAndWatchdog } from "./workflow-watchdog.js";
 import { syncSourceBank } from "./source-bank.js";
 import { httpsRedirect, withSecurityHeaders } from "./security.js";
 import { ensureTelegramWebhook } from "./radar.js";
+import { manusVideoFetch } from "./manus-video.js";
 
 // خبرهای تازه منتشرشده (از جمله انتشار با مهاجرت پایگاه داده که ارسال
 // خودکار پنل را دور می‌زند) باید بدون اقدام دستی به تلگرام برسند؛ فقط
@@ -27,6 +28,7 @@ export default {
     const redirect = httpsRedirect(request);
     if (redirect) return withSecurityHeaders(redirect, request);
     const { pathname } = new URL(request.url);
+    if (pathname === "/panel/video" || pathname === "/api/video/jobs" || pathname.startsWith("/api/video/jobs/")) return withSecurityHeaders(await manusVideoFetch(request, env, ctx), request);
     if (pathname === "/api/drafts/run" || pathname === "/api/radar/drafts/run") return withSecurityHeaders(await draftsFetch(request, env, ctx), request);
     if (pathname === "/api/articles/images/auto") return withSecurityHeaders(await imagesFetch(request, env, { onImageAttached: (e, article) => resumeImageBlockedArticle(e, article.id), onBlocked: (e, article) => resumeImageBlockedArticle(e, article.id) }), request);
     return withSecurityHeaders(await base.fetch(request, env, ctx), request);
