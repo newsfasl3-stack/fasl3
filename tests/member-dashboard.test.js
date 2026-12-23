@@ -341,7 +341,7 @@ test("senior manager gives and removes member roles under the member name; other
 
 test("login lands on members dashboard by default", () => {
   const panel = read("../src/panel.js");
-  assert.match(panel, /window\.location\.assign\("\/panel\/members"\)/);
+  assert.match(panel, /window\.location\.assign\(afterLoginDestination\(\)\)/);
 });
 
 test("open headers are mustard and open subsections a distinct blue", () => {

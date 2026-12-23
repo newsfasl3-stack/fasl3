@@ -63,8 +63,8 @@ test("both 'enter article file' buttons use the shared helper with the article s
   }
 });
 
-test("automatic flow behavior stays unchanged: auto-open editor, three human actions, edit-bound card button", () => {
-  assert.ok(panel.includes('mem("automaticEditorOpened:"+ready.article_id,"1");mem("returnWorkflowMode","automatic");openPage("articles","edit",ready.article_id)'));
+test("production home never auto-opens a ready article; entry stays a user click", () => {
+  assert.ok(!panel.includes("automaticEditorOpened"));
   assert.ok(panel.includes('mem("returnWorkflowMode","automatic");openPage("articles","edit",w.article_id)'));
   assert.ok(panel.includes("فقط ویرایش خبر و دستور انتشار اقدام انسانی هستند."));
 });
