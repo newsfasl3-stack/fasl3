@@ -9,6 +9,7 @@ import { syncSourceBank } from "./source-bank.js";
 import { httpsRedirect, withSecurityHeaders } from "./security.js";
 import { ensureTelegramWebhook } from "./radar.js";
 import { manusVideoFetch } from "./manus-video.js";
+import { manusAudioFetch } from "./audio.js";
 import { processPendingVideoImports } from "./video-import.js";
 
 // خبرهای تازه منتشرشده (از جمله انتشار با مهاجرت پایگاه داده که ارسال
@@ -30,6 +31,7 @@ export default {
     if (redirect) return withSecurityHeaders(redirect, request);
     const { pathname } = new URL(request.url);
     if (pathname === "/panel/video" || pathname === "/api/video/jobs" || pathname.startsWith("/api/video/jobs/")) return withSecurityHeaders(await manusVideoFetch(request, env, ctx), request);
+    if (pathname === "/panel/audio" || pathname === "/api/audio/jobs" || pathname.startsWith("/api/audio/jobs/")) return withSecurityHeaders(await manusAudioFetch(request, env, ctx), request);
     if (pathname === "/api/drafts/run" || pathname === "/api/radar/drafts/run") return withSecurityHeaders(await draftsFetch(request, env, ctx), request);
     if (pathname === "/api/articles/images/auto") return withSecurityHeaders(await imagesFetch(request, env, { onImageAttached: (e, article) => resumeImageBlockedArticle(e, article.id), onBlocked: (e, article) => resumeImageBlockedArticle(e, article.id) }), request);
     return withSecurityHeaders(await base.fetch(request, env, ctx), request);
