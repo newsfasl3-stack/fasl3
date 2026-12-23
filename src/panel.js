@@ -396,7 +396,8 @@ header h1{color:#fff}header .brand-text .mut{color:#cfe0ef}header .brand-mark{ba
 .sidebar .nav-group-items button{width:100%;box-sizing:border-box;min-height:50px;background:#dbeafe;color:#0b3d66;border:1px solid #93c5fd;border-radius:12px;padding:9px 12px;text-align:center;justify-content:center;font-weight:700;overflow-wrap:anywhere}
 .sidebar .nav-group-items button.on{background:#2563eb;border-color:#2563eb;color:#fff}
 .sidebar .nav-ico{display:none}
-.editorial-subpage-back{margin:0 0 14px;background:#fff;color:#013765;border:1px solid #c9d8e9}
+.editorial-subpage-back,.editor-back-button,.back-button{display:inline-flex;align-items:center;justify-content:center;min-height:56px;min-width:180px;padding:14px 30px;margin:14px 0;font-size:16px;font-weight:800;border-radius:14px;background:#fff;color:#013765;border:2px solid #9fc3ee;cursor:pointer;text-align:center}
+@media(max-width:650px){.editorial-subpage-back,.editor-back-button,.back-button{width:100%;min-height:58px;font-size:16px}}
 .stats-charts{display:grid;grid-template-columns:minmax(260px,.9fr) minmax(0,1.45fr);gap:16px;align-items:stretch}
 .stats-card{min-width:0;border:1px solid #e5edf7;border-radius:16px;padding:16px;background:linear-gradient(180deg,#fff,#f8fbff)}
 .stats-card h3{margin:0 0 14px;color:#23466f;font-size:14px;text-align:center}
@@ -1108,7 +1109,7 @@ function authView(){
   f.addEventListener("submit",function(e){e.preventDefault();api("/api/auth/bootstrap","POST",{display_name:nm.value,email:em2.value,password:pw2.value},{"X-Bootstrap-Token":tk.value}).then(enter).catch(fail)});
  }
  root.appendChild(h("div",{class:"auth-shell"},[h("div",{class:"auth-brand"},[brandMark(),h("h1",{},["فصل سوم"]),h("span",{class:"mut"},["سامانه مدیریت و سردبیری رسانه"])]),f]));
- root.appendChild(h("button",{class:"btn ghost",type:"button",onclick:function(){S.auth=boot?"login":"boot";render()}},[boot?"بازگشت به ورود":"راه‌اندازی مدیر اولیه"]));
+ root.appendChild(h("button",{class:"btn ghost back-button",type:"button",onclick:function(){S.auth=boot?"login":"boot";render()}},[boot?"بازگشت به ورود":"راه‌اندازی مدیر اولیه"]));
 }
 
 function ideaForm(done){
@@ -1201,7 +1202,7 @@ function ideaCreateView(box){
  box.appendChild(h("ol",{class:"mut"},[h("li",{},["پس از ثبت، پرونده سوژه ساخته می‌شود (سوژه‌ها (فیلتر «همه وضعیت‌ها»))."]),h("li",{},["پیش‌نویس خبر یا گزارش در «خبرها ← پیش‌نویس و در گردش کار» می‌نشیند و منتشر نمی‌شود، مگر پس از تأیید نهایی شما."]),h("li",{},["اگر هر مرحله‌ای متوقف شود، همین‌جا پیام روشن می‌بینید و سوژه گم نمی‌شود."])]));
  box.appendChild(ideaForm(function(ok,id,articleId){if(ok&&articleId)openPage("articles","detail",articleId);else if(ok&&id)openPage("ideas","detail",id);else if(ok)openPage("ideas","list")}));
  box.appendChild(recentIdeasBox());
- box.appendChild(h("button",{class:"btn ghost",type:"button",onclick:function(){openPage("ideas","list")}},["بازگشت به فهرست سوژه‌ها"]));
+ box.appendChild(h("button",{class:"btn ghost back-button",type:"button",onclick:function(){openPage("ideas","list")}},["بازگشت به فهرست سوژه‌ها"]));
 }
 function productionStatusText(item){
  // وضعیت یگانه و راستین تولید: هرگز هم‌زمان «متوقف» و «در حال تولید»
@@ -1317,7 +1318,7 @@ function ideaDetailView(box,id){
    if(!rows.length){assignmentBox.appendChild(h("p",{class:"mut"},["برای این سوژه هنوز مأموریتی ثبت نشده است."]));return}
    rows.forEach(function(x){assignmentBox.appendChild(h("div",{class:"card"},[h("strong",{},[x.assignee_name||"گیرنده نامشخص"]),h("p",{},[x.brief||"شرح مأموریت ثبت نشده است."]),h("div",{class:"meta"},[x.desk_title||item.desk_title||"بدون دپارتمان","وضعیت: "+({assigned:"ارجاع‌شده",accepted:"پذیرفته‌شده",in_progress:"در حال انجام",submitted:"تحویل‌شده",revision_requested:"نیازمند اصلاح",completed:"تکمیل‌شده",cancelled:"لغوشده"}[x.status]||"وضعیت نامشخص"),x.due_at?fdate(x.due_at):"بدون مهلت"])]))});
   }).catch(function(e){assignmentBox.appendChild(h("p",{class:"mut"},["دریافت سوابق ارجاع ممکن نشد: "+(e.message||"خطای نامشخص")]))});
-  box.appendChild(h("button",{class:"btn ghost",type:"button",onclick:function(){openPage("ideas","list")}},["بازگشت به فهرست سوژه‌ها"]));
+  box.appendChild(h("button",{class:"btn ghost back-button",type:"button",onclick:function(){openPage("ideas","list")}},["بازگشت به فهرست سوژه‌ها"]));
  }).catch(function(e){box.textContent="";fail(e)})
 }
 
@@ -2259,7 +2260,7 @@ function articleDetailView(box,id){
    var regenDetail=h("button",{class:"btn regenerate-incomplete-action",type:"button"},["تولید مجدد"]);
    regenDetail.addEventListener("click",function(){regenDetail.disabled=true;regenDetail.textContent="در حال تولید مجدد…";var req=!String(a.body||"").trim()&&a.story_idea_id?api("/api/drafts/run","POST",{article_id:a.id}):api("/api/drafts/run","POST",{action:"complete_short_draft",article_id:a.id});req.then(function(){toast("تولید مجدد در گردش کار آغاز شد.");openPage("articles","detail",a.id)}).catch(function(e){fail(e);regenDetail.disabled=false;regenDetail.textContent="تولید مجدد"})});
    box.appendChild(h("div",{class:"card below-minimum-card"},[h("strong",{},[a.title||"مطلب بدون عنوان"]),h("span",{class:"tag"},["ناقص — در انتظار تولید مجدد"]),h("p",{class:"mut"},["وضعیت: "+({draft:"پیش‌نویس",fact_check:"راستی‌آزمایی",editing:"در حال تدوین",seo_review:"بررسی سئو",approved:"آماده تأیید"}[a.status]||a.status)]),h("p",{class:"workflow-stop-reason"},[belowMinimumText(a)+" علت: متن تولیدشده به حداقل نرسیده است."]),regenDetail]));
-   box.appendChild(h("button",{class:"btn ghost",type:"button",onclick:function(){openPage("articles","list")}},["بازگشت به فهرست خبرها"]));
+   box.appendChild(h("button",{class:"btn ghost back-button",type:"button",onclick:function(){openPage("articles","list")}},["بازگشت به فهرست خبرها"]));
    return;
   }
   var deptIds=S.user.departmentDeskIds||[],mayEdit=has(["admin","media_manager","chief_editor","desk_editor"])||deptIds.includes(a.desk_id)||a.author_id===S.user.id,statusNames={draft:"پیش‌نویس",fact_check:"راستی‌آزمایی",editing:"در حال تدوین",seo_review:"بررسی سئو",approved:"آماده تأیید",published:"منتشرشده",corrected:"اصلاح‌شده",archived:"بایگانی"};
@@ -2291,7 +2292,7 @@ function articleDetailView(box,id){
   box.appendChild(readinessButton);
   if(has(["admin","chief_editor"]))api("/api/featured").then(function(v){var ids=(v.articles||[]).map(function(x){return x.id}),check=h("input",{type:"checkbox"});check.checked=ids.includes(a.id);var save=h("button",{class:"btn ghost",type:"button",onclick:function(){var next=check.checked?ids.filter(function(x){return x!==a.id}).concat([a.id]):ids.filter(function(x){return x!==a.id});if(next.length>5){toast("حداکثر پنج خبر ویژه مجاز است.",true);return}save.disabled=true;api("/api/featured","PUT",{ids:next}).then(function(){toast("فهرست خبرهای ویژه ذخیره شد.")}).catch(fail).finally(function(){save.disabled=false})}},["ذخیره وضعیت خبر ویژه"]);box.appendChild(h("div",{class:"card"},[h("label",{class:"row"},[check,"نمایش در خبرهای ویژه صفحه اصلی"]),save]))}).catch(function(){});
   if(a.editorial_status==="manager_review"||Number(a.editorial_comment_count)>0)box.appendChild(editorialCommentsView(a.id,null));
-  box.appendChild(h("button",{class:"btn ghost",type:"button",onclick:function(){openPage("articles","list")}},["بازگشت به فهرست خبرها"]));
+  box.appendChild(h("button",{class:"btn ghost back-button",type:"button",onclick:function(){openPage("articles","list")}},["بازگشت به فهرست خبرها"]));
  }).catch(function(e){box.textContent="";fail(e)})
 }
 
@@ -3611,7 +3612,7 @@ function automaticWorkflowView(box,sharedControls){
 function workflowModeView(box,mode){
  mem("workflowChannel",new URLSearchParams(window.location.search).get("channel")==="telegram"?"telegram":"site");
  if(mode!=="smart"){publicationWorkspaceView(box);return}
- box.appendChild(h("button",{class:"btn ghost",type:"button",onclick:function(){setTab("publication")}},["بازگشت به تولید خبر"]));
+ box.appendChild(h("button",{class:"btn ghost back-button",type:"button",onclick:function(){setTab("publication")}},["بازگشت به تولید خبر"]));
  box.appendChild(h("div",{class:"card"},[h("strong",{},["تنظیمات انتشار هوشمند"]),h("p",{class:"mut"},["این بخش تنظیمات مدیر است: خوراک‌های تعیین‌شده رصد و سوژه‌های مرتبط داخلی و بین‌المللی بر اساس سیاست تحریریه شناسایی می‌شوند؛ تولید روزمره خبر از صفحه «تولید خبر» انجام می‌شود."])]));
  if(mode==="smart"){
   if(!has(["admin","media_manager","chief_editor"])){box.appendChild(h("p",{class:"mut"},["مدیریت سیاست‌های انتشار هوشمند فقط در اختیار مدیر یا سردبیر است."]));return}
