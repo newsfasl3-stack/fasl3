@@ -30,3 +30,9 @@ test("پیوند فرم همکاری آیکن بزرگ قابل کلیک با ب
   assert.doesNotMatch(html, /فرم همکاری با فصل سوم<\/a>/);
   assert.equal(cooperationFormIconHtml("<p>بدون پیوند</p>"), "<p>بدون پیوند</p>");
 });
+
+test("برچسب ساده فرم همکاری در متن ساده هم آیکن می‌شود", () => {
+  const html = cooperationFormIconHtml("<p>متن</p><p>فرم همکاری با فصل سوم</p>");
+  assert.match(html, /class="cooperation-form-icon"/);
+  assert.match(html, /<span>فرم همکاری<\/span>/);
+});

@@ -26,7 +26,7 @@ export function articleVideoHtml(article) {
 // (شهرام، ۲ دی ۱۴۰۵: «فرم همکاری رو در قالب یک ایکون بیار»).
 export function cooperationFormIconHtml(html = "") {
   return String(html || "").replace(
-    /<p>\s*<a href="https:\/\/faslesevom\.ir\/cooperation"[^>]*>[\s\S]*?<\/a>\s*<\/p>/gi,
+    /<p>\s*(?:<a href="https:\/\/faslesevom\.ir\/cooperation"[^>]*>[\s\S]*?<\/a>|فرم همکاری(?: با فصل سوم)?)\s*<\/p>/gi,
     `<p class="cooperation-form-icon-wrap"><a class="cooperation-form-icon" href="https://faslesevom.ir/cooperation" aria-label="فرم همکاری"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4.5V3h6v1.5"/><path d="M9 10h6M9 13.5h6"/><path d="m9.5 17.5 2 2 3.5-4"/></svg><span>فرم همکاری</span></a></p>`
   );
 }
