@@ -14,7 +14,7 @@ const $=s=>document.querySelector(s);const fa=s=>String(s??"").replace(/[0-9]/g,
 async function api(url,opts={}){const r=await fetch(url,{credentials:"same-origin",...opts,headers:{"content-type":"application/json",...(opts.headers||{})}});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||"درخواست ناموفق بود");return d}
 function draw(items){$("#jobs").innerHTML=items.length?items.map(j=>'<div class="job"><b>'+esc(j.title)+'</b><div class="status">'+esc(j.status_label||j.status)+'</div><div class="muted">'+esc(j.created_at||"")+'</div>'+(j.task_url?'<a target="_blank" rel="noopener" href="'+esc(j.task_url)+'">مشاهده کار در Manus</a>':"")+(j.output_url?'<div><a target="_blank" rel="noopener" href="'+esc(j.output_url)+'">مشاهده ویدئو</a></div>':"")+(j.error?'<p>'+esc(j.error)+'</p>':"")+'</div>').join(""):"هنوز کاری ثبت نشده است."}
 function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
-async function load(){try{const d=await api("/api/video/jobs");draw(d.jobs||[])}catch(e){$("#jobs").textContent=e.message}}
+async function load(){try{const d=await api("/api/video/jobs");const jobs=await Promise.all((d.jobs||[]).map(async j=>{try{const x=await api("/api/video/jobs/"+j.id);return x.job||j}catch(e){return j}}));draw(jobs)}catch(e){$("#jobs").textContent=e.message}}
 $("#f").addEventListener("submit",async e=>{e.preventDefault();const b=$("#go");b.disabled=true;$("#msg").textContent="در حال ثبت درخواست…";try{const fd=new FormData(e.currentTarget);const d=await api("/api/video/jobs",{method:"POST",body:JSON.stringify(Object.fromEntries(fd))});$("#msg").textContent=d.message||"درخواست ثبت شد.";e.currentTarget.reset();await load()}catch(err){$("#msg").textContent=err.message}finally{b.disabled=false}});
 load();setInterval(load,20000);
 </script></html>`);
@@ -79,12 +79,20 @@ export async function manusVideoFetch(request, env, ctx) {
   if(match && request.method==="GET"){
     const job=await env.DB.prepare("SELECT * FROM video_jobs WHERE id=? AND created_by=?").bind(match[1],actor.id).first();
     if(!job)return json({error:"کار پیدا نشد."},404);
-    if(job.manus_task_id && env.MANUS_API_KEY && ["submitted","running","waiting","stopped"].includes(job.status)){
+    if(job.manus_task_id && env.MANUS_API_KEY && ["submitted","running","waiting","stopped","done"].includes(job.status)){
       try{
         const remote=await manusRequest(env,"task.detail?task_id="+encodeURIComponent(job.manus_task_id));
-        const status=remote.task?.status==="running"?"running":remote.task?.status==="waiting"?"waiting":remote.task?.status==="error"?"error":remote.task?.status==="stopped"?"stopped":job.status;
-        await env.DB.prepare("UPDATE video_jobs SET status=?,credit_usage=?,updated_at=? WHERE id=?").bind(status,remote.task?.credit_usage??null,new Date().toISOString(),job.id).run();
-        job.status=status;job.credit_usage=remote.task?.credit_usage??null;
+        const state=remote.task?.status||job.status;
+        let status=state==="running"?"running":state==="waiting"?"waiting":state==="error"?"error":state==="stopped"?"stopped":job.status;
+        let outputUrl=job.output_url||null;
+        if(state==="stopped" || state==="waiting" || state==="running"){
+          const events=await manusRequest(env,"task.listMessages?task_id="+encodeURIComponent(job.manus_task_id)+"&order=desc&limit=30");
+          const attachments=(events.messages||[]).flatMap(m=>m.assistant_message?.attachments||[]);
+          const video=attachments.find(a=>/^video\//i.test(a.content_type||"") || /\.mp4(?:$|[?#])/i.test(a.filename||""));
+          if(video?.url && /^https:\/\//i.test(video.url)){outputUrl=video.url;status="done";}
+        }
+        await env.DB.prepare("UPDATE video_jobs SET status=?,output_url=COALESCE(?,output_url),credit_usage=?,updated_at=? WHERE id=?").bind(status,outputUrl,remote.task?.credit_usage??null,new Date().toISOString(),job.id).run();
+        job.status=status;job.output_url=outputUrl;job.credit_usage=remote.task?.credit_usage??null;
       }catch(error){job.error=String(error.message||error).slice(0,500)}
     }
     return json({job:{...job,status_label:labels[job.status]||job.status}});
