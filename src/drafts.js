@@ -2,7 +2,7 @@ import { ANALYTICAL_REPORT_PROMPT } from "./analytical-report-prompt.js";
 import { sessionTokenOf } from "./session.js";
 import { LEGAL_CITATION_POLICY_NEWS } from "./legal-citation-policy.js";
 import { EDITORIAL_WRITING_STANDARD } from "./editorial-writing-standard.js";
-import { classifyEditorialRisk, countEditorialWords, countPublicationWords, AUTO_DRAFT_BANNER, stripInternalDraftNotice, trustedSourceAssessment, editorialApprovalEligibility, normalizeProductionFormat, productionFormatSpec, articleMinimumWords, isFixedPageSubject, isInformationalArticle, isInformationalNews } from "./editorial-policy.js";
+import { classifyEditorialRisk, countEditorialWords, countPublicationWords, AUTO_DRAFT_BANNER, stripInternalDraftNotice, trustedSourceAssessment, editorialApprovalEligibility, normalizeProductionFormat, productionFormatSpec, articleMinimumWords, articleMaximumWords, isMultimediaArticle, isFixedPageSubject, isInformationalArticle, isInformationalNews } from "./editorial-policy.js";
 export { INFORMATIONAL_NEWS_PATTERN, isInformationalNews } from "./editorial-policy.js";
 import { applyRoleView, requestedActiveRole, canRunDrafts, canManageDrafts, isDepartmentEditor, departmentScopeMatches, AI_DESK_CODE } from "./role-view.js";
 import { attachRelevantImageWithResult, draftImageQuerySteps, imageMetadataRelevant } from "./images.js";
@@ -588,14 +588,14 @@ export const GENERIC_REPORT_SUBHEADINGS = new Set([
   "دیدگاه‌های مطرح‌شده", "شهروند عملاً چه باید بکند؟", "جمع‌بندی",
   "نتیجه‌گیری", "تحلیل حقوقی", "بررسی موضوع", "ابعاد موضوع"
 ]);
-export function assessWritingQuality(out = {}, format = "news") {
+export function assessWritingQuality(out = {}, format = "news", options = {}) {
   const issues = [];
   const title = line(out.title, 200);
   const body = text(out.body, format === "analytical_report" ? 14000 : 6000);
   if (title.includes("؛")) issues.push("two_part_headline");
   const paragraphs = body.split(/\n\s*\n/).map((part) => part.trim()).filter(Boolean)
     .filter((part) => !/^##\s+/.test(part));
-  if (format === "news" && (paragraphs.length < 5 || paragraphs.length > 7)) issues.push("paragraph_count");
+  if (format === "news" && !options.multimedia && (paragraphs.length < 5 || paragraphs.length > 7)) issues.push("paragraph_count");
   const plain = body.replace(/<[^>]*>/g, " ").replace(/^##\s+.+$/gm, " ");
   const sentences = plain.split(/(?<=[.؟!])\s+/).map((sentence) => normalizeFa(sentence)).filter((sentence) => sentence.split(" ").length >= 6);
   const seen = new Set();
@@ -654,15 +654,16 @@ export function assessDraftQuality(out = {}, item = {}) {
   const issues = [];
   const format = normalizeProductionFormat(item.production_format || out.production_format);
   const spec = productionFormatSpec(format);
-  const bodyCap = format === "analytical_report" ? 14000 : 6000;
+  const bodyCap = format === "analytical_report" || isMultimediaArticle(item) ? 14000 : 6000;
   const title = line(out.title, 200), lead = line(out.lead, 600), body = text(out.body, bodyCap);
   const plain = body.replace(/<[^>]*>/g, " ");
   if (title.length < 25) issues.push("headline_too_short");
   for (const issue of assessHeadlineFluency(out)) issues.push(issue);
   const sourceTokens = new Set(normalizeFa(item.title).split(" ").filter((w) => w.length > 3));
   if (sourceTokens.size && ![...sourceTokens].some((w) => normalizeFa(title).includes(w))) issues.push("headline_not_specific");
-  if (format === "news" && item.desk_id !== "desk-education-public" && !lead.startsWith("به گزارش فصل سوم")) issues.push("lead_missing_lead_in");
-  if (format === "news" && !/(اعلام کرد|گفت|خبر داد|به گفته|اظهار کرد|منتشر کرد|ابلاغ کرد|صادر کرد|دستور داد|تصویب کرد|مقرر کرد|اعلام شد|ابلاغ شد|تصویب شد|منتشر شد|در ابلاغیه|با بخشنامه|بر اساس بخشنامه)/.test(lead)) issues.push("lead_missing_source");
+  const multimedia = isMultimediaArticle(item);
+  if (format === "news" && !multimedia && item.desk_id !== "desk-education-public" && !lead.startsWith("به گزارش فصل سوم")) issues.push("lead_missing_lead_in");
+  if (format === "news" && !multimedia && !/(اعلام کرد|گفت|خبر داد|به گفته|اظهار کرد|منتشر کرد|ابلاغ کرد|صادر کرد|دستور داد|تصویب کرد|مقرر کرد|اعلام شد|ابلاغ شد|تصویب شد|منتشر شد|در ابلاغیه|با بخشنامه|بر اساس بخشنامه)/.test(lead)) issues.push("lead_missing_source");
   if (format === "analytical_report") {
     if (!line(out.kicker, 120)) issues.push("report_missing_kicker");
     const headings = extractReportSubheadings(body);
@@ -683,15 +684,16 @@ export function assessDraftQuality(out = {}, item = {}) {
     }
   });
   const evidenceHasArticle = item.evidence_has_article === false ? false : true;
-  const informational = format === "news" && isInformationalNews(item.title, title, lead);
+  const informational = format === "news" && (multimedia || isInformationalNews(item.title, title, lead));
   for (const issue of assessLegalAnalysisRelevance(body, { evidenceHasArticle, informational }).issues) issues.push(issue);
   for (const issue of assessSourceNameInText(out, item)) issues.push(issue);
   for (const issue of assessLiteralTranslation(out)) issues.push(issue);
-  for (const issue of assessWritingQuality(out, format)) issues.push(issue);
+  for (const issue of assessWritingQuality(out, format, { multimedia })) issues.push(issue);
   const words = countPublicationWords(draftBodyToHtml(body));
   const minimumWords = articleMinimumWords({ ...item, title, lead, production_format: format });
   if (words < minimumWords) issues.push(format === "analytical_report" ? "report_too_short" : "too_short");
-  if (words > spec.maxWords) issues.push("too_long");
+  const maximumWords = articleMaximumWords({ ...item, title, lead, production_format: format });
+  if (maximumWords !== null && words > maximumWords) issues.push("too_long");
   const paragraphs = body.split(/\n\s*\n/).filter(Boolean);
   if (format === "news" && !informational && (!paragraphs.length || !paragraphs[paragraphs.length - 1].trim().endsWith("؟"))) issues.push("missing_closing_question");
   // نبود سند حقوقی در ورودی یعنی تحلیل «مستند نشده»؛ این نشان هرگز به‌معنای تأیید صحت تحلیل نیست.
@@ -755,8 +757,9 @@ export async function generate(env, item, _model, corroboratingSources = [], edi
   const formatSpec = productionFormatSpec(productionFormat);
   const isReport = productionFormat === "analytical_report";
   const effectiveMinWords = articleMinimumWords({ ...item, production_format: productionFormat });
-  const bodyCap = isReport ? 14000 : 6000;
-  const systemPrompt = systemPromptForFormat(productionFormat);
+  const bodyCap = isReport || isMultimediaArticle(item) ? 14000 : 6000;
+  const multimedia = isMultimediaArticle(item);
+  const systemPrompt = systemPromptForFormat(productionFormat) + (multimedia ? "\nاین مطلب بخش چندرسانه‌ای است: حداقل و سقف واژه ندارد و متن کلیپ می‌تواند کوتاه یا بلند باشد؛ با شمار واژه یا شمار پاراگراف گیر نکنید. متن روان و پیوسته بنویسید و خواننده را به دیدن کلیپ دعوت کنید؛ تحلیل حقوقی و استناد قانونی اجباری نیست و پرسش پایانی تحمیلی نیاورید." : "");
   // گزارش‌های اخیر فقط برای جلوگیری از تکرار تیتر و میان‌تیتر خوانده می‌شوند.
   const recentReportStructures = isReport ? await loadRecentAnalyticalReportStructures(env, item.target_article_id || "") : [];
   let qualityItem = isReport ? {
@@ -839,7 +842,7 @@ export async function generate(env, item, _model, corroboratingSources = [], edi
   // تازه فقط وقتی پذیرفته می‌شود که نقص‌های تحلیل کمتر و متن همچنان
   // کامل باشد؛ وگرنه پیش‌نویس با نشان «نیازمند ویرایش تحلیل» و نقص‌های
   // دقیق به فهرست تأیید نهایی می‌رود، نه بی‌صدا به‌عنوان آماده.
-  const draftDefects = (candidate) => [...new Set([...assessLegalAnalysisRelevance(text(candidate.body, bodyCap), { evidenceHasArticle, informational: !isReport && isInformationalNews(item.title, candidate.title, candidate.lead) }).issues, ...assessSourceNameInText(candidate, item), ...assessLiteralTranslation(candidate), ...assessHeadlineFluency(candidate), ...assessWritingQuality(candidate, productionFormat)])];
+  const draftDefects = (candidate) => [...new Set([...assessLegalAnalysisRelevance(text(candidate.body, bodyCap), { evidenceHasArticle, informational: !isReport && (multimedia || isInformationalNews(item.title, candidate.title, candidate.lead)) }).issues, ...assessSourceNameInText(candidate, item), ...assessLiteralTranslation(candidate), ...assessHeadlineFluency(candidate), ...assessWritingQuality(candidate, productionFormat, { multimedia })])];
   let analysisIssues = draftDefects(out);
   if (!isReport && analysisIssues.length && countPublicationWords(draftBodyToHtml(text(out.body, bodyCap))) >= effectiveMinWords) {
     try {
@@ -885,7 +888,7 @@ export async function generate(env, item, _model, corroboratingSources = [], edi
   const qualityIssues = quality.ok ? [] : quality.issues;
   // لید خبر (به‌جز یادداشت آموزشی دپارتمان ۳) با «به گزارش فصل سوم،» شروع می‌شود؛
   // اگر مدل آن را نیاورده باشد، اضافه می‌کنیم.
-  if (!isReport && item.desk_id !== "desk-education-public" && !lead.startsWith("به گزارش فصل سوم")) lead = "به گزارش فصل سوم، " + lead;
+  if (!isReport && !multimedia && item.desk_id !== "desk-education-public" && !lead.startsWith("به گزارش فصل سوم")) lead = "به گزارش فصل سوم، " + lead;
   let claims = (Array.isArray(out.claims) ? out.claims : []).map((c) => line(c, 300)).filter(Boolean).slice(0, 8);
   if (!claims.length) claims = [lead.replace(/^به گزارش فصل سوم،\s*/, "").slice(0, 300)];
   const image_queries = (Array.isArray(out.image_queries) ? out.image_queries : []).map((q) => line(q, 120)).filter(Boolean).slice(0, 3);
@@ -1255,12 +1258,35 @@ async function createManualResearchRadarItem(env, storyIdeaId, fallbackDeskId = 
 }
 
 
+// شکست تولید سوژه دستی نباید پرونده خالی و بی‌علت بگذارد: گردش و صف با
+// علت دقیق و قدم بعدی روشن در انتظار کاربر می‌نشینند تا دبیر همان‌جا
+// دوباره تولید کند یا متن را دستی بنویسد.
+export async function markManualSubjectWaiting(env, articleId, reason) {
+  const article = await env.DB.prepare("SELECT id,story_idea_id,author_id FROM articles WHERE id=?").bind(articleId).first().catch(() => null);
+  if (!article) return;
+  const cleanReason = line(reason, 600) || "تولید خودکار سوژه دستی کامل نشد؛ قدم بعدی تولید مجدد یا تکمیل دستی متن است.";
+  const workflow = await env.DB.prepare("SELECT id FROM publication_workflows WHERE article_id=? AND status NOT IN ('completed','cancelled') ORDER BY updated_at DESC LIMIT 1").bind(articleId).first().catch(() => null);
+  if (workflow) {
+    await env.DB.prepare("UPDATE publication_workflows SET status='waiting_user',current_step='تولید خودکار کامل نشد؛ آماده تولید مجدد یا تکمیل دستی',progress=50,input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason',?,'$.stop_code','MANUAL_SUBJECT_PRODUCTION_FAILED','$.waiting_for','تولید مجدد یا تکمیل دستی متن','$.waiting_since',?),updated_at=? WHERE id=?")
+      .bind(cleanReason, stamp(), stamp(), workflow.id).run().catch(() => {});
+  } else {
+    await env.DB.prepare("INSERT INTO publication_workflows (id,mode,channel,status,current_step,progress,steps_json,actor_user_id,story_idea_id,article_id,input_json) VALUES (?,'automatic','site','waiting_user','تولید خودکار کامل نشد؛ آماده تولید مجدد یا تکمیل دستی',50,?,?,?,?,?)")
+      .bind(uid(), JSON.stringify(automaticWorkflowStepRows(2, "blocked")), article.author_id || null, article.story_idea_id || null, articleId,
+        JSON.stringify({ manual_subject_research: true, stop_reason: cleanReason, stop_code: "MANUAL_SUBJECT_PRODUCTION_FAILED", waiting_for: "تولید مجدد یا تکمیل دستی متن", waiting_since: stamp() })).run().catch(() => {});
+  }
+  const queue = await env.DB.prepare("SELECT id FROM editorial_review_queue WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(articleId).first().catch(() => null);
+  if (queue) await env.DB.prepare("UPDATE editorial_review_queue SET classification='standard',status='awaiting_fact_check',reason=?,updated_at=? WHERE id=?").bind(cleanReason, stamp(), queue.id).run().catch(() => {});
+  else await env.DB.prepare("INSERT INTO editorial_review_queue (id,article_id,classification,status,reason) VALUES (?,?,'standard','awaiting_fact_check',?)").bind(uid(), articleId, cleanReason).run().catch(() => {});
+  await env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,NULL,'manual_subject_production_failed','article',?,?)")
+    .bind(uid(), articleId, JSON.stringify({ reason: cleanReason })).run().catch(() => {});
+}
+
 // پیش‌نویس سوژه دستی بدون منبع پیدا‌شده: از ایده و لید دبیر نوشته می‌شود،
 // ادعاها بررسی‌نشده و پرونده «نیازمند منبع» است؛ انتشار انسانی با تأیید
 // تحریریه بر مبنای لید دبیر ممکن می‌شود و تصویر از زنجیره معمول (با جایگزین تولیدی) می‌آید.
 async function draftManualIdeaWithoutSource(env, articleId, research) {
   const article = await env.DB.prepare(
-    "SELECT a.id,a.title,a.lead,a.desk_id,a.production_format,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id WHERE a.id=?"
+    "SELECT a.id,a.title,a.lead,a.desk_id,a.production_format,d.title AS desk_title,d.code AS desk_code FROM articles a LEFT JOIN desks d ON d.id=a.desk_id WHERE a.id=?"
   ).bind(articleId).first();
   if (!article) return { ok: false, error: "پرونده خبر پیدا نشد." };
   // طبقه‌بندی پیش از تولید: سوژه دستی ممنوعه اصلاً وارد تولید نمی‌شود.
@@ -1273,28 +1299,31 @@ async function draftManualIdeaWithoutSource(env, articleId, research) {
     return { ok: false, blocked: true, classification: "blocked", error: preRisk.reason };
   }
   const model = writingModel(env);
+  const multimedia = isMultimediaArticle(article);
   const manualFormat = normalizeProductionFormat(article.production_format);
   const manualSpec = productionFormatSpec(manualFormat);
   const recentReportStructures = manualFormat === "analytical_report" ? await loadRecentAnalyticalReportStructures(env, articleId) : [];
   let drafted = await geminiJson(env,
     manualFormat === "analytical_report"
       ? ANALYTICAL_REPORT_PROMPT + "\nمنبع خارجی پیدا نشده است؛ گزارش را فقط بر پایه ایده و لید دبیر بنویسید و هرجا سند لازم است صریح بنویسید بررسی و سند آن باید تکمیل شود. عنوان‌ها و میان‌تیترهای گزارش‌های اخیرِ ورودی فقط برای پرهیز از تکرارند و منبع واقعیت نیستند."
-      : SYSTEM_PROMPT + "\nمنبع خارجی پیدا نشده است؛ خبر را فقط بر پایه ایده و لید دبیر بنویسید و هرجا سند لازم است صریح بنویسید بررسی و سند آن باید تکمیل شود.",
+      : SYSTEM_PROMPT + "\nمنبع خارجی پیدا نشده است؛ خبر را فقط بر پایه ایده و لید دبیر بنویسید و هرجا سند لازم است صریح بنویسید بررسی و سند آن باید تکمیل شود." + (multimedia ? "\nاین سوژه بخش چندرسانه‌ای و برای کلیپ است: حداقل و سقف واژه ندارد، متن می‌تواند کوتاه یا بلند باشد، تحلیل حقوقی و استناد قانونی اجباری نیست و پرسش پایانی تحمیلی نیاورید. تیتر فعل‌دار و متن روان و پیوسته بنویسید که خواننده را به دیدن کلیپ دعوت کند و واقعیت تازه‌ای نسازید." : ""),
     JSON.stringify({ title: research.ideaTitle || article.title, lead: research.ideaSummary || article.lead, desk: article.desk_title, production_format: manualFormat, recent_report_structures: recentReportStructures }),
     { temperature: 0.2, maxOutputTokens: manualFormat === "analytical_report" ? 9000 : 4000, model });
   const manualQualityItem = {
     title: research.ideaTitle || article.title,
     desk_id: article.desk_id,
+    desk_code: article.desk_code,
+    desk_title: article.desk_title,
     production_format: manualFormat,
     evidence_has_article: evidenceHasArticleReference(research.ideaTitle, research.ideaSummary, article.title, article.lead),
     recent_report_titles: recentReportStructures.map((report) => report.title),
     recent_report_headings: recentReportStructures.flatMap((report) => report.subheadings)
   };
   let manualQuality = assessDraftQuality(drafted.out || {}, manualQualityItem);
-  for (let attempt = 0; attempt < 2 && !manualQuality.ok; attempt++) {
+  for (let attempt = 0; attempt < 3 && !manualQuality.ok; attempt++) {
     const defects = manualQuality.issues.map((code) => DRAFT_QUALITY_ISSUE_LABELS_FA[code] || code).join("؛ ");
     const retry = await geminiJson(env,
-      manualFormat === "analytical_report" ? ANALYTICAL_REPORT_PROMPT : SYSTEM_PROMPT,
+      manualFormat === "analytical_report" ? ANALYTICAL_REPORT_PROMPT : SYSTEM_PROMPT + (multimedia ? "\nبخش چندرسانه‌ای حداقل و سقف واژه ندارد؛ متن کلیپ روان و پیوسته و دعوت‌کننده به دیدن کلیپ باشد و استناد قانونی اجباری نیاورید." : ""),
       JSON.stringify({ title: research.ideaTitle || article.title, lead: research.ideaSummary || article.lead, desk: article.desk_title, production_format: manualFormat, recent_report_structures: recentReportStructures }) +
       "\nمتن قبلی نقص‌های زیر را داشت و باید در همان تولید کامل شود: " + defects + ". واقعیت یا ماده تازه نساز و منبع خارجی پیدا نشده است.\nخروجی قبلی:\n" + JSON.stringify(drafted.out),
       { temperature: 0.25, maxOutputTokens: manualFormat === "analytical_report" ? 9000 : 4000, model });
@@ -1316,7 +1345,13 @@ async function draftManualIdeaWithoutSource(env, articleId, research) {
     await markEditorialBlocked(env, { articleId, reason: postRisk.reason });
     return { ok: false, blocked: true, classification: "blocked", error: postRisk.reason };
   }
-  if (countPublicationWords(body) < articleMinimumWords({ title: drafted.out?.title || article.title, lead: drafted.out?.lead || article.lead, production_format: manualFormat })) return { ok: false, error: "پیش‌نویس سوژه دستی کامل نشد؛ متن را دستی تکمیل کنید یا دوباره تلاش کنید." };
+  const manualWords = countPublicationWords(body);
+  const manualMinimum = articleMinimumWords({ ...article, title: drafted.out?.title || article.title, lead: drafted.out?.lead || article.lead, production_format: manualFormat });
+  if (!line(drafted.out?.title, 300) || !line(drafted.out?.lead, 600) || !manualWords || manualWords < manualMinimum) {
+    const reason = "تولید خودکار سوژه دستی کامل نشد: خروجی مدل " + manualWords + " واژه داشت" + (manualMinimum ? " و حداقل لازم " + manualMinimum + " واژه بود" : "") + "؛ قدم بعدی تولید مجدد از همین پرونده یا تکمیل دستی متن است.";
+    await markManualSubjectWaiting(env, articleId, reason);
+    return { ok: false, error: reason };
+  }
   await env.DB.prepare("UPDATE articles SET title=?,lead=?,body=?,kicker=?,status='editing',updated_at=? WHERE id=?")
     .bind(line(drafted.out?.title, 300) || article.title, line(drafted.out?.lead, 600) || article.lead, body, line(drafted.out?.kicker, 120) || null, stamp(), articleId).run();
   const manualQualityNote = manualQuality && !manualQuality.ok
@@ -1335,7 +1370,80 @@ async function draftManualIdeaWithoutSource(env, articleId, research) {
     "INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,NULL,'manual_subject_needs_source_draft','article',?,?)"
   ).bind(uid(), articleId, JSON.stringify({ note: research.error || "" })).run();
   const image = await runImageStageNow(env, articleId).catch((error) => ({ ok: false, reason: line(error?.message, 200) }));
-  return { ok: true, needsSource: true, imageAttached: Boolean(image?.ok) };
+  const readyReason = multimedia
+    ? "متن کلیپ ساخته شد و آماده ویرایش است؛ قدم بعدی بارگذاری کلیپ از بخش «ویدیو و فایل پیوست» و سپس انتشار با تأیید نهایی است."
+    : "متن سوژه دستی ساخته شد و آماده بررسی و انتشار است؛ تأیید نهایی مدیر ارشد برای خبر دیگران سر جایش است.";
+  const readyWorkflow = await env.DB.prepare("SELECT id FROM publication_workflows WHERE article_id=? AND status NOT IN ('completed','cancelled') ORDER BY updated_at DESC LIMIT 1").bind(articleId).first().catch(() => null);
+  if (readyWorkflow) {
+    await env.DB.prepare("UPDATE publication_workflows SET status='waiting_user',current_step=?,progress=85,input_json=json_set(json_remove(COALESCE(input_json,'{}'),'$.stop_reason','$.stop_code'),'$.waiting_for',?,'$.waiting_since',?),updated_at=? WHERE id=?")
+      .bind(multimedia ? "متن کلیپ آماده ویرایش؛ در انتظار بارگذاری کلیپ" : "متن آماده بررسی و انتشار", multimedia ? "بارگذاری کلیپ و انتشار" : "بررسی و تأیید انتشار", stamp(), stamp(), readyWorkflow.id).run().catch(() => {});
+  }
+  return { ok: true, needsSource: true, imageAttached: Boolean(image?.ok), words: manualWords, message: readyReason };
+}
+
+// تولید خودکار سوژه دستی از لحظه ثبت: پژوهش منبع مرتبط؛ هر شکست پژوهش
+// (نبود منبع، نامرتبط بودن نتایج، خطای جست‌وجو یا انتخاب) به پیش‌نویس
+// از ایده دبیر می‌رسد و پرونده خالی نمی‌ماند. فقط سوژه واقعاً ممنوعه
+// مسدود مطلق است.
+export async function produceManualSubjectArticle(env, articleId) {
+  const article = await env.DB.prepare(
+    "SELECT a.id,a.title,a.lead,a.body,a.status,a.desk_id,a.author_id,a.story_idea_id,si.title AS idea_title,si.summary AS idea_summary FROM articles a LEFT JOIN story_ideas si ON si.id=a.story_idea_id WHERE a.id=?"
+  ).bind(articleId).first();
+  if (!article) return { ok: false, error: "پرونده خبر پیدا نشد." };
+  if (String(article.body || "").trim()) return { ok: true, alreadyProduced: true };
+  if (["published", "corrected", "archived"].includes(article.status)) return { ok: false, error: "این پرونده نهایی شده است؛ تولید مجدد مجاز نیست." };
+  if (!article.story_idea_id) {
+    const reason = "این پرونده به سوژه تحریریه متصل نیست؛ قدم بعدی پیوند دادن آن به سوژه یا تکمیل دستی متن است.";
+    await markManualSubjectWaiting(env, articleId, reason);
+    return { ok: false, error: reason };
+  }
+  const existingWorkflow = await env.DB.prepare("SELECT id FROM publication_workflows WHERE article_id=? AND status NOT IN ('completed','cancelled') ORDER BY updated_at DESC LIMIT 1").bind(articleId).first().catch(() => null);
+  if (existingWorkflow) {
+    await env.DB.prepare("UPDATE publication_workflows SET status='in_progress',current_step='تولید خودکار سوژه دستی',progress=35,input_json=json_set(json_remove(COALESCE(input_json,'{}'),'$.stop_reason','$.stop_code'),'$.manual_subject_research',json('true')),updated_at=? WHERE id=?")
+      .bind(stamp(), existingWorkflow.id).run().catch(() => {});
+  } else {
+    await env.DB.prepare("INSERT INTO publication_workflows (id,mode,channel,status,current_step,progress,steps_json,actor_user_id,story_idea_id,article_id,input_json) VALUES (?,'automatic','site','in_progress','تولید خودکار سوژه دستی',35,?,?,?,?,?)")
+      .bind(uid(), JSON.stringify(automaticWorkflowStepRows(1)), article.author_id || null, article.story_idea_id, articleId,
+        JSON.stringify({ manual_subject_research: true, auto_publish: false, publication_mode: "after_verification" })).run().catch(() => {});
+  }
+  const fallback = async (note) => {
+    try {
+      return await draftManualIdeaWithoutSource(env, articleId, {
+        ideaTitle: article.idea_title || article.title,
+        ideaSummary: article.idea_summary || article.lead || "",
+        error: note || ""
+      });
+    } catch (error) {
+      const reason = "تولید خودکار سوژه دستی با خطا متوقف شد: " + line(error?.message, 220) + "؛ قدم بعدی تولید مجدد از همین پرونده یا تکمیل دستی متن است.";
+      await markManualSubjectWaiting(env, articleId, reason);
+      return { ok: false, error: reason };
+    }
+  };
+  let linked = await env.DB.prepare("SELECT id,title,summary FROM radar_items WHERE story_idea_id=? AND status='promoted' ORDER BY discovered_at DESC LIMIT 1").bind(article.story_idea_id).first();
+  if (linked) {
+    const subjectRisk = classifyEditorialRisk({ title: article.idea_title || article.title, summary: article.idea_summary || "" });
+    const sourceRisk = classifyEditorialRisk({ title: linked.title, summary: linked.summary });
+    if (subjectRisk.classification !== "blocked" && sourceRisk.classification === "blocked") {
+      await env.DB.prepare("UPDATE radar_items SET status='dismissed',story_idea_id=NULL WHERE id=?").bind(linked.id).run();
+      await env.DB.prepare("DELETE FROM editorial_review_queue WHERE radar_item_id=? AND classification='blocked'").bind(linked.id).run();
+      linked = null;
+    }
+  }
+  if (!linked) {
+    let research;
+    try { research = await createManualResearchRadarItem(env, article.story_idea_id, article.desk_id); }
+    catch (error) { return fallback("جست‌وجوی اینترنتی سوژه انجام نشد: " + line(error?.message, 220)); }
+    if (!research.ok) return fallback(research.error || "منبع مرتبطی برای سوژه دستی پیدا نشد.");
+    linked = { id: research.radarItemId };
+  }
+  try {
+    const result = await runDrafts(env, { radarItemId: linked.id, targetArticleId: articleId, skipBackground: true });
+    const fresh = await env.DB.prepare("SELECT body,status FROM articles WHERE id=?").bind(articleId).first();
+    if (String(fresh?.body || "").trim()) return { ok: true, created: result.created || 1, radarItemId: linked.id };
+    return fallback(result.message || "تدوین از منبع پژوهشی متن نساخت؛ پیش‌نویس از ایده دبیر ساخته شد.");
+  } catch (error) {
+    return fallback("تدوین از منبع پژوهشی ناموفق بود: " + line(error?.message, 220));
+  }
 }
 
 async function attachEvidenceSources(env, articleId, primaryItem, relatedItems) {
@@ -1717,7 +1825,7 @@ export async function completeShortAutoDrafts(env, model, options = {}) {
     ? "'draft','editing','fact_check','approved','seo_review','published','corrected'"
     : "'draft','editing','fact_check','approved','seo_review'";
   const rows = await env.DB.prepare(
-    "SELECT a.id AS article_id,a.slug,a.title AS article_title,a.lead,a.body,a.production_format AS article_production_format,a.kicker,a.image_url,a.image_alt,a.image_source_url,a.image_credit,a.image_manual,i.id AS item_id,COALESCE(i.title,a.title) AS title,COALESCE(i.summary,a.lead) AS summary,i.item_url,COALESCE(i.published_at,a.published_at) AS published_at,COALESCE(i.story_idea_id,a.story_idea_id) AS story_idea_id,i.ai_geography,i.ai_score,s.title AS source_title,s.id AS source_id,COALESCE(si.desk_id,a.desk_id) AS desk_id,si.production_format,d.title AS desk_title,q.classification AS review_classification " +
+    "SELECT a.id AS article_id,a.slug,a.title AS article_title,a.lead,a.body,a.production_format AS article_production_format,a.kicker,a.image_url,a.image_alt,a.image_source_url,a.image_credit,a.image_manual,i.id AS item_id,COALESCE(i.title,a.title) AS title,COALESCE(i.summary,a.lead) AS summary,i.item_url,COALESCE(i.published_at,a.published_at) AS published_at,COALESCE(i.story_idea_id,a.story_idea_id) AS story_idea_id,i.ai_geography,i.ai_score,s.title AS source_title,s.id AS source_id,COALESCE(si.desk_id,a.desk_id) AS desk_id,si.production_format,d.title AS desk_title,d.code AS desk_code,q.classification AS review_classification " +
     "FROM articles a LEFT JOIN radar_items i ON i.story_idea_id=a.story_idea_id LEFT JOIN radar_sources s ON s.id=i.source_id LEFT JOIN story_ideas si ON si.id=i.story_idea_id LEFT JOIN desks d ON d.id=COALESCE(si.desk_id,a.desk_id) AND d.is_active=1 LEFT JOIN editorial_review_queue q ON q.radar_item_id=i.id " +
     "WHERE a.status IN (" + statusList + ") AND (i.id IS NULL OR i.status='promoted') AND (s.id IS NULL OR s.is_active=1) AND d.id IS NOT NULL AND COALESCE(TRIM(a.body),'')<>'' AND (? IS NULL OR a.id=?) " +
     "AND (q.classification IS NULL OR q.classification<>'blocked') " +
@@ -1922,7 +2030,7 @@ export async function runDrafts(env, options = {}) {
     "FROM articles a JOIN radar_items i ON i.story_idea_id=a.story_idea_id WHERE a.status='published' AND a.published_at>=?"
   ).bind(tehranDayStart).first();
   const rows = await env.DB.prepare(
-    "SELECT i.id AS item_id,i.title,i.summary,i.item_url,i.published_at,i.story_idea_id,i.ai_geography,i.ai_score,s.title AS source_title,s.id AS source_id,si.desk_id,si.production_format,d.title AS desk_title,q.status AS review_status,q.classification AS review_classification,q.decision_by AS manager_decision_by,q.reason AS review_reason,target_article.id AS target_article_id,target_article.slug AS target_slug " +
+    "SELECT i.id AS item_id,i.title,i.summary,i.item_url,i.published_at,i.story_idea_id,i.ai_geography,i.ai_score,s.title AS source_title,s.id AS source_id,si.desk_id,si.production_format,d.title AS desk_title,d.code AS desk_code,q.status AS review_status,q.classification AS review_classification,q.decision_by AS manager_decision_by,q.reason AS review_reason,target_article.id AS target_article_id,target_article.slug AS target_slug " +
     "FROM radar_items i JOIN radar_sources s ON s.id=i.source_id JOIN story_ideas si ON si.id=i.story_idea_id LEFT JOIN desks d ON d.id=si.desk_id AND d.is_active=1 LEFT JOIN editorial_review_queue q ON q.radar_item_id=i.id LEFT JOIN articles target_article ON target_article.story_idea_id=i.story_idea_id AND target_article.id=? " +
     "WHERE i.status='promoted' AND (s.is_active=1 OR s.id LIKE 'manual-search-%') AND d.id IS NOT NULL AND i.story_idea_id IS NOT NULL AND (q.status IS NULL OR (q.status<>'rejected' AND q.classification<>'blocked')) AND (? IS NULL OR i.id=?) AND (NOT EXISTS (SELECT 1 FROM articles a WHERE a.story_idea_id=i.story_idea_id) OR (target_article.id IS NOT NULL AND COALESCE(TRIM(target_article.body),'')='' AND target_article.status NOT IN ('published','corrected','archived'))) " +
     "ORDER BY CASE WHEN i.id=? THEN 0 ELSE 1 END,i.ai_score DESC,i.discovered_at DESC LIMIT 12"
@@ -2436,10 +2544,15 @@ export async function draftsFetch(request, env, ctx) {
   }
   if (!env.GEMINI_API_KEY) return json({ error: "کلید GEMINI_API_KEY هنوز در تنظیمات محرمانه Worker ثبت نشده است." }, 409);
   if(body.action==="complete_short_draft"&&articleId){
-    const article=await env.DB.prepare("SELECT id,desk_id,author_id,status,title,lead,kicker,slug,production_format,body,image_url,image_alt,image_source_url,image_credit FROM articles WHERE id=?").bind(articleId).first();
+    const article=await env.DB.prepare("SELECT id,desk_id,author_id,story_idea_id,status,title,lead,kicker,slug,production_format,body,image_url,image_alt,image_source_url,image_credit FROM articles WHERE id=?").bind(articleId).first();
     if(!article)return json({error:"پرونده خبر پیدا نشد."},404);
     const ownArticle=ownArticleScope(actor,article);
     if(!manager&&!ownArticle)return json({error:"این پرونده خارج از دپارتمان یا دسترسی شماست."},403);
+    if(!String(article.body||"").trim()){
+      const task=produceManualSubjectArticle(env,articleId).catch(async error=>{const reason="تولید خودکار سوژه دستی با خطا متوقف شد: "+line(error&&error.message,220)+"؛ قدم بعدی تولید مجدد یا تکمیل دستی متن است.";await markManualSubjectWaiting(env,articleId,reason);return {ok:false,error:reason}});
+      if(ctx&&typeof ctx.waitUntil==="function"){ctx.waitUntil(task);return json({ok:true,queued:true,manual_subject:true,message:"تولید خودکار سوژه دستی آغاز شد."},202)}
+      const result=await task;return json({ok:Boolean(result?.ok),queued:false,manual_subject:true,result,message:result?.message||result?.error},result?.ok?202:422);
+    }
     if(!needsProductionRegeneration(article)||!["draft","editing"].includes(article.status))return json({error:"این پرونده پیش‌نویس ناقص تولیدشده نیست؛ تولید مجدد از این مسیر لازم نیست."},409);
     const model=line(env.GEMINI_MODEL,80)||"gemini-3.6-flash";
     const task=completeShortAutoDrafts(env,model,{articleId,explicit:true,limit:1})
@@ -2559,38 +2672,15 @@ export async function draftsFetch(request, env, ctx) {
     if(!article.story_idea_id)return json({error:"این پرونده به سوژه تحریریه متصل نیست؛ ابتدا آن را به یک سوژه پیوند دهید."},409);
     targetStoryIdeaId=article.story_idea_id;
     targetArticleOwnerId=article.author_id||null;
-    let linked=await env.DB.prepare("SELECT id,title,summary FROM radar_items WHERE story_idea_id=? AND status='promoted' ORDER BY discovered_at DESC LIMIT 1").bind(article.story_idea_id).first();
-    if(linked){
-      // منبع پژوهشیِ دسته ممنوعه سوژه عادی را برای همیشه مسدود نمی‌کند:
-      // پیوند آن منبع برداشته و پژوهش تازه انجام می‌شود. خود سوژه ممنوعه
-      // همچنان در مسیر تولید مسدود مطلق می‌ماند.
-      const ideaRow=await env.DB.prepare("SELECT title,summary FROM story_ideas WHERE id=?").bind(article.story_idea_id).first();
-      const subjectRisk=classifyEditorialRisk({title:ideaRow?.title,summary:ideaRow?.summary});
-      const sourceRisk=classifyEditorialRisk({title:linked.title,summary:linked.summary});
-      if(subjectRisk.classification!=="blocked"&&sourceRisk.classification==="blocked"){
-        await env.DB.prepare("UPDATE radar_items SET status='dismissed',story_idea_id=NULL WHERE id=?").bind(linked.id).run();
-        await env.DB.prepare("DELETE FROM editorial_review_queue WHERE radar_item_id=? AND classification='blocked'").bind(linked.id).run();
-        linked=null;
-      }
-    }
-    if(!linked){
-      let research;
-      try { research=await createManualResearchRadarItem(env,article.story_idea_id,article.desk_id); }
-      catch(error){
-        console.error("Manual subject internet research failed",article.story_idea_id,line(error&&error.message,220));
-        return json({error:"جست‌وجوی اینترنتی و بررسی سوابق سوژه انجام نشد: "+line(error&&error.message,220)},502);
-      }
-      if(!research.ok&&research.needsSource){
-        const task=draftManualIdeaWithoutSource(env,articleId,research)
-          .catch(error=>console.error("Manual needs-source draft failed",articleId,line(error&&error.message,220)));
-        if(ctx&&typeof ctx.waitUntil==="function"){ctx.waitUntil(task);return json({ok:true,queued:true,needs_source:true,message:research.error},202)}
-        const result=await task;
-        return json({ok:Boolean(result?.ok),queued:false,needs_source:true,result,message:research.error},result?.ok?202:422);
-      }
-      if(!research.ok)return json({error:research.error||"برای این سوژه منبع مرتبطی در جست‌وجوی اینترنتی پیدا نشد."},422);
-      linked={id:research.radarItemId};
-    }
-    radarItemId=linked.id;targetArticleId=articleId;
+    const task=produceManualSubjectArticle(env,articleId)
+      .catch(async error=>{
+        const reason="تولید خودکار سوژه دستی با خطا متوقف شد: "+line(error&&error.message,220)+"؛ قدم بعدی تولید مجدد از همین پرونده یا تکمیل دستی متن است.";
+        await markManualSubjectWaiting(env,articleId,reason);
+        return {ok:false,error:reason};
+      });
+    if(ctx&&typeof ctx.waitUntil==="function"){ctx.waitUntil(task);return json({ok:true,queued:true,manual_subject:true,message:"تولید خودکار سوژه دستی آغاز شد؛ متن کامل در همین پرونده ساخته می‌شود و وضعیت آن در پنل دیده می‌شود."},202)}
+    const result=await task;
+    return json({ok:Boolean(result?.ok),queued:false,manual_subject:true,result,message:result?.message||result?.error||"تولید سوژه دستی انجام شد."},result?.ok?202:422);
   }
   if(!manager&&!radarItemId)return json({error:"برای تدوین باید یک سوژه یا پرونده مشخص انتخاب شود؛ تولید عمومی فقط در اختیار مدیران تحریریه است."},403);
   if (radarItemId) {
