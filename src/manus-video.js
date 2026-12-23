@@ -2,7 +2,7 @@ import { actorOf } from "./index.js";
 
 const json = (data, status=200) => new Response(JSON.stringify(data), { status, headers: { "content-type":"application/json; charset=utf-8", "cache-control":"no-store" } });
 const allowed = (actor) => Boolean(actor && (
-  ["admin","site_manager","chief_editor","multimedia_editor"].some(r => actor.roles?.includes(r)) ||
+  ["admin","media_manager","managing_director","development_manager","chief_editor","dept_multimedia_editor","multimedia_producer"].some(r => actor.roles?.includes(r)) ||
   actor.panelAccess?.includes("video_production") ||
   actor.roles?.includes("dept_multimedia_editor")
 ));
