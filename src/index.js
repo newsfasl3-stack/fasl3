@@ -237,7 +237,7 @@ export async function actorOf(req, env) {
   const panelAccessPermissions = Object.fromEntries((accessRows.results || []).map(x => { let actions={}; try { actions=JSON.parse(x.actions_json||"{}"); } catch {} return [x.section_code, actions]; }));
   const panelAccess = Object.keys(panelAccessLevels);
   const actor = { ...user, greeting_name: (user.gender === "male" ? "جناب آقای " : user.gender === "female" ? "سرکار خانم " : "") + user.display_name, roles: roleRows.map(x => x.code), departmentDeskIds: (departments.results || []).map(x => x.desk_id), departmentDeskCodes: deskCodes,
-    panelAccess, panelAccessLevels, panelAccessPermissions,
+    panelAccess, allPanelAccess: panelAccess, panelAccessLevels, panelAccessPermissions,
     roleOptions: roleRows.map(x => ({ code: x.code, title: respectfulRoleTitle(x.code, x.title), desk_code: DEPT_ROLE_DESK[x.code] && deskCodes.includes(DEPT_ROLE_DESK[x.code]) ? DEPT_ROLE_DESK[x.code] : null })) };
   return applyRoleView(actor, requestedActiveRole(req));
 }
