@@ -149,6 +149,30 @@ export function productionFormatSpec(value) {
   return PRODUCTION_FORMATS[normalizeProductionFormat(value)];
 }
 
+// قاعده شهرام (۲ دی ۱۴۰۵): خبر صرفاً اطلاع‌رسانی، به‌ویژه معرفی کتاب و
+// فراخوان همکاری، لازم نیست مستند به قانون شود و به حداقل واژه خبرهای
+// معمولی هم مجبور نیست. صفحه ثابت سایت (مثل فراخوان همکاری در
+// /cooperation) اصلاً سوژه تولید خبر نیست.
+export const INFORMATIONAL_NEWS_PATTERN = /(?:معرفی|رونمایی|انتشار|منتشر شدن|منتشر شد|به بازار آمدن|در دسترس قرار گرفتن)[^.؟!]{0,80}(?:کتاب|جلد|نشریه|مجله|ماهنامه|فصلنامه)|(?:کتاب|جلد|نشریه|مجله)[^.؟!]{0,80}(?:منتشر شد|رونمایی شد|معرفی شد|به بازار آمد)|(?:برگزاری|برگزار می‌شود|برگزار شد)[^.؟!]{0,60}(?:نشست|همایش|وبینار|جشنواره|نمایشگاه|مراسم)|فراخوان[^.؟!]{0,80}(?:همکاری|مقاله|همایش|جشنواره|ثبت‌نام|ثبت نام|جذب)|دعوت به همکاری/;
+export function isInformationalNews(...parts) {
+  return INFORMATIONAL_NEWS_PATTERN.test(parts.flat(Infinity).map((part) => String(part || "")).join(" "));
+}
+export function isFixedPageSubject(row = {}) {
+  const slug = String(row.slug || "").trim().toLowerCase();
+  const url = String(row.item_url || row.url || row.source_url || "").trim().toLowerCase();
+  const title = normalize(row.title || row.article_title || "");
+  return slug === "cooperation" || /(?:^|\/)cooperation(?:[/?#]|$)/.test(url) ||
+    title === normalize("فراخوان همکاری با پایگاه خبری «فصل سوم»") ||
+    title === normalize("فراخوان همکاری با پایگاه خبری فصل سوم");
+}
+export function isInformationalArticle(row = {}) {
+  return isFixedPageSubject(row) || isInformationalNews(row.title, row.article_title, row.kicker, row.lead, row.summary);
+}
+export function articleMinimumWords(row = {}) {
+  if (normalizeProductionFormat(row.production_format || row.article_production_format || row.format) !== "analytical_report" && isInformationalArticle(row)) return 0;
+  return productionFormatSpec(row.production_format || row.article_production_format || row.format).minWords;
+}
+
 export function validateEditorialLength(input = {}) {
   const type = normalize(input.contentType || input.articleType || input.kind || "");
   const format = normalizeProductionFormat(input.productionFormat || input.production_format || input.format || "");
@@ -158,7 +182,7 @@ export function validateEditorialLength(input = {}) {
     return { passed: true, wordCount: countEditorialWords(input.body || input.content || ""), minimum: null };
   }
   const wordCount = countPublicationWords(input.body || input.content || "");
-  const minimum = isReport ? PRODUCTION_FORMATS.analytical_report.minWords : PRODUCTION_FORMATS.news.minWords;
+  const minimum = isReport ? PRODUCTION_FORMATS.analytical_report.minWords : articleMinimumWords(input);
   const label = isReport ? "گزارش تحلیلی" : "خبر";
   return {
     passed: wordCount >= minimum,

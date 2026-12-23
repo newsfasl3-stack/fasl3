@@ -12,7 +12,7 @@ test("manual draft can be saved incomplete without entering the workflow", () =>
   assert.ok(migration.includes("article_attachments"));
   // خبر دستی ناقص: تیتر/متن اجباری نیست، وضعیت draft، بدون صف تحریریه
   assert.ok(index.includes("saveAsDraft=b.save_as_draft===true"));
-  assert.ok(index.includes('const articleStatus=saveAsDraft?"draft":"fact_check"'));
+  assert.ok(index.includes('const articleStatus=saveAsDraft?"draft":informationalManual?"editing":"fact_check"'));
   assert.ok(index.includes("if (!saveAsDraft) await env.DB.prepare(\"INSERT INTO editorial_review_queue"));
   assert.ok(index.includes("پیش‌نویس بدون عنوان"));
   // مقاله دستی هم پیش‌نویس می‌شود

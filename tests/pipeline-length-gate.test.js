@@ -31,13 +31,13 @@ test("label stripping cannot drop a draft below the minimum unnoticed", () => {
 
 test("drafting completes length internally before any draft is saved ready", () => {
   assert.match(drafts, /countPublicationWords\(draftBodyToHtml\(text\(out\.body, bodyCap\)\)\)/);
-  assert.match(drafts, /countPublicationWords\(draftBodyToHtml\(body\)\) < formatSpec\.minWords/);
+  assert.match(drafts, /countPublicationWords\(draftBodyToHtml\(body\)\) < effectiveMinWords/);
   // نگهبان ذخیره: هیچ فراخوانی persist پیش‌نویس کوتاه ذخیره نمی‌کند.
-  assert.match(drafts, /async function persist[\s\S]{0,300}countPublicationWords\(draft\.body\) < persistSpec\.minWords/);
+  assert.match(drafts, /async function persist[\s\S]{0,900}countPublicationWords\(draft\.body\) < articleMinimumWords/);
   // دروازه انتشار سرور حداقل قالب را می‌سنجد: خبر ۲۵۰، گزارش تحلیلی ۸۰۰.
-  assert.match(index, /const publishMinimum = productionFormat === "analytical_report" \? 800 : 250/);
+  assert.match(index, /const publishMinimum = articleMinimumWords\(/);
   assert.match(index, /countPublicationWords\(publicationBody\) < publishMinimum/);
-  assert.match(smart, /countEditorialWords\(body\)<250/);
+  assert.match(smart, /isInformationalArticle\(primary\)/);
 });
 
 test("existing short auto drafts are completed through the full workflow", () => {

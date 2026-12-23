@@ -31,7 +31,7 @@ test("automatic fact-check evidence can satisfy the machine-verification stage w
 });
 test("automatic final gate preserves minimum length and approved department checks",()=>{
  const index=read("src/index.js");
- assert.ok(index.includes("countPublicationWords(article.body) < 250"));
+ assert.ok(index.includes("countPublicationWords(article.body) < articleMinimumWords(article)"));
  assert.ok(index.includes("INVALID_NEWS_DEPARTMENT"));
 });
 test("scheduled, smart and Telegram paths share one final database publication gate",()=>{
