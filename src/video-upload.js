@@ -5,10 +5,12 @@
 import { bytesToArrayBuffer, storedImageToBytes } from "./images.js";
 
 export const VIDEO_MAX_BYTES = 300 * 1024 * 1024;
-// هر درخواست بارگذاری حداکثر ۴ مگابایت است تا از سقف بدنه درخواست Cloudflare
-// (۱۰۰ مگابایت) و قطع‌شدن اینترنت گوشی آسیب نبیند؛ هر تکه جدا ذخیره و
-// قابل ادامه است. ذخیره نهایی در D1 با تکه‌های نیم‌مگابایتی انجام می‌شود.
-export const VIDEO_UPLOAD_CHUNK_BYTES = 4 * 1024 * 1024;
+// هر درخواست بارگذاری ۸ مگابایت است و پنل چهار تکه را موازی می‌فرستد تا
+// گوشی هنگام ذخیره هر تکه در سرور بیکار نماند؛ از سقف بدنه درخواست
+// Cloudflare (۱۰۰ مگابایت) هم بسیار پایین‌تر است و قطع اینترنت فقط همان
+// تکه را عقب می‌اندازد. ذخیره نهایی در D1 با تکه‌های نیم‌مگابایتی است.
+export const VIDEO_UPLOAD_CHUNK_BYTES = 8 * 1024 * 1024;
+export const VIDEO_UPLOAD_PARALLEL = 4;
 export const VIDEO_CHUNK_BYTES = 512 * 1024;
 export const VIDEO_TYPES = Object.freeze({
   "video/mp4": "mp4",
@@ -29,16 +31,19 @@ export function detectVideoMime(bytes) {
   return null;
 }
 
-export function videoUploadPlan(byteSize) {
+// اندازه تکه هر نشست در خود نشست ثبت می‌شود تا بارگذاری ادامه‌پذیری که با
+// تکه ۴ مگابایتی آغاز شده، با همان اندازه تمام شود و تکه‌های رسیده گم نشوند.
+export function videoUploadPlan(byteSize, chunkBytes = VIDEO_UPLOAD_CHUNK_BYTES) {
   const size = Number(byteSize) || 0;
-  const totalChunks = Math.ceil(size / VIDEO_UPLOAD_CHUNK_BYTES);
-  return { byteSize: size, chunkBytes: VIDEO_UPLOAD_CHUNK_BYTES, totalChunks,
-    chunkLength: (index) => index < 0 || index >= totalChunks ? 0 : Math.min(VIDEO_UPLOAD_CHUNK_BYTES, size - index * VIDEO_UPLOAD_CHUNK_BYTES) };
+  const chunk = Number(chunkBytes) > 0 ? Number(chunkBytes) : VIDEO_UPLOAD_CHUNK_BYTES;
+  const totalChunks = Math.ceil(size / chunk);
+  return { byteSize: size, chunkBytes: chunk, totalChunks,
+    chunkLength: (index) => index < 0 || index >= totalChunks ? 0 : Math.min(chunk, size - index * chunk) };
 }
 
-// نگاشت تکه بارگذاری (۴ مگابایت) به ردیف‌های ذخیره نیم‌مگابایتی D1.
-export function videoChunkStorageRange(index) {
-  const per = VIDEO_UPLOAD_CHUNK_BYTES / VIDEO_CHUNK_BYTES;
+// نگاشت تکه بارگذاری به ردیف‌های ذخیره نیم‌مگابایتی D1.
+export function videoChunkStorageRange(index, chunkBytes = VIDEO_UPLOAD_CHUNK_BYTES) {
+  const per = (Number(chunkBytes) > 0 ? Number(chunkBytes) : VIDEO_UPLOAD_CHUNK_BYTES) / VIDEO_CHUNK_BYTES;
   return { first: index * per, count: per };
 }
 

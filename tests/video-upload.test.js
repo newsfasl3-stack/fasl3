@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { detectVideoMime, parseVideoRange, videoUploadPlan, videoChunkStorageRange, VIDEO_MAX_BYTES, VIDEO_UPLOAD_CHUNK_BYTES } from "../src/video-upload.js";
+import { detectVideoMime, parseVideoRange, videoUploadPlan, videoChunkStorageRange, VIDEO_MAX_BYTES, VIDEO_UPLOAD_CHUNK_BYTES, VIDEO_UPLOAD_PARALLEL } from "../src/video-upload.js";
 
 const panel = readFileSync(new URL("../src/panel.js", import.meta.url), "utf8");
 const index = readFileSync(new URL("../src/index.js", import.meta.url), "utf8");
@@ -62,18 +62,28 @@ test("a 226 MB phone video fits the cap and uploads in resumable chunks", () => 
   const size = 226 * 1024 * 1024;
   assert.ok(size < VIDEO_MAX_BYTES);
   const plan = videoUploadPlan(size);
-  assert.equal(plan.chunkBytes, 4 * 1024 * 1024);
-  assert.equal(plan.totalChunks, 57);
-  assert.equal(plan.chunkLength(56), 2 * 1024 * 1024);
-  assert.equal(plan.chunkLength(57), 0);
+  assert.equal(plan.chunkBytes, 8 * 1024 * 1024);
+  assert.equal(plan.totalChunks, 29);
+  assert.equal(plan.chunkLength(28), 2 * 1024 * 1024);
+  assert.equal(plan.chunkLength(29), 0);
+  // نشست ادامه‌پذیر قدیمی با تکه ۴ مگابایتی با همان اندازه تمام می‌شود.
+  const legacy = videoUploadPlan(size, 4 * 1024 * 1024);
+  assert.equal(legacy.totalChunks, 57);
+  assert.deepEqual(videoChunkStorageRange(1, 4 * 1024 * 1024), { first: 8, count: 8 });
   let sum = 0;
   for (let i = 0; i < plan.totalChunks; i++) sum += plan.chunkLength(i);
   assert.equal(sum, size);
-  assert.deepEqual(videoChunkStorageRange(1), { first: 8, count: 8 });
+  assert.deepEqual(videoChunkStorageRange(1), { first: 16, count: 16 });
   assert.ok(panel.includes("انتخاب ویدیو از گالری"));
   assert.ok(panel.includes("انتخاب فایل پیوست ویدیو"));
   assert.ok(panel.includes("action=chunk"));
   assert.ok(panel.includes("از همان‌جا ادامه پیدا کند"));
   assert.ok(index.includes('videoAction === "complete"'));
+  // سرعت: چهار تکه موازی، درصد واقعی بایت‌های در راه و بدون اسکن اضافه سرور
+  assert.equal(VIDEO_UPLOAD_PARALLEL, 4);
+  assert.ok(panel.includes("start.parallel"));
+  assert.ok(panel.includes("xhr.upload.onprogress"));
+  assert.ok(index.includes("parallel:VIDEO_UPLOAD_PARALLEL"));
+  assert.ok(!index.includes("return json({ok:true,index,received:"));
   assert.ok(index.includes("article_video_uploads"));
 });

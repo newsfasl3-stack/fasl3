@@ -878,39 +878,59 @@ function videoFileError(file){
  return "";
 }
 function uploadVideo(path,file,caption,onProgress){
- // بارگذاری تکه‌تکه و ادامه‌پذیر: هر تکه ۴ مگابایت جدا فرستاده می‌شود؛
- // قطع اینترنت فقط همان تکه را با تلاش دوباره عقب می‌اندازد و اگر صفحه
- // بسته شود، با انتخاب دوباره همان فایل تکه‌های رسیده رد می‌شوند.
- var CHUNK=4*1024*1024,totalChunks=Math.ceil(file.size/CHUNK);
+ // بارگذاری تکه‌تکه، موازی و ادامه‌پذیر: چهار تکه هم‌زمان فرستاده می‌شود
+ // تا گوشی هنگام ذخیره هر تکه در سرور بیکار نماند؛ قطع اینترنت فقط همان
+ // تکه را با تلاش دوباره عقب می‌اندازد و اگر صفحه بسته شود، با انتخاب
+ // دوباره همان فایل تکه‌های رسیده رد می‌شوند.
  var storeKey="video-upload:"+path+":"+file.name+":"+file.size+":"+(file.lastModified||0);
  function headers(extra){var hd=extra||{};if(S.token)hd.Authorization="Bearer "+S.token;if(S.activeRole)hd["x-active-role"]=S.activeRole;return hd}
  function mb(n){return fa((n/1048576).toFixed(1))}
- function report(doneChunks){var pct=file.size?Math.min(100,Math.round(Math.min(file.size,doneChunks*CHUNK)/file.size*100)):100;
-  if(onProgress)onProgress(pct,"در حال بارگذاری ویدیو… "+fa(pct)+"٪ ("+mb(Math.min(file.size,doneChunks*CHUNK))+" از "+mb(file.size)+" مگابایت، تکه "+fa(Math.min(doneChunks,totalChunks))+" از "+fa(totalChunks)+")")}
  function call(url,options){return fetch(url,options).then(function(r){return r.json().catch(function(){return {}}).then(function(d){if(!r.ok){var e=new Error(d.error||("بارگذاری ویدیو انجام نشد (خطای "+fa(r.status)+")"));e.status=r.status;e.data=d;throw e}return d})})}
  function withRetry(fn,label){var attempt=0;function go(){return fn().catch(function(e){attempt++;if(attempt>=4||e.status===400||e.status===403||e.status===404||e.status===413||e.status===415)throw e;
    if(onProgress)onProgress(null,"ارتباط هنگام "+label+" قطع شد؛ تلاش دوباره "+fa(attempt)+" از ۳…");
    return new Promise(function(res){setTimeout(res,1500*attempt)}).then(go)})}return go()}
+ // ارسال تکه با XMLHttpRequest تا درصد واقعی بایت‌های در راه هم دیده شود.
+ function sendChunk(url,blob,onSent){return new Promise(function(resolve,reject){
+  var xhr=new XMLHttpRequest();xhr.open("POST",url,true);
+  var hd=headers({"content-type":"application/octet-stream"});
+  Object.keys(hd).forEach(function(k){xhr.setRequestHeader(k,hd[k])});
+  if(xhr.upload)xhr.upload.onprogress=function(ev){if(ev.lengthComputable)onSent(ev.loaded)};
+  xhr.onload=function(){var d={};try{d=JSON.parse(xhr.responseText||"{}")}catch(e){}
+   if(xhr.status>=200&&xhr.status<300)resolve(d);
+   else{var e=new Error(d.error||("بارگذاری ویدیو انجام نشد (خطای "+fa(xhr.status)+")"));e.status=xhr.status;e.data=d;reject(e)}};
+  xhr.onerror=function(){reject(new Error("ارتباط هنگام فرستادن تکه قطع شد."))};
+  xhr.onabort=function(){reject(new Error("فرستادن تکه متوقف شد."))};
+  xhr.send(blob)})}
  return file.slice(0,64).arrayBuffer().then(function(headBuf){
   var head=btoa(String.fromCharCode.apply(null,new Uint8Array(headBuf))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
   var saved=null;try{saved=localStorage.getItem(storeKey)}catch(e){}
   return withRetry(function(){return call(path+"?action=start",{method:"POST",headers:headers({"content-type":"application/json"}),body:JSON.stringify({size:file.size,caption:caption||"",head:head,upload_id:saved||undefined})})},"آغاز بارگذاری")
  }).then(function(start){
   try{localStorage.setItem(storeKey,start.upload_id)}catch(e){}
+  var CHUNK=start.chunk_bytes||4*1024*1024,totalChunks=start.total_chunks||Math.ceil(file.size/CHUNK);
+  var parallel=Math.max(1,Math.min(6,start.parallel||4));
   var received={};(start.received||[]).forEach(function(i){received[i]=true});
-  var done=Object.keys(received).length;report(done);
-  var chain=Promise.resolve();
-  for(var index=0;index<totalChunks;index++){(function(index){
-   chain=chain.then(function(){
-    if(received[index])return;
-    var blob=file.slice(index*CHUNK,Math.min(file.size,(index+1)*CHUNK));
-    return withRetry(function(){return call(path+"?action=chunk&upload_id="+encodeURIComponent(start.upload_id)+"&index="+index,{method:"POST",headers:headers({"content-type":"application/octet-stream"}),body:blob})},"فرستادن تکه "+fa(index+1))
-     .then(function(){done++;report(done)});
-   });
-  })(index)}
-  return chain.then(function(){
+  var queue=[];for(var i=0;i<totalChunks;i++)if(!received[i])queue.push(i);
+  var doneBytes=0;Object.keys(received).forEach(function(i){doneBytes+=Math.min(CHUNK,file.size-i*CHUNK)});
+  var inFlight={};
+  function report(){var sent=doneBytes;Object.keys(inFlight).forEach(function(k){sent+=inFlight[k]});
+   sent=Math.min(file.size,sent);var pct=file.size?Math.min(100,Math.round(sent/file.size*100)):100;
+   if(onProgress)onProgress(pct,"در حال بارگذاری ویدیو… "+fa(pct)+"٪ ("+mb(sent)+" از "+mb(file.size)+" مگابایت)")}
+  report();
+  function worker(){
+   if(!queue.length)return Promise.resolve();
+   var index=queue.shift();
+   var blob=file.slice(index*CHUNK,Math.min(file.size,(index+1)*CHUNK));
+   inFlight[index]=0;
+   return withRetry(function(){inFlight[index]=0;report();
+     return sendChunk(path+"?action=chunk&upload_id="+encodeURIComponent(start.upload_id)+"&index="+index,blob,function(loaded){inFlight[index]=loaded;report()})},"فرستادن تکه "+fa(index+1))
+    .then(function(){delete inFlight[index];doneBytes+=blob.size;report();return worker()},
+          function(e){delete inFlight[index];throw e});
+  }
+  var workers=[];for(var w=0;w<Math.min(parallel,queue.length);w++)workers.push(worker());
+  return Promise.all(workers).then(function(){
    return withRetry(function(){return call(path+"?action=complete",{method:"POST",headers:headers({"content-type":"application/json"}),body:JSON.stringify({upload_id:start.upload_id,caption:caption||""})})},"پایان بارگذاری");
-  }).then(function(d){try{localStorage.removeItem(storeKey)}catch(e){}report(totalChunks);return d});
+  }).then(function(d){try{localStorage.removeItem(storeKey)}catch(e){}doneBytes=file.size;inFlight={};report();return d});
  }).catch(function(e){
   throw new Error((e.message||"بارگذاری ویدیو انجام نشد.")+" تکه‌های رسیده نگه داشته شده‌اند؛ همان ویدیو را دوباره انتخاب و ذخیره کنید تا بارگذاری از همان‌جا ادامه پیدا کند.");
  });
