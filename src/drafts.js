@@ -797,10 +797,10 @@ export async function generate(env, item, _model, corroboratingSources = [], edi
     const assessed = assessDraftQuality(candidate, qualityItem);
     const words = countPublicationWords(draftBodyToHtml(text(candidate.body, bodyCap)));
     const similarity = options.previousVersion ? assessRegenerateSimilarity(candidate, options.previousVersion) : null;
-    return (words < effectiveMinWords ? 100 : 0) + assessed.issues.length * 10 + (similarity?.nearDuplicate ? 50 : 0);
+    return (words < effectiveMinWords ? 10000 + (effectiveMinWords - words) * 10 : 0) + assessed.issues.length * 10 + (similarity?.nearDuplicate ? 50 : 0);
   };
   bestScore = candidateScore(out);
-  for (let expansion = 0; expansion < 3; expansion++) {
+  for (let expansion = 0; expansion < (isReport ? 5 : 3); expansion++) {
     const words = countPublicationWords(draftBodyToHtml(text(out.body, bodyCap)));
     const assessedQuality = assessDraftQuality(out, qualityItem);
     const similarity = options.previousVersion ? assessRegenerateSimilarity(out, options.previousVersion) : null;
@@ -1774,10 +1774,9 @@ export function needsProductionRegeneration(row = {}) {
   if (isInformationalArticle(row)) return false;
   if (isShortAutoDraftBody(row.body, row.production_format || row.article_production_format)) return true;
   if (hasGenericLegalFiller(row.body)) return true;
-  return Boolean(row.image_url) && !imageMetadataRelevant({
-    title: row.article_title || row.title, lead: row.lead,
-    image_alt: row.image_alt, image_source_url: row.image_source_url, image_credit: row.image_credit
-  });
+  // عکس نامرتبط/عمومی فقط مرحله تصویر را دوباره می‌خواهد؛ بازتولید متن
+  // کامل به‌خاطر عکس، حلقه ساعتی و جایگزینی عکس مرتبط با عمومی می‌ساخت.
+  return false;
 }
 // وقتی تنظیم دوباره یا تبدیل قالب برای یک پرونده مشخص هیچ نامزدی پیدا نمی‌کند، پیش‌تر کاربر فقط
 // «به نتیجه نرسید» می‌دید. این تابع علت واقعی را به فارسی روشن برمی‌گرداند.
@@ -1932,13 +1931,17 @@ export async function updateRegenerateState(env, articleId, state, stageName, er
 // پس از تبدیل موفق قالب: گزارش تحلیلی به بخش «گزارش روز» می‌رود و
 // برگشت به خبر، بخش قبلی ثبت‌شده را برمی‌گرداند (اگر ثبت شده باشد).
 export async function finalizeFormatConversion(env, articleId, format, previousDeskId = null) {
+  const article = await env.DB.prepare("SELECT story_idea_id FROM articles WHERE id=?").bind(articleId).first().catch(() => null);
   if (format === "analytical_report") {
     const desk = await env.DB.prepare("SELECT id FROM desks WHERE code='daily-report' AND is_active=1 LIMIT 1").first().catch(() => null);
     if (desk?.id) await env.DB.prepare("UPDATE articles SET desk_id=?,production_format='analytical_report',updated_at=? WHERE id=?").bind(desk.id, stamp(), articleId).run();
-  } else if (previousDeskId) {
-    const desk = await env.DB.prepare("SELECT id FROM desks WHERE id=? AND is_active=1 LIMIT 1").bind(previousDeskId).first().catch(() => null);
+    else await env.DB.prepare("UPDATE articles SET production_format='analytical_report',updated_at=? WHERE id=?").bind(stamp(), articleId).run();
+  } else {
+    const desk = previousDeskId ? await env.DB.prepare("SELECT id FROM desks WHERE id=? AND is_active=1 LIMIT 1").bind(previousDeskId).first().catch(() => null) : null;
     if (desk?.id) await env.DB.prepare("UPDATE articles SET desk_id=?,production_format='news',kicker=NULL,updated_at=? WHERE id=?").bind(desk.id, stamp(), articleId).run();
+    else await env.DB.prepare("UPDATE articles SET production_format='news',kicker=NULL,updated_at=? WHERE id=?").bind(stamp(), articleId).run();
   }
+  if (article?.story_idea_id) await env.DB.prepare("UPDATE story_ideas SET production_format=?,updated_at=? WHERE id=?").bind(format, stamp(), article.story_idea_id).run().catch(() => {});
 }
 export async function processQueuedRegenerates(env, model) {
   const rows = await env.DB.prepare("SELECT article_id,json_extract(input_json,'$.regenerate_feedback') AS feedback,json_extract(input_json,'$.regenerate_previous_defects') AS defects,json_extract(input_json,'$.production_format') AS production_format,json_extract(input_json,'$.convert_previous_desk_id') AS convert_previous_desk_id,json_extract(input_json,'$.convert_was_published') AS convert_was_published FROM publication_workflows WHERE article_id IS NOT NULL AND json_extract(input_json,'$.regenerate_status') IN ('queued','running') AND COALESCE(json_extract(input_json,'$.regenerate_updated_at'),json_extract(input_json,'$.regenerate_requested_at')) < datetime('now','-90 seconds') ORDER BY updated_at ASC LIMIT 2").all().catch(() => ({ results: [] }));
@@ -2579,11 +2582,9 @@ export async function draftsFetch(request, env, ctx) {
       const prior=await env.DB.prepare("SELECT json_extract(input_json,'$.convert_previous_desk_id') AS desk_id FROM publication_workflows WHERE article_id=? AND json_extract(input_json,'$.production_format')='analytical_report' AND json_extract(input_json,'$.convert_previous_desk_id') IS NOT NULL ORDER BY updated_at DESC LIMIT 1").bind(articleId).first().catch(()=>null);
       if(prior?.desk_id&&prior.desk_id!==article.desk_id)previousDeskId=prior.desk_id;
     }
-    if(convertingFormat&&!wasPublished){
-      await env.DB.prepare("UPDATE articles SET production_format=?,updated_at=? WHERE id=?").bind(regenerateFormat,stamp(),articleId).run();
-      if(article.story_idea_id)await env.DB.prepare("UPDATE story_ideas SET production_format=?,updated_at=? WHERE id=?").bind(regenerateFormat,stamp(),article.story_idea_id).run();
-      article.production_format=regenerateFormat;
-    }
+    // قالب پرونده تا موفقیت تولید عوض نمی‌شود؛ وگرنه متن خبر ۴۲۳واژه‌ای
+    // با حداقل ۸۰۰ گزارش سنجیده و ویرایشگر قفل می‌شود. قالب هدف فقط در
+    // گردش تولید است و finalizeFormatConversion پس از موفقیت ثبتش می‌کند.
     const queue=await env.DB.prepare("SELECT reason FROM editorial_review_queue WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(articleId).first().catch(()=>null);
     const previousDefects=collectPreviousDraftDefects(article,queue?.reason||"");
     const previousVersion=previousVersionContext(article);
@@ -2602,6 +2603,7 @@ export async function draftsFetch(request, env, ctx) {
       }
     } catch (workflowError) {
       console.error("Regenerate feedback workflow store failed",articleId,line(workflowError&&workflowError.message,200));
+      return json({error:"ثبت گردش تولید مجدد ناموفق بود و تولید آغاز نشد؛ علت: "+line(workflowError&&workflowError.message,220)},500);
     }
     const model=line(env.GEMINI_MODEL,80)||"gemini-3.6-flash";
     const instructions=buildRegenerateInstructions(editorFeedback,previousDefects,previousVersion)+(convertingFormat?"\nتبدیل قالب: متن قبلی مبنای واقعیت‌ها، ارقام و انتساب‌هاست؛ همان‌ها را در قالب تازه بیاور و واقعیت تازه‌ای نساز.":"");

@@ -269,6 +269,9 @@ export function isSeniorManager(actorOrRoles) {
 // دسته ممنوعه هیچ override ندارد: نه مدیر ارشد، نه مدیر رسانه، نه سردبیر.
 // تأیید نهایی انتشار خبر دیگران فقط با مدیر ارشد است.
 export const isApprovalManager = isSeniorManager;
+// مدیر ارشد = مدیر سایت (دستور ۳ دی ۱۴۰۵)؛ جایگاه site_manager در صف
+// تصمیم با نقش فعال admin یا development_manager پر می‌شود.
+export const isSiteManager = isSeniorManager;
 
 // بارگذاری دستی هم از دسته ممنوعه مستثنا نیست؛ طبقه‌بندی همان blocked
 // می‌ماند و هیچ نقشی آن را به standard تبدیل نمی‌کند.
@@ -282,7 +285,7 @@ export function classifyManualUploadRisk(input = {}, _actor = null) {
 // وقتی هر دو جایگاه کامل شد ثبت می‌شود تا خواننده‌های موجود درست بمانند.
 export const DUAL_APPROVAL_SLOTS = Object.freeze({
   chief_editor: Object.freeze({ role: "chief_editor", by: "chief_decision_by", at: "chief_decision_at", label: "سردبیر" }),
-  site_manager: Object.freeze({ role: "admin", by: "site_manager_decision_by", at: "site_manager_decision_at", label: "مدیر سایت" })
+  site_manager: Object.freeze({ role: "admin", roles: Object.freeze(["admin", "development_manager"]), by: "site_manager_decision_by", at: "site_manager_decision_at", label: "مدیر ارشد (مدیر سایت)" })
 });
 
 export function evaluateDualApproval({ queue = {}, actorId = null, roles = [], decision = "approve", requestedSlot = null } = {}) {

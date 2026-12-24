@@ -750,7 +750,7 @@ export async function aiImageBudgetAvailable(env, article) {
   const row = await env.DB.prepare(
     "SELECT COUNT(*) n, SUM(CASE WHEN entity_id=? THEN 1 ELSE 0 END) mine FROM audit_logs WHERE action='article_image_ai_generated' AND created_at >= datetime('now','-1 day')"
   ).bind(article.id).first();
-  if (Number(row?.mine || 0) > 0) return false;
+  if (Number(row?.mine || 0) >= 3) return false;
   return Number(row?.n || 0) < perDay;
 }
 
@@ -969,6 +969,9 @@ export async function attachRelevantImageWithResult(env, article, queries, alt, 
   // مرحله نهایی: خبر به‌خاطر نبود نامزد کامنز متوقف نمی‌ماند. تصویر عمومی
   // اختصاصی با alt و اعتبار صریح «عکس رویداد نیست» پیوست می‌شود تا ویراستار
   // بتواند بعداً آن را با تصویر مستند جایگزین کند.
+  if (article?.image_url && !/\/og-image\.jpg/.test(String(article.image_url))) {
+    return { ok: true, image: { imageUrl: article.image_url, file: "تصویر موجود پرونده", license: article.image_license || "", fallbackKind: "existing" }, rejected, visualChecks, visualVerdicts, elapsedMs: elapsedMs() };
+  }
   try {
     const image = await attachGenericBrandedImage(env, article);
     return { ok: true, image, rejected, visualChecks, visualVerdicts, visualUnavailable: visualUnavailable || undefined, searchError: searchError || undefined, elapsedMs: elapsedMs() };

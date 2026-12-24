@@ -82,6 +82,9 @@ export const NON_EDITORIAL_ROLES = Object.freeze([
   "finance_manager", "finance_officer", "finance_support_manager", "technical_support", "employee"
 ]);
 export const SENIOR_MANAGER_ROLES = Object.freeze(["admin", "development_manager"]);
+// دستور شهرام (۳ دی ۱۴۰۵): مدیر ارشد همان مدیر سایت است؛ نقش جدا
+// site_manager وجود ندارد و هر بررسی مدیر سایت با همین دو نقش فعال است.
+export const SITE_MANAGER_ROLES = SENIOR_MANAGER_ROLES;
 
 // نگاشت کد میز دپارتمان به کد دسته‌بندی هوش مصنوعی رادار و برعکس؛
 // «سایر» (dept_other_editor) هم جزو آن است.
@@ -106,6 +109,7 @@ export const isDepartmentEditor = (actor) => hasAnyRole(actor, DEPARTMENT_EDITOR
 export const isEditorialContributor = (actor) => hasAnyRole(actor, EDITORIAL_CONTRIBUTOR_ROLES);
 export const isInspector = (actor) => hasAnyRole(actor, [INSPECTOR_ROLE]);
 export const isSeniorManagerRole = (actor) => hasAnyRole(actor, SENIOR_MANAGER_ROLES);
+export const isSiteManagerRole = isSeniorManagerRole;
 // خواندن پنل تحریریه: هر ۲۴ نقش منو؛ مالی/فنی/کارمند بیرون‌اند.
 export const canReadEditorial = (actor) => hasAnyRole(actor, EDITORIAL_MENU_ROLES);
 // گردش‌های تولید و انتشار: ۲۳ نقش تولیدی؛ بازرس و غیرتحریریه رد.

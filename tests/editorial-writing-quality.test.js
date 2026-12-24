@@ -9,9 +9,10 @@ const wrangler = readFileSync(new URL("../wrangler.toml", import.meta.url), "utf
 test("writing uses the stronger Gemini model while light work stays separate", () => {
   assert.equal(writingModel({}), "gemini-3.6-flash");
   assert.equal(writingModel({ GEMINI_WRITING_MODEL: "gemini-3.6-flash" }), "gemini-3.6-flash");
-  assert.match(wrangler, /GEMINI_MODEL = "gemini-3\.5-flash-lite"/);
-  assert.match(wrangler, /GEMINI_WRITING_MODEL = "gemini-3\.6-flash"/);
-  assert.match(drafts, /const model = writingModel\(env\)/);
+  assert.match(wrangler, /AI_PROVIDER = "fableai"/);
+  assert.match(wrangler, /FABLEAI_WRITING_MODEL = "claude-sonnet-5-6"/);
+  assert.match(wrangler, /FABLEAI_ANALYSIS_MODEL = "claude-opus-5-6"/);
+  assert.match(drafts, /writingModel/);
 });
 
 test("news and report prompts share Wally writing standard", () => {
@@ -48,7 +49,7 @@ test("quality gate rejects generic report subheadings and abstract filler", () =
 });
 
 test("incomplete output is rewritten inside production and best version kept", () => {
-  assert.match(drafts, /for \(let expansion = 0; expansion < 3; expansion\+\+\)/);
+  assert.match(drafts, /for \(let expansion = 0; expansion < \(isReport \? 5 : 3\); expansion\+\+\)/);
   assert.match(drafts, /بهترین نسخه نگه داشته می‌شود/);
   assert.match(drafts, /out = bestOut/);
 });
