@@ -1,4 +1,5 @@
 import { ANALYTICAL_REPORT_PROMPT } from "./analytical-report-prompt.js";
+import { runEditorialJson } from "./ai-provider.js";
 import { sessionTokenOf } from "./session.js";
 import { LEGAL_CITATION_POLICY_NEWS } from "./legal-citation-policy.js";
 import { EDITORIAL_WRITING_STANDARD } from "./editorial-writing-standard.js";
@@ -323,31 +324,15 @@ export function writingModel(env = {}) {
   return line(env.GEMINI_WRITING_MODEL, 80) || "gemini-3.6-flash";
 }
 export async function geminiJson(env,system,user,{temperature=0.1,maxOutputTokens=4096,model:requestedModel}={}) {
-  const apiKey=env.GEMINI_API_KEY;
-  if(!apiKey)throw new Error("کلید GEMINI_API_KEY در تنظیمات امن Worker ثبت نشده است.");
-  const model=line(requestedModel,80)||line(env.GEMINI_MODEL,80)||"gemini-3.6-flash";
-  let usedModel=model;
-  const request=(candidate=model)=>fetch("https://generativelanguage.googleapis.com/v1beta/models/"+encodeURIComponent(candidate)+":generateContent",{
-    method:"POST",headers:{"content-type":"application/json","x-goog-api-key":apiKey},
-    body:JSON.stringify({systemInstruction:{parts:[{text:system}]},contents:[{role:"user",parts:[{text:user}]}],generationConfig:{temperature,maxOutputTokens,responseMimeType:"application/json"}}),
-    signal:AbortSignal.timeout(60000)
+  const isWriting = Boolean(requestedModel && requestedModel === writingModel(env));
+  const result = await runEditorialJson(env, system, user, {
+    temperature,
+    maxOutputTokens,
+    timeoutMs: 60000,
+    task: isWriting ? "writing" : "default",
+    geminiModel: line(requestedModel, 80) || line(env.GEMINI_MODEL, 80) || "gemini-3.5-flash-lite"
   });
-  // خطاهای گذرای مدل (۴۲۹ و ۵xx، مثل «تقاضای زیاد») یک بار پس از وقفه‌ای کوتاه دوباره تلاش می‌شوند.
-  let response=await request();
-  if([429,500,502,503,504].includes(response.status)){await new Promise(resolve=>setTimeout(resolve,1500));response=await request()}
-  // اگر مدل قوی نگارش زیر فشار تقاضا بود، تولید خبر متوقف نمی‌شود:
-  // نخست مدل قوی دیگر و در پایان مدل سبک، فقط برای همان فراخوان.
-  if(!response.ok && [429,500,502,503,504].includes(response.status) && model===writingModel(env)){
-    for(const fallback of ["gemini-3.5-flash", line(env.GEMINI_MODEL,80)||"gemini-3.5-flash-lite"]){
-      if(fallback===model) continue;
-      response=await request(fallback);
-      if(response.ok){usedModel=fallback;break;}
-    }
-  }
-  if(!response.ok)throw new Error("Gemini پاسخ "+response.status+" داد: "+line(await response.text(),500));
-  const data=await response.json(),content=(data.candidates?.[0]?.content?.parts||[]).map(p=>p.text||"").join("").trim();
-  if(!content)throw new Error("پاسخ Gemini فاقد متن قابل‌خواندن است.");
-  return {out:parseJson(content),model:usedModel,finishReason:data.candidates?.[0]?.finishReason||null};
+  return { out: result.value, model: result.model, provider: result.provider, finishReason: result.finishReason || null };
 }
 
 // کنترل کیفیت تحلیل: متن پرکننده کلی یا بدون استناد نام‌دار، پیش‌نویس
@@ -1978,7 +1963,7 @@ export async function runDrafts(env, options = {}) {
   const skipBackground = options.skipBackground === true;
   const noBackground = skipBackground ? { checked: 0, verified: 0, held: 0, errors: 0, skipped: true } : null;
   const noAutoPublish = { published: 0, held: 0, errors: 0, skipped: true };
-  if (!env.GEMINI_API_KEY) return { enabled: false, created: 0, autoPublish: noAutoPublish };
+  if (!env.AI?.run && !env.GEMINI_API_KEY) return { enabled: false, created: 0, autoPublish: noAutoPublish };
   const perRun = clamp(env.DRAFT_PER_RUN, 3, 1, 5);
   const dailyLimit = clamp(env.DRAFT_DAILY_LIMIT, 10, 1, 50);
   const model = line(env.GEMINI_MODEL, 80) || "gemini-3.6-flash";
@@ -2542,7 +2527,7 @@ export async function draftsFetch(request, env, ctx) {
     const result=await task;
     return result?.image?json({ok:true,imageAttached:true,image:result.image,verification:result.verification}):json({ok:false,imageAttached:false,error:result?.reason||"تصویر مرتبط و دارای مجوز پیدا نشد."},409);
   }
-  if (!env.GEMINI_API_KEY) return json({ error: "کلید GEMINI_API_KEY هنوز در تنظیمات محرمانه Worker ثبت نشده است." }, 409);
+  if (!env.AI?.run && !env.GEMINI_API_KEY) return json({ error: "هیچ موتور هوش مصنوعی فعالی در تنظیمات Worker ثبت نشده است." }, 409);
   if(body.action==="complete_short_draft"&&articleId){
     const article=await env.DB.prepare("SELECT id,desk_id,author_id,story_idea_id,status,title,lead,kicker,slug,production_format,body,image_url,image_alt,image_source_url,image_credit FROM articles WHERE id=?").bind(articleId).first();
     if(!article)return json({error:"پرونده خبر پیدا نشد."},404);

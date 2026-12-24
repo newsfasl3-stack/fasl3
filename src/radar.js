@@ -1,5 +1,6 @@
 // International radar translation deployment trigger.
 import { sessionTokenOf } from "./session.js";
+import { runEditorialJson } from "./ai-provider.js";
 import { classifyEditorialRisk, evaluateDualApproval, DUAL_APPROVAL_SLOTS, normalizeProductionFormat, isSeniorManager, SENIOR_APPROVAL_REASON } from "./editorial-policy.js";
 import { startRadarSubjectSelection, beginRadarSubjectDrafting } from "./subject-selection.js";
 import { resolveFinalUrl, runDrafts } from "./drafts.js";
@@ -143,24 +144,15 @@ function needsPersianTranslation(title,summary=""){
 }
 // Gemini 3.5 Flash-Lite JSON generation for radar classification and translation.
 async function geminiJson(env,system,user,{temperature=0.1,maxOutputTokens=4096}={}) {
- const apiKey=env.GEMINI_API_KEY;
- if(!apiKey)throw new Error("کلید GEMINI_API_KEY در تنظیمات امن Worker ثبت نشده است.");
- const model=clean(env.GEMINI_MODEL,80)||"gemini-3.5-flash-lite";
- const response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+encodeURIComponent(model)+":generateContent",{
-  method:"POST",headers:{"content-type":"application/json","x-goog-api-key":apiKey},
-  body:JSON.stringify({systemInstruction:{parts:[{text:system}]},contents:[{role:"user",parts:[{text:user}]}],generationConfig:{temperature,maxOutputTokens,responseMimeType:"application/json"}}),
-  signal:AbortSignal.timeout(35000)
+ const result=await runEditorialJson(env,system,user,{
+  temperature,maxOutputTokens,timeoutMs:35000,task:"default",
+  geminiModel:clean(env.GEMINI_MODEL,80)||"gemini-3.5-flash-lite"
  });
- if(!response.ok){const body=clean(await response.text(),500);throw new Error("Gemini پاسخ "+response.status+" داد: "+body)}
- const data=await response.json();
- const textValue=(data.candidates?.[0]?.content?.parts||[]).map(p=>p.text||"").join("").trim();
- if(!textValue)throw new Error("پاسخ Gemini فاقد متن قابل‌خواندن است.");
- try{return {value:JSON.parse(textValue),model,finishReason:data.candidates?.[0]?.finishReason||null}}
- catch{const match=textValue.match(/\\{[\\s\\S]*\\}/);if(!match)throw new Error("خروجی Gemini قالب JSON معتبر ندارد.");return {value:JSON.parse(match[0]),model,finishReason:data.candidates?.[0]?.finishReason||null}}
+ return {value:result.value,model:result.model,provider:result.provider,finishReason:result.finishReason||null};
 }
 
 async function translateInternationalItems(env,items){
- if(!env.GEMINI_API_KEY)throw new Error("کلید GEMINI_API_KEY تنظیم نشده است؛ خبر خارجی بدون ترجمه وارد رادار نمی‌شود.");
+ if(!env.AI?.run&&!env.GEMINI_API_KEY)throw new Error("هیچ موتور هوش مصنوعی برای ترجمه رادار تنظیم نشده است.");
  const translated=[];
  for(let offset=0;offset<items.length;offset+=8){
   const batch=items.slice(offset,offset+8),payload=batch.map((x,i)=>({id:String(i+1),title:x.title,summary:x.summary||""}));
@@ -218,7 +210,7 @@ export async function translatePendingInternationalItems(env,options={}){
 }
 
 async function scoreRadarBatch(env,options={}) {
- if(!env.GEMINI_API_KEY) return {enabled:false,scored:0};
+ if(!env.AI?.run&&!env.GEMINI_API_KEY) return {enabled:false,scored:0};
  const sourceIds=Array.isArray(options.sourceIds)?options.sourceIds:null;
  if(sourceIds&&!sourceIds.length)return {enabled:true,scored:0};
  const sourceFilter=sourceIds?" AND i.source_id IN ("+sourceIds.map(()=>"?").join(",")+")":"";
@@ -462,8 +454,8 @@ async function runRadarUnlocked(env,metrics,options={}){
  }
  let translation={translated:0,pending:0,error:null};
  try{translation=await translatePendingInternationalItems(env,department?{sourceIds:sourceRows.map(x=>x.id)}:{});metrics.details.translated_pending=translation.translated||0}catch(e){translation.error=clean(e.message,240);metrics.errors++;console.error("International radar translation failed",translation.error)}
- let ai={enabled:Boolean(env.GEMINI_API_KEY),scored:0};
- if(env.GEMINI_API_KEY){try{ai=await scoreRadarItems(env,department?{sourceIds:sourceRows.map(x=>x.id)}:{});metrics.ai_scored=ai.scored||0}catch(e){metrics.errors++;ai={enabled:true,scored:0,error:clean(e.message,240)}}}
+ let ai={enabled:Boolean(env.AI?.run||env.GEMINI_API_KEY),scored:0};
+ if(env.AI?.run||env.GEMINI_API_KEY){try{ai=await scoreRadarItems(env,department?{sourceIds:sourceRows.map(x=>x.id)}:{});metrics.ai_scored=ai.scored||0}catch(e){metrics.errors++;ai={enabled:true,scored:0,error:clean(e.message,240)}}}
  let triage={checked:0,standard:0,managerReview:0,blocked:0,errors:0};
  try{triage=await triageRadarItems(env,department?{deskCode:department.ai}:{});metrics.triage_checked=triage.checked||0;metrics.errors+=triage.errors||0}catch(e){metrics.errors++;triage={checked:0,standard:0,managerReview:0,blocked:0,errors:1,error:clean(e.message,220)}}
  let reconciled={linked:0,storyIdeasPublished:0};
@@ -574,8 +566,8 @@ async function tgForwardSelectedItem(env,chatId,itemId,telegramUser,autoPublish=
 function tgStartAutomaticDrafting(env,chatId,itemId,ctx){
  const task=(async()=>{
   try{
-   if(!env.GEMINI_API_KEY){
-    await tgSend(env,chatId,"انتخاب سوژه ثبت شد، اما کلید موتور تدوین تنظیم نیست؛ گردش در مرحله انتخاب حفظ شد و تدوین آغاز نشد.");
+   if(!env.AI?.run&&!env.GEMINI_API_KEY){
+    await tgSend(env,chatId,"انتخاب سوژه ثبت شد، اما هیچ موتور هوش مصنوعی فعالی تنظیم نیست؛ گردش در مرحله انتخاب حفظ شد و تدوین آغاز نشد.");
     return;
    }
    const workflow=await env.DB.prepare("SELECT id,status FROM publication_workflows WHERE radar_item_id=? AND mode='automatic' ORDER BY created_at DESC LIMIT 1").bind(itemId).first();
@@ -1279,24 +1271,16 @@ export async function radarFetch(request,env,ctx){
  }
   if(path==="/api/radar/ai-diagnostic"&&method==="POST"){
    if(!canManage(actor))return json({error:"فقط مدیر کل می‌تواند اتصال هوش مصنوعی را آزمایش کند."},403);
-   const model=clean(env.GEMINI_MODEL,80)||"gemini-3.5-flash-lite";
-   if(!env.GEMINI_API_KEY)return json({ok:true,configured:false,model,candidateCount:0,error:"کلید GEMINI_API_KEY در تنظیمات امن Worker وجود ندارد."});
    const startedAt=Date.now();
    try{
-    // Use a plain-text probe to distinguish API access from structured-output latency.
-    const response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+encodeURIComponent(model)+":generateContent",{
-     method:"POST",headers:{"content-type":"application/json","x-goog-api-key":env.GEMINI_API_KEY},
-     body:JSON.stringify({contents:[{role:"user",parts:[{text:"Reply with exactly: OK"}]}],generationConfig:{temperature:0,maxOutputTokens:8}}),
-     signal:AbortSignal.timeout(55000)
-    });
-    const raw=await response.text();
-    let data={};try{data=JSON.parse(raw)}catch{}
-    const probeText=(data.candidates?.[0]?.content?.parts||[]).map(p=>p.text||"").join("").trim();
-    const providerError=clean(data.error?.message||raw,500);
-    return json({ok:true,configured:true,model,candidateCount:0,providerStatus:response.status,elapsedMs:Date.now()-startedAt,probeText:probeText||null,error:!response.ok?("Gemini پاسخ "+response.status+" داد: "+providerError):!probeText?"پاسخ HTTP دریافت شد اما متن خروجی خالی بود.":null});
+    const probe=await runEditorialJson(env,
+     "أنت أداة اختبار اتصال. أعد كائن JSON فقط بالمفتاح status والقيمة OK.",
+     'Return exactly this JSON object: {"status":"OK"}',
+     {temperature:0,maxOutputTokens:64,timeoutMs:55000,task:"default",geminiModel:clean(env.GEMINI_MODEL,80)||"gemini-3.5-flash-lite"}
+    );
+    return json({ok:true,configured:true,provider:probe.provider,model:probe.model,candidateCount:0,elapsedMs:Date.now()-startedAt,probe:probe.value,error:null});
    }catch(e){
-    const timedOut=e?.name==="TimeoutError"||e?.name==="AbortError";
-    return json({ok:true,configured:true,model,candidateCount:0,providerStatus:null,elapsedMs:Date.now()-startedAt,error:timedOut?"مهلت ۵۵ ثانیه‌ای درخواست به Gemini تمام شد؛ سرویس هنوز پاسخی نداده است.":clean(e.message,500)});
+    return json({ok:true,configured:Boolean(env.AI?.run||env.GEMINI_API_KEY),provider:clean(env.AI_PROVIDER,30)||"cloudflare",candidateCount:0,elapsedMs:Date.now()-startedAt,error:clean(e.message,500)});
    }
   }
  const promote=path.match(/^\/api\/radar\/items\/([^/]+)\/(?:promote|select)$/);
