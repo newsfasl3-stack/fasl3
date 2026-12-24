@@ -39,6 +39,8 @@ INVITE_EMAIL_SENDING_ENABLED = "true"
 # FableAI Claude routing: Haiku for radar/routine, Sonnet for news, Opus for analytical reports.
 AI_PROVIDER = "fableai"
 AI_FALLBACK_PROVIDER = "cloudflare"
+# Gemini is temporarily disabled; remove or set false to restore it as the final fallback.
+AI_DISABLE_GEMINI = "true"
 FABLEAI_BASE_URL = "https://api.fableaiapi.com"
 FABLEAI_DEFAULT_MODEL = "claude-haiku-5-5"
 FABLEAI_WRITING_MODEL = "claude-sonnet-5-6"

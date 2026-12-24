@@ -73,7 +73,8 @@ export async function runEditorialJson(env, system, user, options = {}) {
   const primary = clean(env.AI_PROVIDER, 30).toLowerCase() || "fableai";
   const fallback = clean(env.AI_FALLBACK_PROVIDER, 30).toLowerCase() || "cloudflare";
   const errors = [];
-  for (const provider of [...new Set([primary, fallback, "gemini"])]) {
+  const providers = [...new Set([primary, fallback, ...(String(env.AI_DISABLE_GEMINI || "").toLowerCase() === "true" ? [] : ["gemini"])])];
+  for (const provider of providers) {
     try {
       if (provider === "fableai") return await runFableAI(env, system, user, { temperature, maxOutputTokens, model: fableModel, timeoutMs });
       if (provider === "cloudflare") return await runCloudflare(env, system, user, { temperature, maxOutputTokens, model: cloudflareModel, timeoutMs });
