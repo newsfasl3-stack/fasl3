@@ -802,7 +802,7 @@ async function api(req, env, ctx) {
       gemini_enabled:false,
       default_model:text(env.FABLEAI_DEFAULT_MODEL,100)||"claude-sonnet-5-6",
       writing_model:text(env.FABLEAI_WRITING_MODEL,100)||"claude-sonnet-5-6",
-      analysis_model:text(env.FABLEAI_ANALYSIS_MODEL,100)||"claude-sonnet-5-6",spend_limit_usd:100
+      analysis_model:text(env.FABLEAI_ANALYSIS_MODEL,100)||"claude-opus-5-6",spend_limit_usd:100
     },totals,breakdown:rows});
   }
   if (path === "/api/analytics/summary" && method === "GET") {

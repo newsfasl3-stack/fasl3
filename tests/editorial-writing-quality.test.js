@@ -6,12 +6,12 @@ import { assessDraftQuality, assessWritingQuality, systemPromptForFormat, writin
 const drafts = readFileSync(new URL("../src/drafts.js", import.meta.url), "utf8");
 const wrangler = readFileSync(new URL("../wrangler.toml", import.meta.url), "utf8");
 
-test("writing uses the stronger Gemini model while light work stays separate", () => {
-  assert.equal(writingModel({}), "gemini-3.6-flash");
-  assert.equal(writingModel({ GEMINI_WRITING_MODEL: "gemini-3.6-flash" }), "gemini-3.6-flash");
+test("writing uses the Claude writing model while light work stays separate", () => {
+  assert.equal(writingModel({}), "claude-sonnet-5-6");
+  assert.equal(writingModel({ FABLEAI_WRITING_MODEL: "x-model" }), "x-model");
   assert.match(wrangler, /AI_PROVIDER = "fableai"/);
   assert.match(wrangler, /FABLEAI_WRITING_MODEL = "claude-sonnet-5-6"/);
-  assert.match(wrangler, /FABLEAI_ANALYSIS_MODEL = "claude-sonnet-5-6"/);
+  assert.match(wrangler, /FABLEAI_ANALYSIS_MODEL = "claude-opus-5-6"/);
   assert.match(wrangler, /FABLEAI_DEFAULT_MODEL = "claude-sonnet-5-6"/);
   assert.match(drafts, /writingModel/);
 });

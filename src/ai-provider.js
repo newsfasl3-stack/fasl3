@@ -84,7 +84,7 @@ export async function runEditorialJson(env, system, user, options = {}) {
   const timeoutMs = Math.max(5000, Math.min(Number(options.timeoutMs) || (options.task === "analysis" ? 110000 : 45000), 120000));
   const task = ["writing", "analysis"].includes(options.task) ? options.task : "default";
   const fableModel = clean(task === "analysis" ? env.FABLEAI_ANALYSIS_MODEL : task === "writing" ? env.FABLEAI_WRITING_MODEL : env.FABLEAI_DEFAULT_MODEL, 120) ||
-    "claude-sonnet-5-6";
+    (task === "analysis" ? "claude-opus-5-6" : "claude-sonnet-5-6");
   const cloudflareModel = clean(task === "default" ? env.AI_TEXT_MODEL : env.AI_WRITING_MODEL, 120) || "@cf/zai-org/glm-4.7-flash";
   const configuredPrimary = clean(env.AI_PROVIDER, 30).toLowerCase() || "fableai";
   const configuredFallback = clean(env.AI_FALLBACK_PROVIDER, 30).toLowerCase() || "cloudflare";

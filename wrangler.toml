@@ -36,7 +36,7 @@ crons = ["0 * * * *", "*/15 * * * *", "* * * * *"]
 # فرستنده ایمیل‌های فصل سوم از مسیر Resend؛ کلید در سرّ RESEND_API_KEY است.
 EMAIL_FROM = "فصل سوم <no-reply@faslesevom.ir>"
 INVITE_EMAIL_SENDING_ENABLED = "true"
-# همه کارهای هوش مصنوعی متنی و بررسی تصویر با Claude Sonnet 5.6 از مسیر FableAI.
+# رادار، خبرنویسی، گزارش روزمره و بررسی تصویر با Sonnet 5.6؛ گزارش تحلیلی حقوقی با Opus 5.6 (مسیر FableAI).
 AI_PROVIDER = "fableai"
 AI_FALLBACK_PROVIDER = "cloudflare"
 # Gemini غیرفعال است و هیچ مسیری از کد آن را صدا نمی‌زند.
@@ -44,7 +44,7 @@ AI_DISABLE_GEMINI = "true"
 FABLEAI_BASE_URL = "https://api.fableaiapi.com"
 FABLEAI_DEFAULT_MODEL = "claude-sonnet-5-6"
 FABLEAI_WRITING_MODEL = "claude-sonnet-5-6"
-FABLEAI_ANALYSIS_MODEL = "claude-sonnet-5-6"
+FABLEAI_ANALYSIS_MODEL = "claude-opus-5-6"
 AI_TEXT_MODEL = "@cf/zai-org/glm-4.7-flash"
 AI_WRITING_MODEL = "@cf/zai-org/glm-4.7-flash"
 # هر اجرای ساعته تا ۶ خبر را عکس‌دار می‌کند.
