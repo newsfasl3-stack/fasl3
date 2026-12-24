@@ -820,9 +820,12 @@ function authHeaders(extra){var headers=Object.assign({},extra||{});if(token)hea
 function esc(v){return String(v==null?"":v).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
 function fa(v){return String(v==null?"":v).replace(/[0-9]/g,function(d){return "۰۱۲۳۴۵۶۷۸۹"[Number(d)]})}
 function api(path,method,body){var headers=authHeaders({"Content-Type":"application/json"});
- return fetch(path,{method:method||"GET",credentials:"same-origin",cache:"no-store",headers:headers,body:body?JSON.stringify(body):undefined}).then(function(r){
-  return r.json().catch(function(){return {}}).then(function(d){if(!r.ok){var e=new Error(d.error||"خطا در دریافت اطلاعات");e.status=r.status;throw e}return d})})}
+ var ctrl=window.AbortController?new AbortController():null;var timer=ctrl?setTimeout(function(){ctrl.abort()},15000):null;
+ return fetch(path,{method:method||"GET",credentials:"same-origin",cache:"no-store",headers:headers,signal:ctrl?ctrl.signal:undefined,body:body?JSON.stringify(body):undefined}).then(function(r){
+  return r.json().catch(function(){return {}}).then(function(d){if(!r.ok){var e=new Error(d.error||"خطا در دریافت اطلاعات");e.status=r.status;throw e}return d})}).catch(function(e){if(e&&e.name==="AbortError")throw new Error("پاسخ سامانه دیر شد؛ اتصال اینترنت را بررسی و دوباره تلاش کنید.");throw e}).then(function(d){if(timer)clearTimeout(timer);return d},function(e){if(timer)clearTimeout(timer);throw e})}
 function showError(e){notice.textContent=e.message||"خطای نامشخص"}
+function showLoadError(e){showError(e);root.innerHTML='<div class="card empty"><p>'+esc(e.message||"بارگذاری انجام نشد.")+'</p><button type="button" class="primary" data-action="retry-load" style="min-height:50px;padding:12px 28px">تلاش دوباره</button></div>'}
+document.addEventListener("click",function(e){var b=e.target.closest&&e.target.closest('button[data-action="retry-load"]');if(b){b.disabled=true;b.textContent="در حال تلاش دوباره…";load()}});
 function logout(){fetch("/api/auth/logout",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:"{}"}).catch(function(){}).then(function(){try{sessionStorage.removeItem("t")}catch(e){}setActiveRole(null);broadcastSession("logout");token=null;window.location.assign("/panel")})}
 var openCard=null,openPanel=null,editingMember=null;
 function card(title,body){var isOpen=openCard===title;return '<section class="card acc'+(isOpen?' open':'')+'"><h2><button type="button" class="acc-head" data-acc="'+esc(title)+'" aria-expanded="'+isOpen+'"><span>'+esc(title)+'</span><span class="chev" aria-hidden="true">'+(isOpen?'−':'＋')+'</span></button></h2><div class="acc-body"'+(isOpen?'':' hidden')+'>'+body+'</div></section>'}
@@ -991,11 +994,11 @@ function ensureRole(done){
   done();
  }).catch(function(e){
   if(e.status===401){notice.textContent="برای مشاهده پیشخوان نخست وارد پنل شوید؛ پس از ورود، همین صفحه نشست شما را می‌شناسد.";
-   root.innerHTML='<div class="card"><a class="btn" href="/panel">ورود به پنل</a></div>'}else showError(e)});
+   root.innerHTML='<div class="card"><a class="btn" href="/panel">ورود به پنل</a></div>'}else showLoadError(e)});
 }
 function load(preserveNotice){
  ensureRole(function(){
-  api("/api/members/me").then(function(d){me=d;if(!preserveNotice)notice.textContent="";render()}).catch(showError);
+  api("/api/members/me").then(function(d){me=d;if(!preserveNotice)notice.textContent="";render()}).catch(showLoadError);
  });
 }
 function preparePhoto(file){
