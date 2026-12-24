@@ -4,6 +4,7 @@ import fs from "node:fs";
 
 const migration = fs.readFileSync(new URL("../migrations/0018_editorial_review_queue.sql", import.meta.url), "utf8");
 const drafts = fs.readFileSync(new URL("../src/drafts.js", import.meta.url), "utf8");
+const aiProvider = fs.readFileSync(new URL("../src/ai-provider.js", import.meta.url), "utf8");
 const allowed = new Set([...migration.match(/status TEXT NOT NULL CHECK \(status IN \(([^)]*)\)/)[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]));
 
 const srcFiles = fs.readdirSync(new URL("../src/", import.meta.url)).filter((f) => f.endsWith(".js"));
@@ -44,6 +45,6 @@ test("claim verification is skipped until the article has an attached image", ()
 });
 
 test("transient Gemini errors are retried once", () => {
-  assert.ok(drafts.includes("[429,500,502,503,504].includes(response.status)"));
-  assert.ok(drafts.includes("response=await request()"));
+  assert.ok(aiProvider.includes("[429, 500, 502, 503, 504].includes(response.status)"));
+  assert.ok(aiProvider.includes("response = await request()"));
 });
