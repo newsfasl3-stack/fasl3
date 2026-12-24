@@ -57,14 +57,16 @@ async function runCloudflare(env, system, user, { temperature, maxOutputTokens, 
   if (!content) throw new Error("پاسخ Workers AI فاقد متن قابل‌خواندن است.");
   return { value: parseJsonText(content), model: "cloudflare:" + model, provider: "cloudflare", usage: result?.usage || null };
 }
-async function runFableAI(env, system, user, { temperature, maxOutputTokens, model, timeoutMs }) {
+async function runFableAI(env, system, user, { temperature, maxOutputTokens, model, timeoutMs, image }) {
   const apiKey = env?.FABLEAI_API_KEY;
   if (!apiKey) throw new Error("کلید FableAI در Secrets تنظیمات Worker ثبت نشده است.");
   const baseUrl = clean(env.FABLEAI_BASE_URL, 200).replace(/\/+$/, "") || "https://api.fableaiapi.com";
   const response = await fetch(baseUrl + "/v1/messages", {
     method: "POST",
     headers: { "content-type": "application/json", "x-api-key": apiKey, "anthropic-version": "2023-06-01" },
-    body: JSON.stringify({ model, max_tokens: maxOutputTokens, temperature, system: String(system || ""), messages: [{ role: "user", content: String(user || "") }] }),
+    body: JSON.stringify({ model, max_tokens: maxOutputTokens, temperature, system: String(system || ""), messages: [{ role: "user", content: image
+      ? [{ type: "image", source: { type: "base64", media_type: image.mime, data: image.data } }, { type: "text", text: String(user || "") }]
+      : String(user || "") }] }),
     signal: AbortSignal.timeout(timeoutMs)
   });
   if (!response.ok) throw new Error("FableAI پاسخ " + response.status + " داد: " + clean(await response.text(), 350));
@@ -79,7 +81,7 @@ export async function runEditorialJson(env, system, user, options = {}) {
   const timeoutMs = Math.max(5000, Math.min(Number(options.timeoutMs) || (options.task === "analysis" ? 110000 : 45000), 120000));
   const task = ["writing", "analysis"].includes(options.task) ? options.task : "default";
   const fableModel = clean(task === "analysis" ? env.FABLEAI_ANALYSIS_MODEL : task === "writing" ? env.FABLEAI_WRITING_MODEL : env.FABLEAI_DEFAULT_MODEL, 120) ||
-    (task === "analysis" ? "claude-opus-5-6" : task === "writing" ? "claude-sonnet-5-6" : "claude-haiku-5-5");
+    "claude-sonnet-5-6";
   const cloudflareModel = clean(task === "default" ? env.AI_TEXT_MODEL : env.AI_WRITING_MODEL, 120) || "@cf/zai-org/glm-4.7-flash";
   const configuredPrimary = clean(env.AI_PROVIDER, 30).toLowerCase() || "fableai";
   const configuredFallback = clean(env.AI_FALLBACK_PROVIDER, 30).toLowerCase() || "cloudflare";
@@ -100,4 +102,12 @@ export async function runEditorialJson(env, system, user, options = {}) {
     }
   }
   throw new Error("همه مسیرهای هوش مصنوعی ناموفق بودند. " + errors.join("؛ "));
+}
+
+// بررسی تصویر فقط با Claude؛ جایگزین متنی Workers AI تصویر را نمی‌بیند.
+export async function runVisionJson(env, system, user, image, { maxOutputTokens = 500, timeoutMs = 8000 } = {}) {
+  const model = clean(env.FABLEAI_WRITING_MODEL, 120) || "claude-sonnet-5-6";
+  const result = await runFableAI(env, system, user, { temperature: 0, maxOutputTokens, model, timeoutMs, image });
+  await recordAiUsage(env, result, "vision", "fableai");
+  return result;
 }

@@ -36,17 +36,15 @@ crons = ["0 * * * *", "*/15 * * * *", "* * * * *"]
 # فرستنده ایمیل‌های فصل سوم از مسیر Resend؛ کلید در سرّ RESEND_API_KEY است.
 EMAIL_FROM = "فصل سوم <no-reply@faslesevom.ir>"
 INVITE_EMAIL_SENDING_ENABLED = "true"
-# FableAI Claude routing: Haiku for radar/routine, Sonnet for news, Opus for analytical reports.
+# همه کارهای هوش مصنوعی متنی و بررسی تصویر با Claude Sonnet 5.6 از مسیر FableAI.
 AI_PROVIDER = "fableai"
 AI_FALLBACK_PROVIDER = "cloudflare"
-# Gemini is temporarily disabled; remove or set false to restore it as the final fallback.
+# Gemini غیرفعال است و هیچ مسیری از کد آن را صدا نمی‌زند.
 AI_DISABLE_GEMINI = "true"
 FABLEAI_BASE_URL = "https://api.fableaiapi.com"
-FABLEAI_DEFAULT_MODEL = "claude-haiku-5-5"
+FABLEAI_DEFAULT_MODEL = "claude-sonnet-5-6"
 FABLEAI_WRITING_MODEL = "claude-sonnet-5-6"
-FABLEAI_ANALYSIS_MODEL = "claude-opus-5-6"
-# Gemini remains the final compatibility fallback when its secret is configured.
-GEMINI_MODEL = "gemini-3.5-flash-lite"
+FABLEAI_ANALYSIS_MODEL = "claude-sonnet-5-6"
 AI_TEXT_MODEL = "@cf/zai-org/glm-4.7-flash"
 AI_WRITING_MODEL = "@cf/zai-org/glm-4.7-flash"
 # هر اجرای ساعته تا ۶ خبر را عکس‌دار می‌کند.
@@ -55,7 +53,7 @@ IMAGE_PER_RUN = "6"
 # سقف تولید تصویر هوش مصنوعی در روز (داخل سهمیه رایگان Workers AI).
 AI_IMAGE_PER_DAY = "20"
 
-# حداکثر نامزدی که برای هر خبر با Gemini رایگان به‌صورت بصری دیده می‌شود.
+# حداکثر نامزدی که برای هر خبر با Claude به‌صورت بصری دیده می‌شود.
 IMAGE_VISUAL_MAX_CHECKS = "6"
 
 [[rules]]

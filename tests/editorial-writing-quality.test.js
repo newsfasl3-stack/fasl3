@@ -11,7 +11,8 @@ test("writing uses the stronger Gemini model while light work stays separate", (
   assert.equal(writingModel({ GEMINI_WRITING_MODEL: "gemini-3.6-flash" }), "gemini-3.6-flash");
   assert.match(wrangler, /AI_PROVIDER = "fableai"/);
   assert.match(wrangler, /FABLEAI_WRITING_MODEL = "claude-sonnet-5-6"/);
-  assert.match(wrangler, /FABLEAI_ANALYSIS_MODEL = "claude-opus-5-6"/);
+  assert.match(wrangler, /FABLEAI_ANALYSIS_MODEL = "claude-sonnet-5-6"/);
+  assert.match(wrangler, /FABLEAI_DEFAULT_MODEL = "claude-sonnet-5-6"/);
   assert.match(drafts, /writingModel/);
 });
 
