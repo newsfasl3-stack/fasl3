@@ -1275,7 +1275,7 @@ export async function radarFetch(request,env,ctx){
    try{
     const probe=await runEditorialJson(env,
      "أنت أداة اختبار اتصال. أعد كائن JSON فقط بالمفتاح status والقيمة OK.",
-     "Return exactly this JSON object: {\\"status\\":\\"OK\\"}",
+     'Return exactly this JSON object: {"status":"OK"}',
      {temperature:0,maxOutputTokens:64,timeoutMs:55000,task:"default",geminiModel:clean(env.GEMINI_MODEL,80)||"gemini-3.5-flash-lite"}
     );
     return json({ok:true,configured:true,provider:probe.provider,model:probe.model,candidateCount:0,elapsedMs:Date.now()-startedAt,probe:probe.value,error:null});
