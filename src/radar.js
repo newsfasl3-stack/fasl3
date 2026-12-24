@@ -1271,24 +1271,16 @@ export async function radarFetch(request,env,ctx){
  }
   if(path==="/api/radar/ai-diagnostic"&&method==="POST"){
    if(!canManage(actor))return json({error:"فقط مدیر کل می‌تواند اتصال هوش مصنوعی را آزمایش کند."},403);
-   const model=clean(env.GEMINI_MODEL,80)||"gemini-3.5-flash-lite";
-   if(!env.GEMINI_API_KEY)return json({ok:true,configured:false,model,candidateCount:0,error:"کلید GEMINI_API_KEY در تنظیمات امن Worker وجود ندارد."});
    const startedAt=Date.now();
    try{
-    // Use a plain-text probe to distinguish API access from structured-output latency.
-    const response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+encodeURIComponent(model)+":generateContent",{
-     method:"POST",headers:{"content-type":"application/json","x-goog-api-key":env.GEMINI_API_KEY},
-     body:JSON.stringify({contents:[{role:"user",parts:[{text:"Reply with exactly: OK"}]}],generationConfig:{temperature:0,maxOutputTokens:8}}),
-     signal:AbortSignal.timeout(55000)
-    });
-    const raw=await response.text();
-    let data={};try{data=JSON.parse(raw)}catch{}
-    const probeText=(data.candidates?.[0]?.content?.parts||[]).map(p=>p.text||"").join("").trim();
-    const providerError=clean(data.error?.message||raw,500);
-    return json({ok:true,configured:true,model,candidateCount:0,providerStatus:response.status,elapsedMs:Date.now()-startedAt,probeText:probeText||null,error:!response.ok?("Gemini پاسخ "+response.status+" داد: "+providerError):!probeText?"پاسخ HTTP دریافت شد اما متن خروجی خالی بود.":null});
+    const probe=await runEditorialJson(env,
+     "أنت أداة اختبار اتصال. أعد كائن JSON فقط بالمفتاح status والقيمة OK.",
+     "Return exactly this JSON object: {\\"status\\":\\"OK\\"}",
+     {temperature:0,maxOutputTokens:64,timeoutMs:55000,task:"default",geminiModel:clean(env.GEMINI_MODEL,80)||"gemini-3.5-flash-lite"}
+    );
+    return json({ok:true,configured:true,provider:probe.provider,model:probe.model,candidateCount:0,elapsedMs:Date.now()-startedAt,probe:probe.value,error:null});
    }catch(e){
-    const timedOut=e?.name==="TimeoutError"||e?.name==="AbortError";
-    return json({ok:true,configured:true,model,candidateCount:0,providerStatus:null,elapsedMs:Date.now()-startedAt,error:timedOut?"مهلت ۵۵ ثانیه‌ای درخواست به Gemini تمام شد؛ سرویس هنوز پاسخی نداده است.":clean(e.message,500)});
+    return json({ok:true,configured:Boolean(env.AI?.run||env.GEMINI_API_KEY),provider:clean(env.AI_PROVIDER,30)||"cloudflare",candidateCount:0,elapsedMs:Date.now()-startedAt,error:clean(e.message,500)});
    }
   }
  const promote=path.match(/^\/api\/radar\/items\/([^/]+)\/(?:promote|select)$/);
