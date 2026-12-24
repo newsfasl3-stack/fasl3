@@ -126,6 +126,33 @@ async function healImageFromSource(env, key, stored) {
   }
 }
 
+
+// کش لبه کلادفلر برای پاسخ‌های عمومی تغییرناپذیر یا کوتاه‌عمر:
+// عکس‌های /media از D1 خوانده می‌شوند و کارت اشتراک هر بار ساخته می‌شود؛
+// بدون کش لبه، هر بازدید روی گوشی منتظر D1 و تبدیل تصویر می‌ماند.
+async function edgeCached(request, ctx, producer) {
+  const cache = typeof caches !== "undefined" ? caches.default : null;
+  if (!cache || request.method !== "GET") return producer();
+  const key = new Request(request.url, { method: "GET" });
+  try { const hit = await cache.match(key); if (hit) return hit; } catch {}
+  const response = await producer();
+  if (response && response.status === 200 && ctx?.waitUntil) {
+    try { ctx.waitUntil(cache.put(key, response.clone()).catch(() => {})); } catch {}
+  }
+  return response;
+}
+// صفحه‌های عمومی حداکثر ۲۰ ثانیه در لبه می‌مانند تا خبر تازه و اصلاح
+// تیتر/عکس دیر نرسد، ولی موج بازدید هر بار پنج کوئری D1 نزند.
+async function publicPageCached(request, ctx, producer) {
+  if (request.method !== "GET" || new URL(request.url).searchParams.has("q")) return producer();
+  return edgeCached(request, ctx, async () => {
+    const response = await producer();
+    if (!response || response.status !== 200) return response;
+    const headers = new Headers(response.headers);
+    headers.set("cache-control", "public, max-age=0, s-maxage=20, stale-while-revalidate=60");
+    return new Response(response.body, { status: response.status, headers });
+  });
+}
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -140,7 +167,7 @@ export default {
     }
     const { pathname } = url;
     // تصاویر در همان پایگاه داده D1 نگهداری می‌شوند؛ به فضای ذخیره‌سازی پولی جداگانه نیاز نیست.
-    if (pathname.startsWith("/media/") && (request.method === "GET" || request.method === "HEAD")) {
+    if (pathname.startsWith("/media/") && (request.method === "GET" || request.method === "HEAD")) return edgeCached(request, ctx, async () => {
       let key;
       try { key = decodeURIComponent(pathname.slice("/media/".length)); }
       catch { return new Response("نشانی تصویر معتبر نیست.", {status:400}); }
@@ -167,8 +194,9 @@ export default {
         "x-content-type-options":"nosniff",
         "content-security-policy":"default-src 'none'; sandbox"
       });
+      headers.set("content-length", String(bytes.length));
       return new Response(request.method === "HEAD" ? null : bytes, {headers});
-    }
+    });
     // ویدیوی پیوست‌شده توسط دبیر؛ سرو با Range تا پخش در آیفون و مرورگر کار کند.
     if (pathname.startsWith("/media-video/") && (request.method === "GET" || request.method === "HEAD")) {
       let key;
@@ -206,7 +234,7 @@ export default {
       catch { return new Response("نشانی معتبر نیست.", { status: 400 }); }
       if (!slug || slug.includes("/")) return new Response("تصویر اشتراک پیدا نشد.", { status: 404 });
       try { const r = await env.DB.prepare("SELECT new_slug FROM slug_redirects WHERE old_slug=? LIMIT 1").bind(slug).first(); if (r) return Response.redirect(new URL("/share/" + encodeURIComponent(r.new_slug) + ".jpg", url).toString(), 301); } catch {}
-      return handleShareImage(request, env, slug);
+      return edgeCached(request, ctx, () => handleShareImage(request, env, slug));
     }
     if (pathname.startsWith("/api/publication-workflows")) return publicationWorkflowFetch(request, env);
     if (pathname === "/api/telegram/webhook" && request.method === "POST") return telegramWebhook(request, env, ctx);
@@ -231,7 +259,7 @@ export default {
       }
     }
     if (pathname === "/" && (request.method === "GET" || request.method === "HEAD")) {
-      const response = await renderHome(request, env);
+      const response = await publicPageCached(request, ctx, () => renderHome(request, env));
       if(request.method==="GET")ctx.waitUntil(recordPageView(request,env,pathname).catch(error=>console.error("Site analytics write failed",error)));
       return request.method === "HEAD" ? new Response(null, response) : response;
     }
@@ -246,7 +274,7 @@ export default {
       return request.method === "HEAD" ? new Response(null, response) : response;
     }
     if (pathname === "/popular" && (request.method === "GET" || request.method === "HEAD")) {
-      const response = await renderPopular(request, env);
+      const response = await publicPageCached(request, ctx, () => renderPopular(request, env));
       if(request.method==="GET")ctx.waitUntil(recordPageView(request,env,pathname).catch(error=>console.error("Site analytics write failed",error)));
       return request.method === "HEAD" ? new Response(null, response) : response;
     }
@@ -272,7 +300,7 @@ export default {
       let code;
       try { code = decodeURIComponent(pathname.slice("/desk/".length)); }
       catch { return new Response("نشانی معتبر نیست.", { status: 400 }); }
-      const response = await renderDesk(request, env, code);
+      const response = await publicPageCached(request, ctx, () => renderDesk(request, env, code));
       if(request.method==="GET")ctx.waitUntil(recordPageView(request,env,pathname).catch(error=>console.error("Site analytics write failed",error)));
       return request.method === "HEAD" ? new Response(null, response) : response;
     }
@@ -311,7 +339,7 @@ export default {
       return Response.redirect(new URL((target.content_type === "article" ? "/articles/" : "/news/") + encodeURIComponent(target.slug), url).toString(), 301);
     }
     if (pathname === "/articles" && (request.method === "GET" || request.method === "HEAD")) {
-      const response = await renderArticles(request, env);
+      const response = await publicPageCached(request, ctx, () => renderArticles(request, env));
       if(request.method==="GET")ctx.waitUntil(recordPageView(request,env,pathname).catch(error=>console.error("Site analytics write failed",error)));
       return request.method === "HEAD" ? new Response(null, response) : response;
     }
@@ -320,7 +348,7 @@ export default {
       try { slug = decodeURIComponent(pathname.slice("/articles/".length)); }
       catch { return new Response("نشانی معتبر نیست.", { status: 400 }); }
       try { const r = await env.DB.prepare("SELECT new_slug,content_type FROM slug_redirects WHERE old_slug=? LIMIT 1").bind(slug).first(); if (r) return Response.redirect(new URL((r.content_type === "article" ? "/articles/" : "/news/") + encodeURIComponent(r.new_slug), url).toString(), 301); } catch {}
-      const response = await renderArticle(request, env, slug, "article");
+      const response = await publicPageCached(request, ctx, () => renderArticle(request, env, slug, "article", ctx));
       if(request.method==="GET")ctx.waitUntil(recordPageView(request,env,pathname).catch(error=>console.error("Site analytics write failed",error)));
       return request.method === "HEAD" ? new Response(null, response) : response;
     }
@@ -330,7 +358,7 @@ export default {
       catch { return new Response("نشانی معتبر نیست.", { status: 400 }); }
       try { const r = await env.DB.prepare("SELECT new_slug,content_type FROM slug_redirects WHERE old_slug=? LIMIT 1").bind(slug).first(); if (r) return Response.redirect(new URL((r.content_type === "article" ? "/articles/" : "/news/") + encodeURIComponent(r.new_slug), url).toString(), 301); } catch {}
       try { const moved = await env.DB.prepare("SELECT slug FROM articles WHERE slug=? AND status='published' AND content_type='article' LIMIT 1").bind(slug).first(); if (moved) return Response.redirect(new URL("/articles/" + encodeURIComponent(moved.slug), url).toString(), 301); } catch {}
-      const response = await renderArticle(request, env, slug);
+      const response = await publicPageCached(request, ctx, () => renderArticle(request, env, slug, "news", ctx));
       if(request.method==="GET")ctx.waitUntil(recordPageView(request,env,pathname).catch(error=>console.error("Site analytics write failed",error)));
       return request.method === "HEAD" ? new Response(null, response) : response;
     }
