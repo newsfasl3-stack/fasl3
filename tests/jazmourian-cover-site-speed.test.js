@@ -1,0 +1,40 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, statSync } from "node:fs";
+
+const worker = readFileSync(new URL("../src/worker.js", import.meta.url), "utf8");
+const home = readFileSync(new URL("../src/home.js", import.meta.url), "utf8");
+const headers = readFileSync(new URL("../public/_headers", import.meta.url), "utf8");
+const migration = readFileSync(new URL("../migrations/0235_jazmourian_cover_and_speed_indexes.sql", import.meta.url), "utf8");
+
+test("Jazmourian cover is a light static file, locked in migration", () => {
+  const size = statSync(new URL("../public/cover-jazmourian.jpg", import.meta.url)).size;
+  assert.ok(size > 50000 && size < 180000, `cover size ${size}`);
+  assert.match(migration, /cover-jazmourian\.jpg/);
+  assert.match(migration, /image_manual = 1/);
+  assert.match(migration, /mshklat-jazmvryan/);
+});
+
+test("media and share images use edge cache", () => {
+  assert.match(worker, /edgeCached\(request, ctx, async \(\) => \{/);
+  assert.match(worker, /edgeCached\(request, ctx, \(\) => handleShareImage/);
+  assert.match(worker, /caches\.default/);
+});
+
+test("public pages short edge cache, search bypasses", () => {
+  assert.match(worker, /s-maxage=20/);
+  assert.match(worker, /searchParams\.has\("q"\)/);
+  assert.match(worker, /publicPageCached\(request, ctx, \(\) => renderHome/);
+  assert.match(worker, /publicPageCached\(request, ctx, \(\) => renderArticle/);
+});
+
+test("article view write does not block rendering and slugs are cached", () => {
+  assert.match(home, /ctx\.waitUntil\(writeView\)/);
+  assert.match(home, /publishedSlugsCache/);
+  assert.doesNotMatch(home, /let publishedSlugs = \[\];/);
+});
+
+test("static covers and fonts carry cache headers", () => {
+  assert.match(headers, /\/\*\.jpg[\s\S]*s-maxage=86400/);
+  assert.match(headers, /\/fonts\/\*[\s\S]*max-age=86400/);
+});

@@ -30,6 +30,18 @@ export function cooperationFormIconHtml(html = "") {
     `<p class="cooperation-form-icon-wrap"><a class="cooperation-form-icon" href="https://faslesevom.ir/cooperation#form" aria-label="فرم همکاری"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4.5V3h6v1.5"/><path d="M9 10h6M9 13.5h6"/><path d="m9.5 17.5 2 2 3.5-4"/></svg><span>فرم همکاری</span></a></p>`
   );
 }
+// فهرست اسلاگ‌های منتشرشده برای لینک کوتاه؛ خواندن ۵۰۰۰ ردیف در هر
+// بازدید خبر صفحه را کند می‌کرد، پس ۶۰ ثانیه در حافظه ورکر می‌ماند.
+let publishedSlugsCache = { at: 0, slugs: [] };
+async function publishedSlugs(env) {
+  const now = Date.now();
+  if (publishedSlugsCache.slugs.length && now - publishedSlugsCache.at < 60000) return publishedSlugsCache.slugs;
+  try {
+    const sr = await env.DB.prepare("SELECT slug FROM articles WHERE status='published' LIMIT 5000").all();
+    publishedSlugsCache = { at: now, slugs: (sr.results || []).map((r) => r.slug) };
+  } catch {}
+  return publishedSlugsCache.slugs;
+}
 const clip = (v, n = 180) => String(v || "").replace(/\s+/g, " ").trim().slice(0, n);
 export function renderReferencesHtml(value = "") {
   const paragraphs = String(value || "").trim().split(/\n\s*\n/).map((part) => part.trim()).filter(Boolean);
@@ -392,30 +404,25 @@ export async function renderHome(request, env) {
   const canonical = url.origin + "/";
   const searchQuery = clip(url.searchParams.get("q") || "", 100).replace(/[%_]/g, " ").trim();
   const searchLike = "%" + searchQuery + "%";
-  let articles = [], desks = [], popular = [], essays = [], unavailable = false;
+  let articles = [], desks = [], popular = [], essays = [], featured = [], unavailable = false;
   try {
     if (!env.DB) throw new Error("D1 binding unavailable");
-    const [a, d, p] = await Promise.all([
+    const [a, d, p, f, er] = await Promise.all([
       env.DB.prepare("SELECT a.id,a.title,a.slug,a.lead,a.seo_title,a.image_url,a.image_alt,a.published_at,a.importance_score,a.production_format,d.title AS desk_title,COALESCE(v.view_count,0) AS view_count FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 LEFT JOIN article_views v ON v.article_id=a.id WHERE a.status='published' AND COALESCE(a.content_type,'news')='news' AND (?='' OR a.title LIKE ? OR a.lead LIKE ? OR a.body LIKE ?) ORDER BY a.published_at DESC,a.id DESC LIMIT 12").bind(searchQuery,searchLike,searchLike,searchLike).all(),
-      env.DB.prepare("SELECT d.code,d.title,d.description,(SELECT COUNT(*) FROM articles a WHERE a.desk_id=d.id AND a.status='published' AND COALESCE(a.content_type,'news')='news') AS article_count,(SELECT a.title FROM articles a WHERE a.desk_id=d.id AND a.status='published' AND COALESCE(a.content_type,'news')='news' ORDER BY a.published_at DESC,a.id DESC LIMIT 1) AS latest_title,(SELECT a.slug FROM articles a WHERE a.desk_id=d.id AND a.status='published' AND COALESCE(a.content_type,'news')='news' ORDER BY a.published_at DESC,a.id DESC LIMIT 1) AS latest_slug,(SELECT a.published_at FROM articles a WHERE a.desk_id=d.id AND a.status='published' AND COALESCE(a.content_type,'news')='news' ORDER BY a.published_at DESC,a.id DESC LIMIT 1) AS latest_published_at FROM desks d WHERE d.is_active=1 AND d.code IN ('rights','society','education-public','economy','multimedia','world','daily-report','other') ORDER BY CASE d.code WHEN 'rights' THEN 1 WHEN 'society' THEN 2 WHEN 'education-public' THEN 3 WHEN 'economy' THEN 4 WHEN 'multimedia' THEN 5 WHEN 'world' THEN 6 WHEN 'daily-report' THEN 7 WHEN 'other' THEN 8 ELSE 9 END").all(),env.DB.prepare("SELECT a.title,a.slug,a.image_url,a.image_alt,a.published_at,a.production_format,d.title AS desk_title,v.view_count FROM article_views v JOIN articles a ON a.id=v.article_id LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 WHERE a.status='published' AND COALESCE(a.content_type,'news')='news' ORDER BY v.view_count DESC,v.last_viewed_at DESC LIMIT 16").all()
+      env.DB.prepare("SELECT d.code,d.title,d.description,(SELECT COUNT(*) FROM articles a WHERE a.desk_id=d.id AND a.status='published' AND COALESCE(a.content_type,'news')='news') AS article_count,(SELECT a.title FROM articles a WHERE a.desk_id=d.id AND a.status='published' AND COALESCE(a.content_type,'news')='news' ORDER BY a.published_at DESC,a.id DESC LIMIT 1) AS latest_title,(SELECT a.slug FROM articles a WHERE a.desk_id=d.id AND a.status='published' AND COALESCE(a.content_type,'news')='news' ORDER BY a.published_at DESC,a.id DESC LIMIT 1) AS latest_slug,(SELECT a.published_at FROM articles a WHERE a.desk_id=d.id AND a.status='published' AND COALESCE(a.content_type,'news')='news' ORDER BY a.published_at DESC,a.id DESC LIMIT 1) AS latest_published_at FROM desks d WHERE d.is_active=1 AND d.code IN ('rights','society','education-public','economy','multimedia','world','daily-report','other') ORDER BY CASE d.code WHEN 'rights' THEN 1 WHEN 'society' THEN 2 WHEN 'education-public' THEN 3 WHEN 'economy' THEN 4 WHEN 'multimedia' THEN 5 WHEN 'world' THEN 6 WHEN 'daily-report' THEN 7 WHEN 'other' THEN 8 ELSE 9 END").all(),env.DB.prepare("SELECT a.title,a.slug,a.image_url,a.image_alt,a.published_at,a.production_format,d.title AS desk_title,v.view_count FROM article_views v JOIN articles a ON a.id=v.article_id LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 WHERE a.status='published' AND COALESCE(a.content_type,'news')='news' ORDER BY v.view_count DESC,v.last_viewed_at DESC LIMIT 16").all(),
+      env.DB.prepare("SELECT id,title,slug,lead,image_url,image_alt,published_at,production_format,desk_title FROM (SELECT a.id,a.title,a.slug,a.lead,a.image_url,a.image_alt,a.published_at,a.production_format,d.title AS desk_title,ROW_NUMBER() OVER (PARTITION BY a.desk_id ORDER BY a.published_at DESC,a.id DESC) AS desk_rank FROM articles a JOIN desks d ON d.id=a.desk_id AND d.is_active=1 WHERE a.status='published' AND COALESCE(a.content_type,'news')='news' AND d.code IN ('rights','society','education-public','economy','multimedia','world','daily-report','other')) WHERE desk_rank<=2 ORDER BY published_at DESC,id DESC").all(),
+      env.DB.prepare("SELECT a.id,a.title,a.slug,a.lead,substr(a.body,1,600) AS body,a.image_url,a.image_alt,a.published_at,a.author_name,a.author_title,d.title AS desk_title,(SELECT COUNT(*) FROM articles x WHERE x.status='published' AND x.content_type='article') AS total_count FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 WHERE a.status='published' AND a.content_type='article' ORDER BY a.published_at DESC,a.id DESC LIMIT 4").all()
     ]);
     articles = a.results || [];
     desks = d.results || [];
     popular = p.results || [];
+    featured = f.results || [];
+    essays = er.results || [];
   } catch (e) {
     console.error("Homepage D1 read failed", e);
     unavailable = true;
   }
   const description = "فصل سوم؛ رسانه‌ای برای پیگیری حقوق ملت، فصل سوم قانون اساسی، عدالت و مسائل جامعه.";
-  let featured = [];
-  try {
-    const f = await env.DB.prepare("SELECT id,title,slug,lead,image_url,image_alt,published_at,production_format,desk_title FROM (SELECT a.id,a.title,a.slug,a.lead,a.image_url,a.image_alt,a.published_at,a.production_format,d.title AS desk_title,ROW_NUMBER() OVER (PARTITION BY a.desk_id ORDER BY a.published_at DESC,a.id DESC) AS desk_rank FROM articles a JOIN desks d ON d.id=a.desk_id AND d.is_active=1 WHERE a.status='published' AND COALESCE(a.content_type,'news')='news' AND d.code IN ('rights','society','education-public','economy','multimedia','world','daily-report','other')) WHERE desk_rank<=2 ORDER BY published_at DESC,id DESC").all();
-    featured = f.results || [];
-  } catch (e) { console.error("Latest slider news read failed", e); }
-  try {
-    const er = await env.DB.prepare("SELECT a.id,a.title,a.slug,a.lead,a.body,a.image_url,a.image_alt,a.published_at,a.author_name,a.author_title,d.title AS desk_title,(SELECT COUNT(*) FROM articles x WHERE x.status='published' AND x.content_type='article') AS total_count FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 WHERE a.status='published' AND a.content_type='article' ORDER BY a.published_at DESC,a.id DESC LIMIT 4").all();
-    essays = er.results || [];
-  } catch (e) { console.error("Homepage articles read failed", e); }
   const essaySlides = essays.slice(0, 2).map((a) => ({ ...a, content_type: "article", desk_title: "مقالات" }));
   const seenSlide = new Set(); const featuredAll = [...featured, ...essaySlides].filter((a) => { const k = a.id || a.slug; if (seenSlide.has(k)) return false; seenSlide.add(k); return true; }).sort((x, y) => String(y.published_at || "").localeCompare(String(x.published_at || "")) || Number(y.id || 0) - Number(x.id || 0));
   const featuredSlides = renderFeaturedSlider(featuredAll, "تازه‌ترین خبرهای فصل سوم");
@@ -449,7 +456,7 @@ export async function renderHome(request, env) {
   });
 }
 
-export async function renderArticle(request, env, slug, contentType = "news") {
+export async function renderArticle(request, env, slug, contentType = "news", ctx = null) {
   const url = new URL(request.url);
   let article = null;
   try {
@@ -459,16 +466,21 @@ export async function renderArticle(request, env, slug, contentType = "news") {
   const canonical = url.origin + (contentType === "article" ? "/articles/" : "/news/") + encodeURIComponent(article.slug);
   // اشتراک‌گذاری و کپی پیوند با لینک کوتاه /n/<code> انجام می‌شود؛
   // نشانی اصلی و canonical برای سئو دست‌نخورده می‌ماند.
-  let publishedSlugs = [];
-  try { const sr = await env.DB.prepare("SELECT slug FROM articles WHERE status='published' LIMIT 5000").all(); publishedSlugs = (sr.results || []).map((r) => r.slug); } catch {}
-  const shareUrl = shortUrl(article.slug, publishedSlugs, url.origin);
-   if (request.method !== "HEAD") { try { await env.DB.prepare("INSERT INTO article_views (article_id,view_count,last_viewed_at) VALUES (?,1,?) ON CONFLICT(article_id) DO UPDATE SET view_count=view_count+1,last_viewed_at=excluded.last_viewed_at").bind(article.id,new Date().toISOString()).run(); } catch (e) { console.error("Article view tracking failed",e); } }
-   let viewCount=0; try { const vc=await env.DB.prepare("SELECT view_count FROM article_views WHERE article_id=?").bind(article.id).first(); viewCount=Number(vc?.view_count||0); } catch {}
-  let articleSources = [];
-  try {
-    const sourceRows = await env.DB.prepare("SELECT s.title,s.url FROM article_sources x JOIN sources s ON s.id=x.source_id WHERE x.article_id=? ORDER BY s.title").bind(article.id).all();
-    articleSources = sourceRows.results || [];
-  } catch (e) { console.error("Article sources read failed", e); }
+  const shareUrl = shortUrl(article.slug, await publishedSlugs(env), url.origin);
+  // ثبت بازدید نوشتن در D1 است و نباید نمایش خبر را معطل کند.
+  if (request.method !== "HEAD") {
+    const writeView = env.DB.prepare("INSERT INTO article_views (article_id,view_count,last_viewed_at) VALUES (?,1,?) ON CONFLICT(article_id) DO UPDATE SET view_count=view_count+1,last_viewed_at=excluded.last_viewed_at").bind(article.id,new Date().toISOString()).run().catch((e) => console.error("Article view tracking failed",e));
+    if (ctx?.waitUntil) ctx.waitUntil(writeView); else await writeView;
+  }
+  // منابع، پیوست‌ها، مطالب مرتبط و شمار بازدید موازی خوانده می‌شوند.
+  const [vc, sourceRows, attResult, rr] = await Promise.all([
+    env.DB.prepare("SELECT view_count FROM article_views WHERE article_id=?").bind(article.id).first().catch(() => null),
+    env.DB.prepare("SELECT s.title,s.url FROM article_sources x JOIN sources s ON s.id=x.source_id WHERE x.article_id=? ORDER BY s.title").bind(article.id).all().catch((e) => { console.error("Article sources read failed", e); return null; }),
+    env.DB.prepare("SELECT id,file_name,byte_size FROM article_attachments WHERE article_id=? ORDER BY created_at").bind(article.id).all().catch(() => null),
+    env.DB.prepare("SELECT title,slug,image_url,image_alt,published_at,content_type FROM articles WHERE status='published' AND id<>? AND desk_id IS ? ORDER BY published_at DESC LIMIT 4").bind(article.id, article.desk_id).all().catch(() => null)
+  ]);
+  const viewCount = Number(vc?.view_count || 0);
+  let articleSources = sourceRows?.results || [];
   const rawEventDate = eventDateFrom(article.lead + " " + article.body);
   const lead = normalizeLead(article.lead, article.body);
   const bodySourceText = String(article.body || "");
@@ -502,18 +514,15 @@ export async function renderArticle(request, env, slug, contentType = "news") {
     : "";
   const cleanBody = cooperationFormIconHtml(cleanArticleHtml(article.body, article.production_format));
   let attachmentsHtml = "";
-  try {
-    const attRows = (await env.DB.prepare("SELECT id,file_name,byte_size FROM article_attachments WHERE article_id=? ORDER BY created_at").bind(article.id).all()).results || [];
-    if (attRows.length) attachmentsHtml = '<section class="article-references article-attachments"><h2>فایل‌های پیوست</h2><ul>' + attRows.map((a) => '<li><a href="/api/articles/' + encodeURIComponent(article.id) + '/attachments/' + encodeURIComponent(a.id) + '/download">' + esc(a.file_name) + "</a></li>").join("") + "</ul></section>";
-  } catch {}
+  const attRows = attResult?.results || [];
+  if (attRows.length) attachmentsHtml = '<section class="article-references article-attachments"><h2>فایل‌های پیوست</h2><ul>' + attRows.map((a) => '<li><a href="/api/articles/' + encodeURIComponent(article.id) + '/attachments/' + encodeURIComponent(a.id) + '/download">' + esc(a.file_name) + "</a></li>").join("") + "</ul></section>";
   const referencesHtml = renderReferencesHtml(article.references_text) + attachmentsHtml;
   const plainBody = articlePlainText(article.body);
   const description = (article.meta_description || "").trim() || clip(lead || plainBody, 180);
   const eventHtml = rawEventDate ? `<span class="event-date">تاریخ رویداد: ${esc(rawEventDate)}</span>` : "";
   // پیوندهای بالای مطلب به دستور شهرام برداشته شد؛ بازگشت به صفحه اصلی در پایان مطلب است.
   // نام بخش برای نشان قالب اینستاگرام در data-desk-title می‌ماند.
-  let related = [];
-  try { const rr = await env.DB.prepare("SELECT title,slug,image_url,image_alt,published_at,content_type FROM articles WHERE status='published' AND id<>? AND desk_id IS ? ORDER BY published_at DESC LIMIT 4").bind(article.id, article.desk_id).all(); related = rr.results || []; } catch {}
+  const related = rr?.results || [];
   const relatedHtml = related.length ? `<section class="related-articles"><h2>مطالب مرتبط</h2><div class="news-grid">${related.map((r) => `<article class="story">${r.image_url ? `<a class="story-image" href="${r.content_type === "article" ? "/articles/" : "/news/"}${encodeURIComponent(r.slug)}"><img src="${escUrl(proxiedImageUrl(r.image_url))}" alt="${esc(r.image_alt || r.title)}" width="1280" height="720" loading="lazy"></a>` : ""}<h3><a href="${r.content_type === "article" ? "/articles/" : "/news/"}${encodeURIComponent(r.slug)}">${esc(r.title)}</a></h3><div class="meta">${esc(dateFa(r.published_at))}</div></article>`).join("")}</div></section>` : "";
   const isReport = article.production_format === "analytical_report";
   const reportKickerSuffix = String(article.kicker || "").split("|").map((s) => s.trim()).filter((s) => s && s !== "گزارش تحلیلی فصل سوم" && s !== "گزارش تحلیلی").filter((s, i, a) => a.indexOf(s) === i).join(" | ");
