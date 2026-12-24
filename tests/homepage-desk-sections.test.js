@@ -27,7 +27,7 @@ test("latest section and slider stay publish-date ordered", () => {
   assert.match(home, /ORDER BY a\.published_at DESC,a\.id DESC LIMIT 12/);
   assert.match(home, /ROW_NUMBER\(\) OVER \(PARTITION BY a\.desk_id ORDER BY a\.published_at DESC,a\.id DESC\)/);
   assert.match(home, /desk_rank<=2 ORDER BY published_at DESC,id DESC/);
-  assert.ok(home.includes('const slides = items.slice(0, 20);'));
+  assert.ok(home.includes('const slides = items.slice(0, 8);'));
 });
 
 test("desktop homepage grids have complete rows without orphan boxes", () => {
@@ -49,7 +49,7 @@ test("slider holds two latest per section incl daily-report and articles, dedupe
   assert.match(home, /essays\.slice\(0, 2\)/);
   assert.match(home, /desk_title: "مقالات"/);
   assert.match(home, /seenSlide/);
-  assert.match(home, /items\.slice\(0, 20\)/);
+  assert.match(home, /items\.slice\(0, 8\)/);
 });
 
 test("articles box sits in desk grid with count, latest essay and /articles link", () => {
