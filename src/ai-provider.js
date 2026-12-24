@@ -31,7 +31,7 @@ async function recordAiUsage(env, result, task, primary) {
       ? ((inputTokens + outputTokens + cacheCreate + cacheRead) * rate / 1000000) : null;
     const id = crypto.randomUUID();
     const details = {
-      provider, model: rawModel, task, fallback_used: provider !== primary,
+      provider, model, task, fallback_used: provider !== primary,
       input_tokens: inputTokens, output_tokens: outputTokens,
       cache_creation_input_tokens: cacheCreate, cache_read_input_tokens: cacheRead,
       total_tokens: inputTokens === null || outputTokens === null ? null : inputTokens + outputTokens + cacheCreate + cacheRead,
