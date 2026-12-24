@@ -22,17 +22,25 @@ function cloudflareText(result) {
 
 async function runCloudflare(env, system, user, { temperature, maxOutputTokens, model, timeoutMs }) {
   if (!env?.AI?.run) throw new Error("اتصال Workers AI از طریق binding با نام AI در دسترس نیست.");
-  const result = await Promise.race([
-    env.AI.run(model, {
-      messages: [
-        { role: "system", content: String(system || "") },
-        { role: "user", content: String(user || "") }
-      ],
-      temperature,
-      max_tokens: maxOutputTokens
-    }),
-    new Promise((_, reject) => setTimeout(() => reject(new Error("مهلت پاسخ Cloudflare AI به پایان رسید.")), timeoutMs))
-  ]);
+  let timeout;
+  let result;
+  try {
+    result = await Promise.race([
+      env.AI.run(model, {
+        messages: [
+          { role: "system", content: String(system || "") },
+          { role: "user", content: String(user || "") }
+        ],
+        temperature,
+        max_tokens: maxOutputTokens
+      }),
+      new Promise((_, reject) => {
+        timeout = setTimeout(() => reject(new Error("مهلت پاسخ Cloudflare AI به پایان رسید.")), timeoutMs);
+      })
+    ]);
+  } finally {
+    if (timeout) clearTimeout(timeout);
+  }
   const content = cloudflareText(result);
   if (!content) throw new Error("پاسخ Workers AI فاقد متن قابل‌خواندن است.");
   return { value: parseJsonText(content), model: "cloudflare:" + model, provider: "cloudflare" };
