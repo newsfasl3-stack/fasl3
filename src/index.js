@@ -798,8 +798,8 @@ async function api(req, env, ctx) {
       return out;
     }, {calls:0,today_calls:0,month_calls:0,input_tokens:0,output_tokens:0,today_cost:0,month_cost:0,total_cost:0,fallback_calls:0,unpriced_calls:0,first_seen:null});
     return json({ok:true,period:{today_start:todayStart,month_start:monthStart,timezone:"Asia/Tehran"},config:{
-      provider:text(env.AI_PROVIDER,40)||"fableai",fallback_provider:text(env.AI_FALLBACK_PROVIDER,40)||"cloudflare",
-      gemini_enabled:String(env.AI_DISABLE_GEMINI||"").toLowerCase()!=="true",
+      provider:(text(env.AI_PROVIDER,40)||"fableai").toLowerCase()==="gemini"?"fableai":(text(env.AI_PROVIDER,40)||"fableai"),fallback_provider:(text(env.AI_FALLBACK_PROVIDER,40)||"cloudflare").toLowerCase()==="gemini"?"cloudflare":(text(env.AI_FALLBACK_PROVIDER,40)||"cloudflare"),
+      gemini_enabled:false,
       default_model:text(env.FABLEAI_DEFAULT_MODEL,100)||"claude-haiku-5-5",
       writing_model:text(env.FABLEAI_WRITING_MODEL,100)||"claude-sonnet-5-6",
       analysis_model:text(env.FABLEAI_ANALYSIS_MODEL,100)||"claude-opus-5-6",spend_limit_usd:100
