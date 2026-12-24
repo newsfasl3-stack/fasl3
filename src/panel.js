@@ -3382,13 +3382,10 @@ function appView(){
    return {id:id,label:label,scope:m[2]?decodeURIComponent(m[2]):""};
   }).filter(Boolean)};
  }).filter(function(g){return g.items.length});
- if (S.activeRole === "admin") {
-  var aiAdminGroup = navGroups.find(function(g){return g.id === "management";});
-  if (!aiAdminGroup) { aiAdminGroup = {id:"management",label:"مدیریت سامانه",items:[]}; navGroups.push(aiAdminGroup); }
-  if (!aiAdminGroup.items.some(function(item){return item.id === "ai-usage";})) aiAdminGroup.items.push({id:"ai-usage",label:"هوش مصنوعی و هزینه‌ها"});
- }
+ var canViewAiUsage = S.activeRole === "admin" && has(["admin"]);
  var tabs=[];
  navGroups.forEach(function(g){g.items.forEach(function(t){if(t.id!=="finance"&&!tabs.some(function(x){return x[0]===t.id}))tabs.push([t.id,t.label])})});
+ if(canViewAiUsage&&!tabs.some(function(t){return t[0]==="ai-usage"}))tabs.push(["ai-usage","هوش مصنوعی و هزینه‌ها"]);
  if(financeOnly)tabs=[["finance","بخش مالی"],["account","حساب کاربری"]];
  else if(!tabs.length){tabs=[["account","حساب کاربری"]];navGroups=[{id:"account",label:"حساب و تنظیمات",items:[{id:"account",label:"حساب کاربری"}]}]}
  if(!page&&S.menuHome!==true&&!tabs.some(function(t){return t[0]===S.tab})){S.tab=financeOnly?"finance":tabs[0][0];if(S.tab==="account")S.accountExplicit=true}
@@ -3402,6 +3399,7 @@ function appView(){
  var overviewGroup=navGroups.find(function(g){return g.label==="نمای کلی"&&g.items.length===1&&g.items[0].id==="dashboard"});
  var overview=overviewGroup?overviewGroup.items[0]:null;
  var navNo=0;if(overview){navNo++;nav.appendChild(h("button",{type:"button",onclick:function(){S.openNavGroup=null;S.closedNavGroup=null;setTab("dashboard")}},[navIcon("dashboard"),fa(navNo)+". "+overview.label]))}
+ if(canViewAiUsage){navNo++;nav.appendChild(h("button",{class:S.tab==="ai-usage"?"on":"",type:"button",onclick:function(){S.openNavGroup=null;S.closedNavGroup=null;setTab("ai-usage")}},[navIcon("ai-usage"),fa(navNo)+". هوش مصنوعی و هزینه‌ها"]))}
  if(financeOnly)financeNavGroups.forEach(function(group){
   navNo++;var groupNo=navNo;var details=h("details",{class:"nav-group",open:S.openNavGroup==="finance-"+group.id&&S.closedNavGroup!=="finance-"+group.id});
   var financeSummary=h("summary",{},[navIcon(group.id),fa(groupNo)+". "+group.label]);
