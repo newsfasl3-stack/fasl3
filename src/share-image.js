@@ -246,7 +246,7 @@ export async function handleShareImage(request, env, slug, fetchImpl = fetch) {
         draw: [
           { url: source, width: SHARE_PHOTO.width, height: SHARE_PHOTO.height, top: SHARE_PHOTO.top, left: SHARE_PHOTO.left, fit: "cover" },
           { url: SITE + "/share-overlay-full.png?v=1", width: SHARE_WIDTH, height: SHARE_HEIGHT, top: 0, left: 0 },
-          { url: SITE + "/share-text/" + encodeURIComponent(slug) + ".png?v=" + SHARE_CARD_VERSION, width: SHARE_WIDTH, height: SHARE_HEIGHT, top: 0, left: 0 }
+          { url: SITE + "/share-text/" + encodeURIComponent(slug) + ".png?v=" + SHARE_CARD_VERSION + "-" + shareImageVersion((article.title || "") + "|" + (article.lead || "") + "|" + (article.desk_title || ""), ""), width: SHARE_WIDTH, height: SHARE_HEIGHT, top: 0, left: 0 }
         ]
       } }
     });
