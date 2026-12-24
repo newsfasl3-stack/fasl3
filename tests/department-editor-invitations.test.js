@@ -290,7 +290,7 @@ test("panel and API wiring: admin invite UI, invite landing, username login", ()
   assert.match(panel, /window\.location\.assign\(afterLoginDestination\(\)\)/);
   assert.match(index, /\/api\/invitations\/preview/);
   assert.match(index, /\/api\/invitations\/accept/);
-  assert.match(index, /فقط مدیر ارشد می‌تواند دعوت‌نامه را مدیریت کند/);
+  assert.match(index, /فقط مدیر سامانه می‌تواند دعوت‌نامه را مدیریت کند/);
   assert.match(index, /lower\(username\) = \?/);
   assert.match(index, /RESEND_API_KEY|sendInviteEmail/);
   assert.match(index, /send-email/);
