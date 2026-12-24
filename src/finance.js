@@ -116,7 +116,7 @@ export async function financeWebhookFetch(req,env){
 async function registerWebhookSecret(req,db,actor,env){
   const body=await req.json(),keyId=clean(body.key_id,80),provider=clean(body.provider,40),secretRef=clean(body.secret_reference,80),activeFrom=clean(body.active_from,40)||nowIso();
   if(!keyId||!/^[a-z0-9-]{1,40}$/.test(provider)||!/^FINANCE_WEBHOOK_SECRET_[A-Z0-9_]{1,60}$/.test(secretRef)||!Number.isFinite(Date.parse(activeFrom)))return json({error:"مشخصات کلید اعلام بانکی خودکار معتبر نیست."},400);
-  if(!(actor.roles||[]).includes("admin"))return json({error:"مدیریت کلید اعلام بانکی خودکار فقط برای مدیر ارشد است."},403);
+  if(!(actor.roles||[]).includes("admin"))return json({error:"مدیریت کلید اعلام بانکی خودکار فقط برای مدیر سامانه است."},403);
   const denied=await requirePermission(db,actor,"fin.permissions.manage");if(denied)return denied;
   if(typeof env?.[secretRef]!=="string"||env[secretRef].length<32)return json({error:"کلید امن متناظر در تنظیمات سامانه وجود ندارد یا کوتاه است."},400);
   await db.prepare("INSERT INTO fin_webhook_secrets(key_id,provider,secret_reference,active_from,created_by,created_at) VALUES(?,?,?,?,?,?)")
@@ -1115,7 +1115,7 @@ async function createDelegation(req,db,actor){
   if(granteeId===actor.id)return json({error:"تفویض اختیار به خود مجاز نیست."},400);
   const user=await db.prepare("SELECT id FROM users WHERE id=? AND status='active'").bind(granteeId).first();
   if(!user)return json({error:"کاربر فعال مقصد پیدا نشد."},404);
-  if(!(actor.roles||[]).includes("admin"))return json({error:"اعطا و تفویض مجوز مالی فقط برای مدیر ارشد است."},403);
+  if(!(actor.roles||[]).includes("admin"))return json({error:"اعطا و تفویض مجوز مالی فقط برای مدیر سامانه است."},403);
   const permitted=await permissionGranted(db,actor,permissionCode,scopeDesk,maxAmount);
   if(!permitted)return json({error:"نمی‌توانید اختیاری بیش از مجوز مؤثر خود تفویض کنید."},403);
   const id=uid();
@@ -1126,7 +1126,7 @@ async function createDelegation(req,db,actor){
 }
 
 async function revokeDelegation(db,actor,id){
-  if(!(actor.roles||[]).includes("admin"))return json({error:"لغو تفویض مجوز مالی فقط برای مدیر ارشد است."},403);
+  if(!(actor.roles||[]).includes("admin"))return json({error:"لغو تفویض مجوز مالی فقط برای مدیر سامانه است."},403);
   const row=await db.prepare("SELECT id,grantor_id,grantee_id,permission_code FROM fin_permission_delegations WHERE id=?").bind(id).first();
   if(!row)return json({error:"تفویض پیدا نشد."},404);
   const at=nowIso();
@@ -1136,7 +1136,7 @@ async function revokeDelegation(db,actor,id){
 }
 
 async function bootstrapPermissions(req, db, actor, env) {
-  if (!(actor.roles || []).includes("admin")) return json({ error: "فقط مدیر ارشد می‌تواند راه‌اندازی اولیه مجوزهای مالی را آغاز کند." }, 403);
+  if (!(actor.roles || []).includes("admin")) return json({ error: "فقط مدیر سامانه می‌تواند راه‌اندازی اولیه مجوزهای مالی را آغاز کند." }, 403);
   const expected = typeof env.FINANCE_BOOTSTRAP_TOKEN === "string" && env.FINANCE_BOOTSTRAP_TOKEN.length >= 32 ? env.FINANCE_BOOTSTRAP_TOKEN : "";
   const supplied = req.headers.get("X-Finance-Bootstrap-Token") || "";
   if (expected.length < 32 || supplied.length !== expected.length) return json({ error: "کلید راه‌اندازی اولیه مالی در Worker تنظیم نشده یا معتبر نیست." }, 503);
@@ -1196,7 +1196,7 @@ export async function financeFetch(req, env, actor) {
         catalog: PERMISSION_CATALOG.map(([code,title]) => ({ code,title })) });
     }
     if (path === "/api/finance/bootstrap/options" && method === "GET") {
-      if (!(actor.roles || []).includes("admin")) return json({ error: "فقط مدیر ارشد به تنظیم اولیه دسترسی دارد." }, 403);
+      if (!(actor.roles || []).includes("admin")) return json({ error: "فقط مدیر سامانه به تنظیم اولیه دسترسی دارد." }, 403);
       const roles = await db.prepare("SELECT id,code,title FROM roles ORDER BY title").all();
       return json({ ok: true, roles: roles.results || [], catalog: PERMISSION_CATALOG.map(([code,title]) => ({ code,title })) });
     }
