@@ -57,7 +57,7 @@ function makeDb() {
       return out;
     }
   };
-  return { db, env: { DB, GEMINI_API_KEY: "test-key", GEMINI_MODEL: "gemini-3.5-flash-lite" } };
+  return { db, env: { DB, FABLEAI_API_KEY: "test-key", GEMINI_MODEL: "gemini-3.5-flash-lite" } };
 }
 
 const hoursAgo = (h) => new Date(Date.now() - h * 3600e3).toISOString();
@@ -78,7 +78,7 @@ function stubGeminiScoring(calls) {
   const original = globalThis.fetch;
   globalThis.fetch = async (url, init) => {
     const body = JSON.parse(init.body);
-    const userText = body.contents[0].parts[0].text;
+    const userText = body.messages[0].content;
     const payload = JSON.parse(userText.slice(userText.indexOf("[")));
     calls.push(payload.map((x) => x.title));
     const items = payload.map((x) => ({
@@ -88,7 +88,7 @@ function stubGeminiScoring(calls) {
     return {
       ok: true,
       async json() {
-        return { candidates: [{ content: { parts: [{ text: JSON.stringify({ items }) }] }, finishReason: "STOP" }] };
+        return { content: [{ type: "text", text: JSON.stringify({ items }) }] };
       },
       async text() { return ""; }
     };

@@ -42,12 +42,12 @@ test("falls back to Cloudflare when FableAI fails", async () => {
   } finally { globalThis.fetch = originalFetch; }
 });
 
-test("falls back to Gemini if FableAI and Cloudflare both fail", async () => {
+test("never calls Gemini, even when FableAI and Cloudflare both fail", async () => {
   const originalFetch = globalThis.fetch;
-  globalThis.fetch = async (url) => String(url).includes("fableaiapi.com") ? new Response("unavailable", { status: 503 }) : new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: '{"status":"GEMINI"}' }] } }] }), { status: 200, headers: { "content-type": "application/json" } });
+  const urls = [];
+  globalThis.fetch = async (url) => { urls.push(String(url)); return new Response("unavailable", { status: 503 }); };
   try {
-    const result = await runEditorialJson({ AI_PROVIDER: "fableai", AI_FALLBACK_PROVIDER: "cloudflare", FABLEAI_API_KEY: "test-only", GEMINI_API_KEY: "test-only", GEMINI_MODEL: "gemini-test", AI: { async run() { throw new Error("simulated Cloudflare outage"); } } }, "system", "user");
-    assert.equal(result.provider, "gemini");
-    assert.deepEqual(result.value, { status: "GEMINI" });
+    await assert.rejects(runEditorialJson({ AI_PROVIDER: "fableai", AI_FALLBACK_PROVIDER: "gemini", FABLEAI_API_KEY: "test-only", GEMINI_API_KEY: "test-only", AI: { async run() { throw new Error("simulated Cloudflare outage"); } } }, "system", "user"));
+    assert.ok(urls.length > 0 && urls.every((url) => url.includes("fableaiapi.com")));
   } finally { globalThis.fetch = originalFetch; }
 });

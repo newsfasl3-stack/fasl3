@@ -39,7 +39,7 @@ function makeEnv() {
       return out;
     }
   };
-  return { db, env: { DB, GEMINI_API_KEY: "test-key", GEMINI_MODEL: "gemini-3.5-flash-lite", AUTH_SECRET: "test-auth-secret-at-least-32-chars-long" } };
+  return { db, env: { DB, FABLEAI_API_KEY: "test-key", GEMINI_MODEL: "gemini-3.5-flash-lite", AUTH_SECRET: "test-auth-secret-at-least-32-chars-long" } };
 }
 
 const BODY = Array.from({ length: 6 }, (_, p) =>
@@ -51,9 +51,9 @@ function mockFetch() {
   const original = globalThis.fetch;
   globalThis.fetch = async (url, init = {}) => {
     const u = String(url);
-    if (u.includes("generativelanguage.googleapis.com")) {
+    if (u.includes("api.fableaiapi.com")) {
       const payload = JSON.parse(init.body);
-      const userText = payload.contents[0].parts[0].text;
+      const userText = payload.messages[0].content;
       const out = userText.includes("تطبیق خبر")
         ? { matches: [] }
         : {
@@ -66,7 +66,7 @@ function mockFetch() {
             image_alt: "ساختمان بانک",
             claims: ["مبالغ برداشت غیرمجاز به حساب شهروندان بندرترکمنی بازگشت."]
           };
-      return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(out) }] }, finishReason: "STOP" }] });
+      return Response.json({ content: [{ type: "text", text: JSON.stringify(out) }] });
     }
     if (u.includes("commons.wikimedia.org")) {
       return Response.json({ query: { pages: [{

@@ -61,7 +61,7 @@ async function runFableAI(env, system, user, { temperature, maxOutputTokens, mod
   const apiKey = env?.FABLEAI_API_KEY;
   if (!apiKey) throw new Error("کلید FableAI در Secrets تنظیمات Worker ثبت نشده است.");
   const baseUrl = clean(env.FABLEAI_BASE_URL, 200).replace(/\/+$/, "") || "https://api.fableaiapi.com";
-  const response = await fetch(baseUrl + "/v1/messages", {
+  const request = () => fetch(baseUrl + "/v1/messages", {
     method: "POST",
     headers: { "content-type": "application/json", "x-api-key": apiKey, "anthropic-version": "2023-06-01" },
     body: JSON.stringify({ model, max_tokens: maxOutputTokens, temperature, system: String(system || ""), messages: [{ role: "user", content: image
@@ -69,6 +69,9 @@ async function runFableAI(env, system, user, { temperature, maxOutputTokens, mod
       : String(user || "") }] }),
     signal: AbortSignal.timeout(timeoutMs)
   });
+  let response = await request();
+  // خطای گذرا فقط یک بار دوباره تلاش می‌شود.
+  if (!response.ok && [429, 500, 502, 503, 504].includes(response.status) && !image) response = await request();
   if (!response.ok) throw new Error("FableAI پاسخ " + response.status + " داد: " + clean(await response.text(), 350));
   const data = await response.json();
   const content = (data.content || []).filter((part) => part?.type === "text").map((part) => part.text || "").join("").trim();
