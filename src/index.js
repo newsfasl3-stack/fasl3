@@ -742,7 +742,7 @@ async function api(req, env, ctx) {
     const budget = Number(env.AI_BUDGET_USD || 100);
     const budgetStart = String(env.AI_BUDGET_START_AT || "2026-12-23T00:00:00.000Z");
     const budgetUsage = await env.DB.prepare(
-      "SELECT SUM(CASE WHEN json_extract(details_json,'$.estimated_cost_usd') IS NOT NULL THEN CAST(json_extract(details_json,'$.estimated_cost_usd') AS REAL) ELSE 0 END) AS spent_usd, SUM(CASE WHEN json_extract(details_json,'$.estimated_cost_usd') IS NOT NULL THEN 1 ELSE 0 END) AS priced_requests FROM audit_logs WHERE action='ai_usage_recorded' AND created_at >= ?"
+      "SELECT SUM(CASE WHEN json_extract(details_json,'$.estimated_cost_usd') IS NOT NULL THEN CAST(json_extract(details_json,'$.estimated_cost_usd') AS REAL) ELSE 0 END) AS spent_usd, SUM(CASE WHEN json_extract(details_json,'$.estimated_cost_usd') IS NOT NULL THEN 1 ELSE 0 END) AS priced_requests FROM audit_logs WHERE action='ai_usage_recorded' AND datetime(created_at) >= datetime(?)"
     ).bind(budgetStart).first();
     const budgetSpent = Number(budgetUsage?.spent_usd || 0);
     return json({ ok: true, period_days: 30, budget_usd: budget, budget_start_at: budgetStart,
