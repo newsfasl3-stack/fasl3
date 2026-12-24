@@ -1,4 +1,4 @@
-// بررسی بصری نامزد جلد خبر با Gemini رایگان.
+// بررسی بصری نامزد جلد خبر با Claude.
 //
 // علت وجود این ماژول: انتخاب فقط با فراداده، چهار جلد نامربوط در یک شب
 // ساخت (اسکرین‌شات PACER برای تعرفه اینترنت، نتانیاهو برای لغو کنسرت،
@@ -6,8 +6,10 @@
 // نامزد مستند/مفهومی دیگر فقط وقتی پذیرفته می‌شود که خود تصویر دیده شده
 // باشد: مرتبط با موضوع اصلی، در نگاه اول تشخیص‌پذیر و پاک از شخص، متن
 // برجسته، اسکرین‌شات/سند و محتوای حساس؛ برای خبر داخلی پرچم هم رد است.
-// شکست، سهمیه یا پاسخ نامعتبر Gemini هرگز به پذیرش بدون بررسی نمی‌رسد؛
+// شکست، سهمیه یا پاسخ نامعتبر Claude هرگز به پذیرش بدون بررسی نمی‌رسد؛
 // زنجیره به تصویر تولیدشده مرتبط و سپس تصویر عمومی اختصاصی می‌رود.
+
+import { runVisionJson } from "./ai-provider.js";
 
 export const VISUAL_IMAGE_DEFAULT_MAX_CHECKS = 6;
 export const VISUAL_IMAGE_TIMEOUT_MS = 8000;
@@ -138,70 +140,25 @@ function visualPrompt(article, { domestic = false, stageKind = "" } = {}) {
 // نتیجه همیشه یکی از دو حالت است: verdict ساخت‌یافته، یا unavailable.
 // unavailable یعنی نامزد پذیرفته نمی‌شود و زنجیره به جایگزین تولیدی می‌رود.
 export async function verifyImageVisually(env, article, file, options = {}) {
-  if (!env?.GEMINI_API_KEY) {
-    return { unavailable: true, code: "visual_unavailable", reason: "کلید Gemini برای بررسی بصری در دسترس نیست." };
+  if (!env?.FABLEAI_API_KEY) {
+    return { unavailable: true, code: "visual_unavailable", reason: "کلید Claude برای بررسی بصری در دسترس نیست." };
   }
-  const model = clean(env.GEMINI_VISION_MODEL || env.GEMINI_MODEL, 80) || "gemini-3.5-flash-lite";
-  let response;
+  let raw, model;
   try {
-    response = await fetch(
-      "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent",
-      {
-        method: "POST",
-        headers: { "content-type": "application/json", "x-goog-api-key": env.GEMINI_API_KEY },
-        body: JSON.stringify({
-          contents: [{
-            role: "user",
-            parts: [
-              { text: visualPrompt(article, options) },
-              { inline_data: { mime_type: file.mime, data: bytesToBase64(file.bytes) } }
-            ]
-          }],
-          generationConfig: {
-            temperature: 0,
-            maxOutputTokens: 500,
-            responseMimeType: "application/json",
-            responseSchema: {
-              type: "OBJECT",
-              properties: {
-                description_fa: { type: "STRING" },
-                reason_fa: { type: "STRING" },
-                relevant: { type: "BOOLEAN" },
-                recognizable_at_glance: { type: "BOOLEAN" },
-                persons_present: { type: "BOOLEAN" },
-                flags_present: { type: "BOOLEAN" },
-                prominent_text_present: { type: "BOOLEAN" },
-                screenshot_or_document: { type: "BOOLEAN" },
-                sensitive_content: { type: "BOOLEAN" }
-              },
-              required: ["description_fa", "reason_fa", ...BOOLEAN_FIELDS]
-            }
-          }
-        }),
-        signal: AbortSignal.timeout(Math.max(500, Math.min(Number(options.timeoutMs) || VISUAL_IMAGE_TIMEOUT_MS, VISUAL_IMAGE_TIMEOUT_MS)))
-      }
-    );
+    const result = await runVisionJson(env,
+      "فقط JSON برگردانید. کلیدها: description_fa و reason_fa (رشته) و این کلیدهای بولی: " + BOOLEAN_FIELDS.join(", "),
+      visualPrompt(article, options),
+      { mime: file.mime, data: bytesToBase64(file.bytes) },
+      { timeoutMs: Math.max(500, Math.min(Number(options.timeoutMs) || VISUAL_IMAGE_TIMEOUT_MS, VISUAL_IMAGE_TIMEOUT_MS)) });
+    raw = result.value;
+    model = result.model;
   } catch (error) {
+    const message = clean(error?.message || error, 180);
     return {
       unavailable: true,
-      code: "visual_unavailable",
-      reason: "بررسی بصری تصویر انجام نشد: " + clean(error?.message || error, 180)
+      code: /پاسخ 429/.test(message) ? "visual_quota" : "visual_unavailable",
+      reason: "بررسی بصری تصویر انجام نشد: " + message
     };
-  }
-  if (!response.ok) {
-    return {
-      unavailable: true,
-      code: response.status === 429 ? "visual_quota" : "visual_unavailable",
-      reason: "بررسی بصری تصویر با پاسخ " + response.status + " متوقف شد."
-    };
-  }
-  let raw;
-  try {
-    const data = await response.json();
-    const text = (data.candidates?.[0]?.content?.parts || []).map((part) => part.text || "").join("");
-    raw = JSON.parse(text);
-  } catch {
-    return { unavailable: true, code: "visual_unavailable", reason: "پاسخ بررسی بصری تصویر خوانا نبود." };
   }
   const verdict = normalizeVisualVerdict(raw, options);
   if (!verdict) {

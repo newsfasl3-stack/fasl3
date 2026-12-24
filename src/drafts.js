@@ -321,7 +321,7 @@ async function loadRecentAnalyticalReportStructures(env, currentArticleId = "") 
 }
 
 export function writingModel(env = {}) {
-  return line(env.GEMINI_WRITING_MODEL, 80) || "gemini-3.6-flash";
+  return line(env.FABLEAI_WRITING_MODEL, 80) || "claude-sonnet-5-6";
 }
 export function analysisModel(env = {}) {
   return line(env.FABLEAI_ANALYSIS_MODEL, 80) || "claude-opus-5-6";
@@ -332,9 +332,9 @@ export async function geminiJson(env,system,user,{temperature=0.1,maxOutputToken
   const result = await runEditorialJson(env, system, user, {
     temperature,
     maxOutputTokens,
-    timeoutMs: 60000,
+    timeoutMs: task === "analysis" ? 120000 : 60000,
     task,
-    geminiModel: line(requestedModel, 80) || line(env.GEMINI_MODEL, 80) || "gemini-3.5-flash-lite"
+    geminiModel: line(requestedModel, 80) || writingModel(env)
   });
   return { out: result.value, model: result.model, provider: result.provider, finishReason: result.finishReason || null };
 }
@@ -1137,7 +1137,7 @@ async function createManualResearchRadarItem(env, storyIdeaId, fallbackDeskId = 
         url: item.url
       }))
     }),
-    { temperature: 0.05, maxOutputTokens: 1400, model: line(env.GEMINI_MODEL, 80) || "gemini-3.6-flash" }
+    { temperature: 0.05, maxOutputTokens: 1400, model: writingModel(env) }
   );
 
   const ranked = (Array.isArray(selection.out?.matches) ? selection.out.matches : [])
@@ -1214,7 +1214,7 @@ async function createManualResearchRadarItem(env, storyIdeaId, fallbackDeskId = 
       env,
       "شما مترجم خبری فارسی هستید. تیتر و خلاصه ورودی را دقیق و روان به فارسی ترجمه کنید؛ هیچ واقعیت یا توضیحی اضافه نکنید. خروجی فقط JSON با کلید title_fa و summary_fa باشد.",
       JSON.stringify({ title: primary.title, summary: primary.summary || "" }),
-      { temperature: 0.05, maxOutputTokens: 700, model: line(env.GEMINI_MODEL, 80) || "gemini-3.6-flash" }
+      { temperature: 0.05, maxOutputTokens: 700, model: writingModel(env) }
     );
     const translatedTitle = line(translated.out.title_fa, 500);
     const translatedSummary = line(translated.out.summary_fa, 2200);
@@ -1969,10 +1969,10 @@ export async function runDrafts(env, options = {}) {
   const skipBackground = options.skipBackground === true;
   const noBackground = skipBackground ? { checked: 0, verified: 0, held: 0, errors: 0, skipped: true } : null;
   const noAutoPublish = { published: 0, held: 0, errors: 0, skipped: true };
-  if (!env.AI?.run && !env.GEMINI_API_KEY) return { enabled: false, created: 0, autoPublish: noAutoPublish };
+  if (!env.AI?.run && !env.FABLEAI_API_KEY) return { enabled: false, created: 0, autoPublish: noAutoPublish };
   const perRun = clamp(env.DRAFT_PER_RUN, 3, 1, 5);
   const dailyLimit = clamp(env.DRAFT_DAILY_LIMIT, 10, 1, 50);
-  const model = line(env.GEMINI_MODEL, 80) || "gemini-3.6-flash";
+  const model = writingModel(env);
   const dayStart = new Date().toISOString().slice(0, 10) + "T00:00:00.000Z";
   // شمارش پیش‌نویس‌های امروز از روی audit_logs انجام می‌شود، نه با LIKE روی
   // change_note؛ الگوی LIKE با متن فارسی در D1 خطای «pattern too complex» می‌داد
@@ -2228,7 +2228,7 @@ export async function resumeImageBlockedArticle(env, articleId) {
     "UPDATE publication_workflows SET status='in_progress',current_step='راستی‌آزمایی ادعاها',progress=?,steps_json=?,input_json=json_remove(COALESCE(input_json,'{}'),'$.stop_reason','$.stop_code','$.image_error','$.image_status'),updated_at=? " +
     "WHERE article_id=? AND mode='automatic' AND status='image_blocked'"
   ).bind(automaticWorkflowProgress(4), JSON.stringify(automaticWorkflowStepRows(4)), stamp(), articleId).run();
-  const model = line(env.GEMINI_MODEL, 80) || "gemini-3.6-flash";
+  const model = writingModel(env);
   return retryPendingVerifications(env, model, null, null, articleId);
 }
 
@@ -2437,7 +2437,7 @@ export async function recoverStaleAutomaticWorkflows(env, options = {}) {
             await env.DB.prepare(
               "UPDATE publication_workflows SET status='in_progress',current_step='راستی‌آزمایی ادعاها',progress=?,steps_json=?,updated_at=? WHERE id=? AND status='in_progress'"
             ).bind(automaticWorkflowProgress(4), JSON.stringify(automaticWorkflowStepRows(4)), stamp(), row.id).run();
-            const model = line(env.GEMINI_MODEL, 80) || "gemini-3.6-flash";
+            const model = writingModel(env);
             await retryPendingVerifications(env, model, row.radar_item_id || null, null, row.article_id);
             const after = await env.DB.prepare("SELECT status,input_json FROM publication_workflows WHERE id=?").bind(row.id).first();
             let afterInput = {};
@@ -2533,7 +2533,7 @@ export async function draftsFetch(request, env, ctx) {
     const result=await task;
     return result?.image?json({ok:true,imageAttached:true,image:result.image,verification:result.verification}):json({ok:false,imageAttached:false,error:result?.reason||"تصویر مرتبط و دارای مجوز پیدا نشد."},409);
   }
-  if (!env.AI?.run && !env.GEMINI_API_KEY) return json({ error: "هیچ موتور هوش مصنوعی فعالی در تنظیمات Worker ثبت نشده است." }, 409);
+  if (!env.AI?.run && !env.FABLEAI_API_KEY) return json({ error: "هیچ موتور هوش مصنوعی فعالی در تنظیمات Worker ثبت نشده است." }, 409);
   if(body.action==="complete_short_draft"&&articleId){
     const article=await env.DB.prepare("SELECT id,desk_id,author_id,story_idea_id,status,title,lead,kicker,slug,production_format,body,image_url,image_alt,image_source_url,image_credit FROM articles WHERE id=?").bind(articleId).first();
     if(!article)return json({error:"پرونده خبر پیدا نشد."},404);
@@ -2545,7 +2545,7 @@ export async function draftsFetch(request, env, ctx) {
       const result=await task;return json({ok:Boolean(result?.ok),queued:false,manual_subject:true,result,message:result?.message||result?.error},result?.ok?202:422);
     }
     if(!needsProductionRegeneration(article)||!["draft","editing"].includes(article.status))return json({error:"این پرونده پیش‌نویس ناقص تولیدشده نیست؛ تولید مجدد از این مسیر لازم نیست."},409);
-    const model=line(env.GEMINI_MODEL,80)||"gemini-3.6-flash";
+    const model=writingModel(env);
     const task=completeShortAutoDrafts(env,model,{articleId,explicit:true,limit:1})
       .then(async(result)=>{
         if(result.completed>0)await retryPendingVerifications(env,model,null,null,articleId).catch(error=>console.error("Short-draft completion verification failed",articleId,line(error&&error.message,200)));
@@ -2605,7 +2605,7 @@ export async function draftsFetch(request, env, ctx) {
       console.error("Regenerate feedback workflow store failed",articleId,line(workflowError&&workflowError.message,200));
       return json({error:"ثبت گردش تولید مجدد ناموفق بود و تولید آغاز نشد؛ علت: "+line(workflowError&&workflowError.message,220)},500);
     }
-    const model=line(env.GEMINI_MODEL,80)||"gemini-3.6-flash";
+    const model=writingModel(env);
     const instructions=buildRegenerateInstructions(editorFeedback,previousDefects,previousVersion)+(convertingFormat?"\nتبدیل قالب: متن قبلی مبنای واقعیت‌ها، ارقام و انتساب‌هاست؛ همان‌ها را در قالب تازه بیاور و واقعیت تازه‌ای نساز.":"");
     const task=(async()=>{
       await updateRegenerateState(env,articleId,'running','sources');
@@ -2643,7 +2643,7 @@ export async function draftsFetch(request, env, ctx) {
     }
     const queueStatus=risk.classification==="manager_review"?"manager_review":"awaiting_fact_check";
     await env.DB.prepare("UPDATE editorial_review_queue SET classification=?,status=?,decision_by=NULL,decision_at=NULL,decision_note=NULL,chief_decision_by=NULL,chief_decision_at=NULL,site_manager_decision_by=NULL,site_manager_decision_at=NULL,dept_editor_approved_by=NULL,dept_editor_approved_at=NULL,dept_editor_approval_note=NULL,reason=?,updated_at=? WHERE article_id=?").bind(risk.classification,queueStatus,risk.reason||"متن پس از ویرایش باید دوباره راستی‌آزمایی شود.",stamp(),articleId).run();
-    const model=line(env.GEMINI_MODEL,80)||"gemini-3.6-flash";
+    const model=writingModel(env);
     // بازراستی‌آزمایی دستی ادعاهای unverifiable را به unverified برمی‌گرداند
     // تا دوباره بررسی شوند؛ ادعای false هرگز بازنشانی نمی‌شود.
     await env.DB.prepare("UPDATE article_claims SET status='unverified',assessment=NULL,checked_by=NULL,checked_at=NULL,updated_at=? WHERE article_id=? AND status='unverifiable'").bind(stamp(),articleId).run();

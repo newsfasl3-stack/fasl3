@@ -18,7 +18,7 @@ function fakeEnv(todayCount) {
   return {
     log,
     env: {
-      GEMINI_API_KEY: "test-key",
+      FABLEAI_API_KEY: "test-key",
       DRAFT_DAILY_LIMIT: "10",
       DB: { prepare: (sql) => { log.push(sql); return stmt(sql); }, batch: async () => [] }
     }

@@ -140,7 +140,7 @@ test("vision timeout falls through to generic fallback inside the stage budget, 
     if (href.includes("upload.wikimedia.org")) {
       return { ok: true, headers: new Headers({ "content-type": "image/jpeg", "content-length": String(jpeg.length) }), arrayBuffer: async () => jpeg.buffer };
     }
-    if (href.includes("generativelanguage.googleapis.com")) {
+    if (href.includes("api.fableaiapi.com")) {
       visionCalls++;
       // مدل بصری پاسخ نمی‌دهد؛ مهلت بودجه باید آن را قطع کند.
       return new Promise((_, reject) => {
@@ -163,7 +163,7 @@ test("vision timeout falls through to generic fallback inside the stage budget, 
   };
   const started = Date.now();
   const result = await attachRelevantImageWithResult(
-    { DB, GEMINI_API_KEY: "test-key" },
+    { DB, FABLEAI_API_KEY: "test-key" },
     { id: "flight-1", title: "Airport terminal delays", lead: "Passengers wait in the airport terminal", desk_title: "بین‌الملل", desk_code: "world", geography: "international" },
     ["airport terminal empty seats"],
     "",

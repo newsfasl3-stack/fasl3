@@ -11,9 +11,9 @@ const PASTED = [TITLE, LEAD, P1, P2].join("\n\n");
 
 const mockGemini = (payload, ok = true) => { globalThis.fetch = async () => ({
   ok, status: ok ? 200 : 503, text: async () => "err",
-  json: async () => ({ candidates: [{ content: { parts: [{ text: JSON.stringify(payload) }] }, finishReason: "STOP" }] })
+  json: async () => ({ content: [{ type: "text", text: JSON.stringify(payload) }] })
 }); };
-const env = { GEMINI_API_KEY: "test" };
+const env = { FABLEAI_API_KEY: "test" };
 
 test("نگهبان امانت‌داری متن بازنویسی‌شده را رد و متن عیناً حفظ‌شده را می‌پذیرد", () => {
   assert.equal(bodyPreserved(PASTED, P1 + "\n\n" + P2), true);

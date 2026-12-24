@@ -16,9 +16,9 @@ function mockGemini(out) {
   const original = globalThis.fetch;
   globalThis.fetch = async (url) => {
     const u = String(url);
-    if (u.includes("generativelanguage.googleapis.com")) {
+    if (u.includes("api.fableaiapi.com")) {
       return new Response(JSON.stringify({
-        candidates: [{ content: { parts: [{ text: JSON.stringify(out) }] }, finishReason: "STOP" }]
+        content: [{ type: "text", text: JSON.stringify(out) }]
       }), { status: 200, headers: { "content-type": "application/json" } });
     }
     return new Response("<html><body><article>" + "متن منبع خبر برای تدوین پیش‌نویس تحریریه فصل سوم. ".repeat(20) + "</article></body></html>", { status: 200 });
@@ -45,7 +45,7 @@ test("complete draft with soft quality issues is produced with notes, not killed
   assert.equal(assessDraftQuality(out, item).ok, false);
   const restore = mockGemini(out);
   try {
-    const draft = await generate({ GEMINI_API_KEY: "test-key", GEMINI_MODEL: "gemini-3.5-flash-lite" }, item, "gemini-3.5-flash-lite", []);
+    const draft = await generate({ FABLEAI_API_KEY: "test-key", GEMINI_MODEL: "gemini-3.5-flash-lite" }, item, "gemini-3.5-flash-lite", []);
     assert.ok(draft.title);
     assert.ok(Array.isArray(draft.quality_issues) && draft.quality_issues.length > 0);
     assert.ok(draft.claims.length >= 1);

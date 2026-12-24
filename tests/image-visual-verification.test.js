@@ -75,23 +75,23 @@ function verdict(overrides = {}) {
     ...overrides
   };
 }
-function installFetch(t, { pages, verdicts = [], geminiStatus = 200, searchPages = null }) {
+function installFetch(t, { pages, verdicts = [], claudeStatus = 200, searchPages = null }) {
   const originalFetch = globalThis.fetch;
   t.after(() => { globalThis.fetch = originalFetch; });
-  const calls = { gemini: [], visualThumbs: [], fullDownloads: [], searches: [] };
+  const calls = { claude: [], visualThumbs: [], fullDownloads: [], searches: [] };
   let verdictIndex = 0;
   globalThis.fetch = async (url, options = {}) => {
     const value = String(url);
-    if (value.includes("generativelanguage.googleapis.com")) {
+    if (value.includes("api.fableaiapi.com")) {
       const body = JSON.parse(options.body);
-      calls.gemini.push(body);
-      if (geminiStatus !== 200) return { ok: false, status: geminiStatus, json: async () => ({}) };
+      calls.claude.push(body);
+      if (claudeStatus !== 200) return { ok: false, status: claudeStatus, text: async () => "quota", json: async () => ({}) };
       const current = typeof verdicts === "function" ? verdicts(verdictIndex, body) : (verdictIndex < verdicts.length ? verdicts[verdictIndex] : verdict());
       verdictIndex++;
       return {
         ok: true,
         status: 200,
-        json: async () => ({ candidates: [{ content: { parts: [{ text: JSON.stringify(current) }] } }] })
+        json: async () => ({ content: [{ type: "text", text: JSON.stringify(current) }] })
       };
     }
     if (value.includes("commons.wikimedia.org/w/api.php")) {
@@ -118,8 +118,7 @@ function installFetch(t, { pages, verdicts = [], geminiStatus = 200, searchPages
 function envWithAi(db, extra = {}) {
   return {
     DB: db,
-    GEMINI_API_KEY: "test-key",
-    GEMINI_MODEL: "gemini-3.5-flash-lite",
+    FABLEAI_API_KEY: "test-key",
     AI: { run: async () => ({ image: jpegBase64() }) },
     ...extra
   };
@@ -230,16 +229,16 @@ for (const scenario of failures) {
     assert.equal(result.image.fallbackKind, "ai_generated");
     assert.equal(result.visualChecks, 1);
     assert.equal(result.rejected[scenario.rejection], 1);
-    assert.equal(calls.gemini.length, 2, "candidate + generated image check");
+    assert.equal(calls.claude.length, 2, "candidate + generated image check");
     assert.equal(calls.visualThumbs.length, 1);
     assert.match(calls.visualThumbs[0], /\/512px-/);
     assert.equal(calls.fullDownloads.length, 0, "rejected candidate is never downloaded as cover");
     assert.equal(auditDetails(db, "article_image_auto_attached"), null);
     assert.ok(auditDetails(db, "article_image_ai_generated"));
-    const prompt = calls.gemini[0].contents[0].parts[0].text;
+    const prompt = calls.claude[0].messages[0].content[1].text;
     assert.ok(prompt.includes(scenario.article.title));
-    assert.equal(calls.gemini[0].contents[0].parts[1].inline_data.mime_type, "image/jpeg");
-    assert.ok(calls.gemini[0].contents[0].parts[1].inline_data.data.length > 1000);
+    assert.equal(calls.claude[0].messages[0].content[0].source.media_type, "image/jpeg");
+    assert.ok(calls.claude[0].messages[0].content[0].source.data.length > 1000);
   });
 }
 
@@ -286,7 +285,7 @@ test("Iranian candidate is visually checked before a higher-scoring foreign cand
   );
   assert.equal(result.image.iranian, true);
   assert.match(result.image.file, /Iran concert hall/);
-  assert.equal(calls.gemini.length, 1);
+  assert.equal(calls.claude.length, 1);
   assert.match(calls.visualThumbs[0], /Iran_concert_hall/);
 });
 
@@ -314,11 +313,11 @@ test("conceptual tier is also visually verified", async (t) => {
   );
   assert.equal(result.image.fallbackKind, "ai_generated");
   assert.equal(result.visualVerdicts[0].stage, "conceptual");
-  assert.equal(calls.gemini.length, 2, "candidate + generated image check");
+  assert.equal(calls.claude.length, 2, "candidate + generated image check");
 });
 
-test("Gemini quota or missing key never accepts an unverified candidate", async (t) => {
-  const calls = installFetch(t, { pages: [concertCandidate()], geminiStatus: 429 });
+test("Claude quota or missing key never accepts an unverified candidate", async (t) => {
+  const calls = installFetch(t, { pages: [concertCandidate()], claudeStatus: 429 });
   const quotaDb = fakeDb();
   const quota = await attachRelevantImageWithResult(
     envWithAi(quotaDb), CONCERT, ["empty concert hall interior stage seats"], ""
@@ -335,7 +334,7 @@ test("Gemini quota or missing key never accepts an unverified candidate", async 
   );
   assert.equal(noKey.image.fallbackKind, "ai_generated");
   assert.equal(noKey.visualUnavailable.code, "visual_unavailable");
-  assert.equal(calls.gemini.length, 2, "quota candidate + generated check; missing key adds none");
+  assert.equal(calls.claude.length, 2, "quota candidate + generated check; missing key adds none");
 });
 
 test("visual checks are bounded per article", async (t) => {
@@ -354,7 +353,7 @@ test("visual checks are bounded per article", async (t) => {
   );
   assert.equal(result.image.fallbackKind, "ai_generated");
   assert.equal(result.visualChecks, 2);
-  assert.equal(calls.gemini.length, 3, "2 candidates + generated image check");
+  assert.equal(calls.claude.length, 3, "2 candidates + generated image check");
   assert.equal(calls.visualThumbs.length, 2);
   assert.equal(result.rejected.visual_budget_exhausted, 1);
 });
@@ -365,7 +364,7 @@ test("visual rejection without AI generation ends at branded generic", async (t)
     verdicts: [verdict({ relevant: false, recognizable_at_glance: false })]
   });
   const result = await attachRelevantImageWithResult(
-    { DB: fakeDb(), GEMINI_API_KEY: "test-key" },
+    { DB: fakeDb(), FABLEAI_API_KEY: "test-key" },
     CONCERT, ["empty concert hall interior stage seats"], ""
   );
   assert.equal(result.ok, true);
