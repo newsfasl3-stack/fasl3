@@ -2926,7 +2926,7 @@ function radarView(box){
  aiTest.addEventListener("click",function(){
   aiTest.disabled=true;aiTest.textContent="در حال آزمون سرویس…";
   api("/api/radar/ai-diagnostic","POST",{}).then(function(d){
-   var lines=["وضعیت کلید Gemini: "+(d.configured?"تنظیم شده":"تنظیم نشده"),"مدل: "+(d.model||"نامشخص"),"وضعیت پاسخ سرویس: "+(d.providerStatus||"بدون پاسخ"),"مدت پاسخ: "+(d.elapsedMs==null?"نامشخص":fa(d.elapsedMs)+" میلی‌ثانیه"),"پاسخ آزمایشی: "+(d.probeText||"ندارد"),"علت یا خطا: "+(d.error||"اتصال برقرار است؛ این آزمون هیچ داده‌ای را تغییر نمی‌دهد.")];
+   var lines=["وضعیت موتور هوش مصنوعی مجاز: "+(d.configured?"تنظیم شده":"تنظیم نشده"),"مدل: "+(d.model||"نامشخص"),"وضعیت پاسخ سرویس: "+(d.providerStatus||"بدون پاسخ"),"مدت پاسخ: "+(d.elapsedMs==null?"نامشخص":fa(d.elapsedMs)+" میلی‌ثانیه"),"پاسخ آزمایشی: "+(d.probeText||"ندارد"),"علت یا خطا: "+(d.error||"اتصال برقرار است؛ این آزمون هیچ داده‌ای را تغییر نمی‌دهد.")];
    diagBox.textContent="";
    diagBox.appendChild(h("div",{class:"card"},[h("strong",{},["نتیجه آزمایش اتصال هوش مصنوعی؛ بدون تغییر داده‌ها"]),h("pre",{style:"white-space:pre-wrap;overflow-wrap:anywhere;font:12px/2 system-ui;margin:0"},[lines.join("\n")])]));
   }).catch(function(e){diagBox.textContent="آزمون ناموفق بود: "+(e.message||"خطای نامشخص");fail(e)}).finally(function(){aiTest.disabled=false;aiTest.textContent="آزمایش اتصال هوش مصنوعی"});
