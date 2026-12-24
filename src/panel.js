@@ -3158,7 +3158,7 @@ function aiUsageView(box){
    var s=d.summary||{},m=d.models||{},priced=Number(s.priced_requests||0);
    function metric(title,value,note){return h("div",{class:"card"},[h("span",{class:"mut"},[title]),h("strong",{style:"font-size:22px;direction:ltr;display:block"},[value]),h("p",{class:"mut"},[note||""])])}
    summary.appendChild(metric("هزینه برآوردی FableAI در ۳۰ روز اخیر",priced?money(s.estimated_cost_usd):"نامشخص",priced+" درخواست دارای تعرفه محاسبه‌شده"));
-   summary.appendChild(metric("مانده تخمینی اعتبار FableAI",money(d.remaining_estimated_usd),"از سقف "+money(d.budget_usd)+"؛ محاسبه از شروع بودجه"));
+   summary.appendChild(metric("مانده تخمینی اعتبار FableAI",money(d.remaining_estimated_usd),"از سقف "+money(d.budget_usd)+"؛ از شروع ثبت خودکار مصرف"));
    summary.appendChild(metric("تعداد درخواست‌های ثبت‌شده",fa(s.requests||0),"در ۳۰ روز اخیر"));
    summary.appendChild(metric("توکن ورودی / خروجی",fa(s.input_tokens||0)+" / "+fa(s.output_tokens||0),"بر اساس داده برگشتی مدل"));
    models.textContent="";
