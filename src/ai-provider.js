@@ -27,7 +27,7 @@ async function runCloudflare(env, system, user, { temperature, maxOutputTokens, 
   } finally { if (timeout) clearTimeout(timeout); }
   const content = cloudflareText(result);
   if (!content) throw new Error("پاسخ Workers AI فاقد متن قابل‌خواندن است.");
-  return { value: parseJsonText(content), model: "cloudflare:" + model, provider: "cloudflare" };
+  return { value: parseJsonText(content), model: "cloudflare:" + model, provider: "cloudflare", usage: result?.usage || result?.token_usage || null };
 }
 async function runFableAI(env, system, user, { temperature, maxOutputTokens, model, timeoutMs }) {
   const apiKey = env?.FABLEAI_API_KEY;
@@ -43,7 +43,7 @@ async function runFableAI(env, system, user, { temperature, maxOutputTokens, mod
   const data = await response.json();
   const content = (data.content || []).filter((part) => part?.type === "text").map((part) => part.text || "").join("").trim();
   if (!content) throw new Error("پاسخ FableAI فاقد متن قابل‌خواندن است.");
-  return { value: parseJsonText(content), model: "fableai:" + (data.model || model), provider: "fableai", finishReason: data.stop_reason || null };
+  return { value: parseJsonText(content), model: "fableai:" + (data.model || model), provider: "fableai", usage: data.usage || null, finishReason: data.stop_reason || null };
 }
 async function runGemini(env, system, user, { temperature, maxOutputTokens, model, timeoutMs }) {
   const apiKey = env?.GEMINI_API_KEY;
@@ -59,8 +59,35 @@ async function runGemini(env, system, user, { temperature, maxOutputTokens, mode
   if (!response.ok) throw new Error("Gemini پاسخ " + response.status + " داد: " + clean(await response.text(), 400));
   const data = await response.json(), content = (data.candidates?.[0]?.content?.parts || []).map((part) => part.text || "").join("").trim();
   if (!content) throw new Error("پاسخ Gemini فاقد متن قابل‌خواندن است.");
-  return { value: parseJsonText(content), model: "gemini:" + candidate, provider: "gemini", finishReason: data.candidates?.[0]?.finishReason || null };
+  return { value: parseJsonText(content), model: "gemini:" + candidate, provider: "gemini", usage: data.usageMetadata || null, finishReason: data.candidates?.[0]?.finishReason || null };
 }
+async function recordAIUsage(env, result, task) {
+  try {
+    if (!env?.DB?.prepare || !result) return;
+    const usage = result.usage || {};
+    const inputTokens = Number(usage.input_tokens ?? usage.prompt_tokens ?? usage.promptTokenCount ?? usage.inputTokens ?? 0) || 0;
+    const outputTokens = Number(usage.output_tokens ?? usage.completion_tokens ?? usage.candidatesTokenCount ?? usage.outputTokens ?? 0) || 0;
+    const model = String(result.model || "unknown").slice(0, 180);
+    const provider = String(result.provider || "unknown").slice(0, 40);
+    const modelKey = model.toLowerCase();
+    let inputRate = 0, outputRate = 0;
+    if (provider === "fableai") {
+      const rateKey = modelKey.includes("opus") ? "OPUS" : modelKey.includes("sonnet") ? "SONNET" : "HAIKU";
+      inputRate = Number(env["FABLEAI_" + rateKey + "_INPUT_USD_PER_MILLION"] || 0);
+      outputRate = Number(env["FABLEAI_" + rateKey + "_OUTPUT_USD_PER_MILLION"] || 0);
+    }
+    const estimatedCost = inputTokens + outputTokens > 0 && (inputRate > 0 || outputRate > 0)
+      ? (inputTokens * inputRate + outputTokens * outputRate) / 1000000 : null;
+    const details = { provider, model, task, input_tokens: inputTokens, output_tokens: outputTokens,
+      estimated_cost_usd: estimatedCost, cost_basis: estimatedCost === null ? "usage_only_rate_unconfigured" : "configured_token_rates",
+      recorded_at: new Date().toISOString() };
+    await env.DB.prepare("INSERT INTO audit_logs (id, actor_user_id, action, entity_type, entity_id, details_json) VALUES (?, NULL, 'ai_usage_recorded', 'ai_usage', ?, ?)")
+      .bind(crypto.randomUUID(), crypto.randomUUID(), JSON.stringify(details)).run();
+  } catch (error) {
+    console.warn("AI usage telemetry could not be recorded:", String(error?.message || error).slice(0, 180));
+  }
+}
+
 export async function runEditorialJson(env, system, user, options = {}) {
   const temperature = Number.isFinite(Number(options.temperature)) ? Number(options.temperature) : 0.1;
   const maxOutputTokens = Math.max(128, Math.min(Number(options.maxOutputTokens) || 4096, 8192));
@@ -76,9 +103,11 @@ export async function runEditorialJson(env, system, user, options = {}) {
   const providers = [...new Set([primary, fallback, ...(String(env.AI_DISABLE_GEMINI || "").toLowerCase() === "true" ? [] : ["gemini"])])];
   for (const provider of providers) {
     try {
-      if (provider === "fableai") return await runFableAI(env, system, user, { temperature, maxOutputTokens, model: fableModel, timeoutMs });
-      if (provider === "cloudflare") return await runCloudflare(env, system, user, { temperature, maxOutputTokens, model: cloudflareModel, timeoutMs });
-      if (provider === "gemini") return await runGemini(env, system, user, { temperature, maxOutputTokens, model: geminiModel, timeoutMs });
+      let result;
+      if (provider === "fableai") result = await runFableAI(env, system, user, { temperature, maxOutputTokens, model: fableModel, timeoutMs });
+      else if (provider === "cloudflare") result = await runCloudflare(env, system, user, { temperature, maxOutputTokens, model: cloudflareModel, timeoutMs });
+      else if (provider === "gemini") result = await runGemini(env, system, user, { temperature, maxOutputTokens, model: geminiModel, timeoutMs });
+      if (result) { await recordAIUsage(env, result, task); return result; }
     } catch (error) {
       errors.push(provider + ": " + clean(error?.message, 220));
       console.warn("AI provider failed; trying next configured fallback.", provider, clean(error?.message, 220));
