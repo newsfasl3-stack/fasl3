@@ -63,8 +63,8 @@ async function runGemini(env, system, user, { temperature, maxOutputTokens, mode
 }
 export async function runEditorialJson(env, system, user, options = {}) {
   const temperature = Number.isFinite(Number(options.temperature)) ? Number(options.temperature) : 0.1;
-  const maxOutputTokens = Math.max(128, Math.min(Number(options.maxOutputTokens) || 4096, 8192));
-  const timeoutMs = Math.max(5000, Math.min(Number(options.timeoutMs) || 45000, 60000));
+  const maxOutputTokens = Math.max(128, Math.min(Number(options.maxOutputTokens) || 4096, 16384));
+  const timeoutMs = Math.max(5000, Math.min(Number(options.timeoutMs) || (options.task === "analysis" ? 110000 : 45000), 120000));
   const task = ["writing", "analysis"].includes(options.task) ? options.task : "default";
   const fableModel = clean(task === "analysis" ? env.FABLEAI_ANALYSIS_MODEL : task === "writing" ? env.FABLEAI_WRITING_MODEL : env.FABLEAI_DEFAULT_MODEL, 120) ||
     (task === "analysis" ? "claude-opus-5-6" : task === "writing" ? "claude-sonnet-5-6" : "claude-haiku-5-5");

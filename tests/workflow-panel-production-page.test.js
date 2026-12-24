@@ -58,7 +58,7 @@ test("unified selectSubject, explicit draft-only default, no selection confirms"
  assert.ok(panel.includes("await selectSubject(id,draftOnlyPublicationInput(batchFormat.value()))"));
  for(const gone of ["این سوژه انتخاب شود؟","گردش ثبت‌شده این سوژه ادامه یابد؟","این سوژه برای ورود به گردش خبر فصل سوم انتخاب شود؟","مرحله اول برای ","این مورد رد و از مسیر تولید مطلب خارج شود؟","این سوژه رد شود؟"])assert.ok(!panel.includes(gone),gone);
  // publish/archive/delete/backfill confirms remain; reject is instant, no confirm
- for(const kept of ["خبر پس از عبور از همه کنترل‌های انتشار منتشر شود؟","این خبر از انتشار خارج و به بایگانی منتقل شود؟","حذف دائمی این خبر انجام شود؟","فقط خبرهای منتشرشده‌ای که هنوز به تلگرام فرستاده نشده‌اند"])assert.ok(panel.includes(kept),kept);
+ for(const kept of ["در حال انتشار خبر…","این خبر از انتشار خارج و به بایگانی منتقل شود؟","حذف دائمی این خبر انجام شود؟","فقط خبرهای منتشرشده‌ای که هنوز به تلگرام فرستاده نشده‌اند"])assert.ok(panel.includes(kept),kept);
 });
 
 test("batch checkbox counter redraws without full rerender",()=>{
@@ -103,7 +103,7 @@ test("dual approval slots UI, per-actor label, media view-only, no global drafts
  assert.ok(queue.includes("x.chief_decision_name"));
  assert.ok(queue.includes("x.site_manager_decision_name"));
  assert.ok(queue.includes('"تأیید سردبیر"'));
- assert.ok(queue.includes('"تأیید مدیر سایت"'));
+ assert.ok(queue.includes('"تأیید مدیر ارشد (مدیر سایت)"'));
  assert.ok(queue.includes("disabled:!actorSlot"));
  assert.ok(queue.includes("مدیر رسانه صف را می‌بیند"));
  assert.ok(queue.includes("d.pending_slot"));

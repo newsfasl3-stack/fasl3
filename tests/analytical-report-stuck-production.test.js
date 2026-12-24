@@ -9,7 +9,7 @@ test("report short output is a retryable short draft, not permanent failure", ()
   assert.equal(isShortDraftError("خروجی گزارش تحلیلی کمتر از حداقل ۸۰۰ واژه است"), true);
 });
 test("report generation uses bounded sequential model calls", () => {
-  assert.ok(drafts.includes("expansion < 3"));
+  assert.ok(drafts.includes("isReport ? 5 : 3"));
   assert.ok(drafts.includes("if (!isReport && analysisIssues.length"));
 });
 test("silent production skips write exact card reasons", () => {

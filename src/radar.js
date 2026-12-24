@@ -902,14 +902,14 @@ export async function radarFetch(request,env,ctx){
    return json({error:currentRisk.reason,classification:"blocked",status:"blocked",complete:false,pending_slot:null},409);
   }
   if(decision==="approve"&&!isSeniorManager(actor))return json({error:SENIOR_APPROVAL_REASON,complete:false,pending_slot:"senior_manager"},403);
-  if(currentRisk.classification==="standard"&&item.classification==="manager_review"&&item.status==="manager_review"){
+  if(currentRisk.classification==="standard"&&(item.classification==="manager_review"||item.classification==="standard")&&item.status==="manager_review"){
    // مثبت کاذب حساسیت همان لحظه آزاد می‌شود؛ تأیید قبلی یا کلیک فعلی
    // به‌عنوان تأیید تحریریه حفظ می‌شود و خبر به مسیر عادی برمی‌گردد.
    const approvalBy=actor.id;
    const approvalAt=stamp();
    const approvalNote=note||"تأیید نهایی مدیر ارشد ثبت شد.";
-   await env.DB.prepare("UPDATE editorial_review_queue SET classification='standard',status='awaiting_fact_check',reason=?,decision_by=NULL,decision_at=NULL,decision_note=NULL,chief_decision_by=NULL,chief_decision_at=NULL,site_manager_decision_by=NULL,site_manager_decision_at=NULL,dept_editor_approved_by=?,dept_editor_approved_at=?,dept_editor_approval_note=?,updated_at=? WHERE id=? AND classification='manager_review' AND status='manager_review'")
-    .bind("طبقه‌بندی حساسیت اصلاح شد؛ این خبر عادی است و تأیید دوگانه نمی‌خواهد. "+currentRisk.reason,approvalBy,approvalAt,approvalNote,stamp(),id).run();
+   await env.DB.prepare("UPDATE editorial_review_queue SET classification='standard',status='awaiting_fact_check',reason=?,decision_by=?,decision_at=?,decision_note=?,chief_decision_by=NULL,chief_decision_at=NULL,site_manager_decision_by=?,site_manager_decision_at=?,dept_editor_approved_by=?,dept_editor_approved_at=?,dept_editor_approval_note=?,updated_at=? WHERE id=? AND status='manager_review'")
+    .bind("تأیید نهایی مدیر ارشد (مدیر سایت) ثبت شد؛ این خبر عادی است و تأیید دوگانه نمی‌خواهد. "+currentRisk.reason,approvalBy,approvalAt,approvalNote,approvalBy,approvalAt,approvalBy,approvalAt,approvalNote,stamp(),id).run();
    if(item.article_id)await env.DB.prepare("UPDATE publication_workflows SET status='waiting_user',current_step='بازبینی نهایی و تأیید انتشار',input_json=json_remove(json_set(COALESCE(input_json,'{}'),'$.waiting_for','تأیید ویراستار یا مدیر برای انتشار','$.waiting_since',COALESCE(json_extract(input_json,'$.waiting_since'),?)),'$.stop_reason','$.stop_code','$.watchdog_flagged_at'),updated_at=? WHERE article_id=? AND status='waiting_manager'").bind(stamp(),stamp(),item.article_id).run();
    if(item.radar_item_id)await env.DB.prepare("UPDATE publication_workflows SET status='waiting_user',current_step='بازبینی نهایی و تأیید انتشار',input_json=json_remove(json_set(COALESCE(input_json,'{}'),'$.waiting_for','تأیید ویراستار یا مدیر برای انتشار','$.waiting_since',COALESCE(json_extract(input_json,'$.waiting_since'),?)),'$.stop_reason','$.stop_code','$.watchdog_flagged_at'),updated_at=? WHERE radar_item_id=? AND status='waiting_manager'").bind(stamp(),stamp(),item.radar_item_id).run();
    await env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,?,'sensitive_false_positive_released','editorial_review_queue',?,?)")

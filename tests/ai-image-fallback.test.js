@@ -104,11 +104,11 @@ test("AI failure or exhausted daily budget falls back to branded generic, never 
   assert.equal(called, false, "daily cap prevents generation");
 
   const once = await attachRelevantImageWithResult(
-    { DB: fakeDb({ aiMine: 1 }), AI: { run: async () => { called = true; return { image: jpegBase64() }; } } },
+    { DB: fakeDb({ aiMine: 3 }), AI: { run: async () => { called = true; return { image: jpegBase64() }; } } },
     { id: "a4", title: "خبر", lead: "" }, ["court building"], ""
   );
   assert.equal(once.image.fallbackKind, "generic_branded");
-  assert.equal(called, false, "one generation per article");
+  assert.equal(called, false, "three generations per article per day");
 });
 
 test("Workers AI binding is declared without any API key", () => {

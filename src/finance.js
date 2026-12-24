@@ -148,13 +148,13 @@ const SENIOR_ONLY_PERMISSIONS = new Set([
 async function permissionGranted(db, actor, permissionCode, scopeDeskId = null, amountRial = null) {
   const roles = Array.isArray(actor?.roles) ? actor.roles.filter(Boolean) : [];
   // مجوزهای حساس زیر فقط مدیر ارشد است؛ مدیر مالی، اعطای نقشی و تفویض هم آن‌ها را باز نمی‌کند.
-  if (SENIOR_ONLY_PERMISSIONS.has(permissionCode)) return roles.includes("admin");
+  if (SENIOR_ONLY_PERMISSIONS.has(permissionCode)) return roles.includes("admin") || roles.includes("development_manager");
   // مشاهده و درخواست سند خود و ثبت هزینه ایاب‌وذهاب و مأموریت خود برای هر نقش فعال باز است؛
   // این دسترسی فقط داده و درخواست خود شخص را پوشش می‌دهد و تأیید یا پرداخت نمی‌سازد.
   if (actor?.id && roles.length && ["fin.self.view", "fin.self.request", "fin.expense.self.request"].includes(permissionCode)) return true;
   // مدیر مالی به‌صورت پیش‌فرض همه بخش‌های مالی را دارد، اما ابرکاربر نیست و
   // مدیریت مجوز، استثنای تفکیک وظایف، پشتیبان و گزارش محرمانه برای او باز نمی‌شود.
-  if (roles.includes("admin") || roles.includes("finance_manager")) return true;
+  if (roles.includes("admin") || roles.includes("development_manager") || roles.includes("finance_manager")) return true;
   const now = nowIso();
   if (roles.length) {
     const placeholders = roles.map(() => "?").join(",");
