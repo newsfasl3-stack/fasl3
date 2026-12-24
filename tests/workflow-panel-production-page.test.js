@@ -37,7 +37,7 @@ test("queue nav group, no tab collapse, gated manager queue and smart settings",
  // صف مدیر فقط برای مدیران تحریریه (پنج نقش) در منوی هم‌خوان سرور است.
  assert.ok(panel.includes('if(hasRole(EDITORIAL_MANAGER_ROLES))queue.push(["editorialreview","صف مدیر"])'));
  assert.ok(panel.includes('var EDITORIAL_MANAGER_ROLES=["admin","development_manager","media_manager","chief_editor","managing_director"]'));
- assert.ok(panel.includes('items:["analytics","organization","smart"]'));
+ assert.ok(panel.includes('items:["analytics","ai-usage","organization","smart"]'));
  assert.ok(panel.includes('["smart","تنظیمات انتشار هوشمند"]'));
  assert.ok(!panel.includes('["ideas","radar","articles","factcheck","finalapproval","editorialreview"].indexOf(tab)'));
  assert.ok(!panel.includes('["ideas","radar","articles","factcheck","finalapproval","editorialreview"].indexOf(t)'));

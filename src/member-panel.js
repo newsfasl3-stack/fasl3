@@ -430,6 +430,9 @@ export function editorialMenuFor(actor) {
         ? [["dashboard","نمای کلی"],["publication","تولید خبر"],["essays","مقالات"],["articles","فهرست خبرها"],["ideas","سوژه‌ها"],["radar","رادار خبری"],["assignments","ارجاعات سردبیر"],["chat","گفت‌وگو"],["account","حساب کاربری"]]
         : [["dashboard","نمای کلی"],["publication","تولید خبر"],...queue,["telegram","تلگرام"],["instagram","اینستاگرام"],["assignments","ارجاعات سردبیر"],["sources","منابع"],["desks","بخش‌های خبری"],["chat","گفت‌وگو"],["account","حساب کاربری"]];
   if (has(managerRoles)) tabs.push(["smart","تنظیمات انتشار هوشمند"],["analytics","تحلیل سایت و اخبار"],["organization","ساختار سازمانی"]);
+  // داشبورد هزینه هوش مصنوعی فقط نقش فعال مدیر سامانه (admin) است؛
+  // actor.roles در نمای نقش فقط نقش فعال است، پس نقش‌های دیگر آن را نمی‌بینند.
+  if (has(["admin"])) tabs.push(["ai-usage","هوش مصنوعی و هزینه‌ها"]);
   if (has(["admin","media_manager","development_manager"])) tabs.push(["users","کاربران"]);
   const extra = {analytics:"تحلیل سایت و اخبار",organization:"ساختار سازمانی",telegram:"تلگرام",instagram:"اینستاگرام",assignments:"ارجاعات سردبیر",sources:"منابع",desks:"بخش‌های خبری",chat:"گفت‌وگو",radar:"رادار خبری",ideas:"سوژه‌ها",articles:"مدیریت مطالب",factcheck:"راستی‌آزمایی",finalapproval:"منتظر تأیید انتشار",editorialreview:"صف مدیر",publication:"تولید خبر",dashboard:"نمای کلی"};
   if (!auditorOnly) for (const code of actor.panelAccess || []) {
@@ -443,7 +446,7 @@ export function editorialMenuFor(actor) {
     { label: "منابع و پایش", items: ["sources"] },
     { label: "ارجاعات سردبیر", items: contributorOnly?[{id:"assignments",label:"مأموریت‌های من و پیگیری ارجاع‌ها",scope:"reporters"}]:[{id:"assignments",label:"ارجاع به دپارتمان",scope:"department"},{id:"assignments",label:"ارجاع به خبرنگاران حرفه‌ای و افتخاری و پیگیری",scope:"reporters"}] },
     { label: "ارتباطات و کانال‌ها", items: ["telegram","instagram","chat"] },
-    { label: "مدیریت و تحلیل", items: ["analytics","organization","smart"] },
+    { label: "مدیریت و تحلیل", items: ["analytics","ai-usage","organization","smart"] },
     { label: "حساب و تنظیمات", items: ["account","users"] }
   ];
   const out = [];

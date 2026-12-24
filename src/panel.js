@@ -670,6 +670,7 @@ function editorialMenuForClient(user){
  else if(contributorOnly)tabs=[["dashboard","نمای کلی"],["publication","تولید خبر"],["essays","مقالات"],["articles","فهرست خبرها"],["ideas","سوژه‌ها"],["radar","رادار خبری"],["assignments","ارجاعات سردبیر"],["chat","گفت‌وگو"],["account","حساب کاربری"]];
  else tabs=[["dashboard","نمای کلی"],["publication","تولید خبر"]].concat(queue,[["telegram","تلگرام"],["instagram","اینستاگرام"],["assignments","ارجاعات سردبیر"],["sources","منابع"],["desks","بخش‌های خبری"],["chat","گفت‌وگو"],["account","حساب کاربری"]]);
  if(hasRole(EDITORIAL_MANAGER_ROLES))tabs.push(["smart","تنظیمات انتشار هوشمند"],["analytics","تحلیل سایت و اخبار"],["organization","ساختار سازمانی"]);
+ if(hasRole(["admin"]))tabs.push(["ai-usage","هوش مصنوعی و هزینه‌ها"]);
  if(hasRole(["admin","media_manager","development_manager"]))tabs.push(["users","کاربران"]);
  var extra={analytics:"تحلیل سایت و اخبار",organization:"ساختار سازمانی",telegram:"تلگرام",instagram:"اینستاگرام",assignments:"ارجاعات سردبیر",sources:"منابع",desks:"بخش‌های خبری",chat:"گفت‌وگو",radar:"رادار خبری",ideas:"سوژه‌ها",articles:"مدیریت مطالب",factcheck:"راستی‌آزمایی",finalapproval:"منتظر تأیید انتشار",editorialreview:"صف مدیر",publication:"تولید خبر",dashboard:"نمای کلی"};
  if(!auditorOnly)granted.forEach(function(code){if(extra[code]&&!tabs.some(function(t){return t[0]===code}))tabs.push([code,extra[code]])});
@@ -682,7 +683,7 @@ function editorialMenuForClient(user){
   {label:"منابع و پایش",items:["sources"]},
   {label:"ارجاعات سردبیر",items:assignmentItems},
   {label:"ارتباطات و کانال‌ها",items:["telegram","instagram","chat"]},
-  {label:"مدیریت و تحلیل",items:["analytics","organization","smart"]},
+  {label:"مدیریت و تحلیل",items:["analytics","ai-usage","organization","smart"]},
   {label:"حساب و تنظیمات",items:["account","users"]}
  ];
  var out=[];
@@ -3338,6 +3339,7 @@ var NAV_ICONS={
  queues:'<path d="M4 13.5 6.2 5h11.6L20 13.5V19a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19z"/><path d="M4 13.5h5l1.2 2h3.6l1.2-2h5"/>',
  monitoring:'<path d="M2.8 12S6 5.5 12 5.5 21.2 12 21.2 12 18 18.5 12 18.5 2.8 12 2.8 12z"/><circle cx="12" cy="12" r="3.2"/>',
  communications:'<path d="M4.5 5.5h15v10h-9l-4.5 3.8v-3.8H4.5z"/><path d="M8 9.5h8M8 12.5h5"/>',
+ 'ai-usage':'<rect x="7" y="7" width="10" height="10" rx="2"/><path d="M10 2.5v3M14 2.5v3M10 18.5v3M14 18.5v3M2.5 10h3M2.5 14h3M18.5 10h3M18.5 14h3"/>',
  management:'<circle cx="12" cy="12" r="3.2"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/>'
 };
 function navIcon(id){var span=h("span",{class:"nav-ico","aria-hidden":"true"},[]);span.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false">'+(NAV_ICONS[id]||NAV_ICONS.dashboard)+"</svg>";return span}
@@ -3383,9 +3385,19 @@ function appView(){
   }).filter(Boolean)};
  }).filter(function(g){return g.items.length});
  var canViewAiUsage = S.activeRole === "admin" && has(["admin"]);
+ // جای داشبورد هزینه هوش مصنوعی زیر «مدیریت و تحلیل» است؛ اگر منوی
+ // سرور کهنه باشد، همین‌جا در همان گروه درج می‌شود تا گم نشود.
+ if(canViewAiUsage){
+  var mgmtGroup=navGroups.find(function(g){return g.label==="مدیریت و تحلیل"});
+  if(mgmtGroup&&!mgmtGroup.items.some(function(t){return t.id==="ai-usage"})){
+   var afterAnalytics=mgmtGroup.items.findIndex(function(t){return t.id==="analytics"});
+   mgmtGroup.items.splice(afterAnalytics+1,0,{id:"ai-usage",label:"هوش مصنوعی و هزینه‌ها"});
+  }else if(!mgmtGroup){
+   navGroups.push({id:"management",label:"مدیریت و تحلیل",items:[{id:"ai-usage",label:"هوش مصنوعی و هزینه‌ها"}]});
+  }
+ }
  var tabs=[];
  navGroups.forEach(function(g){g.items.forEach(function(t){if(t.id!=="finance"&&!tabs.some(function(x){return x[0]===t.id}))tabs.push([t.id,t.label])})});
- if(canViewAiUsage&&!tabs.some(function(t){return t[0]==="ai-usage"}))tabs.push(["ai-usage","هوش مصنوعی و هزینه‌ها"]);
  if(financeOnly)tabs=[["finance","بخش مالی"],["account","حساب کاربری"]];
  else if(!tabs.length){tabs=[["account","حساب کاربری"]];navGroups=[{id:"account",label:"حساب و تنظیمات",items:[{id:"account",label:"حساب کاربری"}]}]}
  if(!page&&S.menuHome!==true&&!tabs.some(function(t){return t[0]===S.tab})){S.tab=financeOnly?"finance":tabs[0][0];if(S.tab==="account")S.accountExplicit=true}
@@ -3399,7 +3411,6 @@ function appView(){
  var overviewGroup=navGroups.find(function(g){return g.label==="نمای کلی"&&g.items.length===1&&g.items[0].id==="dashboard"});
  var overview=overviewGroup?overviewGroup.items[0]:null;
  var navNo=0;if(overview){navNo++;nav.appendChild(h("button",{type:"button",onclick:function(){S.openNavGroup=null;S.closedNavGroup=null;setTab("dashboard")}},[navIcon("dashboard"),fa(navNo)+". "+overview.label]))}
- if(canViewAiUsage){navNo++;nav.appendChild(h("button",{class:S.tab==="ai-usage"?"on":"",type:"button",onclick:function(){S.openNavGroup=null;S.closedNavGroup=null;setTab("ai-usage")}},[navIcon("ai-usage"),fa(navNo)+". هوش مصنوعی و هزینه‌ها"]))}
  if(financeOnly)financeNavGroups.forEach(function(group){
   navNo++;var groupNo=navNo;var details=h("details",{class:"nav-group",open:S.openNavGroup==="finance-"+group.id&&S.closedNavGroup!=="finance-"+group.id});
   var financeSummary=h("summary",{},[navIcon(group.id),fa(groupNo)+". "+group.label]);
