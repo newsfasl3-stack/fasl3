@@ -782,7 +782,7 @@ async function api(req, env, ctx) {
     return json({ ok: true, status: "rejected", message: "سوژه رد شد و از فهرست منتظر تأیید انتشار کنار رفت.", closed: result.closed });
   }
   if (path === "/api/admin/ai-usage" && method === "GET") {
-    if (!hasRole(actor, ["admin"])) return json({ error: "این گزارش فقط در اختیار مدیر سامانه است." }, 403);
+    if (!hasRole(actor, ["admin"])) return json({ error: "این گزارش فقط در اختیار مدیر ارشد است." }, 403);
     const tehranParts = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tehran", year: "numeric", month: "2-digit", day: "2-digit" })
       .formatToParts(new Date()).reduce((out, part) => { if (part.type !== "literal") out[part.type] = part.value; return out; }, {});
     const offset = 210 * 60 * 1000;
