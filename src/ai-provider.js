@@ -50,7 +50,7 @@ async function runGemini(env, system, user, { temperature, maxOutputTokens, mode
   const apiKey = env?.GEMINI_API_KEY;
   if (!apiKey) throw new Error("کلید Gemini برای مسیر جایگزین در تنظیمات امن Worker ثبت نشده است.");
   const candidate = clean(model || env.GEMINI_MODEL, 100) || "gemini-3.5-flash-lite";
-  const response = await fetch(
+  const request = () => fetch(
     "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(candidate) + ":generateContent",
     {
       method: "POST",
@@ -63,6 +63,11 @@ async function runGemini(env, system, user, { temperature, maxOutputTokens, mode
       signal: AbortSignal.timeout(timeoutMs)
     }
   );
+  let response = await request();
+  if ([429, 500, 502, 503, 504].includes(response.status)) {
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    response = await request();
+  }
   if (!response.ok) throw new Error("Gemini پاسخ " + response.status + " داد: " + clean(await response.text(), 400));
   const data = await response.json();
   const content = (data.candidates?.[0]?.content?.parts || []).map((part) => part.text || "").join("").trim();
