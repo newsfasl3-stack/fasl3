@@ -1,5 +1,5 @@
 // Shared AI provider for editorial text and radar JSON tasks.
-// FableAI (Claude) is primary; Workers AI and Gemini are automatic fallbacks.
+// FableAI (Claude) is primary; Workers AI is the only permitted fallback.
 const clean = (value, max = 500) => String(value || "").replace(/\s+/g, " ").trim().slice(0, max);
 function parseJsonText(raw) {
   const value = String(raw || "").trim();
