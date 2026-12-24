@@ -323,13 +323,17 @@ async function loadRecentAnalyticalReportStructures(env, currentArticleId = "") 
 export function writingModel(env = {}) {
   return line(env.GEMINI_WRITING_MODEL, 80) || "gemini-3.6-flash";
 }
-export async function geminiJson(env,system,user,{temperature=0.1,maxOutputTokens=4096,model:requestedModel}={}) {
-  const isWriting = Boolean(requestedModel && requestedModel === writingModel(env));
+export function analysisModel(env = {}) {
+  return line(env.FABLEAI_ANALYSIS_MODEL, 80) || "claude-opus-5-6";
+}
+export async function geminiJson(env,system,user,{temperature=0.1,maxOutputTokens=4096,model:requestedModel,task:requestedTask}={}) {
+  const task = requestedTask || (requestedModel && requestedModel === analysisModel(env) ? "analysis" :
+    requestedModel && requestedModel === writingModel(env) ? "writing" : "default");
   const result = await runEditorialJson(env, system, user, {
     temperature,
     maxOutputTokens,
     timeoutMs: 60000,
-    task: isWriting ? "writing" : "default",
+    task,
     geminiModel: line(requestedModel, 80) || line(env.GEMINI_MODEL, 80) || "gemini-3.5-flash-lite"
   });
   return { out: result.value, model: result.model, provider: result.provider, finishReason: result.finishReason || null };
@@ -735,12 +739,11 @@ export function previousVersionContext(article = {}) {
 }
 
 export async function generate(env, item, _model, corroboratingSources = [], editorialInstructions = "", options = {}) {
-  // نگارش خبر و گزارش با مدل قوی‌تر جمنای است؛ مدل سبک فقط برای
-  // دسته‌بندی، ترجمه و راستی‌آزمایی می‌ماند (دستور شهرام، ۱ دی ۱۴۰۵).
-  const model = writingModel(env);
+  // خبر و گزارش روزمره با Sonnet؛ گزارش تحلیلی سنگین با Opus؛ رادار با Haiku.
   const productionFormat = normalizeProductionFormat(options.productionFormat || item.production_format);
   const formatSpec = productionFormatSpec(productionFormat);
   const isReport = productionFormat === "analytical_report";
+  const model = isReport ? analysisModel(env) : writingModel(env);
   const effectiveMinWords = articleMinimumWords({ ...item, production_format: productionFormat });
   const bodyCap = isReport || isMultimediaArticle(item) ? 14000 : 6000;
   const multimedia = isMultimediaArticle(item);
@@ -1283,9 +1286,9 @@ async function draftManualIdeaWithoutSource(env, articleId, research) {
     await markEditorialBlocked(env, { articleId, reason: preRisk.reason });
     return { ok: false, blocked: true, classification: "blocked", error: preRisk.reason };
   }
-  const model = writingModel(env);
   const multimedia = isMultimediaArticle(article);
   const manualFormat = normalizeProductionFormat(article.production_format);
+  const model = manualFormat === "analytical_report" ? analysisModel(env) : writingModel(env);
   const manualSpec = productionFormatSpec(manualFormat);
   const recentReportStructures = manualFormat === "analytical_report" ? await loadRecentAnalyticalReportStructures(env, articleId) : [];
   let drafted = await geminiJson(env,
