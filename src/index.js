@@ -257,6 +257,7 @@ const panelSectionForPath = (path) => {
   if (path.startsWith("/api/assignments")) return "assignments";
   if (path.startsWith("/api/sources")) return "sources";
   if (path.startsWith("/api/desks")) return "desks";
+  if (path.startsWith("/api/ai-usage")) return "analytics";
   if (path.startsWith("/api/analytics")) return "analytics";
   if (path.startsWith("/api/messages") || path.startsWith("/api/editorial-messages")) return "chat";
   return null;
@@ -721,6 +722,30 @@ async function api(req, env, ctx) {
   if (!actor) return json({ error: "برای دسترسی به این بخش باید وارد شوید." }, 401);
   if (actor.roleSelectionRequired && path !== "/api/auth/me" && path !== "/api/auth/logout") {
     return json({ error: "با کدام نقش وارد می‌شوید؟ نخست نقش ورود را انتخاب کنید.", code: "ROLE_SELECTION_REQUIRED", role_options: actor.roleOptions || [] }, 409);
+  }
+  if (path === "/api/ai-usage" && method === "GET") {
+    if (!isEditorialManager(actor)) return json({ error: "این گزارش فقط برای مدیران تحریریه مجاز است." }, 403);
+    const result = await env.DB.prepare(
+      "SELECT created_at, details_json FROM audit_logs WHERE action='ai_usage_recorded' AND created_at >= datetime('now','-30 days') ORDER BY created_at DESC LIMIT 500"
+    ).all();
+    const entries = (result.results || []).map(row => {
+      let details = {}; try { details = JSON.parse(row.details_json || "{}"); } catch {}
+      return { created_at: row.created_at, provider: details.provider || "نامشخص", model: details.model || "نامشخص",
+        task: details.task || "default", input_tokens: Number(details.input_tokens || 0), output_tokens: Number(details.output_tokens || 0),
+        estimated_cost_usd: Number.isFinite(Number(details.estimated_cost_usd)) ? Number(details.estimated_cost_usd) : null,
+        cost_basis: details.cost_basis || "usage_only_rate_unconfigured" };
+    });
+    const total = entries.reduce((a, x) => ({ requests: a.requests + 1, input_tokens: a.input_tokens + x.input_tokens,
+      output_tokens: a.output_tokens + x.output_tokens, estimated_cost_usd: a.estimated_cost_usd + (x.estimated_cost_usd || 0),
+      priced_requests: a.priced_requests + (x.estimated_cost_usd === null ? 0 : 1) }),
+      { requests: 0, input_tokens: 0, output_tokens: 0, estimated_cost_usd: 0, priced_requests: 0 });
+    const budget = Number(env.AI_BUDGET_USD || 100);
+    return json({ ok: true, period_days: 30, budget_usd: budget, remaining_estimated_usd: Math.max(0, budget - total.estimated_cost_usd),
+      summary: total, models: { primary: env.AI_PROVIDER || "fableai", fallback: env.AI_FALLBACK_PROVIDER || "cloudflare",
+        gemini_enabled: String(env.AI_DISABLE_GEMINI || "").toLowerCase() !== "true",
+        default: env.FABLEAI_DEFAULT_MODEL || "claude-haiku-5-5", writing: env.FABLEAI_WRITING_MODEL || "claude-sonnet-5-6",
+        analysis: env.FABLEAI_ANALYSIS_MODEL || "claude-opus-5-6", cloudflare: env.AI_WRITING_MODEL || env.AI_TEXT_MODEL || "@cf/zai-org/glm-4.7-flash" },
+      entries });
   }
   // بازرس فقط پنل تحریریه را می‌بیند و خبر خودش را ارسال می‌کند؛
   // بخش‌های مدیریتی و فنی (کاربران، تنظیمات، مالی، تیکت مدیریتی،
