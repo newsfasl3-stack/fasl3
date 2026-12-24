@@ -682,8 +682,8 @@ function editorialMenuForClient(user){
   {label:"منابع و پایش",items:["sources"]},
   {label:"ارجاعات سردبیر",items:assignmentItems},
   {label:"ارتباطات و کانال‌ها",items:["telegram","instagram","chat"]},
-  {label:"مدیریت و تحلیل",items:["analytics","organization","smart","ai-usage"]},
-  {label:"حساب و تنظیمات",items:["account","users"]}
+  {label:"مدیریت و تحلیل",items:["analytics","organization","smart"]},
+  {label:"حساب و تنظیمات",items:["account","users","ai-usage"]}
  ];
  var out=[];
  groups.forEach(function(g){
