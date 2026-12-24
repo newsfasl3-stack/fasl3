@@ -2723,7 +2723,8 @@ function dashboardView(box){
 
 function aiUsageView(box){
  var wrap=h("div",{}),refresh=h("button",{class:"btn ghost",type:"button"},["به‌روزرسانی"]);
- function money(value){return "$"+Number(value||0).toFixed(4)}
+ // نمایش مبلغ فقط با دو رقم اعشار؛ دقت محاسبه و مقدار ذخیره‌شده دست‌نخورده می‌ماند.
+ function money(value){return "$"+Number(value||0).toFixed(2)}
  function metric(label,value,note){return h("div",{class:"card",style:"margin:0;min-width:150px"},[h("span",{class:"mut"},[label]),h("strong",{style:"display:block;font-size:24px;margin-top:5px"},[value]),note?h("small",{class:"mut"},[note]):null])}
  function load(){
   wrap.textContent="در حال دریافت گزارش مصرف هوش مصنوعی…";
