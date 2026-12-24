@@ -394,9 +394,12 @@ function esc(v){return String(v==null?"":v).replace(/[&<>"']/g,function(c){retur
 function fa(v){return String(v==null?"":v).replace(/[0-9]/g,function(d){return "۰۱۲۳۴۵۶۷۸۹"[Number(d)]})}
 function faDate(v){try{return new Intl.DateTimeFormat("fa-IR-u-ca-persian",{calendar:"persian",timeZone:"Asia/Tehran",dateStyle:"medium",timeStyle:"short"}).format(new Date(v))}catch(e){return fa(String(v||"").slice(0,16))}}
 function api(path,method,body){var headers=authHeaders({"Content-Type":"application/json"});
- return fetch(path,{method:method||"GET",credentials:"same-origin",headers:headers,body:body?JSON.stringify(body):undefined}).then(function(r){
-  return r.json().catch(function(){return {}}).then(function(d){if(!r.ok){var e=new Error(d.error||"خطا در دریافت اطلاعات");e.status=r.status;throw e}return d})})}
+ var ctrl=window.AbortController?new AbortController():null;var timer=ctrl?setTimeout(function(){ctrl.abort()},15000):null;
+ return fetch(path,{method:method||"GET",credentials:"same-origin",cache:"no-store",headers:headers,signal:ctrl?ctrl.signal:undefined,body:body?JSON.stringify(body):undefined}).then(function(r){
+  return r.json().catch(function(){return {}}).then(function(d){if(!r.ok){var e=new Error(d.error||"خطا در دریافت اطلاعات");e.status=r.status;throw e}return d})}).catch(function(e){if(e&&e.name==="AbortError")throw new Error("پاسخ سامانه دیر شد؛ اتصال اینترنت را بررسی و دوباره تلاش کنید.");throw e}).then(function(d){if(timer)clearTimeout(timer);return d},function(e){if(timer)clearTimeout(timer);throw e})}
 function showError(e){notice.textContent=e.message||"خطای نامشخص"}
+function showLoadError(e){showError(e);root.innerHTML='<div class="card empty"><p>'+esc(e.message||"بارگذاری انجام نشد.")+'</p><button type="button" class="primary" data-action="retry-load" style="min-height:50px;padding:12px 28px">تلاش دوباره</button></div>'}
+document.addEventListener("click",function(e){var b=e.target.closest&&e.target.closest('button[data-action="retry-load"]');if(b){b.disabled=true;b.textContent="در حال تلاش دوباره…";load()}});
 function renderRoleHeader(){if(window.renderPanelAccessNav)window.renderPanelAccessNav();var el=document.getElementById("role-switch"),g=document.getElementById("role-greeting");if(!authUser)return;var opts=authUser.roleOptions||[],sel=opts.find(function(o){return o.code===activeRole});var hr=Number(new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Tehran",hour:"numeric",hourCycle:"h23"}).format(new Date()));if(g)g.textContent=(authUser.greeting_name||authUser.display_name||"")+"، "+(hr>=5&&hr<12?"صبح بخیر":hr>=12&&hr<19?"عصر بخیر":"شب بخیر")+(sel?" ـ به‌عنوان «"+sel.title+"» وارد شده‌اید.":"");if(!el)return;if(opts.length<2){el.innerHTML=opts.length?'<span>'+esc(opts[0].title)+'</span>':"";return}el.innerHTML='<label for="active-role-select">تغییر نقش:</label><select id="active-role-select" aria-label="تغییر نقش فعال">'+opts.map(function(o){return '<option value="'+esc(o.code)+'"'+(o.code===activeRole?' selected':'')+'>'+esc(o.title)+'</option>'}).join("")+'</select>';document.getElementById("active-role-select").addEventListener("change",function(e){setActiveRole(e.target.value);broadcastSession("role");state=null;load()})}
 function ensureRole(done){
  api("/api/auth/me").then(function(d){
@@ -412,7 +415,7 @@ function ensureRole(done){
    return;
   }
   done();
- }).catch(function(e){if(e.status===401){notice.textContent="برای ثبت تیکت نخست وارد پنل شوید؛ پس از ورود، همین صفحه نشست شما را می‌شناسد.";root.innerHTML='<div class="card"><a class="btn" href="/panel">ورود به پنل</a></div>'}else showError(e)});
+ }).catch(function(e){if(e.status===401){notice.textContent="برای ثبت تیکت نخست وارد پنل شوید؛ پس از ورود، همین صفحه نشست شما را می‌شناسد.";root.innerHTML='<div class="card"><a class="btn" href="/panel">ورود به پنل</a></div>'}else showLoadError(e)});
 }
 function statusBadge(t){var cls=t.status==="answered"?"gold":t.status==="closed"?"closed":"warn";
  return '<span class="badge '+cls+'">'+esc(t.status_label)+'</span>'}
@@ -505,7 +508,7 @@ function load(message,page){
   notice.textContent=message||(d.unread?("شما "+fa(d.unread)+" اعلان تازه تیکت دارید؛ نتیجه بررسی در تیکت‌های شما ثبت شده است."):
    "درخواست فنی یا اشکال خود را ثبت کنید؛ نتیجه پس از بررسی به اطلاع شما می‌رسد.");
   render()}).catch(function(e){if(e.status===401){notice.textContent="برای ثبت تیکت نخست وارد پنل شوید؛ پس از ورود، همین صفحه نشست شما را می‌شناسد.";
-   root.innerHTML='<div class="card"><a class="btn" href="/panel">ورود به پنل</a></div>'}else showError(e)});
+   root.innerHTML='<div class="card"><a class="btn" href="/panel">ورود به پنل</a></div>'}else showLoadError(e)});
  });
 }
 function readAttachment(file){

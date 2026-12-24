@@ -114,13 +114,15 @@ function ensureRole(done){
    return;
   }
   done();
- }).catch(function(e){if(e.status===401){me=null;tabs.hidden=true;root.innerHTML='<div class="card empty">برای مشاهده مدیریت مالی نخست وارد پنل شوید. <a href="/panel">ورود به پنل</a></div>';notice.textContent="برای مشاهده مدیریت مالی نخست وارد پنل شوید؛ پس از ورود، همین صفحه نشست شما را می‌شناسد."}else showError(e)});
+ }).catch(function(e){if(e.status===401){me=null;tabs.hidden=true;root.innerHTML='<div class="card empty">برای مشاهده مدیریت مالی نخست وارد پنل شوید. <a href="/panel">ورود به پنل</a></div>';notice.textContent="برای مشاهده مدیریت مالی نخست وارد پنل شوید؛ پس از ورود، همین صفحه نشست شما را می‌شناسد."}else showLoadError(e)});
 }
 function authHeaders(extra){var headers=Object.assign({},extra||{});if(token)headers.Authorization="Bearer "+token;if(activeRole)headers["x-active-role"]=activeRole;return headers}
 function esc(v){return String(v==null?"":v).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
 function fa(v){return String(v==null?"":v).replace(/[0-9]/g,function(d){return "۰۱۲۳۴۵۶۷۸۹"[Number(d)]})}
 function money(v){var n=Math.round(Number(v||0)/10);return fa(new Intl.NumberFormat("fa-IR").format(n))+" تومان"}
-function api(path,method,body,extra){var headers=authHeaders(extra);headers["Content-Type"]="application/json";return fetch(path,{method:method||"GET",credentials:"same-origin",headers:headers,body:body?JSON.stringify(body):undefined}).then(function(r){return r.json().catch(function(){return {}}).then(function(d){if(!r.ok){var e=new Error(d.error||"خطا در دریافت اطلاعات");e.status=r.status;throw e}return d})})}
+function api(path,method,body,extra){var headers=authHeaders(extra);headers["Content-Type"]="application/json";var ctrl=window.AbortController?new AbortController():null;var timer=ctrl?setTimeout(function(){ctrl.abort()},15000):null;return fetch(path,{method:method||"GET",credentials:"same-origin",cache:"no-store",headers:headers,signal:ctrl?ctrl.signal:undefined,body:body?JSON.stringify(body):undefined}).then(function(r){return r.json().catch(function(){return {}}).then(function(d){if(!r.ok){var e=new Error(d.error||"خطا در دریافت اطلاعات");e.status=r.status;throw e}return d})}).catch(function(e){if(e&&e.name==="AbortError")throw new Error("پاسخ سامانه دیر شد؛ اتصال اینترنت را بررسی و دوباره تلاش کنید.");throw e}).then(function(d){if(timer)clearTimeout(timer);return d},function(e){if(timer)clearTimeout(timer);throw e})}
+function showLoadError(e){showError(e);tabs.hidden=true;root.innerHTML='<div class="card empty"><p>'+esc(faError(e))+'</p><button type="button" class="primary" data-action="retry-load" style="min-height:50px;padding:12px 28px">تلاش دوباره</button></div>'}
+document.addEventListener("click",function(e){var b=e.target.closest&&e.target.closest('button[data-action="retry-load"]');if(b){b.disabled=true;b.textContent="در حال تلاش دوباره…";load()}});
 function faDate(v){if(!v)return "—";try{return new Intl.DateTimeFormat("fa-IR-u-ca-persian",{calendar:"persian",timeZone:"Asia/Tehran",dateStyle:"medium"}).format(new Date(v))}catch(e){return "—"}}
 function faDateTime(v){if(!v)return "—";try{return new Intl.DateTimeFormat("fa-IR-u-ca-persian",{calendar:"persian",timeZone:"Asia/Tehran",dateStyle:"medium",timeStyle:"short"}).format(new Date(v))}catch(e){return "—"}}
 function faPeriod(v){if(!/^\d{4}-\d{2}$/.test(String(v||"")))return fa(v||"—");try{return new Intl.DateTimeFormat("fa-IR-u-ca-persian",{calendar:"persian",timeZone:"Asia/Tehran",month:"long",year:"numeric"}).format(new Date(v+"-15T12:00:00Z"))}catch(e){return fa(v)}}
@@ -341,7 +343,7 @@ Array.prototype.forEach.call(tabs.querySelectorAll("button[data-tab]"),function(
 if(!active){root.innerHTML='<div class="card empty">همه بخش‌ها بسته‌اند؛ روی عنوان هر زیربخش بزنید تا همان زیرصفحه مستقیم باز شود.</div>';return}
 if(active==="my")renderMy();else if(active==="summary")renderSummary();else if(active==="reports")renderReports();else if(active==="royalties")renderRoyalties();else if(active==="records")renderRecords();else if(active==="payments")renderPayments();else if(active==="staff")renderStaff();else if(active==="rates")renderRates();else if(active==="permissions")renderPermissions();else if(active==="admin")renderAdmin();else renderDisputes();applyFinanceSubpage();
 }
-function load(){
+function load(){notice.textContent="در حال بررسی دسترسی مالی…";notice.className="notice";if(!me)root.innerHTML='<div class="card empty">در حال بارگذاری…</div>';
 ensureRole(function(){
 api("/api/finance/me").then(function(d){me=d;notice.textContent=d.bootstrap_required&&d.is_admin?"راه‌اندازی اولیه مجوزهای مالی لازم است.":"دسترسی مالی بر اساس مجوزهای صریح حساب شما کنترل می‌شود.";notice.className="notice";
  if(d.bootstrap_required&&d.is_admin)return api("/api/finance/bootstrap/options").then(function(options){cache.bootstrapOptions=options;render()});
@@ -354,7 +356,7 @@ api("/api/finance/me").then(function(d){me=d;notice.textContent=d.bootstrap_requ
   notice.textContent="برای این زیربخش مالی مجوز ندارید.";notice.className="notice error";
  }
  render();
-}).catch(function(e){if(e.status===401){me=null;render();notice.textContent="برای مشاهده مدیریت مالی نخست وارد پنل شوید؛ پس از ورود، همین صفحه نشست شما را می‌شناسد."}else showError(e)})
+}).catch(function(e){if(e.status===401){me=null;render();notice.textContent="برای مشاهده مدیریت مالی نخست وارد پنل شوید؛ پس از ورود، همین صفحه نشست شما را می‌شناسد."}else showLoadError(e)})
 });
 }
 function loadTab(tab){
@@ -417,7 +419,7 @@ return Promise.all(p).then(function(){
 }).catch(function(e){showError(e);render()})
 }
 tabs.addEventListener("click",function(e){var b=e.target.closest("button[data-tab]");if(!b||b.hidden)return;if(b.dataset.tab===active){active=null;openCard=null;render()}else{openCard=firstCardFor(b.dataset.tab);loadTab(b.dataset.tab)}});
-document.getElementById("refresh").addEventListener("click",function(){if(active)loadTab(active);else load()});
+document.getElementById("refresh").addEventListener("click",function(){var b=this;b.disabled=true;b.textContent="در حال به‌روزرسانی…";var done=function(){b.disabled=false;b.textContent="به‌روزرسانی"};if(active){var r=loadTab(active);if(r&&r.then)r.then(done,done);else done()}else{load();setTimeout(done,16000)}});
 root.addEventListener("click",function(e){
 var backBtn=e.target.closest("button[data-action=\"finance-subpage-back\"]");if(backBtn){if(openCard)openCard=null;else active=null;render();return}
 var ah=e.target.closest("button[data-acc]");if(ah){openCard=openCard===ah.dataset.acc?null:ah.dataset.acc;render();var opened=root.querySelector(".acc.open");if(opened)opened.scrollIntoView({behavior:"smooth",block:"start"});return}
