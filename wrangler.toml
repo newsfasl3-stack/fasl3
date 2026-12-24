@@ -38,6 +38,7 @@ EMAIL_FROM = "فصل سوم <no-reply@faslesevom.ir>"
 INVITE_EMAIL_SENDING_ENABLED = "true"
 # FableAI Claude routing: Haiku for radar/routine, Sonnet for news, Opus for analytical reports.
 AI_BUDGET_USD = "100"
+AI_BUDGET_START_AT = "2026-12-23T00:00:00.000Z"
 # Approximate FableAI token rates (USD per million tokens); reconcile with provider billing.
 FABLEAI_HAIKU_INPUT_USD_PER_MILLION = "13.33"
 FABLEAI_HAIKU_OUTPUT_USD_PER_MILLION = "13.33"
