@@ -23,7 +23,7 @@ test("records FableAI model, task, tokens and estimated token cost", async () =>
   try {
     await runEditorialJson({ DB, AI_PROVIDER: "fableai", FABLEAI_API_KEY: "test-only" }, "system", "user", { task: "default" });
     assert.equal(DB.rows.length, 1);
-    const details = JSON.parse(DB.rows[0][5]);
+    const details = JSON.parse(DB.rows[0][4]);
     assert.equal(DB.rows[0][1], "ai_usage_recorded");
     assert.equal(DB.rows[0][2], "ai_request");
     assert.equal(details.provider, "fableai");
@@ -46,7 +46,7 @@ test("records successful fallback without inventing token counts or cost", async
       AI: { async run() { return { response: '{"ok":true}' }; } }
     }, "system", "user", { task: "writing" });
     assert.equal(DB.rows.length, 1);
-    const details = JSON.parse(DB.rows[0][5]);
+    const details = JSON.parse(DB.rows[0][4]);
     assert.equal(details.provider, "cloudflare");
     assert.equal(details.fallback_used, true);
     assert.equal(details.input_tokens, null);
