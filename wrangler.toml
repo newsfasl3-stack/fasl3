@@ -37,6 +37,14 @@ crons = ["0 * * * *", "*/15 * * * *", "* * * * *"]
 EMAIL_FROM = "فصل سوم <no-reply@faslesevom.ir>"
 INVITE_EMAIL_SENDING_ENABLED = "true"
 # FableAI Claude routing: Haiku for radar/routine, Sonnet for news, Opus for analytical reports.
+AI_BUDGET_USD = "100"
+# Approximate FableAI token rates (USD per million tokens); reconcile with provider billing.
+FABLEAI_HAIKU_INPUT_USD_PER_MILLION = "13.33"
+FABLEAI_HAIKU_OUTPUT_USD_PER_MILLION = "13.33"
+FABLEAI_SONNET_INPUT_USD_PER_MILLION = "12.90"
+FABLEAI_SONNET_OUTPUT_USD_PER_MILLION = "12.90"
+FABLEAI_OPUS_INPUT_USD_PER_MILLION = "12.50"
+FABLEAI_OPUS_OUTPUT_USD_PER_MILLION = "12.50"
 AI_PROVIDER = "fableai"
 AI_FALLBACK_PROVIDER = "cloudflare"
 # Gemini is temporarily disabled; remove or set false to restore it as the final fallback.
