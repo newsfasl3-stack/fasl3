@@ -1,5 +1,6 @@
 // International radar translation deployment trigger.
 import { sessionTokenOf } from "./session.js";
+import { runEditorialJson } from "./ai-provider.js";
 import { classifyEditorialRisk, evaluateDualApproval, DUAL_APPROVAL_SLOTS, normalizeProductionFormat, isSeniorManager, SENIOR_APPROVAL_REASON } from "./editorial-policy.js";
 import { startRadarSubjectSelection, beginRadarSubjectDrafting } from "./subject-selection.js";
 import { resolveFinalUrl, runDrafts } from "./drafts.js";
@@ -143,20 +144,11 @@ function needsPersianTranslation(title,summary=""){
 }
 // Gemini 3.5 Flash-Lite JSON generation for radar classification and translation.
 async function geminiJson(env,system,user,{temperature=0.1,maxOutputTokens=4096}={}) {
- const apiKey=env.GEMINI_API_KEY;
- if(!apiKey)throw new Error("کلید GEMINI_API_KEY در تنظیمات امن Worker ثبت نشده است.");
- const model=clean(env.GEMINI_MODEL,80)||"gemini-3.5-flash-lite";
- const response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+encodeURIComponent(model)+":generateContent",{
-  method:"POST",headers:{"content-type":"application/json","x-goog-api-key":apiKey},
-  body:JSON.stringify({systemInstruction:{parts:[{text:system}]},contents:[{role:"user",parts:[{text:user}]}],generationConfig:{temperature,maxOutputTokens,responseMimeType:"application/json"}}),
-  signal:AbortSignal.timeout(35000)
+ const result=await runEditorialJson(env,system,user,{
+  temperature,maxOutputTokens,timeoutMs:35000,task:"default",
+  geminiModel:clean(env.GEMINI_MODEL,80)||"gemini-3.5-flash-lite"
  });
- if(!response.ok){const body=clean(await response.text(),500);throw new Error("Gemini پاسخ "+response.status+" داد: "+body)}
- const data=await response.json();
- const textValue=(data.candidates?.[0]?.content?.parts||[]).map(p=>p.text||"").join("").trim();
- if(!textValue)throw new Error("پاسخ Gemini فاقد متن قابل‌خواندن است.");
- try{return {value:JSON.parse(textValue),model,finishReason:data.candidates?.[0]?.finishReason||null}}
- catch{const match=textValue.match(/\\{[\\s\\S]*\\}/);if(!match)throw new Error("خروجی Gemini قالب JSON معتبر ندارد.");return {value:JSON.parse(match[0]),model,finishReason:data.candidates?.[0]?.finishReason||null}}
+ return {value:result.value,model:result.model,provider:result.provider,finishReason:result.finishReason||null};
 }
 
 async function translateInternationalItems(env,items){
