@@ -732,7 +732,7 @@ async function api(req, env, ctx) {
       let details = {}; try { details = JSON.parse(row.details_json || "{}"); } catch {}
       return { created_at: row.created_at, provider: details.provider || "نامشخص", model: details.model || "نامشخص",
         task: details.task || "default", input_tokens: Number(details.input_tokens || 0), output_tokens: Number(details.output_tokens || 0),
-        estimated_cost_usd: Number.isFinite(Number(details.estimated_cost_usd)) ? Number(details.estimated_cost_usd) : null,
+        estimated_cost_usd: details.estimated_cost_usd == null || !Number.isFinite(Number(details.estimated_cost_usd)) ? null : Number(details.estimated_cost_usd),
         cost_basis: details.cost_basis || "usage_only_rate_unconfigured" };
     });
     const total = entries.reduce((a, x) => ({ requests: a.requests + 1, input_tokens: a.input_tokens + x.input_tokens,
