@@ -781,6 +781,30 @@ async function api(req, env, ctx) {
     if (!result.ok) return json({ error: result.error }, result.status || 409);
     return json({ ok: true, status: "rejected", message: "سوژه رد شد و از فهرست منتظر تأیید انتشار کنار رفت.", closed: result.closed });
   }
+  if (path === "/api/admin/ai-usage" && method === "GET") {
+    if (!hasRole(actor, ["admin"])) return json({ error: "این گزارش فقط در اختیار مدیر ارشد است." }, 403);
+    const tehranParts = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tehran", year: "numeric", month: "2-digit", day: "2-digit" })
+      .formatToParts(new Date()).reduce((out, part) => { if (part.type !== "literal") out[part.type] = part.value; return out; }, {});
+    const offset = 210 * 60 * 1000;
+    const todayStart = new Date(Date.UTC(Number(tehranParts.year), Number(tehranParts.month)-1, Number(tehranParts.day))-offset).toISOString();
+    const monthStart = new Date(Date.UTC(Number(tehranParts.year), Number(tehranParts.month)-1, 1)-offset).toISOString();
+    const usageRows = await env.DB.prepare(
+      "SELECT COALESCE(json_extract(details_json,'$.provider'),'unknown') provider, COALESCE(json_extract(details_json,'$.model'),'unknown') model, COALESCE(json_extract(details_json,'$.task'),'default') task, COUNT(*) calls, SUM(CASE WHEN created_at>=? THEN 1 ELSE 0 END) today_calls, SUM(CASE WHEN created_at>=? THEN 1 ELSE 0 END) month_calls, SUM(CASE WHEN json_extract(details_json,'$.input_tokens') IS NOT NULL THEN CAST(json_extract(details_json,'$.input_tokens') AS INTEGER) ELSE 0 END) input_tokens, SUM(CASE WHEN json_extract(details_json,'$.output_tokens') IS NOT NULL THEN CAST(json_extract(details_json,'$.output_tokens') AS INTEGER) ELSE 0 END) output_tokens, SUM(CASE WHEN created_at>=? THEN COALESCE(CAST(json_extract(details_json,'$.estimated_cost_usd') AS REAL),0) ELSE 0 END) today_cost, SUM(CASE WHEN created_at>=? THEN COALESCE(CAST(json_extract(details_json,'$.estimated_cost_usd') AS REAL),0) ELSE 0 END) month_cost, SUM(COALESCE(CAST(json_extract(details_json,'$.estimated_cost_usd') AS REAL),0)) total_cost, SUM(CASE WHEN json_extract(details_json,'$.fallback_used')=1 THEN 1 ELSE 0 END) fallback_calls, SUM(CASE WHEN json_extract(details_json,'$.estimated_cost_usd') IS NULL THEN 1 ELSE 0 END) unpriced_calls, MIN(created_at) first_seen FROM audit_logs WHERE action='ai_usage_recorded' AND entity_type='ai_request' GROUP BY provider,model,task ORDER BY total_cost DESC,calls DESC LIMIT 100"
+    ).bind(todayStart,monthStart,todayStart,monthStart).all();
+    const rows = usageRows.results || [];
+    const totals = rows.reduce((out,row) => {
+      for (const key of ["calls","today_calls","month_calls","input_tokens","output_tokens","today_cost","month_cost","total_cost","fallback_calls","unpriced_calls"]) out[key] += Number(row[key] || 0);
+      if (row.first_seen && (!out.first_seen || row.first_seen < out.first_seen)) out.first_seen = row.first_seen;
+      return out;
+    }, {calls:0,today_calls:0,month_calls:0,input_tokens:0,output_tokens:0,today_cost:0,month_cost:0,total_cost:0,fallback_calls:0,unpriced_calls:0,first_seen:null});
+    return json({ok:true,period:{today_start:todayStart,month_start:monthStart,timezone:"Asia/Tehran"},config:{
+      provider:text(env.AI_PROVIDER,40)||"fableai",fallback_provider:text(env.AI_FALLBACK_PROVIDER,40)||"cloudflare",
+      gemini_enabled:String(env.AI_DISABLE_GEMINI||"").toLowerCase()!=="true",
+      default_model:text(env.FABLEAI_DEFAULT_MODEL,100)||"claude-haiku-5-5",
+      writing_model:text(env.FABLEAI_WRITING_MODEL,100)||"claude-sonnet-5-6",
+      analysis_model:text(env.FABLEAI_ANALYSIS_MODEL,100)||"claude-opus-5-6",spend_limit_usd:100
+    },totals,breakdown:rows});
+  }
   if (path === "/api/analytics/summary" && method === "GET") {
     if (!hasRole(actor, ["admin","media_manager","chief_editor"])) return json({ error: "گزارش تحلیل سایت فقط در اختیار مدیران مجاز است." }, 403);
     const requestedDays=Number(url.searchParams.get("days")||30);
