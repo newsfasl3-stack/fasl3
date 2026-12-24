@@ -174,8 +174,8 @@ ${ogImageTags}
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="فصل سوم">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<link rel="preload" href="/fonts/Vazirmatn.ttf" as="font" type="font/ttf" crossorigin>
-<style>@font-face{font-family:"Vazirmatn";src:url("/fonts/Vazirmatn.ttf") format("truetype");font-weight:100 900;font-display:swap}</style>
+<link rel="preload" href="/fonts/Vazirmatn.woff2" as="font" type="font/woff2" crossorigin>
+<style>@font-face{font-family:"Vazirmatn";src:url("/fonts/Vazirmatn.woff2") format("woff2"),url("/fonts/Vazirmatn.ttf") format("truetype");font-weight:100 900;font-display:swap}</style>
 <style>
 :root{color-scheme:light;--ink:#172633;--muted:#667783;--line:#e2e8eb;--paper:#ffffff;--card:#fff;--accent-blue:#22668d;--deep:#22668d;--gold:#daa521;--red:#a83f3b;--soft:#8ecdde}
 *{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--paper);color:var(--ink);font:15px/2 "Vazirmatn",Tahoma,sans-serif}a{color:inherit;text-decoration:none}a:hover{color:var(--accent-blue)}button,input{font:inherit}.wrap{width:min(1200px,calc(100% - 40px));margin:auto}
