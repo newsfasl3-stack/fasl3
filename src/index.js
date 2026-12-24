@@ -740,8 +740,14 @@ async function api(req, env, ctx) {
       priced_requests: a.priced_requests + (x.estimated_cost_usd === null ? 0 : 1) }),
       { requests: 0, input_tokens: 0, output_tokens: 0, estimated_cost_usd: 0, priced_requests: 0 });
     const budget = Number(env.AI_BUDGET_USD || 100);
-    return json({ ok: true, period_days: 30, budget_usd: budget, remaining_estimated_usd: Math.max(0, budget - total.estimated_cost_usd),
-      summary: total, models: { primary: env.AI_PROVIDER || "fableai", fallback: env.AI_FALLBACK_PROVIDER || "cloudflare",
+    const budgetStart = String(env.AI_BUDGET_START_AT || "2026-12-23T00:00:00.000Z");
+    const budgetUsage = await env.DB.prepare(
+      "SELECT SUM(CASE WHEN json_extract(details_json,'$.estimated_cost_usd') IS NOT NULL THEN CAST(json_extract(details_json,'$.estimated_cost_usd') AS REAL) ELSE 0 END) AS spent_usd, SUM(CASE WHEN json_extract(details_json,'$.estimated_cost_usd') IS NOT NULL THEN 1 ELSE 0 END) AS priced_requests FROM audit_logs WHERE action='ai_usage_recorded' AND created_at >= ?"
+    ).bind(budgetStart).first();
+    const budgetSpent = Number(budgetUsage?.spent_usd || 0);
+    return json({ ok: true, period_days: 30, budget_usd: budget, budget_start_at: budgetStart,
+      budget_spent_usd: budgetSpent, budget_priced_requests: Number(budgetUsage?.priced_requests || 0),
+      remaining_estimated_usd: Math.max(0, budget - budgetSpent), summary: total, models: { primary: env.AI_PROVIDER || "fableai", fallback: env.AI_FALLBACK_PROVIDER || "cloudflare",
         gemini_enabled: String(env.AI_DISABLE_GEMINI || "").toLowerCase() !== "true",
         default: env.FABLEAI_DEFAULT_MODEL || "claude-haiku-5-5", writing: env.FABLEAI_WRITING_MODEL || "claude-sonnet-5-6",
         analysis: env.FABLEAI_ANALYSIS_MODEL || "claude-opus-5-6", cloudflare: env.AI_WRITING_MODEL || env.AI_TEXT_MODEL || "@cf/zai-org/glm-4.7-flash" },
