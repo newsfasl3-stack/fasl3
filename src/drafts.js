@@ -1969,7 +1969,7 @@ export async function runDrafts(env, options = {}) {
   const skipBackground = options.skipBackground === true;
   const noBackground = skipBackground ? { checked: 0, verified: 0, held: 0, errors: 0, skipped: true } : null;
   const noAutoPublish = { published: 0, held: 0, errors: 0, skipped: true };
-  if (!env.AI?.run && !env.FABLEAI_API_KEY) return { enabled: false, created: 0, autoPublish: noAutoPublish };
+  if (!env.AI?.run && !env.FABLEAI_API_KEY && !env.GEMINI_API_KEY) return { enabled: false, created: 0, autoPublish: noAutoPublish };
   const perRun = clamp(env.DRAFT_PER_RUN, 3, 1, 5);
   const dailyLimit = clamp(env.DRAFT_DAILY_LIMIT, 10, 1, 50);
   const model = writingModel(env);
@@ -2533,7 +2533,7 @@ export async function draftsFetch(request, env, ctx) {
     const result=await task;
     return result?.image?json({ok:true,imageAttached:true,image:result.image,verification:result.verification}):json({ok:false,imageAttached:false,error:result?.reason||"تصویر مرتبط و دارای مجوز پیدا نشد."},409);
   }
-  if (!env.AI?.run && !env.FABLEAI_API_KEY) return json({ error: "هیچ موتور هوش مصنوعی فعالی در تنظیمات Worker ثبت نشده است." }, 409);
+  if (!env.AI?.run && !env.FABLEAI_API_KEY && !env.GEMINI_API_KEY) return json({ error: "هیچ موتور هوش مصنوعی فعالی در تنظیمات Worker ثبت نشده است." }, 409);
   if(body.action==="complete_short_draft"&&articleId){
     const article=await env.DB.prepare("SELECT id,desk_id,author_id,story_idea_id,status,title,lead,kicker,slug,production_format,body,image_url,image_alt,image_source_url,image_credit FROM articles WHERE id=?").bind(articleId).first();
     if(!article)return json({error:"پرونده خبر پیدا نشد."},404);
