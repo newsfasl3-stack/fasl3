@@ -2740,8 +2740,15 @@ function aiUsageView(box){
    wrap.appendChild(cards);
    var cfg=h("div",{class:"card",style:"margin-top:12px"});
    cfg.appendChild(h("strong",{},["تنظیمات فعال موتور هوش مصنوعی"]));
-   cfg.appendChild(h("p",{},["موتور اصلی: "+c.provider+" · جایگزین: "+c.fallback_provider+" · Gemini: "+(c.gemini_enabled?"فعال":"غیرفعال")]));
-   cfg.appendChild(h("p",{},["مدل سبک/رادار: "+c.default_model+" · خبرنویسی: "+c.writing_model+" · تحلیل حقوقی: "+c.analysis_model]));
+   cfg.appendChild(h("p",{},["رادار: Gemini "+(c.gemini_enabled?"روشن":"خاموش")+" · تولید خبر و تحلیل: Claude "+(c.claude_enabled?"روشن":"خاموش")]));
+   cfg.appendChild(h("p",{},["مدل رادار: "+c.default_model+" · خبرنویسی: "+c.writing_model+" · تحلیل حقوقی: "+c.analysis_model]));
+   var switches=h("div",{class:"bar",style:"display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"});
+   var geminiToggle=h("button",{class:"btn "+(c.gemini_enabled?"":"ghost"),type:"button"},["Gemini: "+(c.gemini_enabled?"خاموش‌کردن":"روشن‌کردن")]);
+   var claudeToggle=h("button",{class:"btn "+(c.claude_enabled?"":"ghost"),type:"button"},["Claude: "+(c.claude_enabled?"خاموش‌کردن":"روشن‌کردن")]);
+   function saveProviderSettings(next){geminiToggle.disabled=true;claudeToggle.disabled=true;api("/api/admin/ai-provider-settings","POST",next).then(load).catch(function(e){alert(e.message||"ذخیره تنظیمات انجام نشد");load()})}
+   geminiToggle.addEventListener("click",function(){if(c.gemini_enabled&&!c.claude_enabled){alert("برای جلوگیری از توقف سامانه، ابتدا Claude را روشن کنید.");return}saveProviderSettings({gemini_enabled:!c.gemini_enabled,claude_enabled:c.claude_enabled})});
+   claudeToggle.addEventListener("click",function(){if(c.claude_enabled&&!c.gemini_enabled){alert("برای جلوگیری از توقف سامانه، ابتدا Gemini را روشن کنید.");return}saveProviderSettings({gemini_enabled:c.gemini_enabled,claude_enabled:!c.claude_enabled})});
+   switches.appendChild(geminiToggle);switches.appendChild(claudeToggle);cfg.appendChild(switches);
    cfg.appendChild(h("p",{class:"mut"},["توکن ورودی: "+fa(t.input_tokens||0)+" · خروجی: "+fa(t.output_tokens||0)+" · درخواست‌های بدون هزینه قابل محاسبه: "+fa(t.unpriced_calls||0)]));
    wrap.appendChild(cfg);
    var table=h("div",{class:"card",style:"margin-top:12px;overflow-x:auto"},[h("strong",{},["تفکیک مصرف بر اساس مدل و نوع کار"])]);

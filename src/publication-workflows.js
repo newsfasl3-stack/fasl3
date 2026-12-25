@@ -275,7 +275,7 @@ async function resumeSmartAuthorizedPublications(env){
  return {checked:rows.length,published,held,errors};
 }
 export async function runSmartPublicationMonitor(env){
- if(!env.DB||(!env.FABLEAI_API_KEY&&!env.AI?.run))return {policies:0,checked:0,eligible:0,rejected:0,errors:0,disabled:true};
+ if(!env.DB||(!env.FABLEAI_API_KEY&&!env.GEMINI_API_KEY&&!env.AI?.run))return {policies:0,checked:0,eligible:0,rejected:0,errors:0,disabled:true};
  const cleaned=await cleanupExpiredSmartItems(env).catch(error=>{console.error("Smart expired cleanup failed",clean(error.message,200));return 0});
  const policies=(await env.DB.prepare("SELECT * FROM smart_publication_policies WHERE is_active=1 ORDER BY updated_at DESC LIMIT 5").all()).results||[];
  let checked=0,eligible=0,rejected=0,errors=0;

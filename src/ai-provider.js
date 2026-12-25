@@ -1,5 +1,5 @@
 // Shared AI provider for editorial text and radar JSON tasks.
-// FableAI (Claude) is primary; Workers AI is the only permitted fallback.
+// Gemini handles radar by default; Claude handles editorial writing and legal analysis.
 const clean = (value, max = 500) => String(value || "").replace(/\s+/g, " ").trim().slice(0, max);
 function parseJsonText(raw) {
   const value = String(raw || "").trim();
@@ -57,6 +57,38 @@ async function runCloudflare(env, system, user, { temperature, maxOutputTokens, 
   if (!content) throw new Error("پاسخ Workers AI فاقد متن قابل‌خواندن است.");
   return { value: parseJsonText(content), model: "cloudflare:" + model, provider: "cloudflare", usage: result?.usage || null };
 }
+
+async function runGemini(env, system, user, { temperature, maxOutputTokens, model, timeoutMs, image }) {
+  const apiKey = env?.GEMINI_API_KEY;
+  if (!apiKey) throw new Error("کلید Gemini در Secrets تنظیمات Worker ثبت نشده است.");
+  const candidate = clean(model || env.GEMINI_RADAR_MODEL, 100) || "gemini-3.8-flash";
+  const parts = [{ text: String(user || "") }];
+  if (image?.data && image?.mime) parts.unshift({ inlineData: { mimeType: image.mime, data: image.data } });
+  const request = () => fetch("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(candidate) + ":generateContent", {
+    method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": apiKey },
+    body: JSON.stringify({ systemInstruction: { parts: [{ text: String(system || "") }] }, contents: [{ role: "user", parts }],
+      generationConfig: { temperature, maxOutputTokens, responseMimeType: "application/json" } }),
+    signal: AbortSignal.timeout(timeoutMs)
+  });
+  let response = await request();
+  if ([429, 500, 502, 503, 504].includes(response.status)) { await new Promise((resolve) => setTimeout(resolve, 1200)); response = await request(); }
+  if (!response.ok) throw new Error("Gemini پاسخ " + response.status + " داد: " + clean(await response.text(), 350));
+  const data = await response.json();
+  const content = (data.candidates?.[0]?.content?.parts || []).map((part) => part.text || "").join("").trim();
+  if (!content) throw new Error("پاسخ Gemini فاقد متن قابل‌خواندن است.");
+  return { value: parseJsonText(content), model: "gemini:" + candidate, provider: "gemini",
+    finishReason: data.candidates?.[0]?.finishReason || null,
+    usage: { input_tokens: data.usageMetadata?.promptTokenCount, output_tokens: data.usageMetadata?.candidatesTokenCount } };
+}
+async function providerSettings(env) {
+  const defaults = { gemini_enabled: true, claude_enabled: true };
+  if (!env?.DB?.prepare) return defaults;
+  try {
+    const row = await env.DB.prepare("SELECT gemini_enabled, claude_enabled FROM ai_provider_settings WHERE id=1").first();
+    return row ? { gemini_enabled: Number(row.gemini_enabled) === 1, claude_enabled: Number(row.claude_enabled) === 1 } : defaults;
+  } catch { return defaults; }
+}
+
 async function runFableAI(env, system, user, { temperature, maxOutputTokens, model, timeoutMs, image }) {
   const apiKey = env?.FABLEAI_API_KEY;
   if (!apiKey) throw new Error("کلید FableAI در Secrets تنظیمات Worker ثبت نشده است.");
@@ -86,31 +118,41 @@ export async function runEditorialJson(env, system, user, options = {}) {
   const fableModel = clean(task === "analysis" ? env.FABLEAI_ANALYSIS_MODEL : task === "writing" ? env.FABLEAI_WRITING_MODEL : env.FABLEAI_DEFAULT_MODEL, 120) ||
     (task === "analysis" ? "claude-opus-5-6" : "claude-sonnet-5-6");
   const cloudflareModel = clean(task === "default" ? env.AI_TEXT_MODEL : env.AI_WRITING_MODEL, 120) || "@cf/zai-org/glm-4.7-flash";
-  const configuredPrimary = clean(env.AI_PROVIDER, 30).toLowerCase() || "fableai";
-  const configuredFallback = clean(env.AI_FALLBACK_PROVIDER, 30).toLowerCase() || "cloudflare";
-  // Gemini is intentionally disabled for Fasl3, regardless of Worker environment settings.
-  const primary = configuredPrimary === "gemini" ? "fableai" : configuredPrimary;
-  const fallback = configuredFallback === "gemini" ? "cloudflare" : configuredFallback;
+  const settings = await providerSettings(env);
+  const geminiModel = clean(env.GEMINI_RADAR_MODEL, 100) || "gemini-3.8-flash";
+  const primary = task === "default" ? (settings.gemini_enabled ? "gemini" : "fableai") : (settings.claude_enabled ? "fableai" : "gemini");
+  const candidates = [primary, primary === "gemini" ? "fableai" : "gemini"]
+    .filter((provider) => provider === "gemini" ? settings.gemini_enabled : settings.claude_enabled);
   const errors = [];
-  const providers = [...new Set([primary, fallback])].filter((provider) => provider !== "gemini");
-  for (const provider of providers) {
+  for (const provider of candidates) {
     try {
-      let result = null;
-      if (provider === "fableai") result = await runFableAI(env, system, user, { temperature, maxOutputTokens, model: fableModel, timeoutMs });
-      else if (provider === "cloudflare") result = await runCloudflare(env, system, user, { temperature, maxOutputTokens, model: cloudflareModel, timeoutMs });
-      if (result) { await recordAiUsage(env, result, task, primary); return result; }
-    } catch (error) {
-      errors.push(provider + ": " + clean(error?.message, 220));
-      console.warn("AI provider failed; trying next configured fallback.", provider, clean(error?.message, 220));
-    }
+      const result = provider === "gemini"
+        ? await runGemini(env, system, user, { temperature, maxOutputTokens, model: geminiModel, timeoutMs })
+        : await runFableAI(env, system, user, { temperature, maxOutputTokens,
+          model: clean(task === "analysis" ? env.FABLEAI_ANALYSIS_MODEL : task === "writing" ? env.FABLEAI_WRITING_MODEL : env.FABLEAI_DEFAULT_MODEL, 120) ||
+            (task === "analysis" ? "claude-opus-5-6" : task === "writing" ? "claude-sonnet-5-6" : "claude-haiku-5-5"), timeoutMs });
+      await recordAiUsage(env, result, task, primary);
+      return result;
+    } catch (error) { errors.push(provider + ": " + clean(error?.message, 220)); }
   }
+  if (!candidates.length) throw new Error("هر دو موتور هوش مصنوعی در پنل غیرفعال هستند.");
   throw new Error("همه مسیرهای هوش مصنوعی ناموفق بودند. " + errors.join("؛ "));
 }
 
 // بررسی تصویر فقط با Claude؛ جایگزین متنی Workers AI تصویر را نمی‌بیند.
 export async function runVisionJson(env, system, user, image, { maxOutputTokens = 500, timeoutMs = 8000 } = {}) {
-  const model = clean(env.FABLEAI_WRITING_MODEL, 120) || "claude-sonnet-5-6";
-  const result = await runFableAI(env, system, user, { temperature: 0, maxOutputTokens, model, timeoutMs, image });
-  await recordAiUsage(env, result, "vision", "fableai");
-  return result;
+  const settings = await providerSettings(env);
+  const primary = settings.claude_enabled ? "fableai" : "gemini";
+  const candidates = [primary, primary === "fableai" ? "gemini" : "fableai"].filter((provider) => provider === "fableai" ? settings.claude_enabled : settings.gemini_enabled);
+  const errors = [];
+  for (const provider of candidates) {
+    try {
+      const result = provider === "fableai"
+        ? await runFableAI(env, system, user, { temperature: 0, maxOutputTokens, model: clean(env.FABLEAI_WRITING_MODEL, 120) || "claude-sonnet-5-6", timeoutMs, image })
+        : await runGemini(env, system, user, { temperature: 0, maxOutputTokens, model: clean(env.GEMINI_RADAR_MODEL, 100) || "gemini-3.8-flash", timeoutMs, image });
+      await recordAiUsage(env, result, "vision", primary);
+      return result;
+    } catch (error) { errors.push(provider + ": " + clean(error?.message, 180)); }
+  }
+  throw new Error("بررسی تصویر با موتورهای فعال ناموفق بود. " + errors.join("؛ "));
 }
