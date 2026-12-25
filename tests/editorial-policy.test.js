@@ -205,3 +205,35 @@ test("no role can override a banned topic; senior manager is admin/development_m
     assert.equal(isSeniorManager({ roles: [role] }), false, role);
   }
 });
+
+test("legal-analysis mention of statutory imprisonment is not banned; genuine arrest subject is", () => {
+  // اسکرین‌شات شهرام، ۴ دی ۱۴۰۵: ویرایش گزارش منتشرشده مؤسسات حقوقی با
+  // «حبس تأدیبی» ماده ۵۵ قانون وکالت به‌اشتباه دسته ممنوعه گرفت.
+  const report = classifyEditorialRisk({
+    kicker: "گزارش تحلیلی فصل سوم",
+    title: "پروانه وکیل نباید سهم و سرمایه‌ای شود که شرکای فاقد پروانه از آن بهره ببرند",
+    lead: "شیوه‌نامه تازه مؤسسات حقوقی، چهار شریک فاقد پروانه را کنار یک وکیل نشانده است.",
+    body: "<p>ماده ۵۵ قانون وکالت مصوب ۱۳۱۵ مقرر می‌کند هر شخصی که پروانه وکالت نداشته باشد، از مداخله در عمل وکالت ممنوع است و برای متخلف یک تا شش ماه حبس تأدیبی پیش‌بینی شده است.</p>",
+    deskTitle: "گزارش روز",
+    production_format: "analytical_report"
+  });
+  assert.equal(report.classification, "standard");
+  assert.equal(report.blocked, false);
+  // همان متن در مسیر ویرایش خبر منتشرشده (روتیتر چسبیده به تیتر) هم می‌گذرد.
+  assert.equal(classifyEditorialRisk({
+    title: "گزارش تحلیلی فصل سوم پروانه وکیل نباید سهم و سرمایه‌ای شود که شرکای فاقد پروانه از آن بهره ببرند",
+    lead: "شیوه‌نامه تازه مؤسسات حقوقی، چهار شریک فاقد پروانه را کنار یک وکیل نشانده است.",
+    body: "ماده ۵۵ قانون وکالت مقرر می‌کند برای متخلف یک تا شش ماه حبس تأدیبی پیش‌بینی شده است."
+  }).classification, "standard");
+  // موضوع واقعی ممنوعه برای همه نقش‌ها مسدود می‌ماند، حتی با پوشش تحلیلی.
+  for (const input of [
+    { title: "بازداشت یک فعال مدنی در تهران", lead: "او بازداشت شد." },
+    { kicker: "گزارش تحلیلی فصل سوم", title: "حبس یک شهروند ایرانی", lead: "یک شهروند ایرانی به حبس محکوم شد.", production_format: "analytical_report" },
+    { title: "گزارش تحلیلی وکالت", body: "ماده ۵۵ قانون وکالت حبس تأدیبی دارد. یک وکیل دیروز بازداشت شد." }
+  ]) {
+    assert.equal(classifyEditorialRisk(input).classification, "blocked", input.title);
+    for (const role of ["admin", "development_manager", "chief_editor", "desk_editor", "reporter"]) {
+      assert.equal(classifyManualUploadRisk(input, { roles: [role] }).classification, "blocked", role);
+    }
+  }
+});

@@ -52,12 +52,37 @@ const containsPhrase = (text, terms) => {
 // نه خبر بازداشت؛ ولی رویداد واقعی بازداشت حتی با ذکر طرح در متن مسدود است.
 const PENALTY_MARKERS = ["حبس", "زندان", "زندانی"];
 const BANNED_EVENT_MARKERS = [
-  "بازداشت", "دستگیری", "دستگیر شد", "بازداشت شد", "بازداشتگاه",
+  "بازداشت", "دستگیری", "دستگیر شد", "بازداشت شد", "بازداشتگاه"
+];
+const STRONG_BANNED_MARKERS = [
   "توقیف روزنامه نگار", "توقیف فعال", "توقیف شخص", "توقیف اشخاص", "توقیف افراد",
   "امنیت داخلی", "امنیتی داخلی",
   "پرونده امنیتی", "اتهام امنیتی", "اقدام علیه امنیت"
 ];
 const LEGISLATIVE_MARKERS = ["طرح", "لایحه", "مصوبه", "تصویب"];
+// طبقه‌بندی معنایی است، نه کلیدواژه‌ای: ذکر «حبس/مجازات» در استناد به
+// ماده قانون یا تحلیل حقوقی (مثل ماده ۵۵ قانون وکالت و حبس تأدیبی در
+// گزارش تحلیلی مؤسسات حقوقی) خبر بازداشت نیست و مسدود نمی‌شود. ممنوع،
+// موضوعِ خبر بازداشت/دستگیری/حبس اشخاص و امنیت داخلی است؛ رویداد عینی
+// (بازداشت شد، به حبس محکوم شد، روانه زندان شد) در هر بافتی مسدود است.
+const LEGAL_CITATION_MARKERS = [
+  "ماده", "قانون", "مقرر می کند", "مقرر کرده", "پیش بینی شده", "پیش بینی کرده",
+  "ضمانت اجرا", "شیوه نامه", "آیین نامه", "بخشنامه", "قانونگذار", "قانون گذار",
+  "قانون اساسی", "رأی هیأت عمومی", "رای هیات عمومی", "آیین دادرسی"
+];
+const LEGAL_ANALYSIS_MARKERS = [
+  ...LEGAL_CITATION_MARKERS, ...LEGISLATIVE_MARKERS,
+  "مجازات", "تأدیبی", "تادیبی", "تحلیل حقوقی", "گزارش تحلیلی",
+  "وکالت", "وکیل", "کانون وکلا", "استقلال وکیل", "جایگزین حبس", "جایگزین های حبس"
+];
+const CONCRETE_BANNED_PATTERNS = [
+  /(?:بازداشت|دستگیر) (?:شد|شده|هستند|است|کرد|کردند)/,
+  /در بازداشت (?:است|هستند|به سر)/,
+  /به حبس محکوم/, /حبس (?:یک|دو|سه|چند) /,
+  /روانه زندان/, /به زندان (?:رفت|افتاد|محکوم|منتقل)/,
+  /زندانی (?:شد|شده|است)/
+];
+const hasConcreteBannedEvent = (text) => CONCRETE_BANNED_PATTERNS.some((pattern) => pattern.test(normalize(text)));
 // حساسیت با واژه منفرد ساخته نمی‌شود: «اعتراض» در خبر کالابرگ، یارانه،
 // مالیات، آزمون یا رأی دادگاه یعنی اعتراض اداری/قضایی و خبر عادی است؛
 // فقط اعتراض خیابانی/جمعی، مناقشه انتخاباتی و عملیات یا نهاد امنیت ملی
@@ -212,15 +237,27 @@ export function classifyEditorialRisk(input = {}) {
   // اسکن موضوعی تیتر/خلاصه/لید و بدنه کامل را می‌خواند؛ نشانه ممنوعه
   // پنهان در بدنه هم گرفته می‌شود.
   const bodyText = String(input.body || input.content || "").replace(/<[^>]*>/g, " ");
+  const subjectText = normalize([input.title, input.summary, input.lead].join(" "));
   const topic = normalize([input.title, input.summary, input.lead, input.deskTitle, bodyText].join(" "));
-  // استثنای تقنینی فقط با نشانه طرح/لایحه در تیتر/خلاصه/لید است؛ ذکر
-  // اتفاقی «تصویب» در بدنه، خبر حبس/زندان را تقنینی نمی‌کند.
-  const isLegislative = containsAny(normalize([input.title, input.summary, input.lead].join(" ")), LEGISLATIVE_MARKERS);
-  const bannedMarkers = [
-    ...BANNED_EVENT_MARKERS,
-    ...(isLegislative ? [] : PENALTY_MARKERS)
-  ];
-  if (containsAny(topic, bannedMarkers)) {
+  // معنایی: نشانه قوی و رویداد عینی همیشه مسدود است. نشانه مجازات در
+  // بافت استناد قانونی/تحلیل حقوقی و نشانه رویداد در جمله استنادیِ قانون
+  // (بدون رویداد عینی) موضوع ممنوعه نیست؛ ولی موضوعِ تیتر/لیدِ بازداشت
+  // یا حبس شخص، با ذکر قانون در بدنه هم مسدود می‌ماند.
+  const isAnalyticalReport = normalizeProductionFormat(input.production_format || input.format) === "analytical_report" ||
+    containsAny(normalize([input.kicker, input.title].join(" ")), ["گزارش تحلیلی"]);
+  const subjectLegalContext = containsAny(subjectText, LEGAL_ANALYSIS_MARKERS);
+  const subjectBanned =
+    containsAny(subjectText, BANNED_EVENT_MARKERS) ||
+    (containsAny(subjectText, PENALTY_MARKERS) && !subjectLegalContext && !isAnalyticalReport);
+  const bodySentences = bodyText.split(/[.!؟\n]+/).map((sentence) => sentence.trim()).filter(Boolean);
+  const bodyBanned = bodySentences.some((sentence) => {
+    const text = normalize(sentence);
+    if (hasConcreteBannedEvent(text)) return true;
+    if (containsAny(text, BANNED_EVENT_MARKERS)) return !containsAny(text, LEGAL_CITATION_MARKERS);
+    if (containsAny(text, PENALTY_MARKERS)) return !containsAny(text, LEGAL_ANALYSIS_MARKERS) && !isAnalyticalReport;
+    return false;
+  });
+  if (containsAny(topic, STRONG_BANNED_MARKERS) || hasConcreteBannedEvent(topic) || subjectBanned || bodyBanned) {
     return {
       classification: "blocked",
       reason: "موضوع در دسته ممنوعه بازداشت، دستگیری، حبس، توقیف اشخاص یا امنیت داخلی قرار دارد و مطلقاً قابل تولید و انتشار نیست؛ هیچ تأییدی این ممنوعیت را برنمی‌دارد.",
