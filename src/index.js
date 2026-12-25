@@ -792,18 +792,30 @@ async function api(req, env, ctx) {
       "SELECT COALESCE(json_extract(details_json,'$.provider'),'unknown') provider, COALESCE(json_extract(details_json,'$.model'),'unknown') model, COALESCE(json_extract(details_json,'$.task'),'default') task, COUNT(*) calls, SUM(CASE WHEN created_at>=? THEN 1 ELSE 0 END) today_calls, SUM(CASE WHEN created_at>=? THEN 1 ELSE 0 END) month_calls, SUM(CASE WHEN json_extract(details_json,'$.input_tokens') IS NOT NULL THEN CAST(json_extract(details_json,'$.input_tokens') AS INTEGER) ELSE 0 END) input_tokens, SUM(CASE WHEN json_extract(details_json,'$.output_tokens') IS NOT NULL THEN CAST(json_extract(details_json,'$.output_tokens') AS INTEGER) ELSE 0 END) output_tokens, SUM(CASE WHEN created_at>=? THEN COALESCE(CAST(json_extract(details_json,'$.estimated_cost_usd') AS REAL),0) ELSE 0 END) today_cost, SUM(CASE WHEN created_at>=? THEN COALESCE(CAST(json_extract(details_json,'$.estimated_cost_usd') AS REAL),0) ELSE 0 END) month_cost, SUM(COALESCE(CAST(json_extract(details_json,'$.estimated_cost_usd') AS REAL),0)) total_cost, SUM(CASE WHEN json_extract(details_json,'$.fallback_used')=1 THEN 1 ELSE 0 END) fallback_calls, SUM(CASE WHEN json_extract(details_json,'$.estimated_cost_usd') IS NULL THEN 1 ELSE 0 END) unpriced_calls, MIN(created_at) first_seen FROM audit_logs WHERE action='ai_usage_recorded' AND entity_type='ai_request' GROUP BY provider,model,task ORDER BY total_cost DESC,calls DESC LIMIT 100"
     ).bind(todayStart,monthStart,todayStart,monthStart).all();
     const rows = usageRows.results || [];
+    const aiSettings = await env.DB.prepare("SELECT gemini_enabled, claude_enabled FROM ai_provider_settings WHERE id=1").first().catch(() => null);
     const totals = rows.reduce((out,row) => {
       for (const key of ["calls","today_calls","month_calls","input_tokens","output_tokens","today_cost","month_cost","total_cost","fallback_calls","unpriced_calls"]) out[key] += Number(row[key] || 0);
       if (row.first_seen && (!out.first_seen || row.first_seen < out.first_seen)) out.first_seen = row.first_seen;
       return out;
     }, {calls:0,today_calls:0,month_calls:0,input_tokens:0,output_tokens:0,today_cost:0,month_cost:0,total_cost:0,fallback_calls:0,unpriced_calls:0,first_seen:null});
     return json({ok:true,period:{today_start:todayStart,month_start:monthStart,timezone:"Asia/Tehran"},config:{
-      provider:(text(env.AI_PROVIDER,40)||"fableai").toLowerCase()==="gemini"?"fableai":(text(env.AI_PROVIDER,40)||"fableai"),fallback_provider:(text(env.AI_FALLBACK_PROVIDER,40)||"cloudflare").toLowerCase()==="gemini"?"cloudflare":(text(env.AI_FALLBACK_PROVIDER,40)||"cloudflare"),
-      gemini_enabled:false,
-      default_model:text(env.FABLEAI_DEFAULT_MODEL,100)||"claude-sonnet-5-6",
+      provider:aiSettings?.gemini_enabled===0?"fableai":"gemini",
+      fallback_provider:aiSettings?.claude_enabled===0?"gemini":"fableai",
+      gemini_enabled:aiSettings ? Number(aiSettings.gemini_enabled)===1 : true,
+      claude_enabled:aiSettings ? Number(aiSettings.claude_enabled)===1 : true,
+      default_model:text(env.GEMINI_RADAR_MODEL,100)||"gemini-3.8-flash",
       writing_model:text(env.FABLEAI_WRITING_MODEL,100)||"claude-sonnet-5-6",
       analysis_model:text(env.FABLEAI_ANALYSIS_MODEL,100)||"claude-opus-5-6",spend_limit_usd:100
     },totals,breakdown:rows});
+  }
+  if (path === "/api/admin/ai-provider-settings" && method === "POST") {
+    if (!hasRole(actor, ["admin"])) return json({ error: "تغییر موتورهای هوش مصنوعی فقط در اختیار مدیر سامانه است." }, 403);
+    const body = await req.json().catch(() => ({}));
+    if (typeof body.gemini_enabled !== "boolean" || typeof body.claude_enabled !== "boolean") return json({ error: "وضعیت هر دو موتور باید مشخص شود." }, 400);
+    if (!body.gemini_enabled && !body.claude_enabled) return json({ error: "حداقل یکی از دو موتور باید روشن بماند." }, 400);
+    await env.DB.prepare("INSERT INTO ai_provider_settings (id, gemini_enabled, claude_enabled, updated_at, updated_by) VALUES (1, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET gemini_enabled=excluded.gemini_enabled, claude_enabled=excluded.claude_enabled, updated_at=excluded.updated_at, updated_by=excluded.updated_by")
+      .bind(body.gemini_enabled ? 1 : 0, body.claude_enabled ? 1 : 0, new Date().toISOString(), actor.id).run();
+    return json({ ok: true, settings: { gemini_enabled: body.gemini_enabled, claude_enabled: body.claude_enabled } });
   }
   if (path === "/api/analytics/summary" && method === "GET") {
     if (!hasRole(actor, ["admin","media_manager","chief_editor"])) return json({ error: "گزارش تحلیل سایت فقط در اختیار مدیران مجاز است." }, 403);
