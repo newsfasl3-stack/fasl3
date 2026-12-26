@@ -25,19 +25,23 @@ test("former banned is sensitive, legal citation of imprisonment is ordinary", (
   assert.equal(legal.formerBanned, false);
 });
 
-test("only chief editor, department editors and admin approve", () => {
+test("only chief editor and admin approve; nobody else has this possibility", () => {
   assert.equal(editorOrAdminApprovalSlot(["admin"]), "site_manager");
   assert.equal(editorOrAdminApprovalSlot(["chief_editor"]), "chief_editor");
   for (const role of DEPARTMENT_EDITOR_APPROVAL_ROLES) {
-    assert.equal(editorOrAdminApprovalSlot([role]), "dept_editor", role);
-  }
-  for (const role of ["development_manager", "managing_director", "media_manager", "desk_editor", "reporter", "auditor", "finance_manager"]) {
+    assert.equal(editorOrAdminApprovalSlot([role]), null, role);
     assert.equal(isEditorOrAdminApprover([role]), false, role);
     const result = evaluateDualApproval({ queue: {}, actorId: "u1", roles: [role], formerBanned: true });
     assert.equal(result.ok, false, role);
     assert.equal(result.status, 403, role);
   }
-  for (const role of ["admin", "chief_editor", "dept_society_editor"]) {
+  for (const role of ["development_manager", "managing_director", "media_manager", "desk_editor", "reporter", "auditor", "finance_manager", "employee", "technical_support"]) {
+    assert.equal(isEditorOrAdminApprover([role]), false, role);
+    const result = evaluateDualApproval({ queue: {}, actorId: "u1", roles: [role], formerBanned: true });
+    assert.equal(result.ok, false, role);
+    assert.equal(result.status, 403, role);
+  }
+  for (const role of ["admin", "chief_editor"]) {
     assert.equal(evaluateDualApproval({ queue: {}, actorId: "u1", roles: [role], formerBanned: true }).ok, true, role);
   }
 });
@@ -46,7 +50,7 @@ test("recorded approval needs an approver slot, decision_by alone is not enough"
   assert.equal(hasRecordedEditorOrAdminApproval({ decision_by: "dev-1" }), false);
   assert.equal(hasRecordedEditorOrAdminApproval({ chief_decision_by: "chief-1" }), true);
   assert.equal(hasRecordedEditorOrAdminApproval({ site_manager_decision_by: "admin-1" }), true);
-  assert.equal(hasRecordedEditorOrAdminApproval({ dept_editor_approved_by: "dept-1" }), true);
+  assert.equal(hasRecordedEditorOrAdminApproval({ dept_editor_approved_by: "dept-1" }), false);
   assert.equal(hasRecordedEditorOrAdminApproval({}), false);
 });
 
@@ -56,8 +60,9 @@ test("editorial approval eligibility follows the approver rule", () => {
     sources: [{ url: "https://www.irna.ir/news/1" }], claims: []
   };
   assert.equal(editorialApprovalEligibility({ ...base, actorRoles: ["development_manager"] }).eligible, false);
-  assert.equal(editorialApprovalEligibility({ ...base, actorRoles: ["dept_society_editor"] }).eligible, true);
+  assert.equal(editorialApprovalEligibility({ ...base, actorRoles: ["dept_society_editor"] }).eligible, false);
   assert.equal(editorialApprovalEligibility({ ...base, actorRoles: ["admin"] }).eligible, true);
+  assert.equal(editorialApprovalEligibility({ ...base, actorRoles: ["chief_editor"] }).eligible, true);
   assert.equal(editorialApprovalEligibility({ ...base, approvalRecorded: true }).eligible, true);
   // ادعای ناقض همچنان مانع مطلق است.
   assert.equal(editorialApprovalEligibility({
@@ -94,8 +99,19 @@ test("migration 0244 reopens blocked rows into the approval queue without publis
   assert.match(sql, /decision_reason LIKE '%دسته ممنوعه%'/);
 });
 
-test("panel names the editor or admin approval gate", () => {
+test("migration 0246 invalidates department-editor-only approval without publishing", () => {
+  const sql = readFileSync(new URL("../migrations/0246_former_banned_chief_admin_only.sql", import.meta.url), "utf8");
+  assert.match(sql, /dept_editor_approved_by=NULL/);
+  assert.match(sql, /chief_decision_by IS NULL/);
+  assert.match(sql, /site_manager_decision_by IS NULL/);
+  assert.match(sql, /فقط با تأیید ثبت‌شده سردبیر یا مدیر سامانه/);
+  assert.doesNotMatch(sql, /status='published'|DELETE FROM|DROP TABLE/);
+});
+
+test("panel names only chief editor or admin and gives department editors no approval slot", () => {
   const panel = readFileSync(new URL("../src/panel.js", import.meta.url), "utf8");
-  assert.ok(panel.includes("تأیید دبیر یا مدیر سامانه"));
-  assert.ok(panel.includes("حساس — تأیید دبیر یا مدیر سامانه"));
+  assert.ok(panel.includes("تأیید سردبیر یا مدیر سامانه"));
+  assert.ok(panel.includes("حساس — تأیید سردبیر یا مدیر سامانه"));
+  assert.ok(!panel.includes('actorSlot="dept_editor"'));
+  assert.ok(!panel.includes("تأیید دبیر یا مدیر سامانه"));
 });

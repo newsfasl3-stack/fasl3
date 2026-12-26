@@ -1048,7 +1048,7 @@ export function filterManualResearchCandidates(subject = {}, candidates = []) {
   const subjectRisk = classifyEditorialRisk({ title: subject.title, summary: subject.summary, deskTitle: subject.deskTitle });
   if (subjectRisk.formerBanned) {
     // خود سوژه حساس پیش‌تر ممنوعه است؛ منابعش کنار گذاشته نمی‌شوند و
-    // انتشارش تأیید ثبت‌شده دبیر یا مدیر سامانه می‌خواهد.
+    // انتشارش تأیید ثبت‌شده سردبیر یا مدیر سامانه می‌خواهد.
     return { usable: [...candidates], excludedBanned: 0, subjectBlocked: false, subjectFormerBanned: true };
   }
   const usable = [];
@@ -1266,7 +1266,7 @@ export async function markManualSubjectWaiting(env, articleId, reason) {
         JSON.stringify({ manual_subject_research: true, stop_reason: cleanReason, stop_code: "MANUAL_SUBJECT_PRODUCTION_FAILED", waiting_for: "تولید مجدد یا تکمیل دستی متن", waiting_since: stamp() })).run().catch(() => {});
   }
   // شکست تولید، طبقه‌بندی حساس را پاک نمی‌کند: سوژه دسته پیش‌تر ممنوعه
-  // در صف تأیید دبیر یا مدیر سامانه می‌ماند.
+  // در صف تأیید سردبیر یا مدیر سامانه می‌ماند.
   const waitingRisk = classifyEditorialRisk({ title: article.title, lead: article.lead, body: article.body, deskTitle: article.desk_title || "", deskCode: article.desk_code || "" });
   const waitingClassification = waitingRisk.formerBanned ? "manager_review" : "standard";
   const waitingStatus = waitingRisk.formerBanned ? "manager_review" : "awaiting_fact_check";

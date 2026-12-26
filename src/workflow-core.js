@@ -73,7 +73,8 @@ export function mapLegacyArticleStatus(value) {
 
 function isApprovedReview(review) {
   const status = lower(review?.status);
-  // تأیید ثبت‌شده دبیر/مدیر سامانه (سه ستون جایگاه) هم تأیید صف است؛
+  // تأیید ثبت‌شده سردبیر/مدیر سامانه هم تأیید صف است؛ تأیید دبیر
+  // دپارتمان فقط برای خبر عادی شمرده می‌شود، نه دسته پیش‌تر ممنوعه.
   // وضعیت manager_review با آن تأیید یعنی در انتظار انتشار انسانی نهایی،
   // نه انتظار تأیید دسته حساس. انتشار خودکار جداگانه هرگز مجاز نیست.
   const recorded = Boolean(review?.decision_by || review?.decisionBy ||
@@ -102,9 +103,12 @@ function managerReviewState(article, workflow, review, risk) {
     ["manager_review", "waiting_manager", "pending_manager", "awaiting_manager"].includes(queueStatus) ||
     risk?.requiresManagerApproval === true;
 
-  const approved = isApprovedReview(review) ||
-    Boolean(article?.manager_approved_by || article?.managerApprovedBy) ||
-    Boolean(workflow?.manager_approved_by || workflow?.managerApprovedBy);
+  const formerBanned = risk?.formerBanned === true || risk?.requiresEditorOrAdminApproval === true;
+  const approved = formerBanned
+    ? Boolean(review?.chief_decision_by || review?.site_manager_decision_by)
+    : isApprovedReview(review) ||
+      Boolean(article?.manager_approved_by || article?.managerApprovedBy) ||
+      Boolean(workflow?.manager_approved_by || workflow?.managerApprovedBy);
 
   return { required: required && !approved, approved, classification, queueStatus };
 }
@@ -345,10 +349,10 @@ export function isArticleWorkflowStatus(value) {
 export function evaluateAutomaticPublication(input = {}) {
   const state = evaluateArticleWorkflowState(input);
   // دسته پیش‌تر ممنوعه هرگز خودکار منتشر نمی‌شود؛ حتی با تأیید ثبت‌شده
-  // دبیر یا مدیر سامانه و حتی با مجوز انتشار خودکار گردش.
+  // سردبیر یا مدیر سامانه و حتی با مجوز انتشار خودکار گردش.
   if (input?.risk?.formerBanned === true || input?.risk?.requiresEditorOrAdminApproval === true) {
     return { ...state, status: ARTICLE_WORKFLOW_STATUS.WAITING_MANAGER, canPublish: false, authorized: false, shouldPublish: false,
-      authorizationReason: "انتشار خودکار خبر دسته پیش‌تر ممنوعه هرگز مجاز نیست؛ انتشار فقط با دستور انسانی پس از تأیید ثبت‌شده دبیر یا مدیر سامانه انجام می‌شود." };
+      authorizationReason: "انتشار خودکار خبر دسته پیش‌تر ممنوعه هرگز مجاز نیست؛ انتشار فقط با دستور انسانی پس از تأیید ثبت‌شده سردبیر یا مدیر سامانه انجام می‌شود." };
   }
   if (state.status !== ARTICLE_WORKFLOW_STATUS.READY_TO_PUBLISH) return { ...state, authorized: false, shouldPublish: false, authorizationReason: null };
   const authorization = own(input.authorization) ? input.authorization : {};
