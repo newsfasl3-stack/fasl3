@@ -862,7 +862,7 @@ async function api(req, env, ctx) {
         env.DB.prepare(radarSql).bind(...ids,...aiCodes).first(),
         env.DB.prepare("SELECT COUNT(*) count FROM assignments WHERE desk_id IN ("+q+") AND status IN ('assigned','accepted','in_progress','submitted','revision_requested')").bind(...ids).first(),
         env.DB.prepare(publishedByDeskSql).all(),
-        env.DB.prepare("SELECT COUNT(*) count FROM editorial_review_queue qq LEFT JOIN articles aa ON aa.id=qq.article_id LEFT JOIN radar_items ri ON ri.id=qq.radar_item_id LEFT JOIN radar_sources rs ON rs.id=ri.source_id WHERE qq.status='manager_review' AND (aa.desk_id IN ("+q+") OR rs.desk_id IN ("+q+"))").bind(...ids,...ids).first(),
+        env.DB.prepare("SELECT COUNT(*) count FROM editorial_review_queue qq LEFT JOIN articles aa ON aa.id=qq.article_id LEFT JOIN radar_items ri ON ri.id=qq.radar_item_id LEFT JOIN radar_sources rs ON rs.id=ri.source_id WHERE qq.status='manager_review' AND (aa.id IS NULL OR aa.status NOT IN ('published','corrected','archived')) AND (aa.desk_id IN ("+q+") OR rs.desk_id IN ("+q+"))").bind(...ids,...ids).first(),
         env.DB.prepare("SELECT COUNT(*) count FROM articles a WHERE a.status NOT IN ('published','corrected','archived') AND a.desk_id IN ("+q+") AND (a.status='approved' OR EXISTS (SELECT 1 FROM publication_workflows w WHERE w.article_id=a.id AND w.status IN ('waiting_user','waiting_manager','ready_to_publish')) OR EXISTS (SELECT 1 FROM editorial_review_queue qq WHERE qq.article_id=a.id AND (qq.status='manager_review' OR (qq.status='awaiting_fact_check' AND qq.classification='standard'))))").bind(...ids).first()
       ]);
       return json({summary:{published:+p.count||0,drafts:+d.count||0,in_review:+r.count||0,open_ideas:+i.count||0,radar_new:+ra.count||0,my_assignments:+a.count||0,manager_review:+mr.count||0,awaiting_publish:+ap.count||0,by_desk:by.results||[],department_only:true}});
@@ -888,7 +888,7 @@ async function api(req, env, ctx) {
       env.DB.prepare("SELECT COUNT(*) count FROM radar_items i JOIN radar_sources s ON s.id=i.source_id WHERE "+radarActiveWhere).first(),
       env.DB.prepare("SELECT COUNT(*) count FROM assignments WHERE assigned_to=? AND status IN ('assigned','accepted','in_progress','submitted','revision_requested')").bind(actor.id).first(),
       env.DB.prepare(publishedByDeskSql).all(),
-      env.DB.prepare("SELECT COUNT(*) count FROM editorial_review_queue WHERE status='manager_review'").first(),
+      env.DB.prepare("SELECT COUNT(*) count FROM editorial_review_queue qq LEFT JOIN articles aa ON aa.id=qq.article_id WHERE qq.status='manager_review' AND (aa.id IS NULL OR aa.status NOT IN ('published','corrected','archived'))").first(),
       env.DB.prepare("SELECT COUNT(*) count FROM articles a WHERE a.status NOT IN ('published','corrected','archived') AND (a.status='approved' OR EXISTS (SELECT 1 FROM publication_workflows w WHERE w.article_id=a.id AND w.status IN ('waiting_user','waiting_manager','ready_to_publish')) OR EXISTS (SELECT 1 FROM editorial_review_queue qq WHERE qq.article_id=a.id AND (qq.status='manager_review' OR (qq.status='awaiting_fact_check' AND qq.classification='standard'))))").first()
     ]);
     return json({summary:{published:+published.count||0,drafts:+drafts.count||0,in_review:+review.count||0,open_ideas:+ideas.count||0,radar_new:+radar.count||0,my_assignments:+assignments.count||0,manager_review:+managerReview.count||0,awaiting_publish:+awaitingPublish.count||0,by_desk:deskCounts.results||[]}});
@@ -1146,7 +1146,7 @@ async function api(req, env, ctx) {
 
   if (path === "/api/story-ideas" && method === "GET") {
     if (!canReadEditorial(actor) && !(actor.panelAccess || []).includes("ideas")) return json({ error: "اجازه دسترسی به سوژه‌ها را ندارید." }, 403);
-    const limit=Math.min(Math.max(Number(url.searchParams.get("limit")||50),1),100),status=text(url.searchParams.get("status"),30),desk=text(url.searchParams.get("desk_id"),80);
+    const limit=Math.min(Math.max(Number(url.searchParams.get("limit")||50),1),100),offset=Math.max(0,Math.min(Number(url.searchParams.get("offset")||0),100000)),status=text(url.searchParams.get("status"),30),desk=text(url.searchParams.get("desk_id"),80);
     let sql="SELECT s.id,s.title,s.summary,s.desk_id,s.target_type,s.production_format,d.title desk_title,s.status,s.priority,s.source_url,s.created_by,s.assigned_editor_id,s.created_at,s.updated_at FROM story_ideas s LEFT JOIN desks d ON d.id=s.desk_id AND d.is_active=1";
     const where=[],values=[],ids=actor.departmentDeskIds||[];
     // status=open یعنی پرونده‌های در انتظار تصمیم (تازه و در حال بررسی)؛
@@ -1154,8 +1154,8 @@ async function api(req, env, ctx) {
     if(status==="open")where.push("s.status IN ('new','reviewing')");else if(status){where.push("s.status=?");values.push(status)}if(desk==="__articles__")where.push("s.target_type='article'");else if(desk){where.push("s.desk_id=?");values.push(desk)}
     if(ids.length&&!isEditorialManager(actor)&&!hasRole(actor,["desk_editor","auditor"])){where.push("s.desk_id IN ("+ids.map(()=>"?").join(",")+")");values.push(...ids)}
     else if(isEditorialContributor(actor)&&!hasRole(actor,["desk_editor"])){where.push("(s.created_by=? OR s.assigned_editor_id=?)");values.push(actor.id,actor.id)}
-    if(where.length)sql+=" WHERE "+where.join(" AND ");sql+=" ORDER BY s.created_at DESC LIMIT ?";values.push(limit);
-    const rows=await env.DB.prepare(sql).bind(...values).all();return json({story_ideas:rows.results||[]});
+    const whereSql=where.length?" WHERE "+where.join(" AND "):"";const countRow=await env.DB.prepare("SELECT COUNT(*) total FROM story_ideas s"+whereSql).bind(...values).first();sql+=whereSql+" ORDER BY s.created_at DESC LIMIT ? OFFSET ?";values.push(limit,offset);
+    const rows=await env.DB.prepare(sql).bind(...values).all();return json({story_ideas:rows.results||[],total:Number(countRow?.total||0),limit,offset});
   }
     if (path === "/api/story-ideas" && method === "POST") {
     // ساخت سوژه برای غیرتحریریه و بازرس بسته است؛ ۲۳ نقش تولیدی آزادند.

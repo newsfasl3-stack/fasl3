@@ -46,7 +46,7 @@ test("queue nav group, no tab collapse, gated manager queue and smart settings",
 
 test("manager counter in dashboard summary both branches, badge cache and metric link",()=>{
  assert.equal((index.match(/manager_review:\+m/g)||[]).length,2);
- assert.ok(index.includes("FROM editorial_review_queue WHERE status='manager_review'"));
+ assert.ok(index.includes("qq.status='manager_review' AND (aa.id IS NULL OR aa.status NOT IN ('published','corrected','archived'))"));
  assert.ok(panel.includes("S.managerReviewCount"));
  assert.ok(panel.includes('"صف مدیر",s.manager_review,"editorialreview"'));
 });
