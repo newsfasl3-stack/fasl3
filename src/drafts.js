@@ -413,6 +413,7 @@ export const ANALYSIS_ISSUE_LABELS_FA = {
 export const DRAFT_QUALITY_ISSUE_LABELS_FA = {
   ...ANALYSIS_ISSUE_LABELS_FA,
   headline_too_short: "تیتر بیش از حد کوتاه و ناکافی است",
+  title_is_kicker: "روتیتر جای تیتر اصلی نشسته است؛ تیتر اختصاصی موضوع لازم است",
   headline_not_specific: "تیتر به موضوع و رویداد مشخص خبر گره نخورده است",
   lead_missing_lead_in: "لید با «به گزارش فصل سوم،» آغاز نشده است",
   lead_missing_source: "در لید گوینده یا مرجع اعلام رویداد روشن نیست",
@@ -647,6 +648,7 @@ export function assessDraftQuality(out = {}, item = {}) {
   const title = line(out.title, 200), lead = line(out.lead, 600), body = text(out.body, bodyCap);
   const plain = body.replace(/<[^>]*>/g, " ");
   if (title.length < 25) issues.push("headline_too_short");
+  if (title && (normalizeFa(title) === normalizeFa(line(out.kicker, 120)) || title === "گزارش تحلیلی فصل سوم")) issues.push("title_is_kicker");
   for (const issue of assessHeadlineFluency(out)) issues.push(issue);
   const sourceTokens = new Set(normalizeFa(item.title).split(" ").filter((w) => w.length > 3));
   if (sourceTokens.size && ![...sourceTokens].some((w) => normalizeFa(title).includes(w))) issues.push("headline_not_specific");
