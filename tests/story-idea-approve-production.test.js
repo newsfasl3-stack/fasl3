@@ -31,7 +31,7 @@ test("former banned categories enter production but need editor or admin approva
   // سوژه دستی بدون قلم رادار هم پیش از ساخت پرونده از طبقه‌بندی ریسک
   // می‌گذرد؛ دسته ممنوعه برای هیچ نقشی، از جمله مدیر ارشد، استثنا ندارد.
   assert.ok(patch.includes("classifyEditorialRisk({ title: idea?.title"));
-  assert.ok(patch.includes("دسته پیش‌تر ممنوعه وارد تولید می‌شود و انتشارش تأیید دبیر یا مدیر سامانه می‌خواهد"));
+  assert.ok(patch.includes("دسته پیش‌تر ممنوعه وارد تولید می‌شود و انتشارش تأیید سردبیر یا مدیر سامانه می‌خواهد"));
   assert.ok(!patch.includes("seniorManagerOverride"));
   assert.ok(!patch.includes("senior_manager_banned_topic_override"));
   assert.ok(patch.includes('risk.classification === "blocked"'));

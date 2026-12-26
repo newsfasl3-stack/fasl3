@@ -222,7 +222,7 @@ async function decisionRequest(db, userId, body) {
   }), { DB: db, AUTH_SECRET: SECRET }, {});
 }
 
-test("decision endpoint: only editor or admin approves a former banned subject", async () => {
+test("decision endpoint: only chief editor or admin approves a former banned subject", async () => {
   const bannedItem = {
     id: "q1", radar_item_id: "r1", article_id: null,
     classification: "manager_review", status: "manager_review",
@@ -233,8 +233,8 @@ test("decision endpoint: only editor or admin approves a former banned subject",
     article_desk_code: null, source_desk_title: "حقوق شهروندی", source_desk_id: "desk-rights"
   };
   const roles = { "chief-1": ["chief_editor"], "admin-1": ["admin"], "dev-1": ["development_manager"], "media-1": ["media_manager"], "dept-1": ["dept_citizenship_editor"], "dept-other": ["dept_society_editor"] };
-  // مدیر توسعه و مدیر رسانه تأییدکننده این دسته نیستند.
-  for (const userId of ["media-1", "dev-1"]) {
+  // مدیر توسعه، مدیر رسانه و دبیر همان دپارتمان تأییدکننده این دسته نیستند.
+  for (const userId of ["media-1", "dev-1", "dept-1"]) {
     const db = fakeRadarDb({ item: { ...bannedItem }, rolesByUser: roles });
     const response = await decisionRequest(db, userId, { decision: "approve" });
     assert.equal(response.status, 403, userId);
@@ -244,9 +244,9 @@ test("decision endpoint: only editor or admin approves a former banned subject",
     assert.equal(body.pending_slot, "editor_or_admin_approval", userId);
     assert.ok(!db.writes.some((w) => w.sql.includes("former_banned_editor_admin_approval")), userId);
   }
-  // سردبیر، مدیر سامانه و دبیر همان دپارتمان تأیید را در جایگاه خودشان
-  // ثبت می‌کنند؛ خبر خودکار منتشر نمی‌شود و در صف می‌ماند.
-  for (const [userId, column] of [["chief-1", "chief_decision_by"], ["admin-1", "site_manager_decision_by"], ["dept-1", "dept_editor_approved_by"]]) {
+  // فقط سردبیر و مدیر سامانه تأیید را در جایگاه خودشان ثبت می‌کنند؛
+  // خبر خودکار منتشر نمی‌شود و در صف می‌ماند.
+  for (const [userId, column] of [["chief-1", "chief_decision_by"], ["admin-1", "site_manager_decision_by"]]) {
     const db = fakeRadarDb({ item: { ...bannedItem }, rolesByUser: roles, departmentDeskIdsByUser: { "dept-1": ["desk-rights"] } });
     const response = await decisionRequest(db, userId, { decision: "approve" });
     assert.equal(response.status, 200, userId);
@@ -258,7 +258,7 @@ test("decision endpoint: only editor or admin approves a former banned subject",
     assert.ok(db.writes.some((w) => w.sql.includes("former_banned_editor_admin_approval")), userId);
     assert.ok(!db.writes.some((w) => w.sql.includes("INSERT INTO story_ideas")), userId);
   }
-  // دبیر دپارتمان دیگر دامنه ندارد.
+  // دبیر دپارتمان دیگر هم این امکان را ندارد.
   const otherDb = fakeRadarDb({ item: { ...bannedItem }, rolesByUser: roles, departmentDeskIdsByUser: { "dept-other": ["desk-society"] } });
   const other = await decisionRequest(otherDb, "dept-other", { decision: "approve" });
   assert.equal(other.status, 403);

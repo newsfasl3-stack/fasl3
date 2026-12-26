@@ -77,7 +77,7 @@ export async function startRadarSubjectSelection(env, options = {}) {
     throw new Error("این سوژه قبلاً رد شده و امکان ورود آن به گردش خبر وجود ندارد.");
   }
   // ردیف قدیمی blocked دسته پیش‌تر ممنوعه پس از طبقه‌بندی به صف تأیید
-  // دبیر یا مدیر سامانه منتقل می‌شود و انتخاب سوژه را نمی‌بندد.
+  // سردبیر یا مدیر سامانه منتقل می‌شود و انتخاب سوژه را نمی‌بندد.
 
   if (item.ai_desk_code === "uncertain") throw new Error("دپارتمان مناسب این سوژه هنوز مشخص نیست؛ پیش از انتخاب باید دسته‌بندی آن بررسی شود.");
   const deskCode = DESK_CODES[item.ai_desk_code] || null;
@@ -131,21 +131,21 @@ export async function startRadarSubjectSelection(env, options = {}) {
 
   if (selectionRisk.formerBanned) {
     // انتخاب سوژه حساس پیش‌تر ممنوعه وارد تولید می‌شود؛ انتشار خودکار
-    // هرگز مجاز نیست و اگر انتخاب‌کننده دبیر همان دپارتمان، سردبیر یا
-    // مدیر سامانه باشد، همان انتخاب صریح به‌عنوان تأیید ثبت‌شده او در
+    // هرگز مجاز نیست و اگر انتخاب‌کننده سردبیر یا مدیر سامانه باشد،
+    // همان انتخاب صریح به‌عنوان تأیید ثبت‌شده او در
     // ستون جایگاهش می‌نشیند. انتخاب دیگران تأیید نمی‌سازد.
     const approverSlot = actor ? editorOrAdminApprovalSlot(actor) : null;
-    const inScope = approverSlot && (approverSlot !== "dept_editor" || (actor.departmentDeskIds || []).includes(desk.id));
+    const inScope = Boolean(approverSlot);
     const slotColumns = inScope ? DUAL_APPROVAL_SLOTS[approverSlot] : null;
     const approvalNote = slotColumns ? "تأیید " + slotColumns.label + " با انتخاب صریح سوژه دسته پیش‌تر ممنوعه ثبت شد." : null;
     if (slotColumns) {
       await env.DB.prepare(
-        "INSERT INTO editorial_review_queue (id,radar_item_id,classification,status,reason,decision_note," + slotColumns.by + "," + slotColumns.at + ",dept_editor_approval_note) VALUES (?,?,'manager_review','manager_review',?,?,?,?,?) " +
+        "INSERT INTO editorial_review_queue (id,radar_item_id,classification,status,reason,decision_note," + slotColumns.by + "," + slotColumns.at + ") VALUES (?,?,'manager_review','manager_review',?,?,?,?) " +
         "ON CONFLICT(radar_item_id) DO UPDATE SET classification='manager_review',status=CASE WHEN editorial_review_queue.status='rejected' THEN editorial_review_queue.status ELSE 'manager_review' END,reason=excluded.reason,decision_note=excluded.decision_note," +
         slotColumns.by + "=COALESCE(editorial_review_queue." + slotColumns.by + ",excluded." + slotColumns.by + ")," +
         slotColumns.at + "=COALESCE(editorial_review_queue." + slotColumns.at + ",excluded." + slotColumns.at + ")," +
-        "dept_editor_approval_note=CASE WHEN ?='dept_editor' THEN excluded.dept_editor_approval_note ELSE editorial_review_queue.dept_editor_approval_note END,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')"
-      ).bind(uid(), radarItemId, selectionRisk.reason, approvalNote, actor.id, stamp(), approverSlot === "dept_editor" ? approvalNote : null, approverSlot).run();
+        "updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')"
+      ).bind(uid(), radarItemId, selectionRisk.reason, approvalNote, actor.id, stamp()).run();
       await env.DB.prepare(
         "INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,?,'former_banned_editor_admin_approval','radar_item',?,?)"
       ).bind(uid(), actor.id, radarItemId, JSON.stringify({ slot: approverSlot, roles: actor.roles, via: "subject_selection", former_banned: true })).run().catch(() => {});
