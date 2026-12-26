@@ -839,7 +839,12 @@ export async function radarFetch(request,env,ctx){
    const {article_lead,article_body,...item}=row;
    return {...item,former_banned:risk.formerBanned===true,requires_editor_or_admin_approval:risk.requiresEditorOrAdminApproval===true,approval_recorded:hasRecordedEditorOrAdminApproval(row)};
   });
-  const counts=await env.DB.prepare("SELECT q.status,COUNT(*) AS count FROM editorial_review_queue q LEFT JOIN articles a ON a.id=q.article_id WHERE a.id IS NULL OR a.status NOT IN ('published','corrected','archived') GROUP BY q.status").all();
+  // شمارنده صف مدیر فقط موارد قابل اقدام همان فهرست است؛ سابقه ردشده/
+  // منتشرشده و ردیف‌های قدیمیِ مطلب منتشرشده در صف اقدام حساب نمی‌شوند.
+  const deptIds=actor.departmentDeskIds||[];
+  const managerCountSql="SELECT COUNT(*) AS count FROM editorial_review_queue q LEFT JOIN articles a ON a.id=q.article_id LEFT JOIN radar_items i ON i.id=q.radar_item_id LEFT JOIN radar_sources s ON s.id=i.source_id WHERE q.status='manager_review' AND (a.id IS NULL OR a.status NOT IN ('published','corrected','archived'))"+((deptEditorOnly&&deptIds.length)?" AND (a.desk_id IN ("+deptIds.map(()=>"?").join(",")+") OR s.desk_id IN ("+deptIds.map(()=>"?").join(",")+"))":"");
+  const managerCount=await env.DB.prepare(managerCountSql).bind(...((deptEditorOnly&&deptIds.length)?[...deptIds,...deptIds]:[])).first();
+  const counts=[{status:"manager_review",count:(deptEditorOnly&&!deptIds.length)?0:Number(managerCount?.count||0)}];
   // کارت تأیید دوگانه باید اقدام بعدی را دقیق بگوید؛ اگر کاربر دومی با
   // نقش جایگاه باقی‌مانده وجود ندارد، پنل همان‌جا اعلام می‌کند و راه
   // ساخت کاربر را نشان می‌دهد. قاعده دو کاربر متفاوت سر جایش است.
