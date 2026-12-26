@@ -24,13 +24,16 @@ test("banned research source is excluded, ordinary manual subject is not blocked
   assert.match(usable[0].title, /پذیرش وکالت/);
 });
 
-test("genuinely banned manual subject stays absolutely blocked", () => {
+test("genuinely former banned manual subject stays sensitive and keeps its sources", () => {
   const subject = { title: "بازداشت یک فعال صنفی", summary: "خبر دستگیری و بازداشت" };
-  assert.equal(classifyEditorialRisk(subject).classification, "blocked");
+  assert.equal(classifyEditorialRisk(subject).classification, "manager_review");
+  assert.equal(classifyEditorialRisk(subject).formerBanned, true);
   const result = filterManualResearchCandidates(subject, [
     { title: "مشاوره حقوقی رایگان کانون وکلا", summary: "خدمات معاضدت قضایی" }
   ]);
-  assert.equal(result.subjectBlocked, true);
+  assert.equal(result.subjectBlocked, false);
+  assert.equal(result.subjectFormerBanned, true);
+  assert.equal(result.usable.length, 1);
 });
 
 test("manual research never falls back to an irrelevant first result", () => {

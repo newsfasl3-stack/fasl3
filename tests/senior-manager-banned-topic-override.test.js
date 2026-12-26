@@ -9,20 +9,21 @@ const banned = { title: "بازداشت یک فعال مدنی در تهران",
 // دسته ممنوعه مطلق است: مدیر ارشد هم override ندارد؛ نه روی خبر خودش،
 // نه روی خبر دیگران، نه در بارگذاری دستی و نه در صفحه آمادگی انتشار.
 
-test("banned category stays blocked for the senior manager on any article", () => {
+test("former banned category stays sensitive for the senior manager on any article", () => {
   for (const role of ["admin", "development_manager", "media_manager", "chief_editor"]) {
     const risk = classifyManualUploadRisk(banned, { roles: [role] });
-    assert.equal(risk.classification, "blocked", role);
+    assert.equal(risk.classification, "manager_review", role);
     assert.equal(risk.seniorManagerOverride, false, role);
   }
-  assert.equal(classifyEditorialRisk(banned).blocked, true);
+  assert.equal(classifyEditorialRisk(banned).blocked, false);
+  assert.equal(classifyEditorialRisk(banned).formerBanned, true);
   // هیچ مسیر override در API نمانده است.
   assert.doesNotMatch(api, /classifyManualUploadRisk/);
   assert.doesNotMatch(api, /canOverrideProhibited/);
   assert.doesNotMatch(api, /seniorManagerOverride/);
   assert.doesNotMatch(api, /senior_manager_banned_topic_override/);
   // آمادگی انتشار و ذخیره/انتشار، ممنوعه را مسدود می‌کنند و آزاد نمی‌کنند.
-  assert.ok(api.includes('currentRisk.classification === "blocked" && status !== "archived"'));
+  assert.ok(api.includes("currentRisk.formerBanned"));
   assert.ok(api.includes("markArticleEditorialBlocked"));
   assert.ok(api.includes('code:"EDITORIAL_POLICY_BLOCKED"'));
 });

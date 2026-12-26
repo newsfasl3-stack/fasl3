@@ -1046,17 +1046,20 @@ function manualPublisherKey(item) {
 // فقط وقتی خود سوژه در دسته ممنوعه است، مسدودی مطلق سر جایش می‌ماند.
 export function filterManualResearchCandidates(subject = {}, candidates = []) {
   const subjectRisk = classifyEditorialRisk({ title: subject.title, summary: subject.summary, deskTitle: subject.deskTitle });
-  if (subjectRisk.classification === "blocked") {
-    return { usable: [...candidates], excludedBanned: 0, subjectBlocked: true };
+  if (subjectRisk.formerBanned) {
+    // خود سوژه حساس پیش‌تر ممنوعه است؛ منابعش کنار گذاشته نمی‌شوند و
+    // انتشارش تأیید ثبت‌شده دبیر یا مدیر سامانه می‌خواهد.
+    return { usable: [...candidates], excludedBanned: 0, subjectBlocked: false, subjectFormerBanned: true };
   }
   const usable = [];
   let excludedBanned = 0;
   for (const item of candidates || []) {
     const risk = classifyEditorialRisk({ title: item.title, summary: item.summary });
-    if (risk.classification === "blocked") { excludedBanned++; continue; }
+    // منبع پژوهشی حساس پیش‌تر ممنوعه سوژه عادی را به صف حساس نمی‌کشاند.
+    if (risk.formerBanned) { excludedBanned++; continue; }
     usable.push(item);
   }
-  return { usable, excludedBanned, subjectBlocked: false };
+  return { usable, excludedBanned, subjectBlocked: false, subjectFormerBanned: false };
 }
 
 async function createManualResearchRadarItem(env, storyIdeaId, fallbackDeskId = null) {
@@ -1250,7 +1253,7 @@ async function createManualResearchRadarItem(env, storyIdeaId, fallbackDeskId = 
 // علت دقیق و قدم بعدی روشن در انتظار کاربر می‌نشینند تا دبیر همان‌جا
 // دوباره تولید کند یا متن را دستی بنویسد.
 export async function markManualSubjectWaiting(env, articleId, reason) {
-  const article = await env.DB.prepare("SELECT id,story_idea_id,author_id FROM articles WHERE id=?").bind(articleId).first().catch(() => null);
+  const article = await env.DB.prepare("SELECT a.id,a.story_idea_id,a.author_id,a.title,a.lead,a.body,d.title AS desk_title,d.code AS desk_code FROM articles a LEFT JOIN desks d ON d.id=a.desk_id WHERE a.id=?").bind(articleId).first().catch(() => null);
   if (!article) return;
   const cleanReason = line(reason, 600) || "تولید خودکار سوژه دستی کامل نشد؛ قدم بعدی تولید مجدد یا تکمیل دستی متن است.";
   const workflow = await env.DB.prepare("SELECT id FROM publication_workflows WHERE article_id=? AND status NOT IN ('completed','cancelled') ORDER BY updated_at DESC LIMIT 1").bind(articleId).first().catch(() => null);
@@ -1262,9 +1265,15 @@ export async function markManualSubjectWaiting(env, articleId, reason) {
       .bind(uid(), JSON.stringify(automaticWorkflowStepRows(2, "blocked")), article.author_id || null, article.story_idea_id || null, articleId,
         JSON.stringify({ manual_subject_research: true, stop_reason: cleanReason, stop_code: "MANUAL_SUBJECT_PRODUCTION_FAILED", waiting_for: "تولید مجدد یا تکمیل دستی متن", waiting_since: stamp() })).run().catch(() => {});
   }
+  // شکست تولید، طبقه‌بندی حساس را پاک نمی‌کند: سوژه دسته پیش‌تر ممنوعه
+  // در صف تأیید دبیر یا مدیر سامانه می‌ماند.
+  const waitingRisk = classifyEditorialRisk({ title: article.title, lead: article.lead, body: article.body, deskTitle: article.desk_title || "", deskCode: article.desk_code || "" });
+  const waitingClassification = waitingRisk.formerBanned ? "manager_review" : "standard";
+  const waitingStatus = waitingRisk.formerBanned ? "manager_review" : "awaiting_fact_check";
+  const waitingReason = waitingRisk.formerBanned ? waitingRisk.reason + " " + cleanReason : cleanReason;
   const queue = await env.DB.prepare("SELECT id FROM editorial_review_queue WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(articleId).first().catch(() => null);
-  if (queue) await env.DB.prepare("UPDATE editorial_review_queue SET classification='standard',status='awaiting_fact_check',reason=?,updated_at=? WHERE id=?").bind(cleanReason, stamp(), queue.id).run().catch(() => {});
-  else await env.DB.prepare("INSERT INTO editorial_review_queue (id,article_id,classification,status,reason) VALUES (?,?,'standard','awaiting_fact_check',?)").bind(uid(), articleId, cleanReason).run().catch(() => {});
+  if (queue) await env.DB.prepare("UPDATE editorial_review_queue SET classification=?,status=?,reason=?,updated_at=? WHERE id=?").bind(waitingClassification, waitingStatus, waitingReason, stamp(), queue.id).run().catch(() => {});
+  else await env.DB.prepare("INSERT INTO editorial_review_queue (id,article_id,classification,status,reason) VALUES (?,?,?,?,?)").bind(uid(), articleId, waitingClassification, waitingStatus, waitingReason).run().catch(() => {});
   await env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,NULL,'manual_subject_production_failed','article',?,?)")
     .bind(uid(), articleId, JSON.stringify({ reason: cleanReason })).run().catch(() => {});
 }
@@ -1347,12 +1356,15 @@ async function draftManualIdeaWithoutSource(env, articleId, research) {
     : "";
   const queueReason = "نیازمند منبع: جست‌وجوی اینترنتی منبع مرتبطی نیافت؛ پیش‌نویس از ایده دبیر ساخته شد و با تأیید تحریریه دبیر/سردبیر/مدیر قابل انتشار است؛ شرط دو منبع فقط انتشار خودکار است." + manualQualityNote;
   const existingQueue = await env.DB.prepare("SELECT id FROM editorial_review_queue WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(articleId).first();
+  const manualClassification = postRisk.formerBanned ? "manager_review" : "standard";
+  const manualQueueStatus = postRisk.formerBanned ? "manager_review" : "awaiting_fact_check";
+  const manualQueueReason = postRisk.formerBanned ? postRisk.reason + " " + queueReason : queueReason;
   if (existingQueue) {
-    await env.DB.prepare("UPDATE editorial_review_queue SET classification='standard',status='awaiting_fact_check',reason=?,updated_at=? WHERE id=?")
-      .bind(queueReason, stamp(), existingQueue.id).run();
+    await env.DB.prepare("UPDATE editorial_review_queue SET classification=?,status=?,reason=?,updated_at=? WHERE id=?")
+      .bind(manualClassification, manualQueueStatus, manualQueueReason, stamp(), existingQueue.id).run();
   } else {
-    await env.DB.prepare("INSERT INTO editorial_review_queue (id,article_id,classification,status,reason) VALUES (?,?,'standard','awaiting_fact_check',?)")
-      .bind(uid(), articleId, queueReason).run();
+    await env.DB.prepare("INSERT INTO editorial_review_queue (id,article_id,classification,status,reason) VALUES (?,?,?,?,?)")
+      .bind(uid(), articleId, manualClassification, manualQueueStatus, manualQueueReason).run();
   }
   await env.DB.prepare(
     "INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,NULL,'manual_subject_needs_source_draft','article',?,?)"
@@ -1411,9 +1423,9 @@ export async function produceManualSubjectArticle(env, articleId) {
   if (linked) {
     const subjectRisk = classifyEditorialRisk({ title: article.idea_title || article.title, summary: article.idea_summary || "" });
     const sourceRisk = classifyEditorialRisk({ title: linked.title, summary: linked.summary });
-    if (subjectRisk.classification !== "blocked" && sourceRisk.classification === "blocked") {
+    if (!subjectRisk.formerBanned && sourceRisk.formerBanned) {
       await env.DB.prepare("UPDATE radar_items SET status='dismissed',story_idea_id=NULL WHERE id=?").bind(linked.id).run();
-      await env.DB.prepare("DELETE FROM editorial_review_queue WHERE radar_item_id=? AND classification='blocked'").bind(linked.id).run();
+      await env.DB.prepare("DELETE FROM editorial_review_queue WHERE radar_item_id=? AND classification IN ('blocked','manager_review')").bind(linked.id).run();
       linked = null;
     }
   }
@@ -1865,7 +1877,7 @@ export async function completeShortAutoDrafts(env, model, options = {}) {
       const regenReason = (options.force === true ? "مطلب با درخواست دبیر دوباره تنظیم شد؛ تأییدهای متن قبلی باطل است و متن تازه باید بازبینی شود." + (text(options.editorFeedback, 2000) ? " ایراد اعلام‌شده دبیر در تنظیم دوباره لحاظ شد." : "") : "پیش‌نویس کوتاه در خط تولید تکمیل شد؛ ادعاها باید راستی‌آزمایی شوند و تأییدهای متن قبلی باطل است.") + (regenDefects.length ? " نیازمند ویرایش تحلیل: " + regenDefects.map((code) => ANALYSIS_ISSUE_LABELS_FA[code]).join("؛ ") + "." : "");
       const queueStatus = classification === "manager_review" ? "manager_review" : "awaiting_fact_check";
       const queueStatements = row.item_id ? [
-        env.DB.prepare("INSERT INTO editorial_review_queue (id,radar_item_id,article_id,classification,status,reason) VALUES (?,?,?,?,?,?) ON CONFLICT(radar_item_id) DO UPDATE SET article_id=excluded.article_id,classification=excluded.classification,status=excluded.status,decision_by=NULL,decision_at=NULL,decision_note=NULL,chief_decision_by=NULL,chief_decision_at=NULL,site_manager_decision_by=NULL,site_manager_decision_at=NULL,dept_editor_approved_by=NULL,dept_editor_approved_at=NULL,dept_editor_approval_note=NULL,reason=excluded.reason,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')")
+        env.DB.prepare("INSERT INTO editorial_review_queue (id,radar_item_id,article_id,classification,status,reason) VALUES (?,?,?,?,?,?) ON CONFLICT(radar_item_id) DO UPDATE SET article_id=excluded.article_id,classification=excluded.classification,status=excluded.status,decision_by=NULL,decision_at=NULL,decision_note=NULL,chief_decision_by=NULL,chief_decision_at=NULL,site_manager_decision_by=NULL,site_manager_decision_at=NULL,dept_editor_approved_by=CASE WHEN excluded.classification='manager_review' THEN editorial_review_queue.dept_editor_approved_by ELSE NULL END,dept_editor_approved_at=CASE WHEN excluded.classification='manager_review' THEN editorial_review_queue.dept_editor_approved_at ELSE NULL END,dept_editor_approval_note=CASE WHEN excluded.classification='manager_review' THEN editorial_review_queue.dept_editor_approval_note ELSE NULL END,reason=excluded.reason,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')")
           .bind(uid(), row.item_id, row.article_id, classification, queueStatus, regenReason)
       ] : [
         env.DB.prepare("DELETE FROM editorial_review_queue WHERE article_id=?").bind(row.article_id),
@@ -2157,7 +2169,7 @@ export async function runDrafts(env, options = {}) {
         const queueReason = "کنترل تصویر مانع ادامه گردش شد: " + imageReason;
         await env.DB.prepare(
           "INSERT INTO editorial_review_queue (id,radar_item_id,article_id,classification,status,reason) VALUES (?,?,?,?, 'awaiting_fact_check',?) " +
-          "ON CONFLICT(radar_item_id) DO UPDATE SET article_id=excluded.article_id,classification=excluded.classification,status=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN 'manager_review' ELSE editorial_review_queue.status END,decision_by=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.decision_by END,decision_at=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.decision_at END,decision_note=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.decision_note END,chief_decision_by=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.chief_decision_by END,chief_decision_at=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.chief_decision_at END,site_manager_decision_by=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.site_manager_decision_by END,site_manager_decision_at=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.site_manager_decision_at END,dept_editor_approved_by=NULL,dept_editor_approved_at=NULL,dept_editor_approval_note=NULL,reason=excluded.reason,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')"
+          "ON CONFLICT(radar_item_id) DO UPDATE SET article_id=excluded.article_id,classification=excluded.classification,status=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN 'manager_review' ELSE editorial_review_queue.status END,decision_by=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.decision_by END,decision_at=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.decision_at END,decision_note=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.decision_note END,chief_decision_by=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.chief_decision_by END,chief_decision_at=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.chief_decision_at END,site_manager_decision_by=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.site_manager_decision_by END,site_manager_decision_at=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.site_manager_decision_at END,dept_editor_approved_by=CASE WHEN excluded.classification='manager_review' THEN editorial_review_queue.dept_editor_approved_by ELSE NULL END,dept_editor_approved_at=CASE WHEN excluded.classification='manager_review' THEN editorial_review_queue.dept_editor_approved_at ELSE NULL END,dept_editor_approval_note=CASE WHEN excluded.classification='manager_review' THEN editorial_review_queue.dept_editor_approval_note ELSE NULL END,reason=excluded.reason,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')"
         ).bind(uid(), item.item_id, articleId, finalClassification, queueReason).run();
         await env.DB.prepare(
           "INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,NULL,'article_image_blocked','article',?,?)"
@@ -2179,7 +2191,7 @@ export async function runDrafts(env, options = {}) {
         ? " تحلیل حقوقی بدون هیچ ماده یا سند حقوقی در ورودی نوشته شده و مستند یا تأییدشده شمرده نمی‌شود؛ پیش از انتشار متن سند حقوقی مرتبط را بررسی کنید."
         : "";
       const queueReason = (finalClassification === "manager_review" ? (item.review_reason || finalRisk.reason) : "پیش‌نویس خودکار ساخته شد؛ ادعاها باید راستی‌آزمایی شوند و پس از تکمیل، تأیید نهایی دبیر دپارتمان لازم است.") + qualityNote + undocumentedNote;
-      await env.DB.prepare("INSERT INTO editorial_review_queue (id,radar_item_id,article_id,classification,status,reason) VALUES (?,?,?,?,?,?) ON CONFLICT(radar_item_id) DO UPDATE SET article_id=excluded.article_id,classification=excluded.classification,status=excluded.status,decision_by=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.decision_by END,decision_at=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.decision_at END,decision_note=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.decision_note END,chief_decision_by=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.chief_decision_by END,chief_decision_at=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.chief_decision_at END,site_manager_decision_by=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.site_manager_decision_by END,site_manager_decision_at=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.site_manager_decision_at END,dept_editor_approved_by=NULL,dept_editor_approved_at=NULL,dept_editor_approval_note=NULL,reason=excluded.reason,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')")
+      await env.DB.prepare("INSERT INTO editorial_review_queue (id,radar_item_id,article_id,classification,status,reason) VALUES (?,?,?,?,?,?) ON CONFLICT(radar_item_id) DO UPDATE SET article_id=excluded.article_id,classification=excluded.classification,status=excluded.status,decision_by=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.decision_by END,decision_at=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.decision_at END,decision_note=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.decision_note END,chief_decision_by=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.chief_decision_by END,chief_decision_at=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.chief_decision_at END,site_manager_decision_by=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.site_manager_decision_by END,site_manager_decision_at=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.site_manager_decision_at END,dept_editor_approved_by=CASE WHEN excluded.classification='manager_review' THEN editorial_review_queue.dept_editor_approved_by ELSE NULL END,dept_editor_approved_at=CASE WHEN excluded.classification='manager_review' THEN editorial_review_queue.dept_editor_approved_at ELSE NULL END,dept_editor_approval_note=CASE WHEN excluded.classification='manager_review' THEN editorial_review_queue.dept_editor_approval_note ELSE NULL END,reason=excluded.reason,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')")
         .bind(uid(), item.item_id, articleId, finalClassification, queueStatus, queueReason).run();
       if (!(await workflowActive())) return { enabled:true, created, cancelled:true, daily_limit_reached:false };
       const workflowSteps=automaticWorkflowStepRows(4).map((step,index)=>({...step,status:index<4?"completed":index===4?(finalClassification==="manager_review"?"waiting_manager":"in_progress"):"pending"}));

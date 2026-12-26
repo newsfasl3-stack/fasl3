@@ -12,29 +12,31 @@ import { publicationReadiness } from "../src/index.js";
 import { radarFetch } from "../src/radar.js";
 import { startRadarSubjectSelection } from "../src/subject-selection.js";
 
-test("classifier: banned category is absolute across geography, desk and body", () => {
-  assert.equal(classifyEditorialRisk({ title: "دستگیری یک شهروند در تهران" }).classification, "blocked");
-  assert.equal(classifyEditorialRisk({ title: "توقیف افراد در پرونده‌ای تازه" }).classification, "blocked");
-  assert.equal(classifyEditorialRisk({ title: "زندانی شدن یک فعال" }).classification, "blocked");
-  assert.equal(classifyEditorialRisk({ title: "اتهام امنیتی علیه یک شهروند" }).classification, "blocked");
+test("classifier: former banned category is sensitive across geography, desk and body", () => {
+  assert.equal(classifyEditorialRisk({ title: "دستگیری یک شهروند در تهران" }).classification, "manager_review");
+  assert.equal(classifyEditorialRisk({ title: "توقیف افراد در پرونده‌ای تازه" }).classification, "manager_review");
+  assert.equal(classifyEditorialRisk({ title: "زندانی شدن یک فعال" }).classification, "manager_review");
+  assert.equal(classifyEditorialRisk({ title: "اتهام امنیتی علیه یک شهروند" }).classification, "manager_review");
   assert.equal(classifyEditorialRisk({ title: "اعتراض کارگران به دستمزد" }).classification, "standard");
   assert.equal(classifyEditorialRisk({ title: "بیانیه سپاه درباره رزمایش" }).classification, "standard");
   assert.equal(classifyEditorialRisk({ title: "پرونده جاسوسی در اروپا", geography: "international" }).classification, "standard");
-  assert.equal(classifyEditorialRisk({ title: "حکم بازداشت یک مقام خارجی", deskTitle: "جهان" }).classification, "blocked");
-  assert.equal(classifyEditorialRisk({ title: "حکم بازداشت یک مقام خارجی", deskCode: "world", geography: "international" }).classification, "blocked");
+  assert.equal(classifyEditorialRisk({ title: "حکم بازداشت یک مقام خارجی", deskTitle: "جهان" }).classification, "manager_review");
+  assert.equal(classifyEditorialRisk({ title: "حکم بازداشت یک مقام خارجی", deskCode: "world", geography: "international" }).classification, "manager_review");
   // استثنای تقنینی فقط مجازات را پوشش می‌دهد، نه رویداد بازداشت را.
   assert.equal(classifyEditorialRisk({ title: "لایحه اصلاح مجازات حبس به مجلس رفت" }).classification, "standard");
-  assert.equal(classifyEditorialRisk({ title: "بازداشت متهمان پس از تصویب طرح تازه" }).classification, "blocked");
+  assert.equal(classifyEditorialRisk({ title: "بازداشت متهمان پس از تصویب طرح تازه" }).classification, "manager_review");
   // نشانه ممنوعه پنهان در بدنه هم گرفته می‌شود؛ تیتر عادی آن را پنهان نمی‌کند.
-  assert.equal(classifyEditorialRisk({ title: "افزایش پوشش بیمه کارگران", lead: "پوشش بیمه گسترش یافت.", body: "در متن به بازداشت اشاره شده است." }).classification, "blocked");
+  assert.equal(classifyEditorialRisk({ title: "افزایش پوشش بیمه کارگران", lead: "پوشش بیمه گسترش یافت.", body: "در متن به بازداشت اشاره شده است." }).classification, "manager_review");
   const blocked = classifyEditorialRisk({ title: "بازداشت یک فعال" });
-  assert.equal(blocked.blocked, true);
+  assert.equal(blocked.blocked, false);
+  assert.equal(blocked.formerBanned, true);
+  assert.equal(blocked.requiresEditorOrAdminApproval, true);
   const state = evaluateArticleWorkflowState({
     article: { id: "a1", title: "بازداشت یک فعال", lead: "لید", body: "متن", status: "editing", image_url: "https://x.test/a.jpg", image_source_url: "https://x.test", image_license: "CC BY" },
     risk: blocked,
     publicationReadiness: { ok: true }
   });
-  assert.equal(state.status, "blocked");
+  assert.equal(state.status, "waiting_manager");
   assert.equal(state.canPublish, false);
 });
 
@@ -178,7 +180,7 @@ async function tokenFor(userId) {
   return header + "." + payload + "." + b64(new Uint8Array(sig));
 }
 
-function fakeRadarDb({ item, rolesByUser }) {
+function fakeRadarDb({ item, rolesByUser, departmentDeskIdsByUser = {} }) {
   const writes = [];
   const db = {
     writes,
@@ -195,6 +197,7 @@ function fakeRadarDb({ item, rolesByUser }) {
               return null;
             },
             async all() {
+              if (sql.includes("org_unit_members")) return { results: (departmentDeskIdsByUser[args[0]] || []).map((desk_id) => ({ desk_id, desk_code: "rights" })) };
               if (sql.includes("FROM roles")) return { results: (rolesByUser[args[0]] || []).map((code) => ({ code })) };
               return { results: [] };
             },
@@ -219,29 +222,46 @@ async function decisionRequest(db, userId, body) {
   }), { DB: db, AUTH_SECRET: SECRET }, {});
 }
 
-test("decision endpoint: nobody approves a banned-category subject, not even the senior manager", async () => {
+test("decision endpoint: only editor or admin approves a former banned subject", async () => {
   const bannedItem = {
     id: "q1", radar_item_id: "r1", article_id: null,
     classification: "manager_review", status: "manager_review",
-    chief_decision_by: null, site_manager_decision_by: null,
+    chief_decision_by: null, site_manager_decision_by: null, dept_editor_approved_by: null,
     radar_title: "بازداشت یک فعال مدنی در تهران", radar_summary: "خلاصه خبر",
     ai_geography: "domestic", ai_desk_code: "citizenship",
     article_title: null, article_lead: null, article_desk_title: null,
-    article_desk_code: null, source_desk_title: "حقوق شهروندی"
+    article_desk_code: null, source_desk_title: "حقوق شهروندی", source_desk_id: "desk-rights"
   };
-  const roles = { "chief-1": ["chief_editor"], "admin-1": ["admin"], "dev-1": ["development_manager"], "media-1": ["media_manager"] };
-  for (const userId of ["chief-1", "media-1", "admin-1", "dev-1"]) {
+  const roles = { "chief-1": ["chief_editor"], "admin-1": ["admin"], "dev-1": ["development_manager"], "media-1": ["media_manager"], "dept-1": ["dept_citizenship_editor"], "dept-other": ["dept_society_editor"] };
+  // مدیر توسعه و مدیر رسانه تأییدکننده این دسته نیستند.
+  for (const userId of ["media-1", "dev-1"]) {
     const db = fakeRadarDb({ item: { ...bannedItem }, rolesByUser: roles });
     const response = await decisionRequest(db, userId, { decision: "approve" });
-    assert.equal(response.status, 409, userId);
+    assert.equal(response.status, 403, userId);
     const body = await response.json();
-    assert.equal(body.classification, "blocked", userId);
-    assert.equal(body.complete, false, userId);
-    // ردیف مسدود می‌شود و هیچ ایده/تولیدی ساخته نمی‌شود.
-    assert.ok(db.writes.some((w) => w.sql.includes("classification='blocked'")), userId);
-    assert.ok(!db.writes.some((w) => w.sql.includes("INSERT INTO story_ideas")), userId);
-    assert.ok(!db.writes.some((w) => w.sql.includes("classification='standard'")), userId);
+    assert.equal(body.classification, "manager_review", userId);
+    assert.equal(body.former_banned, true, userId);
+    assert.equal(body.pending_slot, "editor_or_admin_approval", userId);
+    assert.ok(!db.writes.some((w) => w.sql.includes("former_banned_editor_admin_approval")), userId);
   }
+  // سردبیر، مدیر سامانه و دبیر همان دپارتمان تأیید را در جایگاه خودشان
+  // ثبت می‌کنند؛ خبر خودکار منتشر نمی‌شود و در صف می‌ماند.
+  for (const [userId, column] of [["chief-1", "chief_decision_by"], ["admin-1", "site_manager_decision_by"], ["dept-1", "dept_editor_approved_by"]]) {
+    const db = fakeRadarDb({ item: { ...bannedItem }, rolesByUser: roles, departmentDeskIdsByUser: { "dept-1": ["desk-rights"] } });
+    const response = await decisionRequest(db, userId, { decision: "approve" });
+    assert.equal(response.status, 200, userId);
+    const body = await response.json();
+    assert.equal(body.classification, "manager_review", userId);
+    assert.equal(body.approval_recorded, true, userId);
+    assert.equal(body.status, "manager_review", userId);
+    assert.ok(db.writes.some((w) => w.sql.includes(column) && w.args.includes(userId)), userId);
+    assert.ok(db.writes.some((w) => w.sql.includes("former_banned_editor_admin_approval")), userId);
+    assert.ok(!db.writes.some((w) => w.sql.includes("INSERT INTO story_ideas")), userId);
+  }
+  // دبیر دپارتمان دیگر دامنه ندارد.
+  const otherDb = fakeRadarDb({ item: { ...bannedItem }, rolesByUser: roles, departmentDeskIdsByUser: { "dept-other": ["desk-society"] } });
+  const other = await decisionRequest(otherDb, "dept-other", { decision: "approve" });
+  assert.equal(other.status, 403);
 });
 
 test("decision endpoint: rejecting a banned-category subject succeeds instantly", async () => {
@@ -358,7 +378,7 @@ test("decision endpoint releases administrative-objection false positive immedia
   assert.ok(db.writes.some((w) => w.sql.includes("sensitive_false_positive_released")));
 });
 
-test("subject selection rejects banned domestic subjects and records the queue reason", async () => {
+test("subject selection admits former banned subjects into production without auto publish", async () => {
   const writes = [];
   const db = {
     prepare(sql) {
@@ -366,6 +386,8 @@ test("subject selection rejects banned domestic subjects and records the queue r
         bind(...args) {
           return {
             async first() {
+              if (sql.includes("si.desk_id FROM radar_items")) return { status: "promoted", story_idea_id: "story-1", desk_id: "desk-rights" };
+              if (sql.includes("FROM publication_workflows")) return { id: "wf-1", channel: "telegram", status: "selected", current_step: "انتخاب سوژه", progress: 25, article_id: null, story_idea_id: "story-1", input_json: "{}", created_at: "2026-12-26T00:00:00.000Z" };
               if (sql.includes("FROM radar_items i")) {
                 return {
                   id: "r1", title: "بازداشت یک فعال در تهران", summary: "خلاصه",
@@ -384,14 +406,15 @@ test("subject selection rejects banned domestic subjects and records the queue r
         }
       };
     },
-    async batch() { throw new Error("batch must not run for blocked subjects"); }
+    async batch(stmts) { for (const s of stmts) await s.run(); return stmts.map(() => ({ meta: { changes: 1 } })); }
   };
-  await assert.rejects(
-    startRadarSubjectSelection({ DB: db }, { radarItemId: "r1", selectedFrom: "telegram", channel: "telegram" }),
-    /دسته ممنوعه/
-  );
-  assert.ok(writes.some((w) => w.sql.includes("INSERT INTO editorial_review_queue") && w.sql.includes("'blocked'")));
-  assert.ok(!writes.some((w) => w.sql.includes("INSERT INTO story_ideas")));
+  const result = await startRadarSubjectSelection({ DB: db }, { radarItemId: "r1", selectedFrom: "telegram", channel: "telegram", autoPublish: true });
+  assert.equal(result.formerBanned, true);
+  assert.ok(writes.some((w) => w.sql.includes("editorial_review_queue") && w.sql.includes("'manager_review'")));
+  assert.ok(!writes.some((w) => w.sql.includes("'blocked'") && w.sql.includes("editorial_review_queue")));
+  const workflowWrite = writes.find((w) => w.sql.includes("INSERT INTO publication_workflows"));
+  assert.ok(workflowWrite);
+  assert.ok(!workflowWrite.args.some((a) => typeof a === "string" && a.includes('"auto_publish":true')));
 });
 
 test("migration 0055 adds dual/department columns and revokes implicit telegram authorization", async () => {

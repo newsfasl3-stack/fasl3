@@ -2,7 +2,7 @@ import { runEditorialJson } from "./ai-provider.js";
 import { attachRelevantImage } from "./images.js";
 import { sessionTokenOf } from "./session.js";
 import { generate, verifyArticleClaims, resolveFinalUrl } from "./drafts.js";
-import { classifyEditorialRisk, countEditorialWords, trustedSourceAssessment, isInformationalArticle } from "./editorial-policy.js";
+import { classifyEditorialRisk, countEditorialWords, trustedSourceAssessment, isInformationalArticle, hasRecordedEditorOrAdminApproval } from "./editorial-policy.js";
 import { publishAutomaticArticle } from "./index.js";
 import { applyRoleView, requestedActiveRole, canUseWorkflows, isEditorialManager, isDepartmentEditor, departmentScopeMatches, AI_DESK_CODE } from "./role-view.js";
 const HEADERS={"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"};
@@ -226,7 +226,7 @@ async function processSmartCandidate(env,policy,primary,related){
  }
 }
 async function verifySmartPendingItems(env){
- const rows=(await env.DB.prepare("SELECT i.id item_id,i.policy_id,i.article_id,i.geography,p.auto_publish,a.title,a.lead,a.body,a.slug,a.desk_id,d.title desk_title,q.id queue_id,q.decision_by,q.status queue_status FROM smart_publication_items i JOIN smart_publication_policies p ON p.id=i.policy_id JOIN articles a ON a.id=i.article_id LEFT JOIN desks d ON d.id=a.desk_id LEFT JOIN editorial_review_queue q ON q.article_id=a.id WHERE i.status='awaiting_verification' AND p.is_active=1 ORDER BY i.discovered_at ASC LIMIT 4").all()).results||[];
+ const rows=(await env.DB.prepare("SELECT i.id item_id,i.policy_id,i.article_id,i.geography,p.auto_publish,a.title,a.lead,a.body,a.slug,a.desk_id,d.title desk_title,q.id queue_id,q.decision_by,q.chief_decision_by,q.site_manager_decision_by,q.dept_editor_approved_by,q.status queue_status FROM smart_publication_items i JOIN smart_publication_policies p ON p.id=i.policy_id JOIN articles a ON a.id=i.article_id LEFT JOIN desks d ON d.id=a.desk_id LEFT JOIN editorial_review_queue q ON q.article_id=a.id WHERE i.status='awaiting_verification' AND p.is_active=1 ORDER BY i.discovered_at ASC LIMIT 4").all()).results||[];
  let checked=0,verifiedCount=0,errors=0;
  for(const row of rows){
   checked++;
@@ -246,10 +246,10 @@ async function verifySmartPendingItems(env){
     await markSmartBlocked(env,{itemId:row.item_id,articleId:row.article_id,reason:risk.reason});
     continue;
    }
-   const managerApproved=Boolean(row.decision_by);
+   const managerApproved=risk.formerBanned?hasRecordedEditorOrAdminApproval(row):Boolean(row.decision_by);
    if(risk.classification==="manager_review"&&!managerApproved){
     await env.DB.prepare("UPDATE smart_publication_items SET status='manager_review',decision_reason=?,processed_at=? WHERE id=?").bind(risk.reason,stamp(),row.item_id).run();
-    await env.DB.prepare("UPDATE editorial_review_queue SET decision_by=CASE WHEN classification<>'manager_review' THEN NULL ELSE decision_by END,decision_at=CASE WHEN classification<>'manager_review' THEN NULL ELSE decision_at END,decision_note=CASE WHEN classification<>'manager_review' THEN NULL ELSE decision_note END,chief_decision_by=CASE WHEN classification<>'manager_review' THEN NULL ELSE chief_decision_by END,chief_decision_at=CASE WHEN classification<>'manager_review' THEN NULL ELSE chief_decision_at END,site_manager_decision_by=CASE WHEN classification<>'manager_review' THEN NULL ELSE site_manager_decision_by END,site_manager_decision_at=CASE WHEN classification<>'manager_review' THEN NULL ELSE site_manager_decision_at END,dept_editor_approved_by=NULL,dept_editor_approved_at=NULL,dept_editor_approval_note=NULL,classification='manager_review',status='manager_review',reason=?,updated_at=? WHERE article_id=?").bind(risk.reason,stamp(),row.article_id).run();
+    await env.DB.prepare("UPDATE editorial_review_queue SET decision_by=CASE WHEN classification<>'manager_review' THEN NULL ELSE decision_by END,decision_at=CASE WHEN classification<>'manager_review' THEN NULL ELSE decision_at END,decision_note=CASE WHEN classification<>'manager_review' THEN NULL ELSE decision_note END,chief_decision_by=CASE WHEN classification<>'manager_review' THEN NULL ELSE chief_decision_by END,chief_decision_at=CASE WHEN classification<>'manager_review' THEN NULL ELSE chief_decision_at END,site_manager_decision_by=CASE WHEN classification<>'manager_review' THEN NULL ELSE site_manager_decision_by END,site_manager_decision_at=CASE WHEN classification<>'manager_review' THEN NULL ELSE site_manager_decision_at END,dept_editor_approved_by=CASE WHEN classification<>'manager_review' THEN NULL ELSE dept_editor_approved_by END,dept_editor_approved_at=CASE WHEN classification<>'manager_review' THEN NULL ELSE dept_editor_approved_at END,dept_editor_approval_note=CASE WHEN classification<>'manager_review' THEN NULL ELSE dept_editor_approval_note END,classification='manager_review',status='manager_review',reason=?,updated_at=? WHERE article_id=?").bind(risk.reason,stamp(),row.article_id).run();
     await env.DB.prepare("UPDATE publication_workflows SET status='waiting_manager',current_step='در انتظار تأیید مدیر یا سردبیر',progress=75,updated_at=? WHERE article_id=? AND mode='smart'").bind(stamp(),row.article_id).run();
     continue;
    }

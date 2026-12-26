@@ -96,7 +96,7 @@ test("generic fallback is honest and never presented as an event photo", () => {
   assert.equal(GENERIC_BRANDED_IMAGE.license, "تصویر اختصاصی فصل سوم");
 });
 
-test("banned-category article is never rescued by the image chain", async (t) => {
+test("former banned article may enter the image chain for human publication", async (t) => {
   const originalFetch = globalThis.fetch;
   t.after(() => { globalThis.fetch = originalFetch; });
   let fetched = false;
@@ -107,9 +107,8 @@ test("banned-category article is never rescued by the image chain", async (t) =>
     ["empty football stadium seats"],
     ""
   );
-  assert.equal(result.ok, false);
-  assert.equal(result.code, "EDITORIAL_POLICY_BLOCKED");
-  assert.equal(fetched, false);
+  // تولید و عکس مجازند؛ گیت انتشار انسانی با تأیید دبیر/مدیر سامانه است.
+  assert.notEqual(result.code, "EDITORIAL_POLICY_BLOCKED");
 });
 
 test("retry backoff is bounded and rescue runs every 15 minutes with a panel next action", () => {

@@ -1,7 +1,7 @@
 // International radar translation deployment trigger.
 import { sessionTokenOf } from "./session.js";
 import { runEditorialJson } from "./ai-provider.js";
-import { classifyEditorialRisk, evaluateDualApproval, DUAL_APPROVAL_SLOTS, normalizeProductionFormat, isSeniorManager, SENIOR_APPROVAL_REASON } from "./editorial-policy.js";
+import { classifyEditorialRisk, evaluateDualApproval, DUAL_APPROVAL_SLOTS, normalizeProductionFormat, isSeniorManager, SENIOR_APPROVAL_REASON, isEditorOrAdminApprover, editorOrAdminApprovalSlot, FORMER_BANNED_APPROVAL_REASON, hasRecordedEditorOrAdminApproval } from "./editorial-policy.js";
 import { startRadarSubjectSelection, beginRadarSubjectDrafting } from "./subject-selection.js";
 import { resolveFinalUrl, runDrafts } from "./drafts.js";
 import { publishAutomaticArticle } from "./index.js";
@@ -824,13 +824,21 @@ export async function radarFetch(request,env,ctx){
   return json({ok:true,comment:{id,body:comment,created_at:now}},201);
  }
  if(path==="/api/radar/editorial-review"&&method==="GET"){
-  if(!isEditorialManager(actor))return json({error:"فقط مدیران تحریریه می‌توانند پوشه بازبینی را ببینند."},403);
+  // دبیر دپارتمان فقط موارد دپارتمان خودش را می‌بیند تا تأیید دسته
+  // پیش‌تر ممنوعه برایش قابل انجام باشد؛ مدیران تحریریه همه را می‌بینند.
+  const deptEditorOnly=!isEditorialManager(actor)&&isEditorOrAdminApprover(actor);
+  if(!isEditorialManager(actor)&&!deptEditorOnly)return json({error:"فقط مدیران تحریریه یا دبیر می‌توانند پوشه بازبینی را ببینند."},403);
   const status=clean(url.searchParams.get("status"),40);
   const allowed=["manager_review","blocked","awaiting_fact_check","approved","rejected","published"];
   const effectiveStatus=allowed.includes(status)?status:"manager_review";
   const filter=" AND q.status=?";
-  const query="SELECT q.id,q.classification,q.status,q.reason,q.created_at,q.updated_at,q.decision_by,q.decision_at,q.decision_note,q.chief_decision_by,q.chief_decision_at,q.site_manager_decision_by,q.site_manager_decision_at,q.dept_editor_approved_by,q.dept_editor_approved_at,q.dept_editor_approval_note,cu.display_name AS chief_decision_name,su.display_name AS site_manager_decision_name,du.display_name AS dept_editor_approved_name,i.title AS radar_title,i.summary AS radar_summary,i.item_url,i.published_at,a.id AS article_id,a.title AS article_title,a.slug,a.status AS article_status,a.created_at AS article_created_at,a.published_at AS article_published_at,a.desk_id AS article_desk_id,ad.title AS article_desk_title,d.title AS desk_title,s.title AS source_title FROM editorial_review_queue q LEFT JOIN radar_items i ON i.id=q.radar_item_id LEFT JOIN articles a ON a.id=q.article_id LEFT JOIN radar_sources s ON s.id=i.source_id LEFT JOIN desks d ON d.id=s.desk_id LEFT JOIN desks ad ON ad.id=a.desk_id LEFT JOIN users cu ON cu.id=q.chief_decision_by LEFT JOIN users su ON su.id=q.site_manager_decision_by LEFT JOIN users du ON du.id=q.dept_editor_approved_by WHERE 1=1"+filter+" AND (a.id IS NULL OR a.status NOT IN ('published','corrected','archived')) ORDER BY CASE q.status WHEN 'manager_review' THEN 0 WHEN 'blocked' THEN 1 WHEN 'awaiting_fact_check' THEN 2 ELSE 3 END,q.created_at DESC LIMIT 200";
+  const query="SELECT q.id,q.classification,q.status,q.reason,q.created_at,q.updated_at,q.decision_by,q.decision_at,q.decision_note,q.chief_decision_by,q.chief_decision_at,q.site_manager_decision_by,q.site_manager_decision_at,q.dept_editor_approved_by,q.dept_editor_approved_at,q.dept_editor_approval_note,cu.display_name AS chief_decision_name,su.display_name AS site_manager_decision_name,du.display_name AS dept_editor_approved_name,i.title AS radar_title,i.summary AS radar_summary,i.item_url,i.published_at,a.id AS article_id,a.title AS article_title,a.slug,a.status AS article_status,a.created_at AS article_created_at,a.published_at AS article_published_at,a.desk_id AS article_desk_id,ad.title AS article_desk_title,s.desk_id AS source_desk_id,a.lead AS article_lead,a.body AS article_body,d.title AS desk_title,s.title AS source_title FROM editorial_review_queue q LEFT JOIN radar_items i ON i.id=q.radar_item_id LEFT JOIN articles a ON a.id=q.article_id LEFT JOIN radar_sources s ON s.id=i.source_id LEFT JOIN desks d ON d.id=s.desk_id LEFT JOIN desks ad ON ad.id=a.desk_id LEFT JOIN users cu ON cu.id=q.chief_decision_by LEFT JOIN users su ON su.id=q.site_manager_decision_by LEFT JOIN users du ON du.id=q.dept_editor_approved_by WHERE 1=1"+filter+" AND (a.id IS NULL OR a.status NOT IN ('published','corrected','archived')) ORDER BY CASE q.status WHEN 'manager_review' THEN 0 WHEN 'blocked' THEN 1 WHEN 'awaiting_fact_check' THEN 2 ELSE 3 END,q.created_at DESC LIMIT 200";
   const rows=await env.DB.prepare(query).bind(effectiveStatus).all();
+  const reviewItems=(rows.results||[]).filter((row)=>!deptEditorOnly||(actor.departmentDeskIds||[]).includes(row.article_desk_id)||(actor.departmentDeskIds||[]).includes(row.source_desk_id)).map((row)=>{
+   const risk=classifyEditorialRisk({title:row.article_title||row.radar_title,lead:row.article_lead||"",summary:row.radar_summary||"",body:row.article_body||"",deskTitle:row.article_desk_title||row.desk_title||""});
+   const {article_lead,article_body,...item}=row;
+   return {...item,former_banned:risk.formerBanned===true,requires_editor_or_admin_approval:risk.requiresEditorOrAdminApproval===true,approval_recorded:hasRecordedEditorOrAdminApproval(row)};
+  });
   const counts=await env.DB.prepare("SELECT q.status,COUNT(*) AS count FROM editorial_review_queue q LEFT JOIN articles a ON a.id=q.article_id WHERE a.id IS NULL OR a.status NOT IN ('published','corrected','archived') GROUP BY q.status").all();
   // کارت تأیید دوگانه باید اقدام بعدی را دقیق بگوید؛ اگر کاربر دومی با
   // نقش جایگاه باقی‌مانده وجود ندارد، پنل همان‌جا اعلام می‌کند و راه
@@ -841,16 +849,16 @@ export async function radarFetch(request,env,ctx){
    const seat=row.code==="chief_editor"?"chief_editor":"site_manager";
    if(!dualApprovalAvailability[seat].some((x)=>x.id===row.id))dualApprovalAvailability[seat].push({id:row.id,name:row.display_name});
   });
-  return json({items:rows.results||[],counts:counts.results||[],dual_approval_availability:dualApprovalAvailability});
+  return json({items:reviewItems,counts:counts.results||[],dual_approval_availability:dualApprovalAvailability});
  }
  const reviewDecision=path.match(/^\/api\/radar\/editorial-review\/([^/]+)\/decision$/);
  if(reviewDecision&&method==="POST"){
   // رد برای مدیران تحریریه آزاد است؛ تأیید نهایی خبر دیگران فقط مدیر ارشد.
-  if(!isEditorialManager(actor))return json({error:"فقط مدیران تحریریه می‌توانند درباره این خبر تصمیم بگیرند و تأیید نهایی فقط با مدیر ارشد است."},403);
+  if(!isEditorialManager(actor)&&!isEditorOrAdminApprover(actor))return json({error:"فقط مدیران تحریریه یا دبیر می‌توانند درباره این خبر تصمیم بگیرند و تأیید نهایی فقط با مدیر ارشد است."},403);
   let body;try{body=await request.json()}catch{return json({error:"درخواست معتبر نیست."},400)}
   const decision=clean(body.decision,30),note=clean(body.note,500),requestedSlot=clean(body.slot,40)||null,id=decodeURIComponent(reviewDecision[1]);
   if(!["approve","reject"].includes(decision))return json({error:"تصمیم معتبر نیست."},400);
-  const item=await env.DB.prepare("SELECT q.id,q.radar_item_id,q.article_id,q.classification,q.status,q.decision_by,q.chief_decision_by,q.chief_decision_at,q.site_manager_decision_by,q.site_manager_decision_at,q.dept_editor_approved_by,q.dept_editor_approved_at,q.dept_editor_approval_note,i.title AS radar_title,i.summary AS radar_summary,i.ai_geography,i.ai_desk_code,i.status AS radar_status,i.story_idea_id,a.title AS article_title,a.lead AS article_lead,a.body AS article_body,a.author_id AS article_author_id,a.status AS article_status,ad.title AS article_desk_title,ad.code AS article_desk_code,sd.title AS source_desk_title FROM editorial_review_queue q LEFT JOIN radar_items i ON i.id=q.radar_item_id LEFT JOIN articles a ON a.id=q.article_id LEFT JOIN desks ad ON ad.id=a.desk_id LEFT JOIN radar_sources s ON s.id=i.source_id LEFT JOIN desks sd ON sd.id=s.desk_id WHERE q.id=?").bind(id).first();
+  const item=await env.DB.prepare("SELECT q.id,q.radar_item_id,q.article_id,q.classification,q.status,q.decision_by,q.chief_decision_by,q.chief_decision_at,q.site_manager_decision_by,q.site_manager_decision_at,q.dept_editor_approved_by,q.dept_editor_approved_at,q.dept_editor_approval_note,i.title AS radar_title,i.summary AS radar_summary,i.ai_geography,i.ai_desk_code,i.status AS radar_status,i.story_idea_id,a.title AS article_title,a.lead AS article_lead,a.body AS article_body,a.author_id AS article_author_id,a.status AS article_status,ad.title AS article_desk_title,ad.code AS article_desk_code,a.desk_id AS article_desk_id,sd.title AS source_desk_title,s.desk_id AS source_desk_id FROM editorial_review_queue q LEFT JOIN radar_items i ON i.id=q.radar_item_id LEFT JOIN articles a ON a.id=q.article_id LEFT JOIN desks ad ON ad.id=a.desk_id LEFT JOIN radar_sources s ON s.id=i.source_id LEFT JOIN desks sd ON sd.id=s.desk_id WHERE q.id=?").bind(id).first();
   if(!item)return json({error:"مورد بازبینی پیدا نشد."},404);
   // رد کردن اقدام امن است و آنی انجام می‌شود: دسته ممنوعه، حساسیت یا
   // وضعیت تأیید دوگانه هرگز مانع رد نیست و بازطبقه‌بندی پیش از رد انجام
@@ -859,10 +867,11 @@ export async function radarFetch(request,env,ctx){
    if(item.status==="rejected")return json({ok:true,status:"rejected",complete:true,pending_slot:null,message:"این مورد قبلاً رد شده است."});
    if(["published","corrected"].includes(item.article_status)||item.status==="published")return json({error:"خبر این مورد منتشر شده است و رد مورد ممکن نیست؛ برای اصلاح یا حذف خبر منتشرشده از مسیر ویرایش خبر اقدام کنید."},409);
    if(item.status==="approved")return json({error:"این مورد تأیید نهایی شده و در مسیر انتشار است؛ رد مورد از این صف ممکن نیست و توقف آن باید از پرونده خبر انجام شود."},409);
-   const rejectSlot=evaluateDualApproval({queue:item,actorId:actor.id,roles:actor.roles,decision:"reject"}).slot;
+   const rejectSlot=evaluateDualApproval({queue:item,actorId:actor.id,roles:actor.roles,decision:"reject",formerBanned:item.classification==="manager_review"}).slot||editorOrAdminApprovalSlot(actor)||"site_manager";
    const rejectColumns=DUAL_APPROVAL_SLOTS[rejectSlot];
    const rejectNote=note||"در تصمیم سردبیر یا مدیر سایت رد شد.";
-   await env.DB.prepare("UPDATE editorial_review_queue SET status='rejected',decision_at=?,decision_note=?,"+rejectColumns.by+"=COALESCE("+rejectColumns.by+",?),"+rejectColumns.at+"=COALESCE("+rejectColumns.at+",?),dept_editor_approved_by=NULL,dept_editor_approved_at=NULL,dept_editor_approval_note=NULL,updated_at=? WHERE id=?")
+   const clearDeptApproval=rejectSlot==="dept_editor"?"":",dept_editor_approved_by=NULL,dept_editor_approved_at=NULL,dept_editor_approval_note=NULL";
+   await env.DB.prepare("UPDATE editorial_review_queue SET status='rejected',decision_at=?,decision_note=?,"+rejectColumns.by+"=COALESCE("+rejectColumns.by+",?),"+rejectColumns.at+"=COALESCE("+rejectColumns.at+",?)"+clearDeptApproval+",updated_at=? WHERE id=?")
     .bind(stamp(),rejectNote,actor.id,stamp(),stamp(),id).run();
    if(item.article_id){
     await env.DB.prepare("UPDATE publication_workflows SET status='blocked',current_step='ردشده در تصمیم سردبیر یا مدیر سایت',input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason',?,'$.stop_code','EDITORIAL_REJECTED'),updated_at=? WHERE article_id=? AND status NOT IN ('completed','cancelled')").bind(rejectNote,stamp(),item.article_id).run();
@@ -884,7 +893,6 @@ export async function radarFetch(request,env,ctx){
    }
    return json({ok:true,status:"rejected",complete:true,slot:rejectSlot,pending_slot:null,message:"رد مورد ثبت شد."});
   }
-  if(item.classification==="blocked"||item.status==="blocked")return json({error:"این مورد مشمول خط قرمز قطعی محتوایی است و قابل تأیید برای انتشار نیست.",classification:"blocked",complete:false,pending_slot:null},409);
   // بازطبقه‌بندی پیش از هر تأیید: ردیف‌های قدیمی manager_review (مهاجرت
   // ۰۰۴۹) که واقعاً در دسته ممنوعه‌اند مسدود می‌شوند و ایده خبر ساخته نمی‌شود.
   const baseRisk=item.article_id
@@ -892,13 +900,29 @@ export async function radarFetch(request,env,ctx){
    :classifyEditorialRisk({title:item.radar_title,summary:item.radar_summary,deskTitle:item.source_desk_title||"",deskCode:item.ai_desk_code||"",geography:item.ai_geography||null});
   // دسته ممنوعه هیچ override ندارد؛ برای همه نقش‌ها blocked می‌ماند.
   const currentRisk=baseRisk;
-  if(currentRisk.classification==="blocked"){
-   await env.DB.prepare("UPDATE editorial_review_queue SET classification='blocked',status='blocked',reason=?,decision_by=NULL,decision_at=NULL,decision_note=NULL,chief_decision_by=NULL,chief_decision_at=NULL,site_manager_decision_by=NULL,site_manager_decision_at=NULL,dept_editor_approved_by=NULL,dept_editor_approved_at=NULL,dept_editor_approval_note=NULL,updated_at=? WHERE id=?").bind(currentRisk.reason,stamp(),id).run();
-   if(item.article_id)await env.DB.prepare("UPDATE publication_workflows SET status='blocked',current_step='مسدود بر اساس سیاست تحریریه',input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason',?,'$.stop_code','EDITORIAL_POLICY_BLOCKED'),updated_at=? WHERE article_id=? AND status NOT IN ('completed','cancelled')").bind(currentRisk.reason,stamp(),item.article_id).run();
-   if(item.radar_item_id)await env.DB.prepare("UPDATE publication_workflows SET status='blocked',current_step='مسدود بر اساس سیاست تحریریه',input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason',?,'$.stop_code','EDITORIAL_POLICY_BLOCKED'),updated_at=? WHERE radar_item_id=? AND status NOT IN ('completed','cancelled')").bind(currentRisk.reason,stamp(),item.radar_item_id).run();
-   if(item.article_id)await env.DB.prepare("UPDATE smart_publication_items SET status='blocked',decision_reason=?,processed_at=? WHERE article_id=?").bind(currentRisk.reason,stamp(),item.article_id).run();
-   await env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,?,'editorial_policy_blocked','editorial_review',?,?)").bind(uid(),actor.id,id,JSON.stringify({decision,classification:"blocked",reason:currentRisk.reason})).run();
-   return json({error:currentRisk.reason,classification:"blocked",status:"blocked",complete:false,pending_slot:null},409);
+  if(item.status==="blocked"&&currentRisk.formerBanned){
+   await env.DB.prepare("UPDATE editorial_review_queue SET classification='manager_review',status='manager_review',reason=?,updated_at=? WHERE id=?").bind(currentRisk.reason,stamp(),id).run();
+   item.classification="manager_review";item.status="manager_review";
+  }
+  if(currentRisk.formerBanned){
+   // تأیید دسته پیش‌تر ممنوعه: فقط دبیر (سردبیر یا دبیر همان دپارتمان)
+   // یا مدیر سامانه؛ تأیید در ستون جایگاه ثبت می‌شود، خبر خودکار منتشر
+   // نمی‌شود و انتشار نهایی خبر دیگران همچنان با مدیر ارشد است.
+   const slot=editorOrAdminApprovalSlot(actor);
+   const deskId=item.article_desk_id||item.source_desk_id||null;
+   if(!slot||(slot==="dept_editor"&&deskId&&!(actor.departmentDeskIds||[]).includes(deskId))){
+    return json({error:FORMER_BANNED_APPROVAL_REASON,classification:"manager_review",former_banned:true,complete:false,pending_slot:"editor_or_admin_approval"},403);
+   }
+   if(item.status!=="manager_review")return json({error:"این مورد در صف تأیید دبیر یا مدیر سامانه قرار ندارد.",complete:false,pending_slot:null},409);
+   const dual=evaluateDualApproval({queue:item,actorId:actor.id,roles:actor.roles,decision:"approve",requestedSlot,formerBanned:true});
+   if(!dual.ok)return json({error:dual.error,complete:false,pending_slot:null},dual.status||409);
+   const slotColumns=DUAL_APPROVAL_SLOTS[dual.slot];
+   const approvalNote=note||("تأیید "+slotColumns.label+" برای خبر دسته پیش‌تر ممنوعه ثبت شد.");
+   await env.DB.prepare("UPDATE editorial_review_queue SET classification='manager_review',status='manager_review',reason=?,decision_note=?,"+slotColumns.by+"=COALESCE("+slotColumns.by+",?),"+slotColumns.at+"=COALESCE("+slotColumns.at+",?),dept_editor_approval_note=CASE WHEN ?='dept_editor' THEN ? ELSE dept_editor_approval_note END,updated_at=? WHERE id=? AND status='manager_review'")
+    .bind(currentRisk.reason,approvalNote,actor.id,stamp(),dual.slot,approvalNote,stamp(),id).run();
+   await env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,?,'former_banned_editor_admin_approval','editorial_review',?,?)")
+    .bind(uid(),actor.id,id,JSON.stringify({decision:"approve",note:approvalNote,slot:dual.slot,roles:actor.roles,former_banned:true})).run();
+   return json({ok:true,status:"manager_review",classification:"manager_review",complete:true,slot:dual.slot,pending_slot:null,former_banned:true,approval_recorded:true,message:"تأیید "+slotColumns.label+" ثبت شد؛ خبر با انتشار انسانی و تأیید نهایی مدیر ارشد برای خبر دیگران قابل انتشار است و خودکار منتشر نمی‌شود."});
   }
   if(decision==="approve"&&!isSeniorManager(actor))return json({error:SENIOR_APPROVAL_REASON,complete:false,pending_slot:"senior_manager"},403);
   if(currentRisk.classification==="standard"&&(item.classification==="manager_review"||item.classification==="standard")&&item.status==="manager_review"){
@@ -1198,6 +1222,8 @@ export async function radarFetch(request,env,ctx){
     const risk=classifyEditorialRisk({title:item.title,summary:item.summary||item.ai_summary||"",deskTitle:item.desk_title||"",deskCode:item.ai_desk_code==="international"?"world":(item.source_desk_code||""),geography:item.ai_geography||null});
     item.editorial_classification=risk.classification;
     item.editorial_reason=risk.reason;
+    item.former_banned=risk.formerBanned===true;
+    item.requires_editor_or_admin_approval=risk.requiresEditorOrAdminApproval===true;
     item.requires_dual_approval=risk.classification==="manager_review";
   }
   // سوژه عادی اول، حساس بعد، مسدود آخر؛ در هر گروه بر پایه زمان انتشار
