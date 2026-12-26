@@ -13,18 +13,19 @@ const banned = { title: "بازداشت یک فعال مدنی در تهران",
 // قاعده قطعی شهرام: دسته ممنوعه مطلق است؛ هیچ نقشی — حتی مدیر ارشد —
 // override ندارد و خبر ممنوعه برای تأیید هیچ مدیری صف نمی‌شود.
 
-test("no role lifts the banned-category block, not even the senior manager", () => {
-  assert.equal(classifyEditorialRisk(banned).classification, "blocked");
+test("no role downgrades the former banned category to standard", () => {
+  assert.equal(classifyEditorialRisk(banned).classification, "manager_review");
   for (const role of ["media_manager", "chief_editor", "managing_director", "admin", "development_manager", "reporter", "desk_editor", "auditor"]) {
     const risk = classifyManualUploadRisk(banned, { roles: [role] });
-    assert.equal(risk.classification, "blocked", role);
-    assert.equal(risk.blocked, true, role);
+    assert.equal(risk.classification, "manager_review", role);
+    assert.equal(risk.blocked, false, role);
+    assert.equal(risk.formerBanned, true, role);
     assert.equal(risk.seniorManagerOverride, false, role);
   }
   // جغرافیا و دپارتمان بین‌الملل هم ممنوعیت را تنزل نمی‌دهد.
-  assert.equal(classifyEditorialRisk({ title: "حکم بازداشت یک مقام خارجی", deskCode: "world", geography: "international" }).classification, "blocked");
+  assert.equal(classifyEditorialRisk({ title: "حکم بازداشت یک مقام خارجی", deskCode: "world", geography: "international" }).classification, "manager_review");
   // نشانه ممنوعه پنهان در بدنه هم گرفته می‌شود.
-  assert.equal(classifyEditorialRisk({ title: "نشست حقوقی", lead: "گفت‌وگو ادامه دارد.", body: "در حاشیه نشست یک نفر بازداشت شد." }).classification, "blocked");
+  assert.equal(classifyEditorialRisk({ title: "نشست حقوقی", lead: "گفت‌وگو ادامه دارد.", body: "در حاشیه نشست یک نفر بازداشت شد." }).classification, "manager_review");
 });
 
 test("the override machinery is gone from the policy and the API", () => {
@@ -65,9 +66,9 @@ test("single sensitive approval by a non-senior manager does not complete", () =
   assert.equal(evaluateDualApproval({ queue: {}, actorId: "r1", roles: ["reporter"], decision: "reject" }).status, 403);
 });
 
-test("publish paths block the banned category outright and queue others only for the senior manager", () => {
+test("publish paths queue former banned for editor or admin approval and others for the senior manager", () => {
   // ذخیره/انتشار خبر ممنوعه با ۴۰۹ مسدود می‌شود، نه صف تأیید مدیر.
-  assert.ok(api.includes('currentRisk.classification === "blocked" && status !== "archived"'));
+  assert.ok(api.includes("currentRisk.formerBanned"));
   assert.ok(api.includes('code:"EDITORIAL_POLICY_BLOCKED"'));
   // خبر دیگران فقط در انتظار تأیید نهایی مدیر ارشد می‌ماند.
   assert.ok(api.includes("!isSeniorManager(actor)"));

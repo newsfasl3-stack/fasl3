@@ -90,10 +90,10 @@ test("فقط نقش فعال سنجیده می‌شود، نه allRoles", () => 
 
 test("دسته ممنوعه برای admin و مدیر توسعه هم blocked است و override ندارد", () => {
   const banned = { title: "بازداشت یک فعال مدنی در تهران", lead: "او بازداشت شد." };
-  assert.equal(classifyEditorialRisk(banned).classification, "blocked");
+  assert.equal(classifyEditorialRisk(banned).classification, "manager_review");
   for (const role of ["admin", "development_manager", "media_manager", "chief_editor"]) {
     const risk = classifyManualUploadRisk(banned, actor(role));
-    assert.equal(risk.classification, "blocked", role);
+    assert.equal(risk.classification, "manager_review", role);
     assert.equal(risk.seniorManagerOverride, false, role);
   }
   const policy = src("editorial-policy.js");
@@ -107,12 +107,12 @@ test("نشانه ممنوعه فقط در بدنه گرفته می‌شود و �
     body: "<p>در حاشیه نشست گفته شد یک نفر بازداشت شد و پرونده او بررسی می‌شود.</p>",
     deskTitle: "حقوق بین‌الملل", deskCode: "world", geography: "international"
   });
-  assert.equal(bodyOnly.classification, "blocked");
+  assert.equal(bodyOnly.classification, "manager_review");
   const prisonBody = classifyEditorialRisk({
     title: "گزارش وضعیت یک مرکز نگهداری", lead: "بازدید رسمی انجام شد.",
     body: "این مصوبه پیش‌تر تصویب شده بود و فرد به حبس محکوم شد."
   });
-  assert.equal(prisonBody.classification, "blocked");
+  assert.equal(prisonBody.classification, "manager_review");
 });
 
 test("خبر تقنینی واقعی اصلاح مجازات حبس blocked نیست", () => {
@@ -121,7 +121,7 @@ test("خبر تقنینی واقعی اصلاح مجازات حبس blocked نی
     lead: "لایحه اصلاح مجازات حبس برای بررسی به کمیسیون ارجاع شد.",
     body: "نمایندگان درباره کاهش مجازات حبس و جایگزین‌های آن گفت‌وگو کردند."
   });
-  assert.notEqual(legislative.classification, "blocked");
+  assert.notEqual(legislative.classification, "manager_review");
 });
 
 test("تأیید نهایی: approve فقط مدیر ارشد، reject برای مدیران تحریریه", () => {

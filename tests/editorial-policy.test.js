@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { classifyEditorialRisk, classifyManualUploadRisk, isSeniorManager, canAutoPublish, countEditorialWords, validateEditorialLength, RADAR_MIN_SCORE } from "../src/editorial-policy.js";
 
-test("banned categories are really blocked while riots and protests need single approval while dual approval is off", () => {
+test("former banned categories need editor or admin approval while riots and protests need single approval while dual approval is off", () => {
   // تصمیم ۱ بسته ۲: دسته ممنوعه داخلی blocked واقعی است و با تأیید هم
   // منتشر نمی‌شود؛ حساس غیرممنوعه به تأیید دوگانه می‌رود.
   for (const title of [
@@ -13,14 +13,14 @@ test("banned categories are really blocked while riots and protests need single 
     "توقیف اشخاص در یک پرونده",
     "اقدام علیه امنیت داخلی کشور"
   ]) {
-    assert.equal(classifyEditorialRisk({ title }).classification, "blocked", title);
+    assert.equal(classifyEditorialRisk({ title }).classification, "manager_review", title);
   }
   for (const title of ["شورش و ناآرامی در شهر", "اعتراض و تجمع شهروندان"]) {
     assert.equal(classifyEditorialRisk({ title }).classification, "standard", title);
   }
 });
 
-test("the Mehr detention subject from the panel screenshot is blocked, not selectable", () => {
+test("the Mehr detention subject needs editor or admin approval, never auto publish", () => {
   // اسکرین‌شات شهرام، ۲۲ آذر ۱۴۰۵: سوژه بازداشت با اولویت ۹۰ بالای بانک
   // سوژه‌ها با دکمه عادی «انتخاب سوژه» دیده می‌شد.
   const risk = classifyEditorialRisk({
@@ -29,14 +29,16 @@ test("the Mehr detention subject from the panel screenshot is blocked, not selec
     deskTitle: "حقوق شهروندی",
     geography: "domestic"
   });
-  assert.equal(risk.classification, "blocked");
-  assert.equal(risk.blocked, true);
+  assert.equal(risk.classification, "manager_review");
+  assert.equal(risk.blocked, false);
+  assert.equal(risk.formerBanned, true);
+  assert.equal(risk.requiresEditorOrAdminApproval, true);
   // دسته ممنوعه مطلق است؛ دپارتمان بین‌الملل یا جغرافیای خارجی هم تنزلش نمی‌دهد.
   assert.equal(classifyEditorialRisk({
     title: "سردار الهی: ۶ مأمور مرتبط با پرونده اهورا محمودی در بازداشت هستند",
     deskTitle: "بین‌الملل",
     geography: "international"
-  }).classification, "blocked");
+  }).classification, "manager_review");
 });
 
 test("election disputes and national-security topics need single approval while dual approval is off", () => {
@@ -92,11 +94,11 @@ test("requires independent trusted sources and verified claims", () => {
   assert.equal(canAutoPublish({ ...base, imageUrl: "https://example.test/a.jpg" }).allowed, false);
 });
 
-test("banned topics block absolutely, whatever the desk or geography", () => {
-  assert.equal(classifyEditorialRisk({ title: "بازداشت یک فعال", deskTitle: "حقوق شهروندی" }).classification, "blocked");
-  assert.equal(classifyEditorialRisk({ title: "بازداشت یک فعال", deskTitle: "بین‌الملل" }).classification, "blocked");
-  assert.equal(classifyEditorialRisk({ title: "بازداشت یک فعال", geography: "international" }).classification, "blocked");
-  assert.equal(classifyEditorialRisk({ title: "بازداشت یک فعال", geography: "uncertain" }).classification, "blocked");
+test("former banned topics stay sensitive whatever the desk or geography", () => {
+  assert.equal(classifyEditorialRisk({ title: "بازداشت یک فعال", deskTitle: "حقوق شهروندی" }).classification, "manager_review");
+  assert.equal(classifyEditorialRisk({ title: "بازداشت یک فعال", deskTitle: "بین‌الملل" }).classification, "manager_review");
+  assert.equal(classifyEditorialRisk({ title: "بازداشت یک فعال", geography: "international" }).classification, "manager_review");
+  assert.equal(classifyEditorialRisk({ title: "بازداشت یک فعال", geography: "uncertain" }).classification, "manager_review");
   assert.equal(classifyEditorialRisk({ title: "گزارش اعتراضات", deskTitle: "جامعه" }).requiresManager, false);
 });
 
@@ -140,7 +142,7 @@ test("legislative news mentioning imprisonment only as a penalty clause is not b
   }).classification, "standard");
 });
 
-test("legislative penalty wording is not blocked, but a detention marker in the body is", () => {
+test("legislative penalty wording is ordinary, but a detention marker in the body is sensitive", () => {
   // استثنای تقنینی فقط نشانه‌های مجازات (حبس/زندان) با طرح/لایحه در
   // تیتر یا لید است؛ بدنه کامل اسکن می‌شود و نشانه بازداشت در بدنه،
   // حتی در خبر تقنینی، دسته ممنوعه مطلق است.
@@ -153,22 +155,22 @@ test("legislative penalty wording is not blocked, but a detention marker in the 
     title: "اصلاح قانون مجازات اسلامی در کمیسیون قضایی",
     lead: "نمایندگان کمیسیون قضایی مجلس طرح اصلاح مواد مربوط به حبس را بررسی کردند.",
     body: "در این طرح، بازداشت موقت متهمان نیز مورد بازنگری قرار گرفت."
-  }).classification, "blocked");
+  }).classification, "manager_review");
   // اما اگر حبس در موضوع خبر باشد و خبر تقنینی نباشد، همچنان مسدود است؛
   // واژه تقنینیِ فقط در متن، استثنا نمی‌سازد.
   assert.equal(classifyEditorialRisk({
     title: "حبس یک شهروند ایرانی",
     lead: "یک شهروند ایرانی به حبس محکوم شد.",
     body: "این حکم در حالی صادر شد که مجلس در حال بررسی طرحی است."
-  }).classification, "blocked");
+  }).classification, "manager_review");
 });
 
-test("a genuine arrest topic is blocked even when the body mentions a bill", () => {
+test("a genuine arrest topic is sensitive even when the body mentions a bill", () => {
   assert.equal(classifyEditorialRisk({
     title: "بازداشت یک فعال مدنی در تهران",
     lead: "یک فعال مدنی در تهران بازداشت شد.",
     body: "مجلس در حال بررسی طرحی درباره حقوق شهروندی است."
-  }).classification, "blocked");
+  }).classification, "manager_review");
 });
 
 test("ordinary government announcements remain under department-editor publication authority", () => {
@@ -186,15 +188,16 @@ test("radar requires a high public-impact score", () => {
 });
 
 
-test("no role can override a banned topic; senior manager is admin/development_manager only", () => {
+test("no role downgrades a former banned topic; senior manager is admin/development_manager only", () => {
   // قاعده شهرام: دسته ممنوعه مطلق و بدون override است؛ بارگذاری دستی مدیر
   // ارشد، مدیر رسانه یا سردبیر هم آن را به خبر عادی تبدیل نمی‌کند.
   const input = { title: "بازداشت یک فعال مدنی در تهران", geography: "domestic" };
-  assert.equal(classifyEditorialRisk(input).classification, "blocked");
+  assert.equal(classifyEditorialRisk(input).classification, "manager_review");
   for (const actor of [null, { roles: ["reporter"] }, { roles: ["desk_editor"] }, { roles: ["seo_editor"] }, { roles: ["dept_society_editor"] }, { roles: ["admin"] }, { roles: ["development_manager"] }, { roles: ["media_manager"] }, { roles: ["chief_editor"] }]) {
     const result = classifyManualUploadRisk(input, actor);
-    assert.equal(result.classification, "blocked", JSON.stringify(actor));
-    assert.equal(result.blocked, true);
+    assert.equal(result.classification, "manager_review", JSON.stringify(actor));
+    assert.equal(result.blocked, false);
+    assert.equal(result.formerBanned, true);
     assert.equal(result.seniorManagerOverride, false);
     assert.equal(result.publishAllowed, false);
   }
@@ -231,9 +234,9 @@ test("legal-analysis mention of statutory imprisonment is not banned; genuine ar
     { kicker: "گزارش تحلیلی فصل سوم", title: "حبس یک شهروند ایرانی", lead: "یک شهروند ایرانی به حبس محکوم شد.", production_format: "analytical_report" },
     { title: "گزارش تحلیلی وکالت", body: "ماده ۵۵ قانون وکالت حبس تأدیبی دارد. یک وکیل دیروز بازداشت شد." }
   ]) {
-    assert.equal(classifyEditorialRisk(input).classification, "blocked", input.title);
+    assert.equal(classifyEditorialRisk(input).classification, "manager_review", input.title);
     for (const role of ["admin", "development_manager", "chief_editor", "desk_editor", "reporter"]) {
-      assert.equal(classifyManualUploadRisk(input, { roles: [role] }).classification, "blocked", role);
+      assert.equal(classifyManualUploadRisk(input, { roles: [role] }).classification, "manager_review", role);
     }
   }
 });

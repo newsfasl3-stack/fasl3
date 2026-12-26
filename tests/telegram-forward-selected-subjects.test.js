@@ -33,7 +33,7 @@ test("shared starter records stage one, origin, timestamp, and active editorial 
   assert.match(selection, /const DESK_CODES = Object\.freeze/);
   assert.match(selection, /other:\s*"other"/);
   assert.match(radar, /tgIsPrivateChatId\(chatId\)/);
-  assert.match(selection, /priorReview\?\.classification === "blocked" \|\| priorReview\?\.status === "rejected"/);
+  assert.match(selection, /priorReview\?\.status === "rejected"/);
   assert.match(selection, /item\.ai_desk_code === "international"/);
   assert.match(otherDeskMigration, /desk-other.*other.*سایر/);
   assert.match(otherDeskMigration, /org-dept-other.*department-other.*دپارتمان سایر/);
@@ -77,7 +77,7 @@ test("plain Telegram take is draft-only and auto-publish needs the explicit seco
   assert.match(radar, /برداشتن \+ انتشار خودکار پس از کنترل‌ها/);
   assert.match(radar, /callback_data:"takeauto:"\+item\.id/);
   assert.match(radar, /این انتخاب فقط پیش‌نویس می‌سازد و مجوز انتشار خودکار ثبت نمی‌کند/);
-  assert.match(selection, /const autoPublish = explicitAutoPermission \? suppliedInput\.auto_publish === true : false;/);
+  assert.match(selection, /const autoPublish = selectionRisk\.formerBanned \? false : \(explicitAutoPermission \? suppliedInput\.auto_publish === true : false\);/);
   assert.doesNotMatch(selection, /selectedFrom === "telegram" && channel === "telegram";/);
   assert.match(radar, /const recordedAction=p\[0\]==="skip"\?"skip":"take";/);
   assert.match(radar, /تأیید نهایی یا اصلاح توسط دبیر دپارتمان/);

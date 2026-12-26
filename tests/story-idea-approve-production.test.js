@@ -23,7 +23,7 @@ test("approving a story idea immediately starts production instead of only chang
   assert.ok(patch.includes("return json({ ok: true, production });"));
 });
 
-test("blocked categories never enter production from the story-idea path", () => {
+test("former banned categories enter production but need editor or admin approval to publish", () => {
   const patch = index.slice(index.indexOf("تأیید سوژه در پرونده سوژه باید همان لحظه تولید خبر را شروع کند"));
   // خطای انتخاب (از جمله دسته ممنوعه) وضعیت را برمی‌گرداند و علت را می‌رساند.
   assert.ok(patch.includes('production: { started: false, blocked: true }'));
@@ -31,7 +31,7 @@ test("blocked categories never enter production from the story-idea path", () =>
   // سوژه دستی بدون قلم رادار هم پیش از ساخت پرونده از طبقه‌بندی ریسک
   // می‌گذرد؛ دسته ممنوعه برای هیچ نقشی، از جمله مدیر ارشد، استثنا ندارد.
   assert.ok(patch.includes("classifyEditorialRisk({ title: idea?.title"));
-  assert.ok(patch.includes("دسته ممنوعه برای هیچ نقشی، از جمله مدیر ارشد، استثنا ندارد"));
+  assert.ok(patch.includes("دسته پیش‌تر ممنوعه وارد تولید می‌شود و انتشارش تأیید دبیر یا مدیر سامانه می‌خواهد"));
   assert.ok(!patch.includes("seniorManagerOverride"));
   assert.ok(!patch.includes("senior_manager_banned_topic_override"));
   assert.ok(patch.includes('risk.classification === "blocked"'));

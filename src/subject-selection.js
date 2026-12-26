@@ -6,7 +6,7 @@
  * تولید متن، پیوست تصویر یا انتشار در این مرحله انجام نمی‌شود.
  */
 import { ARTICLE_WORKFLOW_STATUS, ARTICLE_WORKFLOW_STAGES } from "./workflow-core.js";
-import { classifyEditorialRisk, normalizeProductionFormat, isInformationalArticle } from "./editorial-policy.js";
+import { classifyEditorialRisk, normalizeProductionFormat, isInformationalArticle, editorOrAdminApprovalSlot, DUAL_APPROVAL_SLOTS } from "./editorial-policy.js";
 import { canSelectSubject, canUseWorkflows } from "./role-view.js";
 
 const uid = () => crypto.randomUUID();
@@ -73,9 +73,11 @@ export async function startRadarSubjectSelection(env, options = {}) {
   const priorReview = await env.DB.prepare(
     "SELECT classification,status FROM editorial_review_queue WHERE radar_item_id=? ORDER BY updated_at DESC LIMIT 1"
   ).bind(radarItemId).first();
-  if (priorReview?.classification === "blocked" || priorReview?.status === "rejected") {
-    throw new Error("این سوژه قبلاً رد یا مسدود شده و امکان ورود آن به گردش خبر وجود ندارد.");
+  if (priorReview?.status === "rejected") {
+    throw new Error("این سوژه قبلاً رد شده و امکان ورود آن به گردش خبر وجود ندارد.");
   }
+  // ردیف قدیمی blocked دسته پیش‌تر ممنوعه پس از طبقه‌بندی به صف تأیید
+  // دبیر یا مدیر سامانه منتقل می‌شود و انتخاب سوژه را نمی‌بندد.
 
   if (item.ai_desk_code === "uncertain") throw new Error("دپارتمان مناسب این سوژه هنوز مشخص نیست؛ پیش از انتخاب باید دسته‌بندی آن بررسی شود.");
   const deskCode = DESK_CODES[item.ai_desk_code] || null;
@@ -127,6 +129,34 @@ export async function startRadarSubjectSelection(env, options = {}) {
     throw new Error(selectionRisk.reason);
   }
 
+  if (selectionRisk.formerBanned) {
+    // انتخاب سوژه حساس پیش‌تر ممنوعه وارد تولید می‌شود؛ انتشار خودکار
+    // هرگز مجاز نیست و اگر انتخاب‌کننده دبیر همان دپارتمان، سردبیر یا
+    // مدیر سامانه باشد، همان انتخاب صریح به‌عنوان تأیید ثبت‌شده او در
+    // ستون جایگاهش می‌نشیند. انتخاب دیگران تأیید نمی‌سازد.
+    const approverSlot = actor ? editorOrAdminApprovalSlot(actor) : null;
+    const inScope = approverSlot && (approverSlot !== "dept_editor" || (actor.departmentDeskIds || []).includes(desk.id));
+    const slotColumns = inScope ? DUAL_APPROVAL_SLOTS[approverSlot] : null;
+    const approvalNote = slotColumns ? "تأیید " + slotColumns.label + " با انتخاب صریح سوژه دسته پیش‌تر ممنوعه ثبت شد." : null;
+    if (slotColumns) {
+      await env.DB.prepare(
+        "INSERT INTO editorial_review_queue (id,radar_item_id,classification,status,reason,decision_note," + slotColumns.by + "," + slotColumns.at + ",dept_editor_approval_note) VALUES (?,?,'manager_review','manager_review',?,?,?,?,?) " +
+        "ON CONFLICT(radar_item_id) DO UPDATE SET classification='manager_review',status=CASE WHEN editorial_review_queue.status='rejected' THEN editorial_review_queue.status ELSE 'manager_review' END,reason=excluded.reason,decision_note=excluded.decision_note," +
+        slotColumns.by + "=COALESCE(editorial_review_queue." + slotColumns.by + ",excluded." + slotColumns.by + ")," +
+        slotColumns.at + "=COALESCE(editorial_review_queue." + slotColumns.at + ",excluded." + slotColumns.at + ")," +
+        "dept_editor_approval_note=CASE WHEN ?='dept_editor' THEN excluded.dept_editor_approval_note ELSE editorial_review_queue.dept_editor_approval_note END,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')"
+      ).bind(uid(), radarItemId, selectionRisk.reason, approvalNote, actor.id, stamp(), approverSlot === "dept_editor" ? approvalNote : null, approverSlot).run();
+      await env.DB.prepare(
+        "INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,?,'former_banned_editor_admin_approval','radar_item',?,?)"
+      ).bind(uid(), actor.id, radarItemId, JSON.stringify({ slot: approverSlot, roles: actor.roles, via: "subject_selection", former_banned: true })).run().catch(() => {});
+    } else {
+      await env.DB.prepare(
+        "INSERT INTO editorial_review_queue (id,radar_item_id,classification,status,reason) VALUES (?,?,'manager_review','manager_review',?) " +
+        "ON CONFLICT(radar_item_id) DO UPDATE SET classification='manager_review',status=CASE WHEN editorial_review_queue.status='rejected' THEN editorial_review_queue.status ELSE 'manager_review' END,reason=excluded.reason,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')"
+      ).bind(uid(), radarItemId, selectionRisk.reason).run();
+    }
+  }
+
   // انتخاب قبلی را بازمی‌گردانیم؛ وضعیت گردش فعال را هرگز به selected برنمی‌گردانیم.
   if (item.story_idea_id) {
     const existingWorkflow = await env.DB.prepare(
@@ -142,7 +172,7 @@ export async function startRadarSubjectSelection(env, options = {}) {
         await env.DB.prepare("UPDATE story_ideas SET production_format=?,updated_at=? WHERE id=?").bind(productionFormat, selectionTime, item.story_idea_id).run();
         await env.DB.prepare("UPDATE publication_workflows SET input_json=json_set(COALESCE(input_json,'{}'),'$.production_format',?) WHERE id=?").bind(productionFormat, existingWorkflow.id).run();
       }
-      if (suppliedExisting.auto_publish === true) {
+      if (suppliedExisting.auto_publish === true && !selectionRisk.formerBanned) {
         await env.DB.prepare(
           "UPDATE publication_workflows SET input_json=json_set(COALESCE(input_json,'{}'),'$.auto_publish',json('true'),'$.publication_mode','automatic','$.authorization_source',?) WHERE id=?"
         ).bind(selectedFrom === "telegram" ? "telegram_explicit_automatic_selection" : "panel_explicit_opt_in", existingWorkflow.id).run();
@@ -208,7 +238,7 @@ export async function startRadarSubjectSelection(env, options = {}) {
   // «برمی‌دارم» تلگرام به‌تنهایی مجوز انتشار نیست؛ انتشار خودکار فقط وقتی
   // ثبت می‌شود که صریحاً auto_publish:true داده شده باشد (دکمه دوم تلگرام
   // یا تیک پنل).
-  const autoPublish = explicitAutoPermission ? suppliedInput.auto_publish === true : false;
+  const autoPublish = selectionRisk.formerBanned ? false : (explicitAutoPermission ? suppliedInput.auto_publish === true : false);
   const input = {
     ...suppliedInput,
     auto_publish: autoPublish,
@@ -359,6 +389,8 @@ export async function startRadarSubjectSelection(env, options = {}) {
     workflowId: refreshedWorkflow.id,
     deskId: desk.id,
     deskTitle: desk.title,
+    formerBanned: selectionRisk.formerBanned === true,
+    requiresEditorOrAdminApproval: selectionRisk.requiresEditorOrAdminApproval === true,
     productionFormat: normalizeProductionFormat(savedInput.production_format || suppliedFormat),
     selectedAt: savedInput.selected_at || selectedAt
   };

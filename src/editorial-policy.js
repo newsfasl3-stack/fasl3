@@ -44,10 +44,14 @@ const containsPhrase = (text, terms) => {
   return terms.some((term) => padded.includes(` ${topicText(term)} `));
 };
 
-// دسته‌های ممنوعه (قاعده قطعی شهرام): بازداشت، دستگیری، حبس/زندان
-// غیرتقنینی، توقیف اشخاص و امنیت داخلی «blocked» مطلق‌اند؛ هیچ نقشی —
-// حتی مدیر ارشد — override ندارد و جغرافیا یا دپارتمان (از جمله بین‌الملل)
-// ممنوعیت را تنزل نمی‌دهد. استثنای تقنینی فقط برای نشانه‌های مجازات
+// دسته پیش‌تر ممنوعه (دستور شهرام، ۲۶ دسامبر ۲۰۲۶: «با تایید دبیر یا
+// مدیر سامانه هر خبری قابل انتشار است»): بازداشت، دستگیری، حبس/زندان
+// غیرتقنینی، توقیف اشخاص و امنیت داخلی دیگر blocked مطلق نیستند؛ خبر
+// حساس‌اند (manager_review) و فقط با تأیید ثبت‌شده دبیر (سردبیر یا دبیر
+// دپارتمان همان خبر) یا مدیر سامانه (admin) قابل انتشارند. بدون آن
+// تأیید انتشار بسته است و انتشار خودکار برای این دسته هرگز مجاز نیست.
+// جغرافیا یا دپارتمان (از جمله بین‌الملل) این شرط را تنزل نمی‌دهد.
+// استثنای تقنینی فقط برای نشانه‌های مجازات
 // (حبس/زندان/زندانی) است: طرح/لایحه/مصوبه اصلاح مجازات خبر تقنینی است،
 // نه خبر بازداشت؛ ولی رویداد واقعی بازداشت حتی با ذکر طرح در متن مسدود است.
 const PENALTY_MARKERS = ["حبس", "زندان", "زندانی"];
@@ -233,6 +237,38 @@ export function validateEditorialLength(input = {}) {
   };
 }
 
+// ── تأیید دبیر یا مدیر سامانه برای دسته پیش‌تر ممنوعه ──────────────────
+// نقش‌های موجود: مدیر سامانه فقط admin است (شهرام تنها دارنده آن)؛
+// دبیر یعنی سردبیر (chief_editor) یا دبیر دپارتمان (dept_*_editor، فقط
+// در دامنه دپارتمان خودش). مدیر ارشد/مدیر سایت (admin/development_manager)
+// برای انتشار نهایی خبر دیگران سر جایش است، اما development_manager به‌تنهایی
+// تأییدکننده این دسته نیست؛ مدیرمسئول و مدیر رسانه هم نیستند.
+export const FORMER_BANNED_APPROVAL_REASON = "موضوع در دسته پیش‌تر ممنوعه بازداشت، دستگیری، حبس اشخاص، توقیف اشخاص یا امنیت داخلی قرار دارد؛ انتشار آن فقط با تأیید ثبت‌شده دبیر (سردبیر یا دبیر دپارتمان همین خبر) یا مدیر سامانه ممکن است و انتشار خودکار آن هرگز مجاز نیست.";
+export const DEPARTMENT_EDITOR_APPROVAL_ROLES = Object.freeze([
+  "dept_citizenship_editor", "dept_society_editor", "dept_education_editor",
+  "dept_business_editor", "dept_multimedia_editor", "dept_international_editor",
+  "dept_other_editor"
+]);
+export const EDITOR_OR_ADMIN_APPROVAL_ROLES = Object.freeze([
+  "admin", "chief_editor", ...DEPARTMENT_EDITOR_APPROVAL_ROLES
+]);
+export function editorOrAdminApprovalSlot(actorOrRoles) {
+  const roles = Array.isArray(actorOrRoles) ? actorOrRoles : (actorOrRoles?.roles || []);
+  if (roles.includes("admin")) return "site_manager";
+  if (roles.includes("chief_editor")) return "chief_editor";
+  if (roles.some((role) => DEPARTMENT_EDITOR_APPROVAL_ROLES.includes(role))) return "dept_editor";
+  return null;
+}
+export function isEditorOrAdminApprover(actorOrRoles) {
+  return editorOrAdminApprovalSlot(actorOrRoles) !== null;
+}
+// تأیید ثبت‌شده روی ردیف صف: هر یک از سه ستون جایگاه تأییدکننده.
+// decision_by به‌تنهایی کافی نیست، چون تأیید نهایی مدیر ارشد است و
+// ممکن است بدون تأیید دبیر/مدیر سامانه ثبت شده باشد.
+export function hasRecordedEditorOrAdminApproval(queue = {}) {
+  return Boolean(queue?.chief_decision_by || queue?.site_manager_decision_by || queue?.dept_editor_approved_by);
+}
+
 export function classifyEditorialRisk(input = {}) {
   // اسکن موضوعی تیتر/خلاصه/لید و بدنه کامل را می‌خواند؛ نشانه ممنوعه
   // پنهان در بدنه هم گرفته می‌شود.
@@ -259,11 +295,13 @@ export function classifyEditorialRisk(input = {}) {
   });
   if (containsAny(topic, STRONG_BANNED_MARKERS) || hasConcreteBannedEvent(topic) || subjectBanned || bodyBanned) {
     return {
-      classification: "blocked",
-      reason: "موضوع در دسته ممنوعه بازداشت، دستگیری، حبس، توقیف اشخاص یا امنیت داخلی قرار دارد و مطلقاً قابل تولید و انتشار نیست؛ هیچ تأییدی این ممنوعیت را برنمی‌دارد.",
+      classification: "manager_review",
+      reason: FORMER_BANNED_APPROVAL_REASON,
       publishAllowed: false,
-      requiresManager: false,
-      blocked: true
+      requiresManager: true,
+      blocked: false,
+      formerBanned: true,
+      requiresEditorOrAdminApproval: true
     };
   }
   const administrativeObjection = containsPhrase(topic, ADMINISTRATIVE_OBJECTION_MARKERS);
@@ -279,7 +317,9 @@ export function classifyEditorialRisk(input = {}) {
       reason: "موضوع در گروه اخبار حساس قرار دارد؛ تأیید دوگانه موقتاً برداشته شده و تأیید یک دبیر، سردبیر یا مدیر برای انتشار کافی است.",
       publishAllowed: false,
       requiresManager: false,
-      blocked: false
+      blocked: false,
+      formerBanned: false,
+      requiresEditorOrAdminApproval: false
     };
   }
   return {
@@ -287,12 +327,15 @@ export function classifyEditorialRisk(input = {}) {
     reason: "موضوع در گروه خبرهای عادی قرار دارد؛ پس از تکمیل کنترل‌های تحریریه، دستور انتشار دبیر دپارتمان کافی است.",
     publishAllowed: false,
     requiresManager: false,
-    blocked: false
+    blocked: false,
+    formerBanned: false,
+    requiresEditorOrAdminApproval: false
   };
 }
 
-// تأیید خبر حساس موقتاً به دستور شهرام (۲۷ آذر ۱۴۰۵) برداشته شده است:
-// تأیید نهایی خبر دیگران با مدیر ارشد است. دسته ممنوعه مطلقاً blocked است.
+// تأیید دوگانه خبر حساس موقتاً به دستور شهرام (۲۷ آذر ۱۴۰۵) برداشته شده
+// است: تأیید نهایی خبر دیگران با مدیر ارشد است. دسته پیش‌تر ممنوعه از
+// ۲۶ دسامبر ۲۰۲۶ حساس است و تأیید ثبت‌شده دبیر یا مدیر سامانه می‌خواهد.
 export const DUAL_APPROVAL_ENABLED = false;
 // دستور شهرام (۲۷ آذر ۱۴۰۵): فعلاً خبر دیگران فقط با تأیید نهایی مدیر
 // ارشد سایت (شهرام؛ نقش admin/development_manager) منتشر می‌شود و خبر
@@ -303,15 +346,15 @@ export function isSeniorManager(actorOrRoles) {
   const roles = Array.isArray(actorOrRoles) ? actorOrRoles : (actorOrRoles?.roles || []);
   return roles.includes("admin") || roles.includes("development_manager");
 }
-// دسته ممنوعه هیچ override ندارد: نه مدیر ارشد، نه مدیر رسانه، نه سردبیر.
-// تأیید نهایی انتشار خبر دیگران فقط با مدیر ارشد است.
+// دسته پیش‌تر ممنوعه override بی‌تأیید ندارد: انتشارش فقط با تأیید
+// ثبت‌شده دبیر یا مدیر سامانه و تأیید نهایی انتشار خبر دیگران با مدیر ارشد است.
 export const isApprovalManager = isSeniorManager;
 // مدیر ارشد = مدیر سایت (دستور ۳ دی ۱۴۰۵)؛ جایگاه site_manager در صف
 // تصمیم با نقش فعال admin یا development_manager پر می‌شود.
 export const isSiteManager = isSeniorManager;
 
-// بارگذاری دستی هم از دسته ممنوعه مستثنا نیست؛ طبقه‌بندی همان blocked
-// می‌ماند و هیچ نقشی آن را به standard تبدیل نمی‌کند.
+// بارگذاری دستی هم از شرط تأیید دسته پیش‌تر ممنوعه مستثنا نیست؛
+// طبقه‌بندی manager_review می‌ماند و هیچ نقشی آن را به standard تبدیل نمی‌کند.
 export function classifyManualUploadRisk(input = {}, _actor = null) {
   return { ...classifyEditorialRisk(input), seniorManagerOverride: false };
 }
@@ -322,11 +365,33 @@ export function classifyManualUploadRisk(input = {}, _actor = null) {
 // وقتی هر دو جایگاه کامل شد ثبت می‌شود تا خواننده‌های موجود درست بمانند.
 export const DUAL_APPROVAL_SLOTS = Object.freeze({
   chief_editor: Object.freeze({ role: "chief_editor", by: "chief_decision_by", at: "chief_decision_at", label: "سردبیر" }),
-  site_manager: Object.freeze({ role: "admin", roles: Object.freeze(["admin", "development_manager"]), by: "site_manager_decision_by", at: "site_manager_decision_at", label: "مدیر ارشد (مدیر سایت)" })
+  site_manager: Object.freeze({ role: "admin", roles: Object.freeze(["admin", "development_manager"]), by: "site_manager_decision_by", at: "site_manager_decision_at", label: "مدیر سامانه" }),
+  dept_editor: Object.freeze({ role: "dept_editor", roles: DEPARTMENT_EDITOR_APPROVAL_ROLES, by: "dept_editor_approved_by", at: "dept_editor_approved_at", label: "دبیر دپارتمان" })
 });
 
-export function evaluateDualApproval({ queue = {}, actorId = null, roles = [], decision = "approve", requestedSlot = null } = {}) {
+export function evaluateDualApproval({ queue = {}, actorId = null, roles = [], decision = "approve", requestedSlot = null, formerBanned = false } = {}) {
   const roleList = Array.isArray(roles) ? roles : [];
+  if (formerBanned) {
+    // دسته پیش‌تر ممنوعه: یک تأیید ثبت‌شده دبیر (سردبیر/دبیر دپارتمان
+    // همان خبر؛ دامنه دپارتمان را فراخواننده می‌سنجد) یا مدیر سامانه
+    // (admin) کافی است. development_manager، مدیرمسئول و مدیر رسانه
+    // تأییدکننده این دسته نیستند. رد برای مدیران تحریریه و دبیر آزاد است.
+    const approverSlot = editorOrAdminApprovalSlot(roleList);
+    const manager = roleList.some((role) => ["admin", "development_manager", "media_manager", "chief_editor", "managing_director"].includes(role));
+    if (decision === "reject") {
+      if (!manager && !approverSlot) return { ok: false, status: 403, error: "فقط مدیران تحریریه یا دبیر می‌توانند این مورد را رد کنند." };
+      return { ok: true, action: "reject", slot: approverSlot || "site_manager", complete: true, pendingSlot: null };
+    }
+    if (decision !== "approve") return { ok: false, status: 400, error: "تصمیم معتبر نیست." };
+    if (!approverSlot) {
+      return { ok: false, status: 403, error: "انتشار این خبر فقط با تأیید ثبت‌شده دبیر (سردبیر یا دبیر دپارتمان همین خبر) یا مدیر سامانه ممکن است." };
+    }
+    if (requestedSlot && requestedSlot !== approverSlot && !(approverSlot === "site_manager" && requestedSlot === "chief_editor")) {
+      return { ok: false, status: 403, error: "نقش شما اجازه تأیید در جایگاه درخواستی را نمی‌دهد؛ جایگاه شما «" + DUAL_APPROVAL_SLOTS[approverSlot].label + "» است." };
+    }
+    const holder = queue[DUAL_APPROVAL_SLOTS[approverSlot].by] || null;
+    return { ok: true, action: "approve", slot: approverSlot, idempotent: Boolean(holder) && holder === actorId, complete: true, pendingSlot: null, formerBanned: true };
+  }
   // تأیید دوگانه حساس فعلاً برداشته شده و تأیید نهایی فقط مدیر ارشد است؛
   // رد کردن برای مدیران تحریریه آزاد است. جایگاه ثبت‌شده همان مدیر سایت است.
   const senior = roleList.includes("admin") || roleList.includes("development_manager");
@@ -363,7 +428,7 @@ export function evaluateDualApproval({ queue = {}, actorId = null, roles = [], d
   }
   // بدون جایگاه صریح: اگر این کاربر قبلاً جایگاهی را پر کرده، تأیید دوباره
   // همان جایگاه idempotent است و تلاش برای جایگاه دوم محسوب نمی‌شود.
-  const ownSlot = Object.keys(DUAL_APPROVAL_SLOTS).find((slot) => filledBy(slot) && filledBy(slot) === actorId);
+  const ownSlot = allowedSlots.find((slot) => filledBy(slot) && filledBy(slot) === actorId);
   if (ownSlot) {
     const otherSlot = ownSlot === "chief_editor" ? "site_manager" : "chief_editor";
     return { ok: true, action: "approve", slot: ownSlot, idempotent: true, complete: true, pendingSlot: null };
@@ -395,9 +460,16 @@ export function hasContradictedClaim(claims = []) {
 // فهرست دامنه‌های شناخته‌شده نباید خبر تک‌منبعِ رادار را در مسیر انسانی
 // به بن‌بست «دو منبع» بیندازد. این تأیید فقط جایگزین راستی‌آزمایی
 // ماشینی ناتمام در مسیر انتشار دستی است؛ انتشار خودکار دست‌نخورده است.
-export function editorialApprovalEligibility({ classification = "", status = "", sources = [], claims = [], manualSubjectLead = false } = {}) {
-  if (classification === "blocked") return { eligible: false, reason: "این موضوع در دسته ممنوعه قرار دارد و تأیید تحریریه برای آن ممکن نیست." };
-  if (classification !== "standard") return { eligible: false, reason: "تأیید دبیر دپارتمان فقط برای خبر عادی است؛ خبر حساس به تأیید سردبیر یا مدیر نیاز دارد." };
+export function editorialApprovalEligibility({ classification = "", status = "", sources = [], claims = [], manualSubjectLead = false, formerBanned = false, actorRoles = null, approvalRecorded = false } = {}) {
+  if (classification === "blocked") return { eligible: false, reason: "این پرونده با طبقه‌بندی قدیمی مسدود ثبت شده است؛ نخست باید به صف تأیید دبیر یا مدیر سامانه منتقل شود." };
+  if (classification !== "standard") {
+    // دسته پیش‌تر ممنوعه: تأیید تحریریه فقط وقتی واجد شرایط است که
+    // تأییدکننده دبیر/مدیر سامانه باشد یا تأییدش از پیش ثبت شده باشد.
+    const approver = approvalRecorded === true || (Array.isArray(actorRoles) && isEditorOrAdminApprover(actorRoles));
+    if (!(formerBanned === true && classification === "manager_review" && approver)) {
+      return { eligible: false, reason: formerBanned === true ? FORMER_BANNED_APPROVAL_REASON : "تأیید دبیر دپارتمان فقط برای خبر عادی است؛ خبر حساس به تأیید سردبیر یا مدیر نیاز دارد." };
+    }
+  }
   if (!["draft", "fact_check", "editing", "seo_review", "approved"].includes(status)) return { eligible: false, reason: "تأیید تحریریه فقط برای خبر منتشرنشده ممکن است." };
   const hasHttpsSource = (Array.isArray(sources) ? sources : []).some((source) => {
     try { return new URL(String(source?.url || source || "")).protocol === "https:"; } catch { return false; }
@@ -406,7 +478,9 @@ export function editorialApprovalEligibility({ classification = "", status = "",
   // منبع خارجی آن را به گیت دو منبعِ انتشار خودکار نمی‌اندازد.
   if (!hasHttpsSource && manualSubjectLead !== true) return { eligible: false, reason: "برای تأیید تحریریه دست‌کم یک منبع با نشانی HTTPS یا سوژه دستی با لید دبیر لازم است." };
   if (hasContradictedClaim(claims)) return { eligible: false, reason: "ادعای ردشده یا گمراه‌کننده یا مستند ناقض وجود دارد؛ انتشار تا رفع آن ممکن نیست." };
-  return { eligible: true, reason: "خبر عادی با یک منبع دسترس‌پذیر و بدون ادعای ناقض، با مسئولیت تأییدکننده انسانی واجد شرایط تأیید تحریریه است؛ شرط دو منبع فقط انتشار خودکار است." };
+  return { eligible: true, reason: formerBanned === true
+    ? "خبر حساس دسته پیش‌تر ممنوعه با تأیید ثبت‌شده دبیر یا مدیر سامانه و یک منبع دسترس‌پذیر و بدون ادعای ناقض واجد شرایط ادامه مسیر انسانی است؛ انتشار خودکار آن هرگز مجاز نیست."
+    : "خبر عادی با یک منبع دسترس‌پذیر و بدون ادعای ناقض، با مسئولیت تأییدکننده انسانی واجد شرایط تأیید تحریریه است؛ شرط دو منبع فقط انتشار خودکار است." };
 }
 
 export function canAutoPublish(input = {}) {
