@@ -42,12 +42,13 @@ test("falls back to Cloudflare when FableAI fails", async () => {
   } finally { globalThis.fetch = originalFetch; }
 });
 
-test("never calls Gemini, even when FableAI and Cloudflare both fail", async () => {
+test("default task tries Gemini, then FableAI, then Cloudflare fallback", async () => {
   const originalFetch = globalThis.fetch;
   const urls = [];
   globalThis.fetch = async (url) => { urls.push(String(url)); return new Response("unavailable", { status: 503 }); };
   try {
     await assert.rejects(runEditorialJson({ AI_PROVIDER: "fableai", AI_FALLBACK_PROVIDER: "gemini", FABLEAI_API_KEY: "test-only", GEMINI_API_KEY: "test-only", AI: { async run() { throw new Error("simulated Cloudflare outage"); } } }, "system", "user"));
-    assert.ok(urls.length > 0 && urls.every((url) => url.includes("fableaiapi.com")));
+    assert.ok(urls.some((url) => url.includes("generativelanguage.googleapis.com")));
+    assert.ok(urls.some((url) => url.includes("fableaiapi.com")));
   } finally { globalThis.fetch = originalFetch; }
 });
