@@ -656,6 +656,8 @@ function editorialMenuForClient(user){
  var granted=access.filter(function(c){return c!=="members"});
  var financeOnly=roles.length===1&&hasRole(["finance_manager"]);
  var deptUser=hasRole(EDITORIAL_DEPT_ROLES)&&!hasRole(EDITORIAL_MANAGER_ROLES);
+ var globalAssigner=hasRole(EDITORIAL_MANAGER_ROLES)||hasRole(["desk_editor"]);
+ var assignmentLabel=deptUser?"سفارش کار و پیگیری":globalAssigner?"ارجاعات سردبیر":"مأموریت‌های من";
  var auditorOnly=hasRole(["auditor"])&&!hasRole(EDITORIAL_MANAGER_ROLES);
  var contributorOnly=hasRole(EDITORIAL_CONTRIBUTOR_ROLES)&&!hasRole(EDITORIAL_MANAGER_ROLES)&&!deptUser;
  var hasEditorialRole=hasRole([].concat(EDITORIAL_MANAGER_ROLES,EDITORIAL_DEPT_ROLES,EDITORIAL_CONTRIBUTOR_ROLES,["auditor"]));
@@ -666,22 +668,22 @@ function editorialMenuForClient(user){
  var tabs;
  if(!hasEditorialRole)tabs=[];
  else if(auditorOnly)tabs=[["dashboard","نمای کلی"],["publication","تولید خبر"]].concat(queue,[["account","حساب کاربری"]]);
- else if(deptUser)tabs=[["dashboard","پیشخوان دپارتمان"],["publication","تولید خبر"]].concat(queue,[["assignments","ارجاعات سردبیر"],["chat","گفت‌وگو"],["account","حساب کاربری"]]);
- else if(contributorOnly)tabs=[["dashboard","نمای کلی"],["publication","تولید خبر"],["essays","مقالات"],["articles","فهرست خبرها"],["ideas","سوژه‌ها"],["radar","رادار خبری"],["assignments","ارجاعات سردبیر"],["chat","گفت‌وگو"],["account","حساب کاربری"]];
- else tabs=[["dashboard","نمای کلی"],["publication","تولید خبر"]].concat(queue,[["telegram","تلگرام"],["instagram","اینستاگرام"],["assignments","ارجاعات سردبیر"],["sources","منابع"],["desks","بخش‌های خبری"],["chat","گفت‌وگو"],["account","حساب کاربری"]]);
+ else if(deptUser)tabs=[["dashboard","پیشخوان دپارتمان"],["publication","تولید خبر"]].concat(queue,[["assignments",assignmentLabel],["chat","گفت‌وگو"],["account","حساب کاربری"]]);
+ else if(contributorOnly)tabs=[["dashboard","نمای کلی"],["publication","تولید خبر"],["essays","مقالات"],["articles","فهرست خبرها"],["ideas","سوژه‌ها"],["radar","رادار خبری"],["assignments",assignmentLabel],["chat","گفت‌وگو"],["account","حساب کاربری"]];
+ else tabs=[["dashboard","نمای کلی"],["publication","تولید خبر"]].concat(queue,[["telegram","تلگرام"],["instagram","اینستاگرام"],["assignments",assignmentLabel],["sources","منابع"],["desks","بخش‌های خبری"],["chat","گفت‌وگو"],["account","حساب کاربری"]]);
  if(hasRole(EDITORIAL_MANAGER_ROLES))tabs.push(["smart","تنظیمات انتشار هوشمند"],["analytics","تحلیل سایت و اخبار"],["organization","ساختار سازمانی"]);
  if(hasRole(["admin"]))tabs.push(["ai-usage","هوش مصنوعی و هزینه‌ها"]);
  if(hasRole(["admin","media_manager","development_manager"]))tabs.push(["users","کاربران"]);
- var extra={analytics:"تحلیل سایت و اخبار",organization:"ساختار سازمانی",telegram:"تلگرام",instagram:"اینستاگرام",assignments:"ارجاعات سردبیر",sources:"منابع",desks:"بخش‌های خبری",chat:"گفت‌وگو",radar:"رادار خبری",ideas:"سوژه‌ها",articles:"مدیریت مطالب",factcheck:"راستی‌آزمایی",finalapproval:"منتظر تأیید انتشار",editorialreview:"صف مدیر",publication:"تولید خبر",dashboard:"نمای کلی"};
+ var extra={analytics:"تحلیل سایت و اخبار",organization:"ساختار سازمانی",telegram:"تلگرام",instagram:"اینستاگرام",assignments:assignmentLabel,sources:"منابع",desks:"بخش‌های خبری",chat:"گفت‌وگو",radar:"رادار خبری",ideas:"سوژه‌ها",articles:"مدیریت مطالب",factcheck:"راستی‌آزمایی",finalapproval:"منتظر تأیید انتشار",editorialreview:"صف مدیر",publication:"تولید خبر",dashboard:"نمای کلی"};
  if(!auditorOnly)granted.forEach(function(code){if(extra[code]&&!tabs.some(function(t){return t[0]===code}))tabs.push([code,extra[code]])});
  var href=function(id,scope){return id==="smart"?"/panel/workflow/smart":"/panel/"+id+(scope?"?scope="+scope:"")};
- var assignmentItems=!hasEditorialRole?["assignments"]:(contributorOnly?[{id:"assignments",label:"مأموریت‌های من و پیگیری ارجاع‌ها",scope:"reporters"}]:[{id:"assignments",label:"ارجاع به دپارتمان",scope:"department"},{id:"assignments",label:"ارجاع به خبرنگاران حرفه‌ای و افتخاری و پیگیری",scope:"reporters"}]);
+ var assignmentItems=!hasEditorialRole?["assignments"]:(deptUser?[{id:"assignments",label:"سفارش کار به خبرنگاران و رابطین استانی و پیگیری",scope:"reporters"}]:globalAssigner?[{id:"assignments",label:"ارجاع به دپارتمان",scope:"department"},{id:"assignments",label:"ارجاع به خبرنگاران حرفه‌ای و افتخاری و پیگیری",scope:"reporters"}]:[{id:"assignments",label:"مأموریت‌های من و پیگیری ارجاع‌ها",scope:"reporters"}]);
  var groups=[
   {label:"نمای کلی",items:["dashboard"]},
   {label:"تولید خبر",items:["publication","essays","desks"]},
   {label:"صف‌های تحریریه",items:["articles","ideas","radar","factcheck","finalapproval","editorialreview"]},
   {label:"منابع و پایش",items:["sources"]},
-  {label:"ارجاعات سردبیر",items:assignmentItems},
+  {label:assignmentLabel,items:assignmentItems},
   {label:"ارتباطات و کانال‌ها",items:["telegram","instagram","chat"]},
   {label:"مدیریت و تحلیل",items:["analytics","ai-usage","organization","smart"]},
   {label:"حساب و تنظیمات",items:["account","users"]}
@@ -1472,7 +1474,7 @@ function invitationsView(box){
 
 function usersView(box){
  var admin=has(["admin"]),list=h("div",{class:"user-admin-list"}),formBox=h("div",{});
- var options=[["dashboard","پیشخوان"],["publication","تولید خبر"],["ideas","سوژه‌ها"],["radar","رادار خبری"],["articles","اخبار و مقالات"],["factcheck","راستی‌آزمایی"],["finalapproval","تأیید انتشار"],["editorialreview","صف مدیر"],["telegram","تلگرام"],["instagram","اینستاگرام"],["assignments","ارجاعات سردبیر"],["sources","منابع"],["desks","بخش‌های خبری"],["analytics","تحلیل و آمار"],["organization","ساختار سازمانی"],["chat","گفت‌وگو"],["members","پیشخوان اعضا و خروجی مشخصات"]];
+ var options=[["dashboard","پیشخوان"],["publication","تولید خبر"],["ideas","سوژه‌ها"],["radar","رادار خبری"],["articles","اخبار و مقالات"],["factcheck","راستی‌آزمایی"],["finalapproval","تأیید انتشار"],["editorialreview","صف مدیر"],["telegram","تلگرام"],["instagram","اینستاگرام"],["assignments",assignmentLabel],["sources","منابع"],["desks","بخش‌های خبری"],["analytics","تحلیل و آمار"],["organization","ساختار سازمانی"],["chat","گفت‌وگو"],["members","پیشخوان اعضا و خروجی مشخصات"]];
  var presets=[
   {value:"reporter",label:"خبرنگار",sections:["publication","ideas","articles","sources","chat"]},
   {value:"desk_editor",label:"دبیر دپارتمان",sections:["dashboard","publication","ideas","radar","articles","factcheck","editorialreview","assignments","sources","desks","chat"]},
@@ -2614,6 +2616,7 @@ function assignmentsView(box,allowCreate,scope){
  var provinces=["آذربایجان شرقی","آذربایجان غربی","اردبیل","اصفهان","البرز","ایلام","بوشهر","تهران","چهارمحال و بختیاری","خراسان جنوبی","خراسان رضوی","خراسان شمالی","خوزستان","زنجان","سمنان","سیستان و بلوچستان","فارس","قزوین","قم","کردستان","کرمان","کرمانشاه","کهگیلویه و بویراحمد","گلستان","گیلان","لرستان","مازندران","مرکزی","هرمزگان","همدان","یزد"];
  var canAssign=has(["admin","media_manager","chief_editor","desk_editor"])||has(EDITORIAL_DEPT_ROLES)||(S.user.departmentDeskIds||[]).length>0;
  var deptAssigner=!has(["admin","development_manager","media_manager","chief_editor","managing_director","desk_editor"])&&(has(EDITORIAL_DEPT_ROLES)||(S.user.departmentDeskIds||[]).length>0);
+ if(deptAssigner&&scope==="department")scope="reporters";
  var typeOptions=deptAssigner?[["provincial_liaison","رابط استانی"],["professional_reporter","خبرنگار حرفه‌ای"],["honorary_reporter","خبرنگار افتخاری"]]:[["desk_editor","دبیر دپارتمان"],["provincial_liaison","رابط استانی"],["professional_reporter","خبرنگار حرفه‌ای"],["honorary_reporter","خبرنگار افتخاری"]];
  var type=h("select",{},typeOptions.map(function(x){return h("option",{value:x[0]},[x[1]])}));if(deptAssigner||scope==="reporters")type.value="professional_reporter";else if(scope==="department")type.value="desk_editor";
  var user=h("select",{}),assigneeName=inp("text","نام گیرنده (اگر کاربر پنل نیست)"),title=inp("text","عنوان مأموریت"),story=h("select",{}),desk=deskSel("بدون دپارتمان"),province=h("select",{},[h("option",{value:""},["انتخاب استان"])].concat(provinces.map(function(x){return h("option",{value:x},[x])})));
@@ -3389,7 +3392,7 @@ function appView(){
   // برای نقش بدون تحریریه بخش اضافه‌ای فرستاده باشد، در پنل نمی‌آید.
   editorialMenu=editorialMenu.map(function(g){return {label:g.label,items:(g.items||[]).filter(function(item){var m=String(item.href||"").match(/^\/panel\/([^/?#]+)/);return m&&grantedSections.includes(m[1])})}}).filter(function(g){return g.items.length});
  }
- var groupIds={"نمای کلی":"dashboard","تولید خبر":"editorial","صف‌های تحریریه":"queues","منابع و پایش":"monitoring","ارجاعات سردبیر":"assignments","ارتباطات و کانال‌ها":"communications","مدیریت و تحلیل":"management","حساب و تنظیمات":"account"};
+ var groupIds={"نمای کلی":"dashboard","تولید خبر":"editorial","صف‌های تحریریه":"queues","منابع و پایش":"monitoring","ارجاعات سردبیر":"assignments","سفارش کار و پیگیری":"assignments","مأموریت‌های من":"assignments","ارتباطات و کانال‌ها":"communications","مدیریت و تحلیل":"management","حساب و تنظیمات":"account"};
  var navGroups=editorialMenu.map(function(g){
   return {id:groupIds[g.label]||"editorial",label:g.label,items:(g.items||[]).map(function(item){
    var href=String(item.href||""),label=item.label||"";
@@ -3421,7 +3424,7 @@ function appView(){
  else if(!tabs.length){tabs=[["account","حساب کاربری"]];navGroups=[{id:"account",label:"حساب و تنظیمات",items:[{id:"account",label:"حساب کاربری"}]}]}
  if(!page&&S.menuHome!==true&&!tabs.some(function(t){return t[0]===S.tab})){S.tab=financeOnly?"finance":tabs[0][0];if(S.tab==="account")S.accountExplicit=true}
  if(!page&&S.menuHome!==true&&S.tab!=="finance"&&window.location.pathname!=="/panel/"+S.tab)window.history.replaceState({panelTab:S.tab},"","/panel/"+S.tab);
- var main=h("main",{}),titleMap={essays:"مقالات",publication:"تولید خبر",smart:"تنظیمات انتشار هوشمند",analytics:"مدیریت تحلیل سایت و اخبار","ai-usage":"هوش مصنوعی و هزینه‌ها",dashboard:deptUser?"پیشخوان دپارتمان":"نمای کلی تحریریه",ideas:"مدیریت سوژه‌ها",radar:"رادار خبری هوشمند",articles:deptUser?"اخبار دپارتمان":"مدیریت مطالب",factcheck:"راستی‌آزمایی",finalapproval:"منتظر تأیید انتشار",editorialreview:"صف مدیر",telegram:"اتصال تلگرام",instagram:"اینستاگرام",assignments:"ارجاعات سردبیر",sources:"بانک منابع",desks:"بخش‌های خبری",finance:"بخش مالی",account:"حساب کاربری",users:"مدیریت کاربران",organization:"ساختار سازمانی",chat:"گفت‌وگوی داخلی"};
+ var main=h("main",{}),titleMap={essays:"مقالات",publication:"تولید خبر",smart:"تنظیمات انتشار هوشمند",analytics:"مدیریت تحلیل سایت و اخبار","ai-usage":"هوش مصنوعی و هزینه‌ها",dashboard:deptUser?"پیشخوان دپارتمان":"نمای کلی تحریریه",ideas:"مدیریت سوژه‌ها",radar:"رادار خبری هوشمند",articles:deptUser?"اخبار دپارتمان":"مدیریت مطالب",factcheck:"راستی‌آزمایی",finalapproval:"منتظر تأیید انتشار",editorialreview:"صف مدیر",telegram:"اتصال تلگرام",instagram:"اینستاگرام",assignments:assignmentLabel,sources:"بانک منابع",desks:"بخش‌های خبری",finance:"بخش مالی",account:"حساب کاربری",users:"مدیریت کاربران",organization:"ساختار سازمانی",chat:"گفت‌وگوی داخلی"};
  var financeNavGroups=[
   {id:"management",label:"مدیریت مالی",items:[["summary","نمای کلی مالی"],["royalties","حق‌التحریر"],["payments","پرداخت‌ها"],["staff","خبرنگاران و کارکنان"],["records","بودجه و اسناد"]]},
   {id:"analytics",label:"تنظیمات و گزارش مالی",items:[["rates","نرخ‌نامه"],["disputes","اعتراض‌ها"],["admin","پروفایل و اسناد مالی"],["reports","گزارش محرمانه مالی"],["permissions","مجوزهای مالی"]]}

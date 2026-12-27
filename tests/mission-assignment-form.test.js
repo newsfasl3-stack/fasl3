@@ -173,7 +173,9 @@ test("chief editor assigns professional and honorary journalists; both track in 
 
     const memberPanel = readFileSync(new URL("../src/member-panel.js", import.meta.url), "utf8");
     assert.ok(memberPanel.includes("ارجاعات سردبیر"));
-    assert.ok(memberPanel.includes("/panel/assignments?scope=reporters"));
+    // دستور شهرام (۶ دی ۱۴۰۵): ارجاع فقط در بخش تحریریه است و در
+    // «پیشخوان من» سربرگ تکراری ندارد.
+    assert.ok(!memberPanel.includes('href="/panel/assignments?scope=reporters"'));
     assert.ok(memberPanel.includes("ارجاع به خبرنگاران حرفه‌ای و افتخاری و پیگیری"));
     assert.ok(memberPanel.includes("مأموریت‌های من و پیگیری ارجاع‌ها"));
   } finally { db.close(); }
@@ -257,4 +259,40 @@ test("department editor assigns only reporters and provincial liaisons, never se
     assert.ok(view.includes("دبیر دپارتمان فقط به خبرنگاران و رابطین استانی سفارش کار می‌دهد"));
     assert.ok(view.includes("deptAssigner"));
   } finally { db.close(); }
+});
+
+test("assignment menu has one home and role-matched labels for every role", async () => {
+  // دستور شهرام (۶ دی ۱۴۰۵): «چرا دوتا سربرگ ارجاع هست؟» ارجاع فقط در
+  // بخش تحریریه و با عنوان نقش فعال؛ دبیر دپارتمان «ارجاع به دپارتمان»
+  // و «ارجاعات سردبیر» نمی‌بیند.
+  const { editorialMenuFor } = await import("../src/member-panel.js");
+  const menuOf = (roles) => editorialMenuFor({ roles, panelAccess: [] });
+  const flat = (menu) => menu.flatMap(g => g.items.map(i => g.label + " / " + i.label + " / " + i.href));
+
+  const dept = flat(menuOf(["dept_citizenship_editor"]));
+  assert.ok(dept.some(x => x.startsWith("سفارش کار و پیگیری / سفارش کار به خبرنگاران و رابطین استانی و پیگیری")), dept.join("\n"));
+  assert.ok(!dept.some(x => x.includes("ارجاع به دپارتمان") || x.includes("ارجاعات سردبیر")), dept.join("\n"));
+  assert.equal(dept.filter(x => x.includes("/panel/assignments")).length, 1);
+
+  for (const role of ["chief_editor", "admin", "managing_director", "media_manager", "development_manager", "desk_editor"]) {
+    const menu = flat(menuOf([role]));
+    assert.ok(menu.some(x => x.startsWith("ارجاعات سردبیر / ارجاع به دپارتمان")), role + "\n" + menu.join("\n"));
+    assert.ok(menu.some(x => x.includes("ارجاع به خبرنگاران حرفه‌ای و افتخاری و پیگیری")), role);
+  }
+  for (const role of ["reporter", "provincial_reporter", "provincial_coordinator", "volunteer_writer"]) {
+    const menu = flat(menuOf([role]));
+    assert.ok(menu.some(x => x.startsWith("مأموریت‌های من / مأموریت‌های من و پیگیری ارجاع‌ها")), role + "\n" + menu.join("\n"));
+    assert.ok(!menu.some(x => x.includes("ارجاع به دپارتمان") || x.includes("ارجاعات سردبیر")), role);
+  }
+  // بازرس و نقش‌های مالی/فنی سربرگ ارجاع ندارند.
+  for (const role of ["auditor", "finance_manager", "employee", "technical_support"]) {
+    const menu = flat(menuOf([role]));
+    assert.ok(!menu.some(x => x.includes("/panel/assignments")), role + "\n" + menu.join("\n"));
+  }
+  // در «پیشخوان من» پیوند تکراری ارجاع نیست و شماره‌گذاری تیکتینگ و
+  // خروج پس از حذف آن هماهنگ می‌ماند.
+  const memberPanel = readFileSync(new URL("../src/member-panel.js", import.meta.url), "utf8");
+  assert.ok(!memberPanel.includes('href="/panel/assignments'));
+  assert.ok(!memberPanel.includes("assignmentGroupNo"));
+  assert.ok(memberPanel.includes("ticketGroupNo=(exportGroupNo||membersGroupNo||financeGroupNo||2)+1"));
 });
