@@ -170,3 +170,53 @@ export function isPersonalFinancePath(path, method = "GET") {
 }
 export const canAccessPersonalFinance = (actor, path, method = "GET") =>
   Boolean(actor?.id) && isPersonalFinancePath(path, method);
+
+// ── گیرندگان ارجاع/مأموریت (دستور شهرام، ۶ دی ۱۴۰۵) ────────────────
+// دبیر دپارتمان فقط به خبرنگاران (حرفه‌ای و افتخاری) و رابطین استانی
+// سفارش کار می‌دهد؛ نام خودش و نام دبیران و مدیران در فهرست گیرندگان
+// او نمی‌آید. سردبیر و مدیران تحریریه و دبیر میز طبق مجوز موجود به
+// دبیر دپارتمان، رابط استانی و خبرنگار ارجاع می‌دهند. هیچ‌کس به خودش
+// سفارش کار نمی‌دهد.
+export const REPORTER_RECIPIENT_ROLES = Object.freeze([
+  "reporter", "provincial_reporter", "provincial_coordinator", "volunteer_writer"
+]);
+export const GLOBAL_RECIPIENT_ROLES = Object.freeze([
+  ...REPORTER_RECIPIENT_ROLES, "scientific_collaborator", "desk_editor",
+  ...DEPARTMENT_EDITOR_ROLES
+]);
+// دارنده هر یک از این نقش‌ها برای دبیر دپارتمان گیرنده نیست، حتی اگر
+// هم‌زمان نقش خبرنگار هم داشته باشد.
+export const DEPARTMENT_EXCLUDED_HOLDER_ROLES = Object.freeze([
+  ...EDITORIAL_MANAGER_ROLES, "desk_editor", ...DEPARTMENT_EDITOR_ROLES
+]);
+
+// دامنه ارجاع نقش فعال: "global" مدیران تحریریه و دبیر میز،
+// "department" دبیر دپارتمان، وگرنه null (بدون مجوز ارجاع).
+export function assignmentScopeOf(actor) {
+  if (isEditorialManager(actor) || hasAnyRole(actor, ["desk_editor"])) return "global";
+  if (isDepartmentEditor(actor) || (actor?.departmentDeskIds || []).length) return "department";
+  return null;
+}
+
+export function assignmentRecipientRoles(actor) {
+  const scope = assignmentScopeOf(actor);
+  if (scope === "global") return [...GLOBAL_RECIPIENT_ROLES];
+  if (scope === "department") return [...REPORTER_RECIPIENT_ROLES];
+  return [];
+}
+
+// آیا کاربر گیرنده برای این ارجاع‌دهنده مجاز است؟ خودش هرگز؛ برای
+// دبیر دپارتمان فقط خبرنگار/رابط استانیِ بدون نقش دبیر یا مدیر.
+export function isAssignmentRecipient(actor, recipient) {
+  if (!actor?.id || !recipient?.id || recipient.id === actor.id) return false;
+  const scope = assignmentScopeOf(actor);
+  if (!scope) return false;
+  const roles = Array.isArray(recipient.roles) ? recipient.roles : [];
+  if (scope === "department") {
+    if (roles.some((role) => DEPARTMENT_EXCLUDED_HOLDER_ROLES.includes(role))) return false;
+    return roles.some((role) => REPORTER_RECIPIENT_ROLES.includes(role));
+  }
+  // مدیران تحریریه و دبیر میز طبق مجوز موجود به هر کاربر فعال پنل
+  // ارجاع می‌دهند؛ فهرست نمایشی آنان همان نقش‌های گیرنده است.
+  return true;
+}

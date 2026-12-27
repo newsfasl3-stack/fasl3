@@ -10,7 +10,7 @@ import { startRadarSubjectSelection, beginRadarSubjectDrafting } from "./subject
 import { closeAwaitingApprovalItem } from "./workflow-watchdog.js";
 import { acceptInvitation, createInvitation, listInvitations, markInviteEmailResult, previewInvitation, resendInvitation, revokeInvitation } from "./invitations.js";
 import { emailConfigured, inviteEmailSendingEnabled, sendInviteEmail } from "./email.js";
-import { applyRoleView, requestedActiveRole, DEPT_ROLE_DESK, EDITORIAL_MANAGER_ROLES, canReadEditorial, canUseWorkflows, canSelectSubject, isEditorialManager, isDepartmentEditor, isEditorialContributor, isInspector, isPersonalFinancePath } from "./role-view.js";
+import { applyRoleView, requestedActiveRole, DEPT_ROLE_DESK, EDITORIAL_MANAGER_ROLES, canReadEditorial, canUseWorkflows, canSelectSubject, isEditorialManager, isDepartmentEditor, isEditorialContributor, isInspector, isPersonalFinancePath, assignmentScopeOf, assignmentRecipientRoles, isAssignmentRecipient } from "./role-view.js";
 import { syncSourceBank, sourceDomain, homepageUrl, sourceCategory, SOURCE_CATEGORIES, SOURCE_CATEGORY_KEYS } from "./source-bank.js";
 import { ensureMeaningfulSlug } from "./slug.js";
 import { financeFetch, financeWebhookFetch, recordFinancePublishEvent } from "./finance.js";
@@ -1324,19 +1324,34 @@ async function api(req, env, ctx) {
   }
 
   if (path === "/api/assignments/assignees" && method === "GET") {
-    if (!(isEditorialManager(actor)||hasRole(actor,["desk_editor"])) && !(actor.departmentDeskIds||[]).length)
-      return json({ error: "فهرست خبرنگاران فقط برای سردبیر و دبیران است." },403);
+    // دستور شهرام (۶ دی ۱۴۰۵): دبیر دپارتمان فقط به خبرنگاران و رابطین
+    // استانی سفارش کار می‌دهد و نام خودش و دبیران و مدیران در فهرست
+    // گیرندگان او نمی‌آید؛ هیچ‌کس به خودش سفارش کار نمی‌دهد.
+    const scope=assignmentScopeOf(actor);
+    if (!scope) return json({ error: "فهرست گیرندگان مأموریت فقط برای سردبیر و دبیران است." },403);
+    const recipientRoles=assignmentRecipientRoles(actor);
     const rows=await env.DB.prepare(`SELECT u.id,u.display_name,
-      GROUP_CONCAT(DISTINCT r.code) role_codes,GROUP_CONCAT(DISTINCT r.title) role_titles,
+      GROUP_CONCAT(DISTINCT r.code) role_codes,GROUP_CONCAT(DISTINCT r.code||'='||r.title) role_pairs,
       COALESCE(p.employment_status,'honorary') employment_status,COALESCE(p.is_employee,0) is_employee
       FROM users u JOIN user_roles ur ON ur.user_id=u.id JOIN roles r ON r.id=ur.role_id
       LEFT JOIN fin_contributor_profiles p ON p.user_id=u.id
-      WHERE u.status='active' AND r.code IN ('reporter','provincial_reporter','provincial_coordinator','volunteer_writer','scientific_collaborator','desk_editor','dept_citizenship_editor','dept_society_editor','dept_education_editor','dept_business_editor','dept_multimedia_editor','dept_international_editor','dept_other_editor')
-      GROUP BY u.id ORDER BY u.display_name`).all();
-    const assignees=(rows.results||[]).map(u=>({...u,
-      cooperation_type:(u.employment_status==="paid"||u.is_employee)?"professional":"honorary",
-      cooperation_label:(u.employment_status==="paid"||u.is_employee)?"خبرنگار حرفه‌ای":"خبرنگار افتخاری"}));
-    return json({assignees});
+      WHERE u.status='active' AND u.id<>?
+      GROUP BY u.id ORDER BY u.display_name`).bind(actor.id).all();
+    const assignees=(rows.results||[])
+      .map(u=>({...u,roles:String(u.role_codes||"").split(",").filter(Boolean)}))
+      .filter(u=>isAssignmentRecipient(actor,u))
+      .map(u=>{
+        const pairs=String(u.role_pairs||"").split(",").map(x=>{const i=x.indexOf("=");return [x.slice(0,i),x.slice(i+1)]});
+        const relevant=pairs.filter(([code])=>recipientRoles.includes(code));
+        const provincial=u.roles.some(r=>["provincial_reporter","provincial_coordinator"].includes(r))&&!u.roles.includes("reporter");
+        const {role_pairs,roles,...rest}=u;
+        return {...rest,
+          role_codes:relevant.map(([code])=>code).join(","),
+          role_titles:relevant.map(([,title])=>title).join("، "),
+          cooperation_type:(u.employment_status==="paid"||u.is_employee)?"professional":"honorary",
+          cooperation_label:provincial?"رابط استانی":(u.employment_status==="paid"||u.is_employee)?"خبرنگار حرفه‌ای":"خبرنگار افتخاری"};
+      });
+    return json({assignees,scope});
   }
   if (path === "/api/assignments" && method === "GET") {
     const limit = Math.min(Math.max(Number(url.searchParams.get("limit") || 50), 1), 100);
@@ -1354,7 +1369,15 @@ async function api(req, env, ctx) {
     if (!globalAssigner && (!deskId || !departmentIds.includes(deskId))) return json({ error: "ارجاع مأموریت فقط در دپارتمان منصوب‌شده شما مجاز است." }, 403);
     if ((!assignedTo && !assigneeName) || !brief) return json({ error: "گیرنده مأموریت (کاربر پنل یا نام گیرنده) و شرح مأموریت الزامی است." }, 400);
     if (assigneeType === "provincial_liaison" && !province) return json({ error: "برای رابط استانی، انتخاب استان الزامی است." }, 400);
-    if (assignedTo && !(await env.DB.prepare("SELECT id FROM users WHERE id=? AND status='active'").bind(assignedTo).first())) return json({ error: "کاربر فعال پیدا نشد." }, 400);
+    if (assignedTo && assignedTo===actor.id) return json({ error: "به خودتان نمی‌توانید سفارش کار بدهید." }, 403);
+    if (!globalAssigner && assigneeType==="desk_editor") return json({ error: "دبیر دپارتمان فقط به خبرنگاران و رابطین استانی سفارش کار می‌دهد." }, 403);
+    if (assignedTo) {
+      const recipientRows=await env.DB.prepare("SELECT r.code FROM users u JOIN user_roles ur ON ur.user_id=u.id JOIN roles r ON r.id=ur.role_id WHERE u.id=? AND u.status='active'").bind(assignedTo).all();
+      const recipientRoles=(recipientRows.results||[]).map(x=>x.code);
+      if (!recipientRoles.length && !(await env.DB.prepare("SELECT id FROM users WHERE id=? AND status='active'").bind(assignedTo).first())) return json({ error: "کاربر فعال پیدا نشد." }, 400);
+      if (!isAssignmentRecipient(actor,{id:assignedTo,roles:recipientRoles}))
+        return json({ error: globalAssigner ? "گیرنده انتخاب‌شده در فهرست گیرندگان مأموریت نیست." : "دبیر دپارتمان فقط به خبرنگاران و رابطین استانی سفارش کار می‌دهد." }, 403);
+    }
     if(assignedTo && !globalAssigner){
       const member=await env.DB.prepare("SELECT m.user_id FROM org_unit_members m JOIN org_units o ON o.id=m.org_unit_id WHERE m.user_id=? AND o.is_active=1 AND o.unit_type='editorial' AND o.linked_desk_id=? LIMIT 1").bind(assignedTo,deskId).first();
       if(!member)return json({error:"خبرنگار انتخاب‌شده عضو دپارتمان شما نیست."},403);
