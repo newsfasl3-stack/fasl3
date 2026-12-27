@@ -684,7 +684,7 @@ function editorialMenuForClient(user){
  var extra={analytics:"تحلیل سایت و اخبار",organization:"ساختار سازمانی",telegram:"تلگرام",instagram:"اینستاگرام",assignments:assignmentLabel,sources:"منابع",desks:"بخش‌های خبری",chat:"گفت‌وگو",radar:"رادار خبری",ideas:"سوژه‌ها",articles:"مدیریت مطالب",factcheck:"راستی‌آزمایی",finalapproval:"منتظر تأیید انتشار",editorialreview:"صف مدیر",publication:"تولید خبر",dashboard:"نمای کلی"};
  if(!auditorOnly)granted.forEach(function(code){if(extra[code]&&!tabs.some(function(t){return t[0]===code}))tabs.push([code,extra[code]])});
  var href=function(id,scope){return id==="smart"?"/panel/workflow/smart":"/panel/"+id+(scope?"?scope="+scope:"")};
- var assignmentItems=!hasEditorialRole?["assignments"]:(deptUser?[{id:"assignments",label:"سفارش کار به خبرنگاران و رابطین استانی و پیگیری",scope:"reporters"}]:globalAssigner?[{id:"assignments",label:"ارجاع به دپارتمان",scope:"department"},{id:"assignments",label:"ارجاع به خبرنگاران حرفه‌ای و افتخاری و پیگیری",scope:"reporters"}]:[{id:"assignments",label:"مأموریت‌های من و پیگیری ارجاع‌ها",scope:"reporters"}]);
+ var assignmentItems=!hasEditorialRole?["assignments"]:(deptUser?[{id:"assignments",label:"ارجاع‌های ورودی و سفارش کار و پیگیری",scope:"reporters"}]:globalAssigner?[{id:"assignments",label:"ارجاع به دپارتمان",scope:"department"},{id:"assignments",label:"ارجاع به خبرنگاران حرفه‌ای و افتخاری و پیگیری",scope:"reporters"}]:[{id:"assignments",label:"مأموریت‌های من و پیگیری ارجاع‌ها",scope:"reporters"}]);
  var groups=[
   {label:"نمای کلی",items:["dashboard"]},
   {label:"تولید خبر",items:["publication","essays","desks"]},
@@ -2644,24 +2644,51 @@ function assignmentsView(box,allowCreate,scope){
  var submitBtn=h("button",{class:"btn",type:"submit"},["ثبت و ارجاع مأموریت"]);
  var form=h("form",{class:"card"},[h("strong",{},["ارجاع و اعطای مأموریت"]),h("p",{class:"mut"},[deptAssigner?"دبیر دپارتمان فقط به خبرنگاران و رابطین استانی سفارش کار می‌دهد؛ گیرنده می‌تواند کاربر پنل باشد یا نامش را آزاد بنویسید.":"مأموریت را به دبیر دپارتمان، رابط استانی یا خبرنگار ارجاع دهید؛ گیرنده می‌تواند کاربر پنل باشد یا نامش را آزاد بنویسید."]),field("نوع گیرنده مأموریت",type),field("گیرنده از کاربران پنل",user),field("نام گیرنده",assigneeName),field("عنوان مأموریت",title),field("شرح و دستور کار",brief),field("دپارتمان",desk),provinceField,field("اولویت",priority),field("مهلت (شمسی)",due.node),field("سوژه مرتبط",story),submitBtn]);
  var list=h("div",{});
- function load(){api("/api/assignments?limit=100").then(function(d){list.textContent="";var rows=(d.assignments||[]).filter(function(a){return scope==="department"?a.assignee_type==="desk_editor":scope==="reporters"?([ "reporter","professional_reporter","honorary_reporter","provincial_liaison"].includes(a.assignee_type)||a.assigned_to===S.user.id):true});if(!rows.length){list.appendChild(h("div",{class:"card"},[h("strong",{},["هنوز مأموریتی ثبت نشده است."]),h("p",{class:"mut"},[deptAssigner?"با فرم بالای همین صفحه، نخستین مأموریت را به خبرنگار یا رابط استانی ارجاع دهید.":"با فرم بالای همین صفحه، نخستین مأموریت را به دبیر دپارتمان، رابط استانی یا خبرنگار ارجاع دهید."])]));return}rows.forEach(function(a){
+ // ارجاع ورودی سردبیر به دپارتمان برای دبیر همان دپارتمان در همین
+ // بخش دیده و پیگیری می‌شود (دستور شهرام، ۶ دی ۱۴۰۵)؛ سفارش‌های
+ // خروجی او به خبرنگاران و رابطین استانی بخش جدا دارد.
+ function assignmentCard(a,incoming){
    var mine=a.assigned_by===S.user.id||a.assigned_to===S.user.id;
    var meta=[(typeLabels[a.assignee_type]||"گیرنده")+": "+(a.assignee_name||"گیرنده نامشخص"),a.desk_title||"بدون دپارتمان"];
+   if(a.assigned_by_name)meta.push("ارجاع‌دهنده: "+a.assigned_by_name);
+   if(a.created_at)meta.push("تاریخ ارجاع: "+fdate(a.created_at));
    if(a.province)meta.push("استان "+a.province);
    meta.push("اولویت: "+(priorityLabels[a.priority]||"اولویت نامشخص"));
    meta.push(a.due_at?"مهلت: "+fdate(a.due_at):"بدون مهلت");
    meta.push("وضعیت: "+(statusLabels[a.status]||"وضعیت نامشخص"));
    var children=[h("strong",{},[a.title||a.story_title||"مأموریت تحریریه"]),h("p",{},[a.brief]),h("div",{class:"meta"},meta)];
-   if(mine){
-    var allowed=has(["admin","media_manager","chief_editor","desk_editor"])?Object.keys(statusLabels):["accepted","in_progress","submitted"];
+   if(mine||incoming){
+    var allowed=(has(["admin","media_manager","chief_editor","desk_editor"])||incoming)?Object.keys(statusLabels):["accepted","in_progress","submitted"];
     if(!allowed.includes(a.status))allowed=[a.status].concat(allowed);
     var st=h("select",{},allowed.map(function(k){return h("option",{value:k},[statusLabels[k]||"وضعیت نامشخص"])}));
     st.value=a.status;
     st.addEventListener("change",function(){st.disabled=true;api("/api/assignments/"+encodeURIComponent(a.id),"PATCH",{status:st.value}).then(function(){toast("وضعیت مأموریت به‌روز شد: "+(statusLabels[st.value]||"وضعیت نامشخص"));load()}).catch(function(e){fail(e);st.value=a.status}).then(function(){st.disabled=false})});
     children.push(field("تغییر وضعیت",st));
    }
-   list.appendChild(h("div",{class:"card"},children));
-  })}).catch(fail)}
+   if(incoming&&deptAssigner){
+    var orderBtn=h("button",{class:"btn ghost",type:"button"},["سفارش کار به خبرنگار یا رابط استانی برای این ارجاع"]);
+    orderBtn.addEventListener("click",function(){title.value=a.title||a.story_title||"";brief.value=a.brief||"";if(a.desk_id)desk.value=a.desk_id;if(a.story_idea_id)story.value=a.story_idea_id;form.scrollIntoView({behavior:"smooth",block:"start"});toast("فرم سفارش کار با شرح ارجاع ورودی آماده شد؛ گیرنده را انتخاب و ثبت کنید.")});
+    children.push(orderBtn);
+   }
+   return h("div",{class:"card"},children);
+ }
+ function load(){api("/api/assignments?limit=100").then(function(d){list.textContent="";var all=d.assignments||[];
+  if(deptAssigner){
+   var myDesks=S.user.departmentDeskIds||[];
+   var incoming=all.filter(function(a){return a.assignee_type==="desk_editor"&&a.assigned_by!==S.user.id&&(myDesks.includes(a.desk_id)||a.assigned_to===S.user.id)});
+   var outgoing=all.filter(function(a){return !incoming.includes(a)&&(["reporter","professional_reporter","honorary_reporter","provincial_liaison"].includes(a.assignee_type)||a.assigned_to===S.user.id)});
+   list.appendChild(h("h3",{},["ارجاع‌های ورودی سردبیر به دپارتمان شما"]));
+   if(!incoming.length)list.appendChild(h("div",{class:"card"},[h("p",{class:"mut"},["ارجاع ورودی تازه‌ای از سردبیر به دپارتمان شما نیست."])]));
+   incoming.forEach(function(a){list.appendChild(assignmentCard(a,true))});
+   list.appendChild(h("h3",{},["سفارش‌های کار شما به خبرنگاران و رابطین استانی"]));
+   if(!outgoing.length)list.appendChild(h("div",{class:"card"},[h("p",{class:"mut"},["هنوز سفارش کاری ثبت نشده است؛ با فرم بالای همین صفحه به خبرنگار یا رابط استانی سفارش کار بدهید."])]));
+   outgoing.forEach(function(a){list.appendChild(assignmentCard(a,false))});
+   return;
+  }
+  var rows=all.filter(function(a){return scope==="department"?a.assignee_type==="desk_editor":scope==="reporters"?([ "reporter","professional_reporter","honorary_reporter","provincial_liaison"].includes(a.assignee_type)||a.assigned_to===S.user.id):true});
+  if(!rows.length){list.appendChild(h("div",{class:"card"},[h("strong",{},["هنوز مأموریتی ثبت نشده است."]),h("p",{class:"mut"},["با فرم بالای همین صفحه، نخستین مأموریت را به دبیر دپارتمان، رابط استانی یا خبرنگار ارجاع دهید."])]));return}
+  rows.forEach(function(a){list.appendChild(assignmentCard(a,false))});
+ }).catch(fail)}
  if(canAssign&&allowCreate){
   Promise.all([api("/api/assignments/assignees"),api("/api/story-ideas?limit=100")]).then(function(r){user.appendChild(h("option",{value:""},[deptAssigner?"انتخاب خبرنگار یا رابط استانی":"انتخاب خبرنگار حرفه‌ای یا افتخاری"]));(r[0].assignees||[]).forEach(function(x){var o=h("option",{value:x.id},[x.display_name+" — "+x.cooperation_label+(x.role_titles?" — "+x.role_titles:"")]);o.dataset.cooperation=x.cooperation_type;o.dataset.roles=x.role_codes||"";user.appendChild(o)});story.appendChild(h("option",{value:""},["بدون سوژه مرتبط"]));(r[1].story_ideas||[]).forEach(function(x){story.appendChild(h("option",{value:x.id},[x.title]))});}).catch(fail);
   form.addEventListener("submit",function(e){e.preventDefault();if(!user.value&&!assigneeName.value.trim()){toast("گیرنده مأموریت را از کاربران پنل انتخاب کنید یا نامش را بنویسید.");return}if(!brief.value.trim()){toast("شرح و دستور کار مأموریت الزامی است.");return}syncAssigneeType();if(type.value==="provincial_liaison"&&!province.value){toast("برای رابط استانی، استان را انتخاب کنید.");return}submitBtn.disabled=true;submitBtn.textContent="در حال ثبت مأموریت…";api("/api/assignments","POST",{assignee_type:matchedAssigneeType(),assigned_to:user.value,assignee_name:assigneeName.value.trim(),title:title.value.trim(),story_idea_id:story.value,desk_id:desk.value,province:type.value==="provincial_liaison"?province.value:"",priority:priority.value,brief:brief.value.trim(),due_at:due.valueDate()||null}).then(function(){toast("مأموریت ثبت و ارجاع شد.");title.value="";brief.value="";assigneeName.value="";due.clear();load()}).catch(fail).then(function(){submitBtn.disabled=false;submitBtn.textContent="ثبت و ارجاع مأموریت"})});
