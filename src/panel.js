@@ -650,6 +650,13 @@ function rejectSubjectButton(payload,onDone,showFeedback){
 // هنوز در پنل نیست، همین منطق دقیقاً هم‌خوان با editorialMenuFor سمت
 // سرور است، با این اصلاح که دسترسی اعطایی فقط همان بخش را اضافه می‌کند
 // و نقش بدون تحریریه هرگز منوی کامل نمی‌گیرد.
+function assignmentMenuLabel(roles){
+ var list=roles||((S.user&&S.user.roles)||[]);
+ var hasRole=function(wanted){return wanted.some(function(r){return list.includes(r)})};
+ var deptUser=hasRole(EDITORIAL_DEPT_ROLES)&&!hasRole(EDITORIAL_MANAGER_ROLES);
+ var globalAssigner=hasRole(EDITORIAL_MANAGER_ROLES)||hasRole(["desk_editor"]);
+ return deptUser?"سفارش کار و پیگیری":globalAssigner?"ارجاعات سردبیر":"مأموریت‌های من";
+}
 function editorialMenuForClient(user){
  var roles=(user&&user.roles)||[],access=(user&&user.panelAccess)||[];
  var hasRole=function(list){return list.some(function(r){return roles.includes(r)})};
@@ -657,7 +664,7 @@ function editorialMenuForClient(user){
  var financeOnly=roles.length===1&&hasRole(["finance_manager"]);
  var deptUser=hasRole(EDITORIAL_DEPT_ROLES)&&!hasRole(EDITORIAL_MANAGER_ROLES);
  var globalAssigner=hasRole(EDITORIAL_MANAGER_ROLES)||hasRole(["desk_editor"]);
- var assignmentLabel=deptUser?"سفارش کار و پیگیری":globalAssigner?"ارجاعات سردبیر":"مأموریت‌های من";
+ var assignmentLabel=assignmentMenuLabel(roles);
  var auditorOnly=hasRole(["auditor"])&&!hasRole(EDITORIAL_MANAGER_ROLES);
  var contributorOnly=hasRole(EDITORIAL_CONTRIBUTOR_ROLES)&&!hasRole(EDITORIAL_MANAGER_ROLES)&&!deptUser;
  var hasEditorialRole=hasRole([].concat(EDITORIAL_MANAGER_ROLES,EDITORIAL_DEPT_ROLES,EDITORIAL_CONTRIBUTOR_ROLES,["auditor"]));
@@ -1474,7 +1481,7 @@ function invitationsView(box){
 
 function usersView(box){
  var admin=has(["admin"]),list=h("div",{class:"user-admin-list"}),formBox=h("div",{});
- var options=[["dashboard","پیشخوان"],["publication","تولید خبر"],["ideas","سوژه‌ها"],["radar","رادار خبری"],["articles","اخبار و مقالات"],["factcheck","راستی‌آزمایی"],["finalapproval","تأیید انتشار"],["editorialreview","صف مدیر"],["telegram","تلگرام"],["instagram","اینستاگرام"],["assignments",assignmentLabel],["sources","منابع"],["desks","بخش‌های خبری"],["analytics","تحلیل و آمار"],["organization","ساختار سازمانی"],["chat","گفت‌وگو"],["members","پیشخوان اعضا و خروجی مشخصات"]];
+ var options=[["dashboard","پیشخوان"],["publication","تولید خبر"],["ideas","سوژه‌ها"],["radar","رادار خبری"],["articles","اخبار و مقالات"],["factcheck","راستی‌آزمایی"],["finalapproval","تأیید انتشار"],["editorialreview","صف مدیر"],["telegram","تلگرام"],["instagram","اینستاگرام"],["assignments",assignmentMenuLabel()],["sources","منابع"],["desks","بخش‌های خبری"],["analytics","تحلیل و آمار"],["organization","ساختار سازمانی"],["chat","گفت‌وگو"],["members","پیشخوان اعضا و خروجی مشخصات"]];
  var presets=[
   {value:"reporter",label:"خبرنگار",sections:["publication","ideas","articles","sources","chat"]},
   {value:"desk_editor",label:"دبیر دپارتمان",sections:["dashboard","publication","ideas","radar","articles","factcheck","editorialreview","assignments","sources","desks","chat"]},
@@ -3424,7 +3431,7 @@ function appView(){
  else if(!tabs.length){tabs=[["account","حساب کاربری"]];navGroups=[{id:"account",label:"حساب و تنظیمات",items:[{id:"account",label:"حساب کاربری"}]}]}
  if(!page&&S.menuHome!==true&&!tabs.some(function(t){return t[0]===S.tab})){S.tab=financeOnly?"finance":tabs[0][0];if(S.tab==="account")S.accountExplicit=true}
  if(!page&&S.menuHome!==true&&S.tab!=="finance"&&window.location.pathname!=="/panel/"+S.tab)window.history.replaceState({panelTab:S.tab},"","/panel/"+S.tab);
- var main=h("main",{}),titleMap={essays:"مقالات",publication:"تولید خبر",smart:"تنظیمات انتشار هوشمند",analytics:"مدیریت تحلیل سایت و اخبار","ai-usage":"هوش مصنوعی و هزینه‌ها",dashboard:deptUser?"پیشخوان دپارتمان":"نمای کلی تحریریه",ideas:"مدیریت سوژه‌ها",radar:"رادار خبری هوشمند",articles:deptUser?"اخبار دپارتمان":"مدیریت مطالب",factcheck:"راستی‌آزمایی",finalapproval:"منتظر تأیید انتشار",editorialreview:"صف مدیر",telegram:"اتصال تلگرام",instagram:"اینستاگرام",assignments:assignmentLabel,sources:"بانک منابع",desks:"بخش‌های خبری",finance:"بخش مالی",account:"حساب کاربری",users:"مدیریت کاربران",organization:"ساختار سازمانی",chat:"گفت‌وگوی داخلی"};
+ var main=h("main",{}),titleMap={essays:"مقالات",publication:"تولید خبر",smart:"تنظیمات انتشار هوشمند",analytics:"مدیریت تحلیل سایت و اخبار","ai-usage":"هوش مصنوعی و هزینه‌ها",dashboard:deptUser?"پیشخوان دپارتمان":"نمای کلی تحریریه",ideas:"مدیریت سوژه‌ها",radar:"رادار خبری هوشمند",articles:deptUser?"اخبار دپارتمان":"مدیریت مطالب",factcheck:"راستی‌آزمایی",finalapproval:"منتظر تأیید انتشار",editorialreview:"صف مدیر",telegram:"اتصال تلگرام",instagram:"اینستاگرام",assignments:assignmentMenuLabel(),sources:"بانک منابع",desks:"بخش‌های خبری",finance:"بخش مالی",account:"حساب کاربری",users:"مدیریت کاربران",organization:"ساختار سازمانی",chat:"گفت‌وگوی داخلی"};
  var financeNavGroups=[
   {id:"management",label:"مدیریت مالی",items:[["summary","نمای کلی مالی"],["royalties","حق‌التحریر"],["payments","پرداخت‌ها"],["staff","خبرنگاران و کارکنان"],["records","بودجه و اسناد"]]},
   {id:"analytics",label:"تنظیمات و گزارش مالی",items:[["rates","نرخ‌نامه"],["disputes","اعتراض‌ها"],["admin","پروفایل و اسناد مالی"],["reports","گزارش محرمانه مالی"],["permissions","مجوزهای مالی"]]}
