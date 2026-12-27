@@ -178,3 +178,83 @@ test("chief editor assigns professional and honorary journalists; both track in 
     assert.ok(memberPanel.includes("مأموریت‌های من و پیگیری ارجاع‌ها"));
   } finally { db.close(); }
 });
+
+test("department editor assigns only reporters and provincial liaisons, never self, editors or managers", async () => {
+  // دستور شهرام (۶ دی ۱۴۰۵): دبیر دپارتمان فقط به خبرنگاران و رابطین
+  // استانی سفارش کار می‌دهد و نام خودش در فهرست گیرندگان نمی‌آید.
+  const { db, env } = makeEnv();
+  try {
+    db.exec(`CREATE TABLE IF NOT EXISTS fin_contributor_profiles(user_id TEXT PRIMARY KEY,employment_status TEXT,is_employee INTEGER DEFAULT 0,updated_at TEXT);
+      INSERT INTO users (id,display_name,email,password_hash,status) VALUES
+        ('dept-1','دبیر حقوق شهروندی','dept@example.com','x','active'),
+        ('rep-2','خبرنگار دو','rep2@example.com','x','active'),
+        ('vol-1','خبرنگار افتخاری دو','vol@example.com','x','active'),
+        ('prov-1','رابط فارس','prov@example.com','x','active'),
+        ('dept-2','دبیر جامعه','dept2@example.com','x','active'),
+        ('chief-2','سردبیر دو','chief2@example.com','x','active'),
+        ('both-1','خبرنگار و دبیر','both@example.com','x','active');
+      INSERT INTO user_roles (user_id,role_id) VALUES
+        ('dept-1','role-dept-citizenship-editor'),('dept-1','role-reporter'),('dept-1','role-admin'),
+        ('rep-2','role-reporter'),('vol-1','role-volunteer-writer'),
+        ('prov-1','role-provincial-coordinator'),
+        ('dept-2','role-dept-society-editor'),('chief-2','role-chief-editor'),
+        ('both-1','role-reporter'),('both-1','role-dept-society-editor');
+      INSERT INTO org_unit_members (id,org_unit_id,user_id,role_id)
+        SELECT 'member-dept-1',id,'dept-1','role-dept-citizenship-editor'
+        FROM org_units WHERE code='department-citizenship';
+      INSERT INTO org_unit_members (id,org_unit_id,user_id,role_id)
+        SELECT 'member-rep-2',id,'rep-2','role-reporter'
+        FROM org_units WHERE code='department-citizenship';
+    `);
+    const call = async (sub, path, method, body, activeRole) => worker.fetch(
+      new Request("https://faslesevom.ir" + path, {
+        method,
+        headers: { authorization: "Bearer " + await tokenFor(env, sub), "content-type": "application/json",
+          ...(activeRole ? { "x-active-role": activeRole } : {}) },
+        body: method === "GET" ? undefined : JSON.stringify(body || {})
+      }), env, { waitUntil() {} });
+
+    // در نقش فعال دبیر دپارتمان: فقط خبرنگار و رابط استانی، بدون خودش،
+    // بدون دبیر دیگر، بدون سردبیر و بدون دارنده هم‌زمان نقش دبیر.
+    const asDept = await call("dept-1", "/api/assignments/assignees", "GET", null, "dept_citizenship_editor");
+    assert.equal(asDept.status, 200, await asDept.clone().text());
+    const deptList = (await asDept.json()).assignees;
+    assert.deepEqual(deptList.map(a => a.id).sort(), ["prov-1", "rep-2", "vol-1"]);
+    assert.ok(deptList.every(a => !/دبیر|سردبیر|مدیر/.test(a.role_titles || "")), JSON.stringify(deptList));
+
+    // سفارش به خودش، به دبیر دیگر و با نوع دبیر دپارتمان رد می‌شود.
+    for (const body of [
+      { assignee_type: "reporter", assigned_to: "dept-1", brief: "کار" },
+      { assignee_type: "desk_editor", assigned_to: "dept-2", brief: "کار" },
+      { assignee_type: "reporter", assigned_to: "chief-2", brief: "کار" },
+      { assignee_type: "desk_editor", assignee_name: "دبیر آزاد", brief: "کار" }
+    ]) {
+      const res = await call("dept-1", "/api/assignments", "POST",
+        { ...body, desk_id: "desk-rights" }, "dept_citizenship_editor");
+      assert.equal(res.status, 403, await res.clone().text());
+    }
+    // سفارش به خبرنگار دپارتمان خودش پذیرفته می‌شود.
+    const ok = await call("dept-1", "/api/assignments", "POST",
+      { assignee_type: "reporter", assigned_to: "rep-2", desk_id: "desk-rights", brief: "پیگیری" },
+      "dept_citizenship_editor");
+    assert.equal(ok.status, 201, await ok.clone().text());
+
+    // سردبیر طبق مجوز موجود دبیر دپارتمان را هم در فهرست دارد، خودش را نه.
+    const asChief = await call("chief-2", "/api/assignments/assignees", "GET");
+    assert.equal(asChief.status, 200, await asChief.clone().text());
+    const chiefList = (await asChief.json()).assignees;
+    assert.ok(chiefList.some(a => a.id === "dept-2"));
+    assert.ok(!chiefList.some(a => a.id === "chief-2"));
+    const selfAssign = await call("chief-2", "/api/assignments", "POST",
+      { assignee_type: "reporter", assigned_to: "chief-2", brief: "کار" });
+    assert.equal(selfAssign.status, 403, await selfAssign.clone().text());
+
+    // خبرنگار مجوز ارجاع ندارد.
+    const asReporter = await call("rep-2", "/api/assignments/assignees", "GET");
+    assert.equal(asReporter.status, 403);
+
+    // فرم پنل برای دبیر دپارتمان گزینه دبیر دپارتمان و متن گمراه‌کننده ندارد.
+    assert.ok(view.includes("دبیر دپارتمان فقط به خبرنگاران و رابطین استانی سفارش کار می‌دهد"));
+    assert.ok(view.includes("deptAssigner"));
+  } finally { db.close(); }
+});
