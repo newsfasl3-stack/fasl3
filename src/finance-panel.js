@@ -353,19 +353,29 @@ Array.prototype.forEach.call(tabs.querySelectorAll("button[data-tab]"),function(
 if(!active){root.innerHTML='<div class="card empty">همه بخش‌ها بسته‌اند؛ روی عنوان هر زیربخش بزنید تا همان زیرصفحه مستقیم باز شود.</div>';return}
 if(active==="my")renderMy();else if(active==="summary")renderSummary();else if(active==="reports")renderReports();else if(active==="royalties")renderRoyalties();else if(active==="records")renderRecords();else if(active==="payments")renderPayments();else if(active==="staff")renderStaff();else if(active==="rates")renderRates();else if(active==="permissions")renderPermissions();else if(active==="admin")renderAdmin();else renderDisputes();applyFinanceSubpage();
 }
+function routeFromHash(){
+ var h=(location.hash||"").replace("#","");
+ if(h==="my-articles"||h==="my-expense"){
+  if(tabAllowed("my")){openCard=h==="my-expense"?"هزینه‌های ایاب‌وذهاب و مأموریت من":"مطالب منتشرشده من";return loadTab("my")}
+  active=null;openCard=null;render();
+  notice.textContent=h==="my-expense"?"نقش فعال شما مجوز ثبت هزینه ایاب‌وذهاب و مأموریت ندارد؛ از بالای همین صفحه نقش را تغییر دهید یا از مدیر سامانه مجوز بخواهید.":"نقش فعال شما مجوز مشاهده بخش مالی خودتان را ندارد؛ از بالای همین صفحه نقش را تغییر دهید یا از مدیر سامانه مجوز بخواهید.";
+  notice.className="notice error";return;
+ }
+ if(["my","summary","royalties","payments","staff","records","rates","disputes","admin","reports","permissions"].indexOf(h)>-1){
+  if(tabAllowed(h)){openCard=firstCardFor(h);return loadTab(h)}
+  active=null;openCard=null;render();
+  notice.textContent="نقش فعال شما برای این زیربخش مالی مجوز ندارد؛ از بالای همین صفحه نقش را تغییر دهید یا از مدیر سامانه مجوز بخواهید.";notice.className="notice error";return;
+ }
+ active=null;openCard=null;render();
+}
+function syncHash(h){try{history.replaceState(null,"",h?"#"+h:location.pathname+location.search)}catch(e){}}
+window.addEventListener("hashchange",function(){if(me&&!(me.bootstrap_required&&me.is_admin))routeFromHash()});
 function load(){notice.textContent="در حال بررسی دسترسی مالی…";notice.className="notice";if(!me)root.innerHTML='<div class="card empty">در حال بارگذاری…</div>';
 ensureRole(function(){
 api("/api/finance/me").then(function(d){me=d;notice.textContent=d.bootstrap_required&&d.is_admin?"راه‌اندازی اولیه مجوزهای مالی لازم است.":"دسترسی مالی بر اساس مجوزهای صریح حساب شما کنترل می‌شود.";notice.className="notice";
  if(d.bootstrap_required&&d.is_admin)return api("/api/finance/bootstrap/options").then(function(options){cache.bootstrapOptions=options;render()});
  applyTabPermissions();
- var h=(location.hash||"").replace("#","");
- if(h==="my-articles"&&tabAllowed("my")){openCard="مطالب منتشرشده من";return loadTab("my")}
- if(h==="my-expense"&&tabAllowed("my")){openCard="هزینه‌های ایاب‌وذهاب و مأموریت من";return loadTab("my")}
- if(["my","summary","royalties","payments","staff","records","rates","disputes","admin","reports","permissions"].indexOf(h)>-1){
-  if(tabAllowed(h)){openCard=firstCardFor(h);return loadTab(h)}
-  notice.textContent="برای این زیربخش مالی مجوز ندارید.";notice.className="notice error";
- }
- render();
+ routeFromHash();
 }).catch(function(e){if(e.status===401){me=null;render();notice.textContent="برای مشاهده مدیریت مالی نخست وارد پنل شوید؛ پس از ورود، همین صفحه نشست شما را می‌شناسد."}else showLoadError(e)})
 });
 }
@@ -428,11 +438,11 @@ return Promise.all(p).then(function(){
  if(openCard){var el=root.querySelector(".acc.open");if(el)el.scrollIntoView({behavior:"smooth",block:"start"})}
 }).catch(function(e){showError(e);render()})
 }
-tabs.addEventListener("click",function(e){var b=e.target.closest("button[data-tab]");if(!b||b.hidden)return;if(b.dataset.tab===active){active=null;openCard=null;render()}else{openCard=firstCardFor(b.dataset.tab);loadTab(b.dataset.tab)}});
+tabs.addEventListener("click",function(e){var b=e.target.closest("button[data-tab]");if(!b||b.hidden)return;if(b.dataset.tab===active){active=null;openCard=null;syncHash("");render()}else{openCard=firstCardFor(b.dataset.tab);syncHash(b.dataset.tab==="my"?"my-articles":b.dataset.tab);loadTab(b.dataset.tab)}});
 document.getElementById("refresh").addEventListener("click",function(){var b=this;b.disabled=true;b.textContent="در حال به‌روزرسانی…";var done=function(){b.disabled=false;b.textContent="به‌روزرسانی"};if(active){var r=loadTab(active);if(r&&r.then)r.then(done,done);else done()}else{load();setTimeout(done,16000)}});
 root.addEventListener("click",function(e){
-var backBtn=e.target.closest("button[data-action=\"finance-subpage-back\"]");if(backBtn){if(openCard)openCard=null;else active=null;render();return}
-var ah=e.target.closest("button[data-acc]");if(ah){openCard=openCard===ah.dataset.acc?null:ah.dataset.acc;render();var opened=root.querySelector(".acc.open");if(opened)opened.scrollIntoView({behavior:"smooth",block:"start"});return}
+var backBtn=e.target.closest("button[data-action=\"finance-subpage-back\"]");if(backBtn){if(openCard){openCard=null;if(active)syncHash(active==="my"?"my-articles":active)}else{active=null;syncHash("")}render();return}
+var ah=e.target.closest("button[data-acc]");if(ah){openCard=openCard===ah.dataset.acc?null:ah.dataset.acc;if(openCard==="هزینه‌های ایاب‌وذهاب و مأموریت من")syncHash("my-expense");else if(openCard==="مطالب منتشرشده من")syncHash("my-articles");render();var opened=root.querySelector(".acc.open");if(opened)opened.scrollIntoView({behavior:"smooth",block:"start"});return}
 var mb=e.target.closest("button[data-action]");if(mb&&mb.dataset.action==="read-notifications"){api("/api/finance/my/notifications/read","POST",{}).then(function(){return loadTab(active)}).catch(showError);return}
 if(mb&&mb.dataset.action==="my-dispute"){var subj=prompt("موضوع اعتراض:");if(!subj)return;var desc=prompt("شرح اعتراض:");if(!desc)return;api("/api/finance/disputes","POST",{document_type:"royalty",document_id:mb.dataset.id,subject:subj,description:desc}).then(function(){notice.textContent="اعتراض ثبت شد.";return loadTab(active)}).catch(showError);return}
 if(mb&&mb.dataset.action==="finance-backup"){mb.disabled=true;api("/api/finance/backup","POST",{}).then(function(d){notice.textContent="پشتیبان مالی ساخته شد.";var el=document.getElementById("backup-result");if(el)el.innerHTML='<button data-action="restore-test" data-id="'+esc(d.backup.id)+'">آزمون بازیابی این پشتیبان</button>';mb.disabled=false}).catch(showError);return}
