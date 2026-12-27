@@ -121,17 +121,24 @@ export async function runEditorialJson(env, system, user, options = {}) {
   const settings = await providerSettings(env);
   const geminiModel = clean(env.GEMINI_RADAR_MODEL, 100) || "gemini-3.8-flash";
   const primary = task === "default" ? (settings.gemini_enabled ? "gemini" : "fableai") : (settings.claude_enabled ? "fableai" : "gemini");
-  const candidates = [primary, primary === "gemini" ? "fableai" : "gemini"]
-    .filter((provider) => provider === "gemini" ? settings.gemini_enabled : settings.claude_enabled);
+  // جایگزین پایانی Workers AI است: اگر سقف هزینه یا سهمیه هر دو مسیر
+  // بیرونی تمام شود، امتیازدهی رادار و تولید نباید کامل متوقف شود؛
+  // این جایگزین پیش‌تر در زنجیره بود و در بازنویسی مسیریابی حذف شده بود.
+  const candidates = [primary, primary === "gemini" ? "fableai" : "gemini", "cloudflare"]
+    .filter((provider) => provider === "gemini" ? settings.gemini_enabled && Boolean(env?.GEMINI_API_KEY)
+      : provider === "fableai" ? settings.claude_enabled && Boolean(env?.FABLEAI_API_KEY)
+      : Boolean(env?.AI?.run));
   const errors = [];
   for (const provider of candidates) {
     try {
-      const result = provider === "gemini"
+      const result = provider === "cloudflare"
+        ? await runCloudflare(env, system, user, { temperature, maxOutputTokens, model: cloudflareModel, timeoutMs })
+        : provider === "gemini"
         ? await runGemini(env, system, user, { temperature, maxOutputTokens, model: geminiModel, timeoutMs })
         : await runFableAI(env, system, user, { temperature, maxOutputTokens,
           model: clean(task === "analysis" ? env.FABLEAI_ANALYSIS_MODEL : task === "writing" ? env.FABLEAI_WRITING_MODEL : env.FABLEAI_DEFAULT_MODEL, 120) ||
             (task === "analysis" ? "claude-opus-5-6" : task === "writing" ? "claude-sonnet-5-6" : "claude-haiku-5-5"), timeoutMs });
-      await recordAiUsage(env, result, task, primary);
+      await recordAiUsage(env, result, task, candidates[0]);
       return result;
     } catch (error) { errors.push(provider + ": " + clean(error?.message, 220)); }
   }
