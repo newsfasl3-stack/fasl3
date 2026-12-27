@@ -458,7 +458,7 @@ test("each role sees only its own dashboard headers; honorary expense stays for 
   const panelSrc = read("../src/panel.js");
   assert.doesNotMatch(panelSrc, /ارجاعات سردبیر به دپارتمان/);
   assert.doesNotMatch(panelSrc, /مشاهده همه ارجاعات/);
-  assert.match(panelSrc, /label:"ارجاعات سردبیر"/);
+  assert.match(panelSrc, /label:assignmentLabel/);
   // نقش فعال مشاهده به‌عنوان در پیشخوان، مالی و تیکتینگ فرستاده می‌شود
   for (const f of ["../src/member-panel.js", "../src/finance-panel.js", "../src/tickets.js"]) {
     const src = read(f);

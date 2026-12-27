@@ -418,6 +418,12 @@ export function editorialMenuFor(actor) {
   const grantedEditorial = (actor.panelAccess || []).some(c => c !== "members");
   if (!has([...managerRoles,...deptRoles,...contributorRoles,"auditor"]) && !grantedEditorial) return [];
   const deptUser = has(deptRoles) && !has(managerRoles);
+  // دستور شهرام (۶ دی ۱۴۰۵): ارجاع فقط در یک جای روشن پنل (بخش
+  // تحریریه) و با عنوان هماهنگ با نقش فعال؛ دبیر دپارتمان به دپارتمان
+  // خودش ارجاع نمی‌دهد و فقط سفارش کار و پیگیری دارد.
+  const globalAssigner = has(managerRoles) || has(["desk_editor"]);
+  const assignmentLabel = deptUser ? "سفارش کار و پیگیری"
+    : globalAssigner ? "ارجاعات سردبیر" : "مأموریت‌های من";
   const auditorOnly = has(["auditor"]) && !has(managerRoles);
   const contributorOnly = has(contributorRoles) && !has(managerRoles) && !deptUser;
   const queue = [["essays","مقالات"],["articles","فهرست خبرها"],["ideas","سوژه‌ها"],["radar","رادار خبری"],["factcheck","راستی‌آزمایی"],["finalapproval","منتظر تأیید انتشار"]];
@@ -425,16 +431,16 @@ export function editorialMenuFor(actor) {
   let tabs = auditorOnly
     ? [["dashboard","نمای کلی"],["publication","تولید خبر"],...queue,["account","حساب کاربری"]]
     : deptUser
-      ? [["dashboard","پیشخوان دپارتمان"],["publication","تولید خبر"],...queue,["assignments","ارجاعات سردبیر"],["chat","گفت‌وگو"],["account","حساب کاربری"]]
+      ? [["dashboard","پیشخوان دپارتمان"],["publication","تولید خبر"],...queue,["assignments",assignmentLabel],["chat","گفت‌وگو"],["account","حساب کاربری"]]
       : contributorOnly
-        ? [["dashboard","نمای کلی"],["publication","تولید خبر"],["essays","مقالات"],["articles","فهرست خبرها"],["ideas","سوژه‌ها"],["radar","رادار خبری"],["assignments","ارجاعات سردبیر"],["chat","گفت‌وگو"],["account","حساب کاربری"]]
-        : [["dashboard","نمای کلی"],["publication","تولید خبر"],...queue,["telegram","تلگرام"],["instagram","اینستاگرام"],["assignments","ارجاعات سردبیر"],["sources","منابع"],["desks","بخش‌های خبری"],["chat","گفت‌وگو"],["account","حساب کاربری"]];
+        ? [["dashboard","نمای کلی"],["publication","تولید خبر"],["essays","مقالات"],["articles","فهرست خبرها"],["ideas","سوژه‌ها"],["radar","رادار خبری"],["assignments",assignmentLabel],["chat","گفت‌وگو"],["account","حساب کاربری"]]
+        : [["dashboard","نمای کلی"],["publication","تولید خبر"],...queue,["telegram","تلگرام"],["instagram","اینستاگرام"],["assignments",assignmentLabel],["sources","منابع"],["desks","بخش‌های خبری"],["chat","گفت‌وگو"],["account","حساب کاربری"]];
   if (has(managerRoles)) tabs.push(["smart","تنظیمات انتشار هوشمند"],["analytics","تحلیل سایت و اخبار"],["organization","ساختار سازمانی"]);
   // داشبورد هزینه هوش مصنوعی فقط نقش فعال مدیر سامانه (admin) است؛
   // actor.roles در نمای نقش فقط نقش فعال است، پس نقش‌های دیگر آن را نمی‌بینند.
   if (has(["admin"])) tabs.push(["ai-usage","هوش مصنوعی و هزینه‌ها"]);
   if (has(["admin","media_manager","development_manager"])) tabs.push(["users","کاربران"]);
-  const extra = {analytics:"تحلیل سایت و اخبار",organization:"ساختار سازمانی",telegram:"تلگرام",instagram:"اینستاگرام",assignments:"ارجاعات سردبیر",sources:"منابع",desks:"بخش‌های خبری",chat:"گفت‌وگو",radar:"رادار خبری",ideas:"سوژه‌ها",articles:"مدیریت مطالب",factcheck:"راستی‌آزمایی",finalapproval:"منتظر تأیید انتشار",editorialreview:"صف مدیر",publication:"تولید خبر",dashboard:"نمای کلی"};
+  const extra = {analytics:"تحلیل سایت و اخبار",organization:"ساختار سازمانی",telegram:"تلگرام",instagram:"اینستاگرام",assignments:assignmentLabel,sources:"منابع",desks:"بخش‌های خبری",chat:"گفت‌وگو",radar:"رادار خبری",ideas:"سوژه‌ها",articles:"مدیریت مطالب",factcheck:"راستی‌آزمایی",finalapproval:"منتظر تأیید انتشار",editorialreview:"صف مدیر",publication:"تولید خبر",dashboard:"نمای کلی"};
   if (!auditorOnly) for (const code of actor.panelAccess || []) {
     if (extra[code] && !tabs.some(t => t[0] === code)) tabs.push([code, extra[code]]);
   }
@@ -444,7 +450,7 @@ export function editorialMenuFor(actor) {
     { label: "تولید خبر", items: ["publication","essays","desks"] },
     { label: "صف‌های تحریریه", items: ["articles","ideas","radar","factcheck","finalapproval","editorialreview"] },
     { label: "منابع و پایش", items: ["sources"] },
-    { label: "ارجاعات سردبیر", items: contributorOnly?[{id:"assignments",label:"مأموریت‌های من و پیگیری ارجاع‌ها",scope:"reporters"}]:[{id:"assignments",label:"ارجاع به دپارتمان",scope:"department"},{id:"assignments",label:"ارجاع به خبرنگاران حرفه‌ای و افتخاری و پیگیری",scope:"reporters"}] },
+    { label: assignmentLabel, items: deptUser?[{id:"assignments",label:"سفارش کار به خبرنگاران و رابطین استانی و پیگیری",scope:"reporters"}]:globalAssigner?[{id:"assignments",label:"ارجاع به دپارتمان",scope:"department"},{id:"assignments",label:"ارجاع به خبرنگاران حرفه‌ای و افتخاری و پیگیری",scope:"reporters"}]:[{id:"assignments",label:"مأموریت‌های من و پیگیری ارجاع‌ها",scope:"reporters"}] },
     { label: "ارتباطات و کانال‌ها", items: ["telegram","instagram","chat"] },
     { label: "مدیریت و تحلیل", items: ["analytics","ai-usage","organization","smart"] },
     { label: "حساب و تنظیمات", items: ["account","users"] }
@@ -878,7 +884,7 @@ function render(){
  var tehranHour=Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Tehran',hour:'numeric',hourCycle:'h23'}).format(new Date()));var timeGreeting=tehranHour>=5&&tehranHour<12?'صبح بخیر':tehranHour>=12&&tehranHour<19?'عصر بخیر':'شب بخیر';
  var selectedRole=(me.role_options||[]).find(function(o){return o.code===activeRole});var selectedRoleTitle=respectfulTitle(selectedRole?selectedRole.title:(m.display_title||"عضو فصل سوم"));var financeSections=me.can_access_finance_management?[["summary","مدیریت مالی ـ نمای کلی"],["royalties","حق‌التحریر"],["payments","پرداخت‌ها"],["staff","خبرنگاران و کارکنان"],["records","بودجه و اسناد"],["rates","نرخ‌نامه"],["disputes","اعتراض‌ها"],["admin","پروفایل و اسناد مالی"],["reports","گزارش محرمانه مالی"],["permissions","مجوزهای مالی"]]:[];
  var hasFinanceGroup=Boolean(me.can_access_finance_management);
- var financeGroupNo=hasFinanceGroup?3:null,membersGroupNo=me.can_manage_members?(hasFinanceGroup?4:3):null,exportGroupNo=me.can_manage_members?membersGroupNo+1:null,assignmentGroupNo=me.can_use_assignments?(exportGroupNo||membersGroupNo||financeGroupNo||2)+1:null,ticketGroupNo=(assignmentGroupNo||exportGroupNo||membersGroupNo||financeGroupNo||2)+1,logoutGroupNo=ticketGroupNo+1;
+ var financeGroupNo=hasFinanceGroup?3:null,membersGroupNo=me.can_manage_members?(hasFinanceGroup?4:3):null,exportGroupNo=me.can_manage_members?membersGroupNo+1:null,ticketGroupNo=(exportGroupNo||membersGroupNo||financeGroupNo||2)+1,logoutGroupNo=ticketGroupNo+1;
  var editorialGroups=me.editorial_menu||[];
  var editorialMenu=editorialGroups.map(function(g,gi){if(g.items.length===1)return '<a class="btn welcome-direct" href="'+esc(g.items[0].href)+'">'+fa(gi+1)+'. '+esc(g.items[0].label)+'</a>';return '<details class="welcome-group"><summary>'+fa(gi+1)+'. '+esc(g.label)+'</summary><div class="welcome-sub">'+g.items.map(function(x,i){return '<a class="btn" href="'+esc(x.href)+'">'+fa(gi+1)+'-'+fa(i+1)+'. '+esc(x.label)+'</a>'}).join("")+'</div></details>'}).join("");
  var financeLinks=financeSections.map(function(x,i){return '<a class="btn" href="/panel/finance#'+x[0]+'">'+fa(financeGroupNo)+'-'+fa(i+1)+'. '+x[1]+'</a>'}).join("");
@@ -899,7 +905,6 @@ function render(){
   (hasFinanceGroup?'<details class="welcome-group"><summary>'+fa(financeGroupNo)+'. مدیریت مالی</summary><div class="welcome-sub">'+financeLinks+'</div></details>':'')+
   (me.can_manage_members?'<button type="button" class="members-heading'+(openCard==="فهرست همه اعضای فصل سوم"?' active':'')+'" data-action="open-members-list">'+fa(membersGroupNo)+'. فهرست همه اعضای فصل سوم</button>':'')+
   (me.can_manage_members?'<button type="button" class="members-heading'+(openCard==="خروجی مشخصات اعضا"?' active':'')+'" data-action="open-members-export">'+fa(exportGroupNo)+'. خروجی مشخصات اعضا</button>':'')+
-  (me.can_use_assignments?'<a class="btn welcome-direct" href="/panel/assignments?scope=reporters">'+fa(assignmentGroupNo)+'. ارجاعات سردبیر</a>':'')+
   '<a class="btn welcome-direct" href="/panel/tickets">'+fa(ticketGroupNo)+'. تیکتینگ</a>'+
   '</nav></section>'+
   (editorialMenu?'<section class="menu-category" aria-label="دسته بخش تحریریه"><h3>بخش تحریریه</h3><nav class="welcome-steps" aria-label="سربرگ‌های تحریریه">'+editorialMenu+'</nav></section>':'')+
