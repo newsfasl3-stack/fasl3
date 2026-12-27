@@ -450,7 +450,7 @@ export function editorialMenuFor(actor) {
     { label: "تولید خبر", items: ["publication","essays","desks"] },
     { label: "صف‌های تحریریه", items: ["articles","ideas","radar","factcheck","finalapproval","editorialreview"] },
     { label: "منابع و پایش", items: ["sources"] },
-    { label: assignmentLabel, items: deptUser?[{id:"assignments",label:"سفارش کار به خبرنگاران و رابطین استانی و پیگیری",scope:"reporters"}]:globalAssigner?[{id:"assignments",label:"ارجاع به دپارتمان",scope:"department"},{id:"assignments",label:"ارجاع به خبرنگاران حرفه‌ای و افتخاری و پیگیری",scope:"reporters"}]:[{id:"assignments",label:"مأموریت‌های من و پیگیری ارجاع‌ها",scope:"reporters"}] },
+    { label: assignmentLabel, items: deptUser?[{id:"assignments",label:"ارجاع‌های ورودی و سفارش کار و پیگیری",scope:"reporters"}]:globalAssigner?[{id:"assignments",label:"ارجاع به دپارتمان",scope:"department"},{id:"assignments",label:"ارجاع به خبرنگاران حرفه‌ای و افتخاری و پیگیری",scope:"reporters"}]:[{id:"assignments",label:"مأموریت‌های من و پیگیری ارجاع‌ها",scope:"reporters"}] },
     { label: "ارتباطات و کانال‌ها", items: ["telegram","instagram","chat"] },
     { label: "مدیریت و تحلیل", items: ["analytics","ai-usage","organization","smart"] },
     { label: "حساب و تنظیمات", items: ["account","users"] }

@@ -1163,7 +1163,7 @@ async function api(req, env, ctx) {
     const b = await bodyOf(req), title = text(b.title, 240), summary = text(b.summary, 3000), rawDeskId = text(b.desk_id, 80), targetType = rawDeskId==="__articles__" ? "article" : "news", deskId = targetType==="article" ? "" : rawDeskId;
     const priority = Number(b.priority ?? 3), sourceUrl = text(b.source_url, 1000);
     if (!title || !Number.isInteger(priority) || priority < 1 || priority > 5) return json({ error: "عنوان و اولویت معتبر الزامی است." }, 400);
-    if (deskId && !(await env.DB.prepare("SELECT id FROM desks WHERE id=? AND is_active=1 AND code IN ('rights','society','education-public','economy','multimedia','world','daily-report')").bind(deskId).first())) return json({ error: "فقط یکی از هفت دپارتمان خبری فصل سوم قابل انتخاب است." }, 400);
+    if (deskId && !(await env.DB.prepare("SELECT id FROM desks WHERE id=? AND is_active=1 AND code IN ('rights','society','education-public','economy','multimedia','world','daily-report')") .bind(deskId).first())) return json({ error: "فقط یکی از هفت دپارتمان خبری فصل سوم قابل انتخاب است." }, 400);
     const deptIds=actor.departmentDeskIds||[];
     if(isDepartmentEditor(actor)&&!isEditorialManager(actor)&&(!deskId||!deptIds.includes(deskId)))return json({error:"دبیر فقط می‌تواند سوژه را به دپارتمان منصوب‌شده خود متصل کند."},403);
     const storyId = uid();
@@ -1192,7 +1192,7 @@ async function api(req, env, ctx) {
     const status = b.status === undefined ? old.status : b.status, priority = b.priority === undefined ? old.priority : Number(b.priority);
     const rawDeskId = b.desk_id === undefined ? (old.target_type==="article" ? "__articles__" : old.desk_id) : text(b.desk_id, 80); const targetType = rawDeskId==="__articles__" ? "article" : "news"; const deskId = targetType==="article" ? (old.desk_id || null) : (rawDeskId || null);
     if (!allowed.includes(status) || !Number.isInteger(priority) || priority < 1 || priority > 5) return json({ error: "وضعیت یا اولویت معتبر نیست." }, 400);
-    if (deskId && !(await env.DB.prepare("SELECT id FROM desks WHERE id=? AND is_active=1 AND code IN ('rights','society','education-public','economy','multimedia','world','daily-report')").bind(deskId).first())) return json({ error: "فقط یکی از هفت دپارتمان خبری فصل سوم قابل انتخاب است." }, 400);
+    if (deskId && !(await env.DB.prepare("SELECT id FROM desks WHERE id=? AND is_active=1 AND code IN ('rights','society','education-public','economy','multimedia','world','daily-report')") .bind(deskId).first())) return json({ error: "فقط یکی از هفت دپارتمان خبری فصل سوم قابل انتخاب است." }, 400);
     // سوژه ردشده مستقیم وارد تولید نمی‌شود؛ نخست باید به بررسی بازگردانده شود.
     if (old.status === "rejected" && status === "approved") return json({ error: "این سوژه رد شده است؛ برای تولید، نخست آن را به بررسی بازگردانید." }, 409);
     const productionFormat = normalizeProductionFormat(b.production_format || old.production_format);
@@ -1355,8 +1355,11 @@ async function api(req, env, ctx) {
   }
   if (path === "/api/assignments" && method === "GET") {
     const limit = Math.min(Math.max(Number(url.searchParams.get("limit") || 50), 1), 100);
-    const canSeeAll=(isEditorialManager(actor)||hasRole(actor,["desk_editor"])),ids=actor.departmentDeskIds||[],deptEditor=ids.length&&!hasRole(actor,["reporter","provincial_reporter","volunteer_writer","scientific_collaborator"]);
-    const base="SELECT a.*,COALESCE(u.display_name,a.assignee_name) assignee_name,d.title desk_title,s.title story_title FROM assignments a LEFT JOIN users u ON u.id=a.assigned_to LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 LEFT JOIN story_ideas s ON s.id=a.story_idea_id";
+    // ارجاع ورودی سردبیر به دپارتمان برای دبیر همان دپارتمان قابل
+    // مشاهده است (دستور شهرام، ۶ دی ۱۴۰۵): دبیر ارجاع‌های دپارتمان
+    // خودش و سفارش‌های فرستاده/گرفته خودش را می‌بیند، نه دپارتمان دیگر.
+    const canSeeAll=(isEditorialManager(actor)||hasRole(actor,["desk_editor"])),ids=actor.departmentDeskIds||[],deptEditor=ids.length>0;
+    const base="SELECT a.*,COALESCE(u.display_name,a.assignee_name) assignee_name,b.display_name assigned_by_name,d.title desk_title,s.title story_title FROM assignments a LEFT JOIN users u ON u.id=a.assigned_to LEFT JOIN users b ON b.id=a.assigned_by LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 LEFT JOIN story_ideas s ON s.id=a.story_idea_id";
     const rows=canSeeAll?await env.DB.prepare(base+" ORDER BY a.created_at DESC LIMIT ?").bind(limit).all():deptEditor?await env.DB.prepare(base+" WHERE a.desk_id IN ("+ids.map(()=>"?").join(",")+") OR a.assigned_by=? OR a.assigned_to=? ORDER BY a.created_at DESC LIMIT ?").bind(...ids,actor.id,actor.id,limit).all():await env.DB.prepare(base+" WHERE a.assigned_to=? ORDER BY a.created_at DESC LIMIT ?").bind(actor.id,limit).all();
     return json({ assignments: rows.results || [] });
   }
@@ -1382,15 +1385,22 @@ async function api(req, env, ctx) {
       const member=await env.DB.prepare("SELECT m.user_id FROM org_unit_members m JOIN org_units o ON o.id=m.org_unit_id WHERE m.user_id=? AND o.is_active=1 AND o.unit_type='editorial' AND o.linked_desk_id=? LIMIT 1").bind(assignedTo,deskId).first();
       if(!member)return json({error:"خبرنگار انتخاب‌شده عضو دپارتمان شما نیست."},403);
     }
+    // ارجاع سردبیر به دبیر دپارتمان بدون انتخاب دپارتمان هم به
+    // دپارتمان گیرنده می‌نشیند تا دبیر آن را در ارجاع‌های ورودی ببیند.
+    let effectiveDeskId = deskId;
+    if (!effectiveDeskId && assigneeType === "desk_editor" && assignedTo) {
+      const unit = await env.DB.prepare("SELECT o.linked_desk_id FROM org_unit_members m JOIN org_units o ON o.id=m.org_unit_id WHERE m.user_id=? AND o.is_active=1 AND o.unit_type='editorial' AND o.linked_desk_id IS NOT NULL LIMIT 1").bind(assignedTo).first();
+      if (unit?.linked_desk_id) effectiveDeskId = unit.linked_desk_id;
+    }
     const story = storyId ? await env.DB.prepare("SELECT id,desk_id FROM story_ideas WHERE id=?").bind(storyId).first() : null;
     if (storyId && !story) return json({ error: "سوژه پیدا نشد." }, 400);
     if (!globalAssigner && story && story.desk_id !== deskId) return json({ error: "سوژه خارج از دپارتمان منصوب‌شده شماست." }, 403);
-    if (deskId && !(await env.DB.prepare("SELECT id FROM desks WHERE id=? AND is_active=1 AND code IN ('rights','society','education-public','economy','multimedia','world','daily-report')").bind(deskId).first())) return json({ error: "فقط یکی از هفت دپارتمان خبری فصل سوم قابل انتخاب است." }, 400);
+    if (effectiveDeskId && !(await env.DB.prepare("SELECT id FROM desks WHERE id=? AND is_active=1 AND code IN ('rights','society','education-public','economy','multimedia','world','daily-report')") .bind(effectiveDeskId).first())) return json({ error: "فقط یکی از هفت دپارتمان خبری فصل سوم قابل انتخاب است." }, 400);
     const id = uid();
-    await env.DB.prepare("INSERT INTO assignments (id,story_idea_id,desk_id,assigned_to,assigned_by,title,assignee_type,assignee_name,province,priority,brief,due_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)").bind(id,storyId || null,deskId || null,assignedTo || null,actor.id,title || null,assigneeType,assigneeName || null,province || null,priority,brief,dueAt || null).run();
+    await env.DB.prepare("INSERT INTO assignments (id,story_idea_id,desk_id,assigned_to,assigned_by,title,assignee_type,assignee_name,province,priority,brief,due_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)").bind(id,storyId || null,effectiveDeskId || null,assignedTo || null,actor.id,title || null,assigneeType,assigneeName || null,province || null,priority,brief,dueAt || null).run();
     if (storyId) await env.DB.prepare("UPDATE story_ideas SET status='assigned',assigned_editor_id=?,updated_at=? WHERE id=?").bind(actor.id,stamp(),storyId).run();
     await audit(env.DB,actor,"assignment_created","assignment",id,{assigned_to:assignedTo || null,assignee_name:assigneeName || null,assignee_type:assigneeType,province:province || null,priority,story_idea_id:storyId || null});
-    return json({ ok:true, assignment:{id,story_idea_id:storyId || null,desk_id:deskId || null,assigned_to:assignedTo || null,assignee_name:assigneeName || null,assignee_type:assigneeType,province:province || null,priority,title:title || null,brief,due_at:dueAt || null,status:"assigned"} },201);
+    return json({ ok:true, assignment:{id,story_idea_id:storyId || null,desk_id:effectiveDeskId || null,assigned_to:assignedTo || null,assignee_name:assigneeName || null,assignee_type:assigneeType,province:province || null,priority,title:title || null,brief,due_at:dueAt || null,status:"assigned"} },201);
   }
   const am = path.match(/^\/api\/assignments\/([^/]+)$/);
   if (am && method === "PATCH") {
@@ -1401,7 +1411,7 @@ async function api(req, env, ctx) {
     if(!editor&&!deptEditor&&old.assigned_to!==actor.id)return json({error:"اجازه تغییر این مأموریت را ندارید."},403);
     const b = await bodyOf(req), allowedEditor = ["assigned","accepted","in_progress","submitted","revision_requested","completed","cancelled"], allowedReporter = ["accepted","in_progress","submitted"];
     const status = text(b.status,40);
-    if (!status || !(editor ? allowedEditor : allowedReporter).includes(status)) return json({ error: "تغییر وضعیت مجاز نیست." },400);
+    if (!status || !((editor||deptEditor) ? allowedEditor : allowedReporter).includes(status)) return json({ error: "تغییر وضعیت مجاز نیست." },400);
     await env.DB.prepare("UPDATE assignments SET status=?,updated_at=? WHERE id=?").bind(status,stamp(),id).run();
     await audit(env.DB,actor,"assignment_status_changed","assignment",id,{status});
     return json({ok:true,status});

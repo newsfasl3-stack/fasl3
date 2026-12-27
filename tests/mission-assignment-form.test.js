@@ -270,7 +270,7 @@ test("assignment menu has one home and role-matched labels for every role", asyn
   const flat = (menu) => menu.flatMap(g => g.items.map(i => g.label + " / " + i.label + " / " + i.href));
 
   const dept = flat(menuOf(["dept_citizenship_editor"]));
-  assert.ok(dept.some(x => x.startsWith("سفارش کار و پیگیری / سفارش کار به خبرنگاران و رابطین استانی و پیگیری")), dept.join("\n"));
+  assert.ok(dept.some(x => x.startsWith("سفارش کار و پیگیری / ارجاع‌های ورودی و سفارش کار و پیگیری")), dept.join("\n"));
   assert.ok(!dept.some(x => x.includes("ارجاع به دپارتمان") || x.includes("ارجاعات سردبیر")), dept.join("\n"));
   assert.equal(dept.filter(x => x.includes("/panel/assignments")).length, 1);
 
@@ -295,4 +295,79 @@ test("assignment menu has one home and role-matched labels for every role", asyn
   assert.ok(!memberPanel.includes('href="/panel/assignments'));
   assert.ok(!memberPanel.includes("assignmentGroupNo"));
   assert.ok(memberPanel.includes("ticketGroupNo=(exportGroupNo||membersGroupNo||financeGroupNo||2)+1"));
+});
+
+
+test("chief editor referral to a department is visible and trackable by its department editor only", async () => {
+  // دستور شهرام (۶ دی ۱۴۰۵): «اگر کاری از طرف سردبیر به دپارتمان ارجاع
+  // شود دیگر قابل مشاهده نیست»؛ دبیر همان دپارتمان باید ارجاع ورودی را
+  // ببیند و پیگیری کند و ارجاع دپارتمان دیگر را نبیند.
+  const { db, env } = makeEnv();
+  try {
+    db.exec(`CREATE TABLE IF NOT EXISTS fin_contributor_profiles(user_id TEXT PRIMARY KEY,employment_status TEXT,is_employee INTEGER DEFAULT 0,updated_at TEXT);
+      INSERT INTO users (id,display_name,email,password_hash,status) VALUES
+        ('chief-3','سردبیر سه','chief3@example.com','x','active'),
+        ('dept-3','دبیر حقوق شهروندی سه','dept3@example.com','x','active'),
+        ('dept-4','دبیر جامعه سه','dept4@example.com','x','active'),
+        ('rep-3','خبرنگار سه','rep3@example.com','x','active');
+      INSERT INTO user_roles (user_id,role_id) VALUES
+        ('chief-3','role-chief-editor'),('dept-3','role-dept-citizenship-editor'),
+        ('dept-4','role-dept-society-editor'),('rep-3','role-reporter');
+      INSERT INTO org_unit_members (id,org_unit_id,user_id,role_id)
+        SELECT 'member-dept-3',id,'dept-3','role-dept-citizenship-editor'
+        FROM org_units WHERE code='department-citizenship';
+      INSERT INTO org_unit_members (id,org_unit_id,user_id,role_id)
+        SELECT 'member-dept-4',id,'dept-4','role-dept-society-editor'
+        FROM org_units WHERE code='department-society';
+    `);
+    const call = async (sub, path, method, body, activeRole) => worker.fetch(
+      new Request("https://faslesevom.ir" + path, {
+        method,
+        headers: { authorization: "Bearer " + await tokenFor(env, sub), "content-type": "application/json",
+          ...(activeRole ? { "x-active-role": activeRole } : {}) },
+        body: method === "GET" ? undefined : JSON.stringify(body || {})
+      }), env, { waitUntil() {} });
+
+    // سردبیر به دبیر دپارتمان ارجاع می‌دهد، بدون انتخاب دپارتمان؛
+    // ارجاع باید روی دپارتمان گیرنده بنشیند.
+    const toDept = await call("chief-3", "/api/assignments", "POST",
+      { assignee_type: "desk_editor", assigned_to: "dept-3", title: "پرونده حقوق شهروندی", brief: "پیگیری و تهیه گزارش" });
+    assert.equal(toDept.status, 201, await toDept.clone().text());
+    const toDeptBody = await toDept.json();
+    assert.equal(toDeptBody.assignment.desk_id, "desk-rights");
+
+    // ارجاع به خود دپارتمان با نام آزاد هم برای دبیر همان دپارتمان دیده می‌شود.
+    const toDesk = await call("chief-3", "/api/assignments", "POST",
+      { assignee_type: "desk_editor", assignee_name: "دپارتمان حقوق شهروندی", desk_id: "desk-rights", title: "سوژه دپارتمانی", brief: "بررسی و سفارش کار" });
+    assert.equal(toDesk.status, 201, await toDesk.clone().text());
+
+    // ارجاع دپارتمان دیگر برای دبیر حقوق شهروندی دیده نمی‌شود.
+    const toOther = await call("chief-3", "/api/assignments", "POST",
+      { assignee_type: "desk_editor", assigned_to: "dept-4", title: "سوژه جامعه", brief: "پیگیری جامعه" });
+    assert.equal(toOther.status, 201, await toOther.clone().text());
+
+    const deptListRes = await call("dept-3", "/api/assignments?limit=100", "GET", null, "dept_citizenship_editor");
+    assert.equal(deptListRes.status, 200, await deptListRes.clone().text());
+    const deptRows = (await deptListRes.json()).assignments;
+    assert.deepEqual(deptRows.map(a => a.title).sort(), ["پرونده حقوق شهروندی", "سوژه دپارتمانی"].sort());
+    assert.ok(deptRows.every(a => a.assigned_by_name === "سردبیر سه" && a.desk_id === "desk-rights" && a.created_at));
+
+    // دبیر وضعیت ارجاع ورودی دپارتمان خودش را پیگیری و به‌روز می‌کند.
+    const incoming = deptRows.find(a => a.title === "سوژه دپارتمانی");
+    const patch = await call("dept-3", "/api/assignments/" + incoming.id, "PATCH",
+      { status: "in_progress" }, "dept_citizenship_editor");
+    assert.equal(patch.status, 200, await patch.clone().text());
+
+    // خبرنگار فقط مأموریت خودش را می‌بیند و سردبیر هر سه ارجاع فرستاده را.
+    const repRows = (await (await call("rep-3", "/api/assignments?limit=100", "GET")).json()).assignments;
+    assert.equal(repRows.length, 0);
+    const chiefRows = (await (await call("chief-3", "/api/assignments?limit=100", "GET")).json()).assignments;
+    assert.equal(chiefRows.length, 3);
+    assert.equal(chiefRows.find(a => a.id === incoming.id).status, "in_progress");
+
+    // نمای پنل دبیر بخش ارجاع‌های ورودی و سفارش کار برای همان ارجاع دارد.
+    assert.ok(view.includes("ارجاع‌های ورودی سردبیر به دپارتمان شما"));
+    assert.ok(view.includes("سفارش کار به خبرنگار یا رابط استانی برای این ارجاع"));
+    assert.ok(view.includes("ارجاع‌دهنده: "));
+  } finally { db.close(); }
 });

@@ -155,9 +155,9 @@ test("۸) آمار دپارتمان‌ها فقط published_count و ستون د
   assert.match(PANEL_HTML, /با کل منتشرشده /);
 });
 
-test("۹) ارجاعات: منوی وضعیت فقط ارجاع‌دهنده و گیرنده، نام به‌جای UUID، فارسی", () => {
+test("۹) ارجاعات: منوی وضعیت ارجاع‌دهنده، گیرنده و دبیر دپارتمانِ ارجاع ورودی، نام به‌جای UUID، فارسی", () => {
   assert.match(PANEL_HTML, /var mine=a\.assigned_by===S\.user\.id\|\|a\.assigned_to===S\.user\.id/);
-  assert.match(PANEL_HTML, /if\(mine\)\{/);
+  assert.match(PANEL_HTML, /if\(mine\|\|incoming\)\{/);
   assert.doesNotMatch(PANEL_HTML, /a\.assignee_name\|\|a\.assigned_to/);
   assert.match(PANEL_HTML, /گیرنده نامشخص/);
   assert.match(PANEL_HTML, /وضعیت نامشخص/);
