@@ -8,7 +8,6 @@
 import { ARTICLE_WORKFLOW_STATUS, ARTICLE_WORKFLOW_STAGES } from "./workflow-core.js";
 import { classifyEditorialRisk, normalizeProductionFormat, isInformationalArticle, editorOrAdminApprovalSlot, DUAL_APPROVAL_SLOTS } from "./editorial-policy.js";
 import { canSelectSubject, canUseWorkflows } from "./role-view.js";
-import { classifyRadarLegalDepth } from "./radar-eligibility.js";
 
 const uid = () => crypto.randomUUID();
 const stamp = () => new Date().toISOString();
@@ -80,9 +79,8 @@ export async function startRadarSubjectSelection(env, options = {}) {
   // ردیف قدیمی blocked دسته پیش‌تر ممنوعه پس از طبقه‌بندی به صف تأیید
   // سردبیر یا مدیر سامانه منتقل می‌شود و انتخاب سوژه را نمی‌بندد.
 
-  const depth = classifyRadarLegalDepth(item);
-  if (!depth.deep) throw new Error("این سوژه واجد شرایط رادار نیست: " + depth.reason);
-  if (item.ai_desk_code === "uncertain") throw new Error("دپارتمان مناسب این سوژه هنوز مشخص نیست؛ پیش از انتخاب باید دسته‌بندی آن بررسی شود.");
+  // تصمیم تبدیل خبر رادار به سوژه با کاربر است؛ دروازه عمق یا امتیاز
+  // انتخاب را نمی‌بندد. دپارتمان از دسته‌بندی یا منبع خبر می‌آید.
   const deskCode = DESK_CODES[item.ai_desk_code] || null;
   let desk;
   if (deskCode) {

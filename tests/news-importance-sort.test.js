@@ -32,10 +32,10 @@ test("story cards show an importance badge and the view count", () => {
   assert.match(home, /view_count/);
 });
 
-test("radar panel shows only translated high-quality subjects and uses global category counts", () => {
+test("radar panel shows fresh news with importance and uses global category counts", () => {
   assert.match(panel, /api\("\/api\/radar\/items\?active=1&limit=100&offset=0"\)/);
   assert.match(panel, /radarCounts\[d\.ai\]/);
-  assert.match(panel, /eligible=selected\.filter\(function\(x\).*Number\(x\.ai_score\)>=75/);
+  assert.match(panel, /eligible=selected\.filter\(function\(x\)/); assert.doesNotMatch(panel, /Number\(x\.ai_score\)>=75/);
   assert.match(panel, /بارگذاری ۱۰۰ سوژه بعدی/);
   assert.doesNotMatch(panel, /۷۲ ساعت اخیر|72\*60\*60\*1000/);
 });
