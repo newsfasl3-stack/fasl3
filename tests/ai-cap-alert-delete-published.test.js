@@ -107,7 +107,7 @@ test("panel: delete button in editor, list and detail; banner on dashboard", asy
   const panel = await read("../src/panel.js");
   assert.match(panel, /published-delete-action/);
   assert.match(panel, /حذف خبر منتشرشده/);
-  assert.match(panel, /deletePublishedBtn\.hidden=!\(isPublished&&has\(\["admin","development_manager","chief_editor","media_manager"\]\)\)/);
+  assert.match(panel, /deletePublishedBtn\.hidden=!canDeleteArticleItem\(a\)/);
   assert.match(panel, /ai-cap-alert/);
   assert.match(panel, /هشدار سقف هوش مصنوعی/);
   assert.match(panel, /canDeleteArticle\(a\)\{return \["published","corrected"\]\.includes\(a\.status\)\?has\(\["admin","development_manager","chief_editor","media_manager"\]\)/);

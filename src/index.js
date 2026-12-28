@@ -674,7 +674,7 @@ async function api(req, env, ctx) {
   if (path === "/api/instagram/state" && (method === "GET" || method === "POST")) {
     const instagramState = async () => {
       const account = await env.DB.prepare("SELECT username,status,restricted_since,last_attempt_at,last_attempt_result,last_attempt_slug,note,updated_at FROM instagram_account_state WHERE id=1").first();
-      const items = await env.DB.prepare("SELECT slug,title,desk,article_url,status,media_id,published_at,caption_len,last_error,sort_order,updated_at FROM instagram_publications ORDER BY sort_order ASC, slug ASC").all();
+      const items = await env.DB.prepare("SELECT ip.slug,ip.title,ip.desk,ip.article_url,ip.status,ip.media_id,ip.published_at,ip.caption_len,ip.last_error,ip.sort_order,ip.updated_at,a.id article_id,a.status article_status,a.desk_id article_desk_id FROM instagram_publications ip LEFT JOIN articles a ON a.slug=ip.slug ORDER BY ip.sort_order ASC, ip.slug ASC").all();
       const rows = items.results || [];
       const counts = { total: rows.length, published: 0, pending: 0, failed: 0 };
       for (const row of rows) if (counts[row.status] !== undefined) counts[row.status]++;
@@ -1229,6 +1229,29 @@ async function api(req, env, ctx) {
     if(!canReadEditorial(actor))return json({error:"اجازه مشاهده این سوژه را ندارید."},403);
     if(!global&&!ids.includes(story.desk_id)&&story.created_by!==actor.id&&story.assigned_editor_id!==actor.id)return json({error:"اجازه مشاهده این سوژه را ندارید."},403);
     return json({story_idea:story});
+  }
+  if (sm && method === "DELETE") {
+    // حذف سوژه از هر صفحه (دستور شهرام): پرونده، گردش، صف و قلم رادار
+    // بسته می‌شوند و خبر پیوندخورده از مسیر حذف خبر می‌رود تا منتشرشده
+    // از سایت خارج و برای سابقه مالی بایگانی شود؛ مجوز در سرور است.
+    const ids=actor.departmentDeskIds||[],global=isEditorialManager(actor)||hasRole(actor,["desk_editor"]);
+    if(!canSelectSubject(actor))return json({error:"اجازه حذف سوژه را ندارید."},403);
+    const storyId=decodeURIComponent(sm[1]);
+    const old=await env.DB.prepare("SELECT id,title,status,desk_id,created_by,assigned_editor_id FROM story_ideas WHERE id=?").bind(storyId).first();
+    if(!old)return json({error:"سوژه پیدا نشد."},404);
+    if(!global&&!ids.includes(old.desk_id)&&old.created_by!==actor.id&&old.assigned_editor_id!==actor.id)return json({error:"این سوژه خارج از دپارتمان یا پرونده‌های شماست."},403);
+    const linked=await env.DB.prepare("SELECT id,status FROM articles WHERE story_idea_id=? ORDER BY updated_at DESC LIMIT 1").bind(storyId).first();
+    if(linked){
+      const result=await deletePublishedArticle(env,actor,linked.id);
+      if(!result.ok)return json({error:result.error},result.status||409);
+    }
+    const nowIso=stamp(),reason="سوژه به دستور کاربر از پنل حذف شد.";
+    await env.DB.prepare("UPDATE publication_workflows SET status='cancelled',current_step='حذف سوژه',input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason',?,'$.stop_code','SUBJECT_DELETED'),updated_at=? WHERE story_idea_id=? AND status NOT IN ('completed','cancelled')").bind(reason,nowIso,storyId).run();
+    await env.DB.prepare("UPDATE editorial_review_queue SET status='rejected',reason=?,decision_at=?,decision_note=?,updated_at=? WHERE radar_item_id IN (SELECT id FROM radar_items WHERE story_idea_id=?) AND status IN ('awaiting_fact_check','manager_review','approved','blocked')").bind(reason,nowIso,reason,nowIso,storyId).run();
+    await env.DB.prepare("UPDATE radar_items SET status='dismissed' WHERE story_idea_id=? AND status IN ('new','reviewing','promoted')").bind(storyId).run();
+    await env.DB.prepare("UPDATE story_ideas SET status='rejected',updated_at=? WHERE id=? AND status NOT IN ('published','archived','rejected')").bind(nowIso,storyId).run();
+    await audit(env.DB,actor,"story_idea_deleted","story_idea",storyId,{title:old.title,previous_status:old.status,desk_id:old.desk_id,article_id:linked?.id||null});
+    return json({ok:true,deleted:true,id:storyId});
   }
   if (sm && method === "PATCH") {
     const ids=actor.departmentDeskIds||[],global=isEditorialManager(actor)||hasRole(actor,["desk_editor"]);

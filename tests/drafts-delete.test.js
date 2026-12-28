@@ -17,7 +17,7 @@ test("drafts list offers single delete, checkboxes, select-all and sticky bulk b
   assert.ok(articles.includes('"انتخاب همه"'));
   assert.ok(articles.includes('"حذف انتخاب‌شده‌ها"'));
   assert.ok(articles.includes('class:"draft-select"'));
-  assert.ok(articles.includes('class:"btn danger draft-delete-action"'));
+  assert.ok(articles.includes('class:"btn danger draft-delete-action item-delete-action"'));
   assert.ok(articles.includes('api("/api/articles/delete","POST",{ids:ids})'));
   assert.ok(articles.includes("مورد انتخاب شده"));
   // منتشرشده فقط برای نقش‌های مجاز حذف دارد
