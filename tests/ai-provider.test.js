@@ -52,3 +52,15 @@ test("default task tries Gemini, then FableAI, then Cloudflare fallback", async 
     assert.ok(urls.some((url) => url.includes("fableaiapi.com")));
   } finally { globalThis.fetch = originalFetch; }
 });
+
+test("Cloudflare fallback disables GLM internal thinking so writing finishes in time", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response("spend limit", { status: 403 });
+  let seen;
+  try {
+    const result = await runEditorialJson({ FABLEAI_API_KEY: "test-only", AI_WRITING_MODEL: "@cf/zai-org/glm-4.7-flash", AI: { async run(model, opts) { seen = { model, opts }; return { choices: [{ message: { content: '{"status":"CF"}' } }] }; } } }, "system", "user", { task: "writing" });
+    assert.equal(result.provider, "cloudflare");
+    assert.deepEqual(seen.opts.chat_template_kwargs, { enable_thinking: false });
+    assert.deepEqual(seen.opts.response_format, { type: "json_object" });
+  } finally { globalThis.fetch = originalFetch; }
+});

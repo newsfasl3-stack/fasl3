@@ -44,12 +44,15 @@ async function recordAiUsage(env, result, task, primary) {
   } catch (error) { console.warn("AI usage audit logging failed; generation continues.", clean(error?.message, 180)); }
 }
 
+// GLM-4.7-Flash مدل استدلالی است: با استدلال داخلی روشن، یک خبر فارسی
+// بیش از ۶۰ ثانیه طول می‌کشید و تولید در مهلت پس‌زمینه/بازیابی می‌مرد؛
+// با enable_thinking:false همان کار حدود ۶ تا ۱۰ ثانیه تمام می‌شود.
 async function runCloudflare(env, system, user, { temperature, maxOutputTokens, model, timeoutMs }) {
   if (!env?.AI?.run) throw new Error("اتصال Workers AI از طریق binding با نام AI در دسترس نیست.");
   let timeout, result;
   try {
     result = await Promise.race([
-      env.AI.run(model, { messages: [{ role: "system", content: String(system || "") }, { role: "user", content: String(user || "") }], temperature, max_tokens: maxOutputTokens, response_format: { type: "json_object" } }),
+      env.AI.run(model, { messages: [{ role: "system", content: String(system || "") }, { role: "user", content: String(user || "") }], temperature, max_tokens: maxOutputTokens, response_format: { type: "json_object" }, chat_template_kwargs: { enable_thinking: false } }),
       new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error("مهلت پاسخ Cloudflare AI به پایان رسید.")), timeoutMs); })
     ]);
   } finally { if (timeout) clearTimeout(timeout); }
@@ -140,7 +143,7 @@ export async function runEditorialJson(env, system, user, options = {}) {
             (task === "analysis" ? "claude-opus-5-6" : task === "writing" ? "claude-sonnet-5-6" : "claude-haiku-5-5"), timeoutMs });
       await recordAiUsage(env, result, task, candidates[0]);
       return result;
-    } catch (error) { errors.push(provider + ": " + clean(error?.message, 220)); }
+    } catch (error) { errors.push(provider + ": " + clean(error?.message, 400)); }
   }
   if (!candidates.length) throw new Error("هر دو موتور هوش مصنوعی در پنل غیرفعال هستند.");
   throw new Error("همه مسیرهای هوش مصنوعی ناموفق بودند. " + errors.join("؛ "));

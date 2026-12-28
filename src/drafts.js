@@ -1391,6 +1391,13 @@ async function draftManualIdeaWithoutSource(env, articleId, research) {
 // از ایده دبیر می‌رسد و پرونده خالی نمی‌ماند. فقط سوژه واقعاً ممنوعه
 // مسدود مطلق است.
 export async function produceManualSubjectArticle(env, articleId) {
+  // ضربان گردش: پژوهش و نگارش سوژه دستی چند دقیقه طول می‌کشد و بدون
+  // ضربان، بازیابی دقیقه‌ای آن را متوقف می‌پنداشت و ناموفق می‌کرد.
+  const stopHeartbeat = startWorkflowHeartbeat(env, { articleId });
+  try { return await produceManualSubjectArticleInner(env, articleId); }
+  finally { stopHeartbeat(); }
+}
+async function produceManualSubjectArticleInner(env, articleId) {
   const article = await env.DB.prepare(
     "SELECT a.id,a.title,a.lead,a.body,a.status,a.desk_id,a.author_id,a.story_idea_id,si.title AS idea_title,si.summary AS idea_summary FROM articles a LEFT JOIN story_ideas si ON si.id=a.story_idea_id WHERE a.id=?"
   ).bind(articleId).first();
@@ -2208,7 +2215,7 @@ export async function runDrafts(env, options = {}) {
       created++;
     } catch (e) {
       failed++;
-      const message = line(e && e.message, 240);
+      const message = line(e && e.message, 900);
       try {
         await env.DB.prepare("UPDATE publication_workflows SET status='failed',current_step=?,progress=?,steps_json=?,input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason',?,'$.stop_code',?),updated_at=? WHERE radar_item_id=? AND mode='automatic' AND status='in_progress' AND (? IS NULL OR id=?)")
           .bind(AUTOMATIC_WORKFLOW_STEPS[activeStage],automaticWorkflowProgress(activeStage),JSON.stringify(automaticWorkflowStepRows(activeStage,"failed")),message,e && e.code === "SHORT_DRAFT" ? "SHORT_DRAFT" : "AI_DRAFT_FAILED",stamp(),item.item_id,workflowId,workflowId).run();
@@ -2317,7 +2324,7 @@ export async function resumeStoppedAutomaticWorkflows(env, options = {}) {
   const limit = clamp(options.limit, 2, 1, 5);
   const rows = await env.DB.prepare(
     "SELECT id,radar_item_id,article_id,status,input_json,updated_at FROM publication_workflows " +
-    "WHERE mode='automatic' AND status IN ('blocked','failed') AND radar_item_id IS NOT NULL AND updated_at<=? " +
+    "WHERE mode='automatic' AND status IN ('blocked','failed') AND (radar_item_id IS NOT NULL OR (article_id IS NOT NULL AND json_extract(input_json,'$.manual_subject_research')=1)) AND updated_at<=? " +
     "ORDER BY updated_at ASC LIMIT ?"
   ).bind(cutoff, limit * 3).all();
   let resumed = 0, skipped = 0, errors = 0, checked = 0;
@@ -2325,7 +2332,10 @@ export async function resumeStoppedAutomaticWorkflows(env, options = {}) {
     if (resumed >= limit) break;
     let input = {};
     try { input = JSON.parse(row.input_json || "{}"); } catch {}
-    if (NON_RESUMABLE_STOP_CODES.includes(input.stop_code)) { skipped++; continue; }
+    // سوژه دستیِ ناموفق‌شده با STALE_NO_TARGET بن‌بست واقعی نیست: پرونده و
+    // سوژه‌اش هست و تولید دستی از سر گرفته می‌شود. بقیه توقف‌های قطعی نه.
+    const manualSubject = !row.radar_item_id && row.article_id && input.manual_subject_research;
+    if (NON_RESUMABLE_STOP_CODES.includes(input.stop_code) && !(manualSubject && input.stop_code === "STALE_NO_TARGET")) { skipped++; continue; }
     if (Number(input.auto_resume_attempts || 0) >= 3) { skipped++; continue; }
     checked++;
     const claimedAt = stamp();
@@ -2334,8 +2344,13 @@ export async function resumeStoppedAutomaticWorkflows(env, options = {}) {
     ).bind(automaticWorkflowProgress(1), JSON.stringify(automaticWorkflowStepRows(1)), Number(input.auto_resume_attempts || 0) + 1, claimedAt, claimedAt, row.id, row.updated_at).run();
     if (Number(claim.meta?.changes || 0) === 0) { skipped++; continue; }
     try {
-      const result = await runDrafts(env, { radarItemId: row.radar_item_id, workflowId: row.id, targetArticleId: row.article_id || null, suppressTelegramNotificationForRadarItemId: row.radar_item_id });
-      if (await failIfStillInProgress(env, row.id, result)) errors++; else if (Number(result?.locked || 0) > 0) skipped++; else resumed++;
+      if (manualSubject) {
+        const result = await produceManualSubjectArticle(env, row.article_id);
+        if (result?.ok) resumed++; else errors++;
+      } else {
+        const result = await runDrafts(env, { radarItemId: row.radar_item_id, workflowId: row.id, targetArticleId: row.article_id || null, suppressTelegramNotificationForRadarItemId: row.radar_item_id });
+        if (await failIfStillInProgress(env, row.id, result)) errors++; else if (Number(result?.locked || 0) > 0) skipped++; else resumed++;
+      }
     } catch (error) {
       errors++;
       console.error("Auto-resume of stopped workflow failed", row.id, line(error && error.message, 220));
@@ -2491,6 +2506,13 @@ export async function recoverStaleAutomaticWorkflows(env, options = {}) {
         if (await failIfStillInProgress(env, row.id, result)) errors++;
         else if (Number(result?.locked || 0) > 0) skipped++;
         else recovered++;
+      } else if (row.article_id && input.manual_subject_research) {
+        // سوژه دستی پیوند راداری ندارد و بدنه‌اش هنوز خالی است: این بن‌بست
+        // نیست، همان تولید سوژه دستی باید از سر گرفته شود. پیش‌تر این
+        // گردش با STALE_NO_TARGET ناموفق می‌شد و پرونده صفر واژه می‌ماند.
+        const result = await produceManualSubjectArticle(env, row.article_id);
+        if (result?.ok) recovered++;
+        else { errors++; console.error("Manual subject recovery did not produce:", row.article_id, line(result?.error, 220)); }
       } else {
         await env.DB.prepare(
           "UPDATE publication_workflows SET status='failed',input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason','گردش متوقف‌شده به سوژه یا خبر قابل ادامه متصل نیست.','$.stop_code','STALE_NO_TARGET'),updated_at=? WHERE id=? AND status='in_progress'"
@@ -2794,7 +2816,7 @@ export async function draftsFetch(request, env, ctx) {
         try {
           const steps = automaticWorkflowStepRows(1,"failed");
           await env.DB.prepare("UPDATE publication_workflows SET status='failed',current_step='بررسی منابع مکمل',progress=?,steps_json=?,input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason',?,'$.stop_code','AI_DRAFT_FAILED'),updated_at=? WHERE radar_item_id=? AND mode='automatic' AND status NOT IN ('completed','blocked','failed','cancelled','waiting_user','waiting_manager') AND (? IS NULL OR id=?)")
-            .bind(automaticWorkflowProgress(1),JSON.stringify(steps),line(message,120)||"تدوین یا راستی‌آزمایی ناموفق",stamp(),radarItemId,workflowId,workflowId).run();
+            .bind(automaticWorkflowProgress(1),JSON.stringify(steps),line(message,900)||"تدوین یا راستی‌آزمایی ناموفق",stamp(),radarItemId,workflowId,workflowId).run();
         } catch (saveError) {
           console.error("ثبت شکست گردش کار ناموفق:", radarItemId, line(saveError && saveError.message, 180));
         }
