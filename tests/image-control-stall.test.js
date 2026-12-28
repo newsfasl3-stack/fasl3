@@ -28,7 +28,8 @@ function page({ title, width = 1600, height = 1000, license = "CC BY 4.0", artis
         ObjectName: { value: title },
         ImageDescription: { value: description },
         Categories: { value: categories },
-        Restrictions: { value: "" }
+        Restrictions: { value: "" },
+        DateTimeOriginal: { value: "2026-12-20 10:00:00" }
       }
     }]
   };
@@ -169,8 +170,8 @@ test("vision timeout falls through to generic fallback inside the stage budget, 
     { budgetMs: 5500, allowAiFallback: false }
   );
   const elapsed = Date.now() - started;
-  assert.equal(result.ok, true);
-  assert.equal(result.image.fallbackKind, "generic_branded");
+  assert.equal(result.ok, false);
+  assert.equal(result.code, "IMAGE_HELD_NEEDS_PHOTO");
   assert.ok(visionCalls >= 1);
   assert.ok(elapsed < 6500, "image stage exceeded budget: " + elapsed + "ms");
 });

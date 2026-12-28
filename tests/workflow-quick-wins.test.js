@@ -68,6 +68,7 @@ test("automatic image search rejects person metadata; human pins are exempt", ()
         ImageDescription: { value: description },
         Categories: { value: categories },
         Restrictions: { value: "" },
+        DateTimeOriginal: { value: "2026-12-20 10:00:00" },
       },
     }],
   });

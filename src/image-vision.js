@@ -14,8 +14,8 @@ import { runVisionJson } from "./ai-provider.js";
 export const VISUAL_IMAGE_DEFAULT_MAX_CHECKS = 6;
 export const VISUAL_IMAGE_TIMEOUT_MS = 8000;
 export const VISUAL_THUMBNAIL_TIMEOUT_MS = 3000;
-export const VISUAL_THUMBNAIL_WIDTH = 512;
-export const VISUAL_THUMBNAIL_MAX_BYTES = 512 * 1024;
+export const VISUAL_THUMBNAIL_WIDTH = 256;
+export const VISUAL_THUMBNAIL_MAX_BYTES = 96 * 1024;
 
 const clampInt = (value, fallback, min, max) => {
   const n = Number(value);
@@ -30,8 +30,8 @@ export function visualImageMaxChecks(env = {}) {
 export function visualThumbnailUrl(url) {
   const value = String(url || "");
   return value
-    .replace(/\/(?:640|800|1024|1280)px-/, "/" + VISUAL_THUMBNAIL_WIDTH + "px-")
-    .replace(/([?&]width=)(?:640|800|1024|1280)\b/, "$1" + VISUAL_THUMBNAIL_WIDTH);
+    .replace(/\/(?:320|400|512|640|800|1024|1280)px-/, "/" + VISUAL_THUMBNAIL_WIDTH + "px-")
+    .replace(/([?&]width=)(?:320|400|512|640|800|1024|1280)\b/, "$1" + VISUAL_THUMBNAIL_WIDTH);
 }
 
 function signatureMime(bytes) {
@@ -79,13 +79,22 @@ const BOOLEAN_FIELDS = [
   "relevant",
   "recognizable_at_glance",
   "persons_present",
+  "person_is_subject",
+  "child_face_present",
+  "unveiled_woman_present",
+  "watermark_or_logo_present",
+  "persian_phrase_exact",
   "flags_present",
   "prominent_text_present",
   "screenshot_or_document",
   "sensitive_content"
 ];
 
-export function normalizeVisualVerdict(raw, { domestic = false } = {}) {
+const normalizePhrase = (value) => String(value || "")
+  .replace(/[يى]/g, "ی").replace(/ك/g, "ک").replace(/[\u200c\u064b-\u0652]/g, " ")
+  .replace(/[^\p{L}\p{N}]+/gu, " ").replace(/\s+/g, " ").trim();
+
+export function normalizeVisualVerdict(raw, { domestic = false, expectedPersianPhrase = "", allowPersonSubject = false } = {}) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   if (BOOLEAN_FIELDS.some((field) => typeof raw[field] !== "boolean")) return null;
   const verdict = {
@@ -95,18 +104,31 @@ export function normalizeVisualVerdict(raw, { domestic = false } = {}) {
     relevant: raw.relevant,
     recognizableAtGlance: raw.recognizable_at_glance,
     personsPresent: raw.persons_present,
+    personIsSubject: raw.person_is_subject,
+    childFacePresent: raw.child_face_present,
+    unveiledWomanPresent: raw.unveiled_woman_present,
+    watermarkOrLogoPresent: raw.watermark_or_logo_present,
+    persianPhraseExact: raw.persian_phrase_exact,
+    visibleTextFa: clean(raw.visible_text_fa, 200),
     flagsPresent: raw.flags_present,
     prominentTextPresent: raw.prominent_text_present,
     screenshotOrDocument: raw.screenshot_or_document,
     sensitiveContent: raw.sensitive_content
   };
   if (!verdict.description) return null;
+  const expected = normalizePhrase(expectedPersianPhrase);
+  const phraseOk = !expected || (verdict.persianPhraseExact &&
+    normalizePhrase(verdict.visibleTextFa) === expected);
   const rejection =
-    verdict.screenshotOrDocument ? "visual_screenshot" :
-    verdict.personsPresent ? "visual_person" :
-    domestic && verdict.flagsPresent ? "visual_foreign_flag" :
-    verdict.prominentTextPresent ? "visual_text" :
     verdict.sensitiveContent ? "visual_sensitive" :
+    verdict.childFacePresent ? "visual_child_face" :
+    domestic && verdict.unveiledWomanPresent ? "visual_unveiled_woman" :
+    verdict.watermarkOrLogoPresent ? "visual_watermark" :
+    verdict.screenshotOrDocument ? "visual_screenshot" :
+    verdict.personsPresent && !(allowPersonSubject && verdict.personIsSubject) ? "visual_person" :
+    domestic && verdict.flagsPresent ? "visual_foreign_flag" :
+    expected && !phraseOk ? "visual_persian_phrase" :
+    !expected && verdict.prominentTextPresent ? "visual_text" :
     !verdict.relevant ? "visual_irrelevant" :
     !verdict.recognizableAtGlance ? "visual_not_recognizable" :
     null;
@@ -116,7 +138,7 @@ export function normalizeVisualVerdict(raw, { domestic = false } = {}) {
   return verdict;
 }
 
-function visualPrompt(article, { domestic = false, stageKind = "" } = {}) {
+function visualPrompt(article, { domestic = false, stageKind = "", expectedPersianPhrase = "", allowPersonSubject = false } = {}) {
   return [
     "شما بازبین بصری جلد خبر پایگاه خبری فصل سوم هستید.",
     "فقط پیکسل‌های تصویر پیوست را قضاوت کنید؛ نام فایل، فراداده و حدس منبع را مبنا قرار ندهید.",
@@ -128,6 +150,12 @@ function visualPrompt(article, { domestic = false, stageKind = "" } = {}) {
     "recognizable_at_glance فقط وقتی true است که خواننده در نگاه اول و بدون خواندن عنوان بفهمد تصویر درباره چیست.",
     "نمای ساختمان عمومی برای سالن کنسرت، سکه برای زمین‌خواری، چهره سیاسی خارجی برای خبر داخلی و فهرست اسناد برای اینترنت، مرتبط یا تشخیص‌پذیر نیستند.",
     "persons_present برای هر شخص، چهره یا بدن دیده‌شده true است.",
+    "person_is_subject فقط وقتی true است که شخص دیده‌شده خود موضوع اصلی خبر باشد، نه مقام یا رهگذر؛ اجازه شخص موضوع: " + (allowPersonSubject ? "بله" : "خیر") + ".",
+    "child_face_present برای چهره کودک و unveiled_woman_present برای زن بی‌حجاب در صحنه داخلی ایران true است.",
+    "watermark_or_logo_present برای واترمارک، نام منبع، لوگو یا نوشته برنددار روی عکس true است.",
+    expectedPersianPhrase
+      ? "عبارت فارسی مورد انتظار دقیقاً «" + clean(expectedPersianPhrase, 120) + "» است؛ visible_text_fa را عین نوشته خوانای روی عنصر طبیعی صحنه بنویسید و persian_phrase_exact فقط با املای کامل و دقیق و خوانا true است. نوشته فارسیِ دیگر یا غلط یا ناخوانا رد است."
+      : "visible_text_fa عین نوشته خوانای تصویر یا رشته خالی و persian_phrase_exact=false باشد.",
     "flags_present برای هر پرچم ملی دیده‌شده true است.",
     "prominent_text_present برای نوشته، تابلو، لوگو یا عدد برجسته و خوانا true است؛ نوشته بسیار کوچک و اتفاقی false است.",
     "screenshot_or_document برای اسکرین‌شات، سند، جدول، فهرست پرونده یا نمای رابط کاربری true است.",
@@ -146,7 +174,7 @@ export async function verifyImageVisually(env, article, file, options = {}) {
   let raw, model;
   try {
     const result = await runVisionJson(env,
-      "فقط JSON برگردانید. کلیدها: description_fa و reason_fa (رشته) و این کلیدهای بولی: " + BOOLEAN_FIELDS.join(", "),
+      "فقط JSON برگردانید. کلیدها: description_fa و reason_fa و visible_text_fa (رشته) و این کلیدهای بولی: " + BOOLEAN_FIELDS.join(", "),
       visualPrompt(article, options),
       { mime: file.mime, data: bytesToBase64(file.bytes) },
       { timeoutMs: Math.max(500, Math.min(Number(options.timeoutMs) || VISUAL_IMAGE_TIMEOUT_MS, VISUAL_IMAGE_TIMEOUT_MS)) });

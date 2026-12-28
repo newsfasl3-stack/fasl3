@@ -98,7 +98,9 @@ async function providerSettings(env) {
   if (!env?.DB?.prepare) return defaults;
   try {
     const row = await env.DB.prepare("SELECT gemini_enabled, claude_enabled FROM ai_provider_settings WHERE id=1").first();
-    return row ? { gemini_enabled: Number(row.gemini_enabled) === 1, claude_enabled: Number(row.claude_enabled) === 1 } : defaults;
+    return row && ("gemini_enabled" in row || "claude_enabled" in row)
+      ? { gemini_enabled: Number(row.gemini_enabled) === 1, claude_enabled: Number(row.claude_enabled) === 1 }
+      : defaults;
   } catch { return defaults; }
 }
 

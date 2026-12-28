@@ -15,6 +15,7 @@ const makePage = (thumburl) => ({
       Artist: { value: "Photographer" },
       ImageDescription: { value: "A courthouse building" },
       Categories: { value: "Courthouses" },
+      DateTimeOriginal: { value: "2026-12-20 10:00:00" },
     },
   }],
 });

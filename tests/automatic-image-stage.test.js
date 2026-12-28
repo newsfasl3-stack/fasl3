@@ -12,13 +12,13 @@ test("missing image queries widen the search and end at the honest generic fallb
  const originalFetch=globalThis.fetch;t.after(()=>{globalThis.fetch=originalFetch});
  globalThis.fetch=async()=>({ok:true,json:async()=>({query:{pages:[]}})});
  const result=await attachRelevantImageWithResult({DB:fakeDb()},{id:"a",title:"خبر"},[],"");
- assert.equal(result.ok,true);assert.equal(result.image.fallbackKind,"generic_branded");
+ assert.equal(result.ok,false);assert.equal(result.code,"IMAGE_HELD_NEEDS_PHOTO");
 });
 test("Commons search failure does not stall the article; generic fallback attaches",async(t)=>{
  const originalFetch=globalThis.fetch;t.after(()=>{globalThis.fetch=originalFetch});
  globalThis.fetch=async()=>({ok:false,status:503});
  const result=await attachRelevantImageWithResult({DB:fakeDb()},{id:"a",title:"خبر"},["court building"],"تصویر");
- assert.equal(result.ok,true);assert.equal(result.image.fallbackKind,"generic_branded");assert.match(result.searchError,/503/);
+ assert.equal(result.ok,false);assert.equal(result.code,"IMAGE_HELD_NEEDS_PHOTO");assert.match(result.searchError,/503/);
 });
 test("draft text is persisted before image lookup and image failure halts the automatic workflow",()=>{
  const persistAt=drafts.indexOf("const articleId = await persist(env, item, draft, model, manualSelection");

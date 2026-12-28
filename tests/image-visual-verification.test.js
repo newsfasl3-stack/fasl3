@@ -56,7 +56,8 @@ function page({ slug, title, description, categories = "Iran" }) {
         ObjectName: { value: title },
         ImageDescription: { value: description },
         Categories: { value: categories },
-        Restrictions: { value: "" }
+        Restrictions: { value: "" },
+        DateTimeOriginal: { value: "2026-12-20 10:00:00" }
       }
     }]
   };
@@ -68,6 +69,12 @@ function verdict(overrides = {}) {
     relevant: true,
     recognizable_at_glance: true,
     persons_present: false,
+    person_is_subject: false,
+    child_face_present: false,
+    unveiled_woman_present: false,
+    watermark_or_logo_present: false,
+    persian_phrase_exact: false,
+    visible_text_fa: "",
     flags_present: false,
     prominent_text_present: false,
     screenshot_or_document: false,
@@ -86,7 +93,12 @@ function installFetch(t, { pages, verdicts = [], claudeStatus = 200, searchPages
       const body = JSON.parse(options.body);
       calls.claude.push(body);
       if (claudeStatus !== 200) return { ok: false, status: claudeStatus, text: async () => "quota", json: async () => ({}) };
-      const current = typeof verdicts === "function" ? verdicts(verdictIndex, body) : (verdictIndex < verdicts.length ? verdicts[verdictIndex] : verdict());
+      let current = typeof verdicts === "function" ? verdicts(verdictIndex, body) : (verdictIndex < verdicts.length ? verdicts[verdictIndex] : verdict());
+      const promptText = JSON.stringify(body);
+      const phraseMatch = promptText.match(/عبارت فارسی مورد انتظار دقیقاً «([^»]+)»/);
+      if (phraseMatch && current.persian_phrase_exact === false && !current.visible_text_fa) {
+        current = { ...current, persian_phrase_exact: true, visible_text_fa: phraseMatch[1], prominent_text_present: true };
+      }
       verdictIndex++;
       return {
         ok: true,
@@ -101,7 +113,7 @@ function installFetch(t, { pages, verdicts = [], claudeStatus = 200, searchPages
       return { ok: true, status: 200, json: async () => ({ query: { pages: found } }) };
     }
     if (value.includes("upload.wikimedia.org")) {
-      if (value.includes("/512px-")) calls.visualThumbs.push(value);
+      if (value.includes("/256px-")) calls.visualThumbs.push(value);
       else calls.fullDownloads.push(value);
       const bytes = jpegBytes();
       return {
@@ -150,7 +162,7 @@ test("visual verdict policy rejects persons, text, screenshots and domestic flag
   assert.equal(normalizeVisualVerdict({ relevant: true }), null);
   assert.equal(visualImageMaxChecks({}), 6);
   assert.equal(visualImageMaxChecks({ IMAGE_VISUAL_MAX_CHECKS: "99" }), 8);
-  assert.match(visualThumbnailUrl("https://upload.wikimedia.org/x/1024px-A.jpg"), /\/512px-A\.jpg$/);
+  assert.match(visualThumbnailUrl("https://upload.wikimedia.org/x/1024px-A.jpg"), /\/256px-A\.jpg$/);
 });
 
 const failures = [
@@ -231,7 +243,7 @@ for (const scenario of failures) {
     assert.equal(result.rejected[scenario.rejection], 1);
     assert.equal(calls.claude.length, 2, "candidate + generated image check");
     assert.equal(calls.visualThumbs.length, 1);
-    assert.match(calls.visualThumbs[0], /\/512px-/);
+    assert.match(calls.visualThumbs[0], /\/256px-/);
     assert.equal(calls.fullDownloads.length, 0, "rejected candidate is never downloaded as cover");
     assert.equal(auditDetails(db, "article_image_auto_attached"), null);
     assert.ok(auditDetails(db, "article_image_ai_generated"));
@@ -322,7 +334,8 @@ test("Claude quota or missing key never accepts an unverified candidate", async 
   const quota = await attachRelevantImageWithResult(
     envWithAi(quotaDb), CONCERT, ["empty concert hall interior stage seats"], ""
   );
-  assert.equal(quota.image.fallbackKind, "ai_generated");
+  assert.equal(quota.ok, false);
+  assert.equal(quota.code, "IMAGE_HELD_NEEDS_PHOTO");
   assert.equal(quota.visualUnavailable.code, "visual_quota");
   assert.equal(calls.fullDownloads.length, 0);
   assert.equal(auditDetails(quotaDb, "article_image_auto_attached"), null);
@@ -332,9 +345,10 @@ test("Claude quota or missing key never accepts an unverified candidate", async 
     { DB: noKeyDb, AI: { run: async () => ({ image: jpegBase64() }) } },
     CONCERT, ["empty concert hall interior stage seats"], ""
   );
-  assert.equal(noKey.image.fallbackKind, "ai_generated");
+  assert.equal(noKey.ok, false);
+  assert.equal(noKey.code, "IMAGE_HELD_NEEDS_PHOTO");
   assert.equal(noKey.visualUnavailable.code, "visual_unavailable");
-  assert.equal(calls.claude.length, 2, "quota candidate + generated check; missing key adds none");
+  assert.equal(calls.claude.length, 3, "quota candidate + two generated checks; missing key adds none");
 });
 
 test("visual checks are bounded per article", async (t) => {
@@ -367,15 +381,15 @@ test("visual rejection without AI generation ends at branded generic", async (t)
     { DB: fakeDb(), FABLEAI_API_KEY: "test-key" },
     CONCERT, ["empty concert hall interior stage seats"], ""
   );
-  assert.equal(result.ok, true);
-  assert.equal(result.image.fallbackKind, "generic_branded");
+  assert.equal(result.ok, false);
+  assert.equal(result.code, "IMAGE_HELD_NEEDS_PHOTO");
 });
 
 test("panel, API, archive path and bounds expose visual verification", () => {
   assert.ok(images.includes('stageKind: "archive-documentary"'));
   assert.ok(images.includes("پین دقیق، فایل ازپیش بررسی‌شده انسانی است"));
   assert.ok(vision.includes("VISUAL_IMAGE_TIMEOUT_MS = 8000"));
-  assert.ok(vision.includes("VISUAL_THUMBNAIL_WIDTH = 512"));
+  assert.ok(vision.includes("VISUAL_THUMBNAIL_WIDTH = 256"));
   assert.ok(wrangler.includes('IMAGE_VISUAL_MAX_CHECKS = "6"'));
   assert.ok(index.includes("image_visual_status"));
   assert.ok(index.includes("image_visual_description"));

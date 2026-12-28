@@ -191,12 +191,20 @@ async function searchCommons(query, timeoutMs = IMAGE_SEARCH_TIMEOUT_MS) {
     action: "query", format: "json", formatversion: "2", origin: "*",
     generator: "search", gsrsearch: query + " filetype:bitmap" + NEGATIVE, gsrnamespace: "6", gsrlimit: String(SEARCH_LIMIT),
     prop: "imageinfo", iiprop: "url|size|mime|extmetadata", iiurlwidth: "1280",
-    iiextmetadatafilter: "LicenseShortName|Artist|ImageDescription|ObjectName|Restrictions|Categories"
+    iiextmetadatafilter: "LicenseShortName|Artist|ImageDescription|ObjectName|Restrictions|Categories|DateTimeOriginal|DateTime"
   }).toString();
-  const response = await fetch(url, { headers: { "user-agent": UA, accept: "application/json" }, signal: AbortSignal.timeout(Math.max(500, Math.min(timeoutMs || IMAGE_SEARCH_TIMEOUT_MS, IMAGE_SEARCH_TIMEOUT_MS))) });
-  if (!response.ok) throw new Error("Commons پاسخ " + response.status + " داد.");
-  const data = await response.json();
-  return (data.query && data.query.pages ? data.query.pages : []).slice().sort((a, b) => (a.index || 0) - (b.index || 0));
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const response = await fetch(url, { headers: { "user-agent": UA, accept: "application/json" }, signal: AbortSignal.timeout(Math.max(500, Math.min(timeoutMs || IMAGE_SEARCH_TIMEOUT_MS, IMAGE_SEARCH_TIMEOUT_MS))) });
+    if (!response.ok) throw new Error("Commons پاسخ " + response.status + " داد.");
+    const data = await response.json();
+    if (data.error?.code === "cirrussearch-too-busy-error" && attempt === 0) {
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      continue;
+    }
+    if (data.error) throw new Error("Commons خطا داد: " + (data.error.code || "نامشخص"));
+    return (data.query && data.query.pages ? data.query.pages : []).slice().sort((a, b) => (a.index || 0) - (b.index || 0));
+  }
+  return [];
 }
 
 // دریافت یک فایل دقیق از کامنز با نشانی صفحهٔ آن (برای ورودی‌های پین‌شده).
@@ -216,7 +224,7 @@ export async function fetchCommonsFile(pinUrl, timeoutMs = IMAGE_SEARCH_TIMEOUT_
   url.search = new URLSearchParams({
     action: "query", format: "json", formatversion: "2", origin: "*",
     titles: title, prop: "imageinfo", iiprop: "url|size|mime|extmetadata", iiurlwidth: "1280",
-    iiextmetadatafilter: "LicenseShortName|Artist|ImageDescription|ObjectName|Restrictions|Categories"
+    iiextmetadatafilter: "LicenseShortName|Artist|ImageDescription|ObjectName|Restrictions|Categories|DateTimeOriginal|DateTime"
   }).toString();
   const response = await fetch(url, { headers: { "user-agent": UA, accept: "application/json" }, signal: AbortSignal.timeout(Math.max(500, Math.min(timeoutMs || IMAGE_SEARCH_TIMEOUT_MS, IMAGE_SEARCH_TIMEOUT_MS))) });
   if (!response.ok) throw new Error("Commons پاسخ " + response.status + " داد.");
@@ -274,6 +282,12 @@ export function evaluate(page, re, used, opts = {}) {
     if (!iconic && !termsRe(opts.recognizableTerms).test(depicted)) return "not_recognizable";
     if (!iconic && /\b(exterior|facade|façade|outside view|street view|building exterior)\b/i.test(depicted) &&
         !/\b(interior|auditorium|stage|seats|curtain|inside)\b/i.test(depicted)) return "not_recognizable";
+  }
+  // منشأ و تاریخ: نامزد خودکار خبر جاری بدون تاریخ عکاسی/انتشار نخست
+  // پذیرفته نمی‌شود؛ عکس آرشیوی گمراه‌کننده از همین درز می‌گذشت.
+  if (!opts.pinned) {
+    const taken = val("DateTimeOriginal") || val("DateTime");
+    if (!taken || !/\d{4}/.test(taken)) return "unknown_date";
   }
   if (!info.thumburl || !/^https:\/\/(upload|thumb)\.wikimedia\.org\//.test(info.thumburl)) return "no_thumb";
   if (!info.descriptionurl || used.has(info.descriptionurl)) return "used";
@@ -648,7 +662,7 @@ const AI_IMAGE_TIMEOUT_MS = 18000;
 // نوشته غلط، ناقص یا نامرتبط ممنوع است و هر عکس پیش از پذیرش بصری
 // بررسی می‌شود. نمونه شهرام: خبر اساسنامه شرکت‌ها با نوشته «اساسنامه
 // شرکت‌ها» یا «سامانه کاتب» روی مانیتور.
-const COVER_PHRASE_STOP = new Set(["در", "به", "از", "با", "را", "و", "که", "شد", "می‌شود", "است", "بود", "برای", "تا", "بر", "نیز", "هم", "این", "آن"]);
+const COVER_PHRASE_STOP = new Set(["در", "به", "از", "با", "را", "و", "که", "شد", "می‌شود", "است", "بود", "برای", "تا", "بر", "نیز", "هم", "این", "آن", "پس", "پیش", "بدون", "علیه", "درباره", "میان", "هنگام", "چند", "هنوز"]);
 export function coverKeywordPhrase(title = "") {
   const words = strip(title).replace(/[؟?!.:؛«»"()]/g, " ").split(/\s+/).filter(Boolean);
   const picked = [];
@@ -757,6 +771,8 @@ export async function aiImageBudgetAvailable(env, article) {
 export async function tryAttachAiGeneratedImage(env, article, queries, timeoutMs = AI_IMAGE_TIMEOUT_MS) {
   if (!env || !env.AI || typeof env.AI.run !== "function") return null;
   if (!(await aiImageBudgetAvailable(env, article))) return null;
+  const phrase = coverKeywordPhrase(article.title || "");
+  if (!phrase) return null;
   const prompt = buildAiImagePrompt(article, queries);
   // تصویر تولیدشده هم مثل نامزد مستند بررسی بصری می‌شود؛ رد صریح یعنی
   // یک تولید دوباره با همان موضوع، و فقط پس از آن زنجیره به عمومی می‌رسد.
@@ -766,10 +782,18 @@ export async function tryAttachAiGeneratedImage(env, article, queries, timeoutMs
     if (!file) return null;
     let visual = null;
     try {
-      visual = await verifyImageVisually(env, article, file, { timeoutMs: 8000 });
+      visual = await verifyImageVisually(env, article, file, {
+        domestic: isDomesticImageSubject(article, queries),
+        stageKind: "ai-generated",
+        expectedPersianPhrase: phrase,
+        timeoutMs: 8000
+      });
     } catch (error) { lastError = error; }
-    if (visual && !visual.unavailable && visual.verdict && !visual.verdict.accepted) {
-      console.error("تصویر تولیدشده در بررسی بصری رد شد:", article.id, visual.verdict.rejection || "");
+    if (!visual || visual.unavailable || !visual.verdict || !visual.verdict.accepted) {
+      // بدون بررسی بصریِ موفق و عبارت فارسی دقیق و خوانا، تصویر تولیدی
+      // هرگز پذیرفته نمی‌شود؛ پرونده با علت دقیق نگه داشته می‌شود.
+      console.error("تصویر تولیدشده پذیرفته نشد:", article.id,
+        visual?.verdict?.rejection || visual?.code || "visual_unavailable");
       continue;
     }
     const attached = await attachGeneratedImage(env, article, file, prompt);
@@ -777,6 +801,58 @@ export async function tryAttachAiGeneratedImage(env, article, queries, timeoutMs
   }
   if (lastError) throw lastError;
   return null;
+}
+
+
+// عکس همان خبر از صفحه منبع اصلی، نخستین نامزد است (دستور شهرام): منشأ
+// صفحه منبع و تاریخ انتشار خبر ثبت می‌شود و خود عکس پیش از پذیرش بصری
+// بررسی می‌شود؛ واترمارک/لوگو، چهره کودک و شخص غیرموضوع رد است.
+export function extractOgImage(html, baseUrl) {
+  const text = String(html || "").slice(0, 400000);
+  const match = text.match(/<meta[^>]+(?:property|name)=["']og:image(?::url)?["'][^>]+content=["']([^"']+)["']/i)
+    || text.match(/<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["']og:image(?::url)?["']/i);
+  if (!match) return null;
+  try {
+    const url = new URL(match[1].replace(/&amp;/g, "&"), baseUrl);
+    return url.protocol === "https:" ? url.toString() : null;
+  } catch { return null; }
+}
+
+export async function tryAttachSameNewsImage(env, article, sourceUrl, publishedAt, timeoutMs = 12000) {
+  let pageUrl;
+  try { pageUrl = new URL(String(sourceUrl || "")); } catch { return null; }
+  if (pageUrl.protocol !== "https:") return null;
+  const deadline = Date.now() + Math.max(2000, timeoutMs);
+  const page = await fetch(pageUrl.toString(), {
+    headers: { "user-agent": UA, accept: "text/html" },
+    signal: AbortSignal.timeout(Math.min(6000, Math.max(500, deadline - Date.now())))
+  });
+  if (!page.ok) return null;
+  const ogImage = extractOgImage(await page.text(), pageUrl.toString());
+  if (!ogImage) return null;
+  const file = await downloadImageFile(ogImage, Math.max(500, deadline - Date.now()));
+  const visual = await verifyImageVisually(env, article, file, {
+    domestic: isDomesticImageSubject(article, []),
+    stageKind: "same-news",
+    allowPersonSubject: true,
+    timeoutMs: Math.max(500, deadline - Date.now())
+  });
+  if (!visual || visual.unavailable || !visual.verdict?.accepted) return null;
+  const key = "articles/" + article.id + "/" + uid() + "." + EXT[file.mime];
+  const imageUrl = "https://faslesevom.ir/media/" + key;
+  const next = await env.DB.prepare("SELECT COALESCE(MAX(version_number),0)+1 n FROM article_versions WHERE article_id=?").bind(article.id).first();
+  const snapshot = JSON.stringify({ title: article.title, slug: article.slug, lead: article.lead, body: article.body, status: article.status, seo_title: article.seo_title, meta_description: article.meta_description, image_url: article.image_url, image_alt: article.image_alt, image_credit: article.image_credit, image_license: article.image_license, image_source_url: article.image_source_url });
+  const updated = await env.DB.prepare("UPDATE articles SET image_url=?,image_alt=?,image_credit=?,image_license=?,image_source_url=?,image_manual=0,updated_at=? WHERE id=? AND " + AUTOMATIC_IMAGE_GUARD)
+    .bind(imageUrl, ("عکس همان خبر: " + strip(article.title)).slice(0, 240), "عکس همان خبر از منبع اصلی", "عکس همان خبر؛ منشأ و تاریخ در منبع ثبت شده است", pageUrl.toString(), stamp(), article.id).run();
+  assertAutomaticUpdateApplied(updated);
+  await env.DB.batch([
+    ...articleImageDeleteStatements(env.DB, "article_id=? AND created_by IS NULL", article.id),
+    ...articleImageInsertStatements(env.DB, { key, articleId: article.id, mime: file.mime, bytes: file.bytes, createdAt: stamp() }),
+    env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,?,?,NULL,?)").bind(uid(), article.id, Number(next.n), snapshot, "ثبت نسخه پیش از پیوست عکس همان خبر"),
+    env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,NULL,'article_image_same_news_attached','article',?,?)")
+      .bind(uid(), article.id, JSON.stringify({ source_page: pageUrl.toString(), source_image: ogImage, published_at: publishedAt || null, visual: visual.verdict, model: visual.model }))
+  ]);
+  return { imageUrl, file: "عکس همان خبر از منبع اصلی", license: "عکس همان خبر؛ منشأ و تاریخ در منبع ثبت شده است", fallbackKind: "same_news", visual: visual.verdict };
 }
 
 export async function attachRelevantImageWithResult(env, article, queries, alt, opts = {}) {
@@ -792,6 +868,16 @@ export async function attachRelevantImageWithResult(env, article, queries, alt, 
   // عکس دستی دبیر بازبینی انسانی شده و بر هر زنجیره خودکار و پین قدیمی مقدم است.
   if (article?.image_url && isEditorManualCover(article)) {
     return { ok: true, image: { imageUrl: article.image_url, file: "عکس پیوست‌شده توسط دبیر", license: article.image_license || "عکس پیوست‌شده توسط دبیر", fallbackKind: "editor_manual" } };
+  }
+  const sourceItemUrl = article?.source_item_url || article?.item_url || opts.sourceItemUrl || "";
+  if (sourceItemUrl) {
+    try {
+      const sameNews = await tryAttachSameNewsImage(env, article, sourceItemUrl, article?.source_published_at || opts.sourcePublishedAt || null);
+      if (sameNews) return { ok: true, image: sameNews, rejected: {}, visualChecks: 1, visualVerdicts: [{ source: sourceItemUrl, stage: "same-news", ...sameNews.visual }] };
+    } catch (error) {
+      if (error?.code === "MANUAL_PHOTO_PROTECTED") return { ok: true, image: { imageUrl: article.image_url, file: "عکس پیوست‌شده توسط دبیر", fallbackKind: "editor_manual" } };
+      console.error("عکس همان خبر پذیرفته نشد:", article.id, String(error && error.message || error).slice(0, 180));
+    }
   }
   const plan = buildImageSearchPlan(article, queries);
   const used = new Set();
@@ -814,10 +900,13 @@ export async function attachRelevantImageWithResult(env, article, queries, alt, 
     if (visualUnavailable || visualBudgetExhausted || remainingMs(documentaryDeadline) < 1500) break;
     // جست‌وجوهای یک مرحله هم‌زمان‌اند؛ ترتیبی‌بودن آن‌ها مرحله تصویر را
     // چند دقیقه کش می‌داد. ارزیابی و اولویت عبارت‌ها همان ترتیب قبلی است.
-    const stageSearches = await Promise.all(stage.queries.map(async (query) => {
-      try { return { query, pages: await searchCommons(query, remainingMs(documentaryDeadline)) }; }
-      catch (error) { return { query, pages: null, error: String(error && error.message || error).slice(0, 180) }; }
-    }));
+    const stageSearches = [];
+    for (let offset = 0; offset < stage.queries.length; offset += 3) {
+      stageSearches.push(...await Promise.all(stage.queries.slice(offset, offset + 3).map(async (query) => {
+        try { return { query, pages: await searchCommons(query, remainingMs(documentaryDeadline)) }; }
+        catch (error) { return { query, pages: null, error: String(error && error.message || error).slice(0, 180) }; }
+      })));
+    }
     // نامزدهای همه عبارت‌های یک مرحله با هم رتبه‌بندی می‌شوند تا عبارت
     // ایران‌محور و عمومی در یک میدان سنجیده شوند: ارتباط موضوعی اول و
     // برای خبر داخلی، ایرانی‌بودن فقط تساوی ارتباط را می‌شکند.
@@ -966,24 +1055,23 @@ export async function attachRelevantImageWithResult(env, article, queries, alt, 
       console.error("تولید تصویر مرتبط ناموفق:", article.id, String(error && error.message || error).slice(0, 180));
     }
   }
-  // مرحله نهایی: خبر به‌خاطر نبود نامزد کامنز متوقف نمی‌ماند. تصویر عمومی
-  // اختصاصی با alt و اعتبار صریح «عکس رویداد نیست» پیوست می‌شود تا ویراستار
-  // بتواند بعداً آن را با تصویر مستند جایگزین کند.
-  if (article?.image_url && !/\/og-image\.jpg/.test(String(article.image_url))) {
-    return { ok: true, image: { imageUrl: article.image_url, file: "تصویر موجود پرونده", license: article.image_license || "", fallbackKind: "existing" }, rejected, visualChecks, visualVerdicts, elapsedMs: elapsedMs() };
-  }
-  try {
-    const image = await attachGenericBrandedImage(env, article);
-    return { ok: true, image, rejected, visualChecks, visualVerdicts, visualUnavailable: visualUnavailable || undefined, searchError: searchError || undefined, elapsedMs: elapsedMs() };
-  } catch (error) {
-    if (error?.code === "MANUAL_PHOTO_PROTECTED") return { ok: true, image: { imageUrl: article.image_url, file: "عکس پیوست‌شده توسط دبیر", fallbackKind: "editor_manual" }, rejected, visualChecks, visualVerdicts, elapsedMs: elapsedMs() };
-    return {
-      ok: false,
-      code: "IMAGE_FALLBACK_SAVE_FAILED",
-      reason: "تصویر مستند یا مفهومی واجد شرایط پیدا نشد و ذخیره تصویر عمومی اختصاصی هم ناموفق بود: " + String(error && error.message || error).slice(0, 180),
-      rejected
-    };
-  }
+  // مرحله نهایی: جلد عمومی/لوگو و عکس موجودِ بررسی‌نشده «موفق» نیستند.
+  // پرونده با علت دقیق نگه داشته می‌شود تا عکس مرتبط واقعی یا دستی برسد؛
+  // عکس دستی قفل‌شده در ابتدای زنجیره حفظ شده و اینجا دست نمی‌خورد.
+  const heldReason = visualUnavailable
+    ? visualUnavailable.reason + " نامزد بدون بررسی بصری پذیرفته نشد و پرونده نیازمند عکس نگه داشته شد."
+    : "عکس همان خبر، نامزد مرتبطِ دارای منشأ و تاریخ و بررسی بصری موفق، یا تصویر تولیدی با عبارت فارسی دقیق و خوانا پیدا نشد؛ پرونده نیازمند عکس نگه داشته شد.";
+  return {
+    ok: false,
+    code: "IMAGE_HELD_NEEDS_PHOTO",
+    reason: heldReason,
+    rejected,
+    visualChecks,
+    visualVerdicts,
+    visualUnavailable: visualUnavailable || undefined,
+    searchError: searchError || undefined,
+    elapsedMs: elapsedMs()
+  };
 }
 
 export async function attachRelevantImage(env, article, queries, alt) {
