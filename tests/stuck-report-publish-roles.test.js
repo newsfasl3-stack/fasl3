@@ -19,7 +19,7 @@ test("senior manager is site manager, active role only", () => {
 
 test("report production can reach floor: token cap and expansion attempts", () => {
   assert.ok(provider.includes("16384"));
-  assert.ok(drafts.includes("expansion < 5"));
+  assert.ok(drafts.includes("expansion < 2"));
   assert.ok(drafts.includes("10000 + (effectiveMinWords - words) * 10"));
 });
 
