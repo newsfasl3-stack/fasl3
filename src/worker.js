@@ -149,7 +149,7 @@ async function publicPageCached(request, ctx, producer) {
     const response = await producer();
     if (!response || response.status !== 200) return response;
     const headers = new Headers(response.headers);
-    headers.set("cache-control", "public, max-age=0, s-maxage=20, stale-while-revalidate=60");
+    headers.set("cache-control", "public, max-age=0, s-maxage=60, stale-while-revalidate=300");
     return new Response(response.body, { status: response.status, headers });
   });
 }
@@ -167,6 +167,12 @@ export default {
     }
     const { pathname } = url;
     // تصاویر در همان پایگاه داده D1 نگهداری می‌شوند؛ به فضای ذخیره‌سازی پولی جداگانه نیاز نیست.
+    // نسخه سبک جلد اگر ساخته نشده باشد به خود جلد برگردد؛ پیش‌تر نشانی
+    // /thumbs/ گمشده به مسیر احراز هویت می‌خورد و عکس کارت ۴۰۱ می‌شد.
+    const thumbMatch = pathname.match(/^\/thumbs\/(cover-[a-z0-9-]+\.jpg)$/);
+    if (thumbMatch && (request.method === "GET" || request.method === "HEAD")) {
+      return new Response(null, { status: 302, headers: { location: "/" + thumbMatch[1], "cache-control": "public, max-age=3600, s-maxage=86400" } });
+    }
     if (pathname.startsWith("/media/") && (request.method === "GET" || request.method === "HEAD")) return edgeCached(request, ctx, async () => {
       let key;
       try { key = decodeURIComponent(pathname.slice("/media/".length)); }
