@@ -82,3 +82,9 @@ test("48-hour cleanup runs before telegram and source bank in scheduled handler"
   assert.ok(main.includes("subject_cleanup_48h_run"), "cleanup reach and counts are auditable");
   assert.ok(main.includes("subject_cleanup_48h_failed"), "cleanup failure is auditable, not console-only");
 });
+
+test("48-hour cleanup batch stays under the D1 bound-variable limit", () => {
+  assert.ok(worker.includes("const BATCH = 50"), "D1 allows at most 100 bound variables per statement");
+  assert.ok(!worker.includes("LIMIT 200"), "200-id batches failed live with too many SQL variables");
+  assert.ok(radar.includes("clean(e.message,1200)"), "scoring error keeps every provider route reason");
+});
