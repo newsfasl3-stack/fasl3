@@ -72,7 +72,17 @@ export function isAllowedImageHost(value) {
 export function wikimediaThumbUrl(value, width = 1280) {
   let url;
   try { url = new URL(String(value || "")); } catch { return ""; }
-  if (url.hostname.toLowerCase() !== "upload.wikimedia.org") return "";
+  const host = url.hostname.toLowerCase();
+  // نشانی ذخیره‌شده بعضی خبرها خودش بندانگشتی thumb.wikimedia است؛
+  // همان را به عرض خواسته‌شده برگردان، وگرنه بندانگشتی کوچک (w=320)
+  // هیچ نامزدی نداشت و کارت به تصویر عمومی جایگزین می‌افتاد.
+  if (host === "thumb.wikimedia.org") {
+    const thumb = url.pathname.match(/^\/wikipedia\/([^/]+)\/thumb\/([0-9a-f])\/([0-9a-f]{2})\/([^/]+)\/\d+px-(.+)$/i);
+    if (!thumb) return "";
+    const [, project, first, pair, file, thumbFile] = thumb;
+    return `https://thumb.wikimedia.org/wikipedia/${project}/thumb/${first}/${pair}/${file}/${width}px-${thumbFile}`;
+  }
+  if (host !== "upload.wikimedia.org") return "";
   const match = url.pathname.match(/^\/wikipedia\/([^/]+)\/([0-9a-f])\/([0-9a-f]{2})\/([^/]+)$/i);
   if (!match) return "";
   const [, project, first, pair, file] = match;
@@ -105,14 +115,20 @@ const fallbackResponse = (request) => new Response(null, {
 });
 
 async function fetchSourceImage(target, fetchImpl, width = 1280) {
-  // برای بندانگشتی کوچک هرگز به اصل بزرگ برنگرد: اصل ویکی‌مدیا ممکن
-  // است چند مگابایت باشد و قاب ۷۲ پیکسلی را خفه کند؛ جایگزین،
-  // بندانگشتی ۱۲۸۰ پیکسلی است.
+  // برای بندانگشتی کوچک هرگز به اصل چندمگابایتی برنگرد: اصل ویکی‌مدیا
+  // ممکن است قاب ۷۲ پیکسلی را خفه کند؛ جایگزین، بندانگشتی ۱۲۸۰
+  // پیکسلی است. منبع غیر ویکی‌مدیا بندانگشتی ندارد؛ اصلش فقط با سقف
+  // حجم کوچک می‌آید تا کارت به تصویر عمومی جایگزین نیفتد.
+  const SMALL_THUMB_MAX_BYTES = 600 * 1024;
+  const wikiCandidates = [wikimediaThumbUrl(target, width), wikimediaThumbUrl(target, 1280)].filter(Boolean);
   const candidates = width < 1280
-    ? [wikimediaThumbUrl(target, width), wikimediaThumbUrl(target, 1280)].filter(Boolean)
-    : [wikimediaThumbUrl(target, width), target].filter(Boolean);
+    ? (wikiCandidates.length
+      ? wikiCandidates.map((url) => ({ url, maxBytes: MAX_IMAGE_BYTES }))
+      : [{ url: target, maxBytes: SMALL_THUMB_MAX_BYTES }])
+    : [...new Set([wikimediaThumbUrl(target, width), target].filter(Boolean))]
+      .map((url) => ({ url, maxBytes: MAX_IMAGE_BYTES }));
   let lastError = null;
-  for (const candidate of [...new Set(candidates)]) {
+  for (const { url: candidate, maxBytes } of candidates) {
     try {
       const response = await fetchImpl(candidate, {
         headers: { "user-agent": PROXY_UA, accept: "image/jpeg,image/png,image/webp,image/gif,image/avif" },
@@ -121,9 +137,9 @@ async function fetchSourceImage(target, fetchImpl, width = 1280) {
       if (!response.ok) throw new Error("source " + response.status);
       const contentType = (response.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
       if (!ALLOWED_CONTENT_TYPES.has(contentType)) throw new Error("content-type " + contentType);
-      if (Number(response.headers.get("content-length") || 0) > MAX_IMAGE_BYTES) throw new Error("too large");
+      if (Number(response.headers.get("content-length") || 0) > maxBytes) throw new Error("too large");
       const bytes = new Uint8Array(await response.arrayBuffer());
-      if (!bytes.length || bytes.length > MAX_IMAGE_BYTES) throw new Error("size " + bytes.length);
+      if (!bytes.length || bytes.length > maxBytes) throw new Error("size " + bytes.length);
       return { bytes, contentType };
     } catch (error) {
       lastError = error;
