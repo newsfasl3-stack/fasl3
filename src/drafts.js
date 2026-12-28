@@ -1957,7 +1957,7 @@ export async function completeShortAutoDrafts(env, model, options = {}) {
         await stage('image');
         try {
           const article = await env.DB.prepare("SELECT id,title,slug,lead,body,status,seo_title,meta_description,image_url,image_alt,image_credit,image_license,image_source_url,image_manual FROM articles WHERE id=?").bind(row.article_id).first();
-          const imageResult = await attachRelevantImageWithResult(env, { ...article, geography: row.ai_geography || null, desk_title: row.desk_title || "" }, draft.image_queries, draft.image_alt);
+          const imageResult = await attachRelevantImageWithResult(env, { ...article, geography: row.ai_geography || null, desk_title: row.desk_title || "", source_item_url: row.item_url || "", source_published_at: row.published_at || null }, draft.image_queries, draft.image_alt);
           imageOk = Boolean(imageResult?.ok);
           if (!imageOk) {
             await env.DB.prepare("UPDATE publication_workflows SET status='image_blocked',current_step='کنترل تصویر',progress=?,steps_json=?,article_id=?,input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason',?,'$.stop_code','IMAGE_NOT_VALID','$.image_status','blocked'),updated_at=? WHERE (radar_item_id=? OR article_id=?) AND mode='automatic' AND status NOT IN ('completed','cancelled')")
@@ -2205,7 +2205,7 @@ export async function runDrafts(env, options = {}) {
       let imageResult;
       try {
         const article = await env.DB.prepare("SELECT id,title,slug,lead,body,status,seo_title,meta_description,image_url,image_alt,image_credit,image_license,image_source_url,image_manual FROM articles WHERE id=?").bind(articleId).first();
-        imageResult = await attachRelevantImageWithResult(env, { ...article, geography: item.ai_geography || null, desk_title: item.desk_title || "" }, draft.image_queries, draft.image_alt);
+        imageResult = await attachRelevantImageWithResult(env, { ...article, geography: item.ai_geography || null, desk_title: item.desk_title || "", source_item_url: item.item_url || "", source_published_at: item.published_at || null }, draft.image_queries, draft.image_alt);
       } catch (imageError) {
         imageResult = { ok: false, code: "IMAGE_ATTACH_FAILED", reason: "کنترل، دریافت یا ذخیره تصویر با خطا متوقف شد: " + line(imageError.message, 180) };
       }

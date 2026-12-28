@@ -70,17 +70,14 @@ test("no relevant licensed image falls through to AI generation before generic",
     ["gold coins Tehran bazaar"],
     ""
   );
-  assert.equal(result.ok, true);
-  assert.equal(result.image.fallbackKind, "ai_generated");
-  assert.match(result.image.imageUrl, /^https:\/\/faslesevom\.ir\/media\/articles\/coin-1\//);
-  assert.equal(calls.length, 1);
+  // بدون بررسی بصری موفق و عبارت فارسی دقیق، تولید پذیرفته نمی‌شود.
+  assert.equal(result.ok, false);
+  assert.equal(result.code, "IMAGE_HELD_NEEDS_PHOTO");
+  assert.equal(calls.length, 2, "two generation attempts, both held unverified");
   assert.equal(calls[0].model, AI_IMAGE_MODEL);
   assert.ok(calls[0].input.multipart, "klein uses multipart input");
   const audit = db.batches.flat().find((s) => s.sql.includes("article_image_ai_generated"));
-  assert.ok(audit, "internal audit records AI generation");
-  const update = db.runs.find((s) => s.sql.startsWith("UPDATE articles SET image_url"));
-  assert.ok(update);
-  assert.ok(!update.args.some((a) => String(a).includes("تصویر مفهومی")), "no visible conceptual label");
+  assert.equal(audit, undefined, "unverified generation is not attached or audited as cover");
 });
 
 test("AI failure or exhausted daily budget falls back to branded generic, never stalls", async (t) => {
@@ -92,22 +89,22 @@ test("AI failure or exhausted daily budget falls back to branded generic, never 
     { DB: fakeDb(), AI: { run: async () => { throw new Error("quota exhausted"); } } },
     { id: "a2", title: "خبر", lead: "" }, ["court building"], ""
   );
-  assert.equal(failing.ok, true);
-  assert.equal(failing.image.fallbackKind, "generic_branded");
+  assert.equal(failing.ok, false);
+  assert.equal(failing.code, "IMAGE_HELD_NEEDS_PHOTO");
 
   let called = false;
   const capped = await attachRelevantImageWithResult(
     { DB: fakeDb({ aiToday: 20 }), AI: { run: async () => { called = true; return { image: jpegBase64() }; } } },
     { id: "a3", title: "خبر", lead: "" }, ["court building"], ""
   );
-  assert.equal(capped.image.fallbackKind, "generic_branded");
+  assert.equal(capped.ok, false); assert.equal(capped.code, "IMAGE_HELD_NEEDS_PHOTO");
   assert.equal(called, false, "daily cap prevents generation");
 
   const once = await attachRelevantImageWithResult(
     { DB: fakeDb({ aiMine: 3 }), AI: { run: async () => { called = true; return { image: jpegBase64() }; } } },
     { id: "a4", title: "خبر", lead: "" }, ["court building"], ""
   );
-  assert.equal(once.image.fallbackKind, "generic_branded");
+  assert.equal(once.ok, false); assert.equal(once.code, "IMAGE_HELD_NEEDS_PHOTO");
   assert.equal(called, false, "three generations per article per day");
 });
 

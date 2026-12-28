@@ -22,7 +22,8 @@ function page({ title, description = "", categories = "", license = "CC BY 4.0",
         ObjectName: { value: title },
         ImageDescription: { value: description },
         Categories: { value: categories },
-        Restrictions: { value: "" }
+        Restrictions: { value: "" },
+        DateTimeOriginal: { value: "2026-12-20 10:00:00" }
       }
     }]
   };

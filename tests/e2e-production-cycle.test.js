@@ -54,7 +54,9 @@ function mockFetch() {
     if (u.includes("api.fableaiapi.com")) {
       const payload = JSON.parse(init.body);
       const userText = payload.messages[0].content;
-      const out = userText.includes("تطبیق خبر")
+      const out = Array.isArray(userText)
+        ? { description_fa: "ساختمان بانک دیده می‌شود", reason_fa: "مرتبط و تشخیص‌پذیر است", visible_text_fa: "", relevant: true, recognizable_at_glance: true, persons_present: false, person_is_subject: false, child_face_present: false, unveiled_woman_present: false, watermark_or_logo_present: false, persian_phrase_exact: false, flags_present: false, prominent_text_present: false, screenshot_or_document: false, sensitive_content: false }
+        : userText.includes("تطبیق خبر")
         ? { matches: [] }
         : {
             title: "برداشت غیرمجاز از حساب شهروندان بندرترکمنی چگونه جبران شد؟",
@@ -81,7 +83,8 @@ function mockFetch() {
             Artist: { value: "Test Photographer" },
             ObjectName: { value: "Bank building exterior" },
             ImageDescription: { value: "Exterior of a bank building" },
-            Categories: { value: "Banks" }
+            Categories: { value: "Banks" },
+            DateTimeOriginal: { value: "2026-12-20 10:00:00" }
           }
         }]
       }] } });

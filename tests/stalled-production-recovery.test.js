@@ -89,14 +89,12 @@ test("stale image-stage workflow completes the image chain in the same recovery 
     );
   `);
   const result = await recoverStaleAutomaticWorkflows(env, { limit: 4 });
-  assert.deepEqual(result, { checked: 1, recovered: 1, skipped: 0, failed: 0, errors: 0 });
+  assert.deepEqual(result, { checked: 1, recovered: 0, skipped: 0, failed: 0, errors: 1 });
   const row = db.prepare("SELECT status,current_step,input_json FROM publication_workflows WHERE id='w1'").get();
-  assert.equal(row.status, "in_progress");
-  assert.equal(row.current_step, "راستی‌آزمایی ادعاها");
+  assert.equal(row.status, "image_blocked");
   assert.equal(JSON.parse(row.input_json).stall_recovery_attempts, 1);
   const article = db.prepare("SELECT status,image_url FROM articles WHERE id='a1'").get();
-  assert.equal(article.status, "editing");
-  assert.match(article.image_url, /og-image\.jpg/);
+  assert.equal(article.image_url, null);
   db.close();
 });
 

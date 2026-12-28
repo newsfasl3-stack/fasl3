@@ -125,7 +125,8 @@ function imageState(article, workflow) {
   ));
   const explicitFailure = ["failed", "missing", "blocked", "rejected", "unavailable"].includes(imageStatus) ||
     lower(workflow?.status) === "image_blocked" || workflow?.images_missing === true || workflow?.imagesMissing === true;
-  const attached = hasText(url);
+  const attached = hasText(url) && !/(?:^|\/)og-image\.jpg(?:\?|$)/.test(String(url || "")) &&
+    !/تصویر عمومی|نیازمند عکس/.test(String(license || ""));
   return { attached, explicitFailure, imageStatus };
 }
 

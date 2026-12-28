@@ -84,9 +84,9 @@ test("runImagePlan: کل زنجیره در یک اجرا آزموده می‌ش�
   mockEmptyCommons(t, searched);
   const db1 = fakeDb({ notFoundCount: 0, draftDetails: DRAFT_DETAILS });
   const first = await runImagePlan({ DB: db1 }, { plan: {}, fallback: FALLBACK, limit: 3 });
-  assert.equal(first.attached, 1);
-  assert.equal(first.generic, 1);
-  assert.equal(first.not_found, 0);
+  assert.equal(first.attached, 0);
+  assert.equal(first.generic, 0);
+  assert.equal(first.not_found, 1);
   assert.equal(first.exhausted, 0);
   assert.ok(searched.some((q) => q.startsWith("supreme court building")));
   assert.ok(searched.some((q) => q.startsWith("empty courtroom bench")));
@@ -95,6 +95,6 @@ test("runImagePlan: کل زنجیره در یک اجرا آزموده می‌ش�
   // حتی پس از دورهای ناموفق بسیار، نجات به بن‌بست دائمی نمی‌رسد.
   const db2 = fakeDb({ notFoundCount: 99, draftDetails: DRAFT_DETAILS });
   const second = await runImagePlan({ DB: db2 }, { plan: {}, fallback: FALLBACK, limit: 3 });
-  assert.equal(second.attached, 1);
+  assert.equal(second.attached, 0);
   assert.equal(second.exhausted, 0);
 });
