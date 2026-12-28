@@ -1,6 +1,10 @@
 import { classifyAiCapError, recordAiCapAlert, clearAiCapAlert, checkAiSpendThreshold } from "./ai-alerts.js";
 // Shared AI provider for editorial text and radar JSON tasks.
 // Gemini handles radar by default; Claude handles editorial writing and legal analysis.
+export const GEMINI_DEFAULT_MODEL = "gemini-3.6-flash";
+// پس از خطای سهمیه Gemini، یک ساعت هیچ فراخوان تازه‌ای به آن مسیر نمی‌رود
+// تا رادار با تلاش‌های پی‌درپی سهمیه را نسوزاند؛ جایگزین ادامه می‌دهد.
+export const GEMINI_QUOTA_COOLDOWN_MS = 60 * 60 * 1000;
 const clean = (value, max = 500) => String(value || "").replace(/\s+/g, " ").trim().slice(0, max);
 function parseJsonText(raw) {
   const value = String(raw || "").replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
@@ -74,7 +78,7 @@ async function runCloudflare(env, system, user, { temperature, maxOutputTokens, 
 async function runGemini(env, system, user, { temperature, maxOutputTokens, model, timeoutMs, image }) {
   const apiKey = env?.GEMINI_API_KEY;
   if (!apiKey) throw new Error("کلید Gemini در Secrets تنظیمات Worker ثبت نشده است.");
-  const candidate = clean(model || env.GEMINI_RADAR_MODEL, 100) || "gemini-3.8-flash";
+  const candidate = clean(model || env.GEMINI_RADAR_MODEL, 100) || GEMINI_DEFAULT_MODEL;
   const parts = [{ text: String(user || "") }];
   if (image?.data && image?.mime) parts.unshift({ inlineData: { mimeType: image.mime, data: image.data } });
   const request = () => fetch("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(candidate) + ":generateContent", {
@@ -84,7 +88,7 @@ async function runGemini(env, system, user, { temperature, maxOutputTokens, mode
     signal: AbortSignal.timeout(timeoutMs)
   });
   let response = await request();
-  if ([429, 500, 502, 503, 504].includes(response.status)) { await new Promise((resolve) => setTimeout(resolve, 1200)); response = await request(); }
+  if ([500, 502, 503, 504].includes(response.status)) { await new Promise((resolve) => setTimeout(resolve, 1200)); response = await request(); }
   if (!response.ok) throw new Error("Gemini پاسخ " + response.status + " داد: " + clean(await response.text(), 350));
   const data = await response.json();
   const content = (data.candidates?.[0]?.content?.parts || []).map((part) => part.text || "").join("").trim();
@@ -92,6 +96,14 @@ async function runGemini(env, system, user, { temperature, maxOutputTokens, mode
   return { value: parseJsonText(content), model: "gemini:" + candidate, provider: "gemini",
     finishReason: data.candidates?.[0]?.finishReason || null,
     usage: { input_tokens: data.usageMetadata?.promptTokenCount, output_tokens: data.usageMetadata?.candidatesTokenCount } };
+}
+async function geminiQuotaCoolingDown(env) {
+  if (!env?.DB?.prepare) return false;
+  try {
+    const row = await env.DB.prepare("SELECT last_seen_at FROM ai_provider_alerts WHERE provider='gemini' AND kind='cap'").first();
+    const last = row?.last_seen_at ? new Date(row.last_seen_at).getTime() : 0;
+    return Number.isFinite(last) && last > 0 && Date.now() - last < GEMINI_QUOTA_COOLDOWN_MS;
+  } catch { return false; }
 }
 async function providerSettings(env) {
   const defaults = { gemini_enabled: true, claude_enabled: true };
@@ -134,13 +146,14 @@ export async function runEditorialJson(env, system, user, options = {}) {
     (task === "analysis" ? "claude-opus-5-6" : "claude-sonnet-5-6");
   const cloudflareModel = clean(task === "default" ? env.AI_TEXT_MODEL : env.AI_WRITING_MODEL, 120) || "@cf/zai-org/glm-4.7-flash";
   const settings = await providerSettings(env);
-  const geminiModel = clean(env.GEMINI_RADAR_MODEL, 100) || "gemini-3.8-flash";
+  const geminiModel = clean(env.GEMINI_RADAR_MODEL, 100) || GEMINI_DEFAULT_MODEL;
   const primary = task === "default" ? (settings.gemini_enabled ? "gemini" : "fableai") : (settings.claude_enabled ? "fableai" : "gemini");
   // جایگزین پایانی Workers AI است: اگر سقف هزینه یا سهمیه هر دو مسیر
   // بیرونی تمام شود، امتیازدهی رادار و تولید نباید کامل متوقف شود؛
   // این جایگزین پیش‌تر در زنجیره بود و در بازنویسی مسیریابی حذف شده بود.
+  const geminiCooling = await geminiQuotaCoolingDown(env);
   const candidates = [primary, primary === "gemini" ? "fableai" : "gemini", "cloudflare"]
-    .filter((provider) => provider === "gemini" ? settings.gemini_enabled && Boolean(env?.GEMINI_API_KEY)
+    .filter((provider) => provider === "gemini" ? settings.gemini_enabled && Boolean(env?.GEMINI_API_KEY) && !geminiCooling
       : provider === "fableai" ? settings.claude_enabled && Boolean(env?.FABLEAI_API_KEY)
       : Boolean(env?.AI?.run));
   const errors = [];
@@ -174,13 +187,14 @@ export async function runEditorialJson(env, system, user, options = {}) {
 export async function runVisionJson(env, system, user, image, { maxOutputTokens = 500, timeoutMs = 8000 } = {}) {
   const settings = await providerSettings(env);
   const primary = settings.claude_enabled ? "fableai" : "gemini";
-  const candidates = [primary, primary === "fableai" ? "gemini" : "fableai"].filter((provider) => provider === "fableai" ? settings.claude_enabled : settings.gemini_enabled);
+  const geminiCooling = await geminiQuotaCoolingDown(env);
+  const candidates = [primary, primary === "fableai" ? "gemini" : "fableai"].filter((provider) => provider === "fableai" ? settings.claude_enabled : settings.gemini_enabled && !geminiCooling);
   const errors = [];
   for (const provider of candidates) {
     try {
       const result = provider === "fableai"
         ? await runFableAI(env, system, user, { temperature: 0, maxOutputTokens, model: clean(env.FABLEAI_WRITING_MODEL, 120) || "claude-sonnet-5-6", timeoutMs, image })
-        : await runGemini(env, system, user, { temperature: 0, maxOutputTokens, model: clean(env.GEMINI_RADAR_MODEL, 100) || "gemini-3.8-flash", timeoutMs, image });
+        : await runGemini(env, system, user, { temperature: 0, maxOutputTokens, model: clean(env.GEMINI_RADAR_MODEL, 100) || GEMINI_DEFAULT_MODEL, timeoutMs, image });
       await recordAiUsage(env, result, "vision", primary);
       await clearAiCapAlert(env, provider);
       if (provider === "fableai") await checkAiSpendThreshold(env);

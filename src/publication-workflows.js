@@ -168,7 +168,7 @@ async function processSmartCandidate(env,policy,primary,related){
   if(sources.length<2)throw new Error("دو منبع مستقل برای این رویداد احراز نشد.");
   const item={item_id:primary.id,item_url:primary.item_url,title:primary.title,summary:primary.summary,published_at:primary.published_at||null,source_id:primary.source_id,source_title:primary.source_title,desk_id:policy.desk_id||null,desk_title:primary.desk_title||"گزارش"};
   const editorialInstructions=policy.policy_text+"\nنمونه‌های نگارشی مدیر:\n"+JSON.parse(policy.style_examples_json||"[]").join("\n");
-  const draft=await generate(env,item,clean(env.GEMINI_MODEL,80)||"gemini-3.5-flash-lite",related.map(x=>({...x,item_url:x.item_url,source_title:x.source_title})),editorialInstructions);
+  const draft=await generate(env,item,clean(env.GEMINI_MODEL,80)||"gemini-3.6-flash",related.map(x=>({...x,item_url:x.item_url,source_title:x.source_title})),editorialInstructions);
   const risk=classifyEditorialRisk({title:draft.title,lead:draft.lead,body:draft.body,deskTitle:item.desk_title||"گزارش",geography:primary.geography||null});
   if(risk.classification==="blocked"){
    // دسته ممنوعه مقاله قابل ویرایش نمی‌سازد؛ فقط مورد و گردش مسدود می‌شوند.
@@ -194,7 +194,7 @@ async function processSmartCandidate(env,policy,primary,related){
   const claims=[];
   for(const claimText of draft.claims){const claimId=uid();await env.DB.prepare("INSERT INTO article_claims (id,article_id,claim_text,status,created_by) VALUES (?,?,?,'unverified',NULL)").bind(claimId,articleId,claimText).run();claims.push({id:claimId,claim_text:claimText,index:claims.length})}
   await env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,1,?,NULL,?)").bind(uid(),articleId,snapshot,"تدوین خودکار بر اساس سیاست انتشار هوشمند").run();
-  const verified=await verifyArticleClaims(env,{id:articleId,title:draft.title,lead:draft.lead,body},claims,sources,clean(env.GEMINI_MODEL,80)||"gemini-3.5-flash-lite");
+  const verified=await verifyArticleClaims(env,{id:articleId,title:draft.title,lead:draft.lead,body},claims,sources,clean(env.GEMINI_MODEL,80)||"gemini-3.6-flash");
   let queueStatus=null,finalStatus="editing";
   if(risk.classification==="blocked"){queueStatus="blocked";finalStatus="draft"}
   else if(risk.classification==="manager_review"){queueStatus="manager_review";finalStatus="draft"}
@@ -239,7 +239,7 @@ async function verifySmartPendingItems(env){
    const claims=(await env.DB.prepare("SELECT id,claim_text FROM article_claims WHERE article_id=? ORDER BY rowid").bind(row.article_id).all()).results||[];
    const rawSources=(await env.DB.prepare("SELECT s.id source_id,s.title,s.url,s.source_type FROM article_sources x JOIN sources s ON s.id=x.source_id WHERE x.article_id=?").bind(row.article_id).all()).results||[];
    const sources=rawSources.map(x=>{let host="";try{host=new URL(x.url).hostname.toLowerCase()}catch{}return {...x,host}});
-   const result=await verifyArticleClaims(env,{id:row.article_id,title:row.title,lead:row.lead,body:row.body},claims.map((x,index)=>({...x,index})),sources,clean(env.GEMINI_MODEL,80)||"gemini-3.5-flash-lite");
+   const result=await verifyArticleClaims(env,{id:row.article_id,title:row.title,lead:row.lead,body:row.body},claims.map((x,index)=>({...x,index})),sources,clean(env.GEMINI_MODEL,80)||"gemini-3.6-flash");
    if(!result.verified)continue;
    const risk=preRisk;
    if(risk.classification==="blocked"){

@@ -64,3 +64,30 @@ test("Cloudflare fallback disables GLM internal thinking so writing finishes in 
     assert.deepEqual(seen.opts.response_format, { type: "json_object" });
   } finally { globalThis.fetch = originalFetch; }
 });
+
+test("Gemini default model is 3.6 Flash and quota 429 is not retried", async () => {
+  const originalFetch = globalThis.fetch; const urls = [];
+  globalThis.fetch = async (url) => { urls.push(String(url)); return new Response("quota exceeded", { status: 429 }); };
+  try {
+    const result = await runEditorialJson({ GEMINI_API_KEY: "test-only", AI: { async run() { return { response: '{"status":"CF"}' }; } } }, "system", "user");
+    assert.equal(result.provider, "cloudflare");
+    const geminiCalls = urls.filter((url) => url.includes("generativelanguage.googleapis.com"));
+    assert.equal(geminiCalls.length, 1);
+    assert.ok(geminiCalls[0].includes("gemini-3.6-flash"));
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("Gemini quota cooldown skips Gemini and uses fallback", async () => {
+  const originalFetch = globalThis.fetch; const urls = [];
+  globalThis.fetch = async (url) => { urls.push(String(url)); return new Response("unavailable", { status: 503 }); };
+  const DB = { prepare(sql) { return { bind() { return this; }, async first() {
+    if (sql.includes("ai_provider_settings")) return { gemini_enabled: 1, claude_enabled: 1 };
+    if (sql.includes("ai_provider_alerts")) return { last_seen_at: new Date().toISOString() };
+    return null;
+  }, async run() { return {}; } }; } };
+  try {
+    const result = await runEditorialJson({ DB, GEMINI_API_KEY: "test-only", AI: { async run() { return { response: '{"status":"CF"}' }; } } }, "system", "user");
+    assert.equal(result.provider, "cloudflare");
+    assert.equal(urls.filter((url) => url.includes("generativelanguage.googleapis.com")).length, 0);
+  } finally { globalThis.fetch = originalFetch; }
+});

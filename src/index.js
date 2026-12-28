@@ -853,7 +853,7 @@ async function api(req, env, ctx) {
       fallback_provider:aiSettings?.claude_enabled===0?"gemini":"fableai",
       gemini_enabled:aiSettings ? Number(aiSettings.gemini_enabled)===1 : true,
       claude_enabled:aiSettings ? Number(aiSettings.claude_enabled)===1 : true,
-      default_model:text(env.GEMINI_RADAR_MODEL,100)||"gemini-3.8-flash",
+      default_model:text(env.GEMINI_RADAR_MODEL,100)||"gemini-3.6-flash",
       writing_model:text(env.FABLEAI_WRITING_MODEL,100)||"claude-sonnet-5-6",
       analysis_model:text(env.FABLEAI_ANALYSIS_MODEL,100)||"claude-opus-5-6",spend_limit_usd:100
     },totals,breakdown:rows});
