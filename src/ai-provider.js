@@ -2,7 +2,7 @@
 // Gemini handles radar by default; Claude handles editorial writing and legal analysis.
 const clean = (value, max = 500) => String(value || "").replace(/\s+/g, " ").trim().slice(0, max);
 function parseJsonText(raw) {
-  const value = String(raw || "").trim();
+  const value = String(raw || "").replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
   try { return JSON.parse(value); } catch {}
   const match = value.match(/\{[\s\S]*\}/);
   if (!match) throw new Error("خروجی هوش مصنوعی قالب JSON معتبر ندارد.");
@@ -49,7 +49,7 @@ async function runCloudflare(env, system, user, { temperature, maxOutputTokens, 
   let timeout, result;
   try {
     result = await Promise.race([
-      env.AI.run(model, { messages: [{ role: "system", content: String(system || "") }, { role: "user", content: String(user || "") }], temperature, max_tokens: maxOutputTokens }),
+      env.AI.run(model, { messages: [{ role: "system", content: String(system || "") }, { role: "user", content: String(user || "") }], temperature, max_tokens: maxOutputTokens, response_format: { type: "json_object" } }),
       new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error("مهلت پاسخ Cloudflare AI به پایان رسید.")), timeoutMs); })
     ]);
   } finally { if (timeout) clearTimeout(timeout); }
