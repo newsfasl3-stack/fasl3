@@ -383,8 +383,13 @@ export default {
 export async function cleanupStaleSubjects(env) {
   const stale = "strftime('%Y-%m-%dT%H:%M:%fZ','now','-48 hours')";
   const marks = (ids) => ids.map(() => "?").join(",");
+  // سقف متغیرهای D1 در هر عبارت ۱۰۰ است؛ دسته ۲۰۰تایی در اجرای زنده
+  // ۷ دی ۱۴۰۵ با «too many SQL variables» شکست و هیچ پرونده‌ای حذف نشد.
+  // دسته ۵۰تایی زیر سقف می‌ماند و ۴۰ دسته در هر اجرا تا ۲۰۰۰ مورد را
+  // پوشش می‌دهد.
+  const BATCH = 50;
   let storyIdeas = 0, radarItems = 0, queueRows = 0;
-  for (let batch = 0; batch < 10; batch++) {
+  for (let batch = 0; batch < 40; batch++) {
     const rows = await env.DB.prepare(
       "SELECT si.id FROM story_ideas si WHERE si.status IN ('new','reviewing') AND si.created_at < " + stale +
       " AND (si.created_by IS NULL OR EXISTS (SELECT 1 FROM radar_items ri WHERE ri.story_idea_id=si.id))" +
@@ -392,7 +397,7 @@ export async function cleanupStaleSubjects(env) {
       " AND NOT EXISTS (SELECT 1 FROM publication_workflows w WHERE w.story_idea_id=si.id AND w.status NOT IN ('cancelled','completed','failed'))" +
       " AND NOT EXISTS (SELECT 1 FROM assignments asn WHERE asn.story_idea_id=si.id AND asn.status IN ('assigned','accepted','in_progress','submitted','revision_requested'))" +
       " AND NOT EXISTS (SELECT 1 FROM editorial_review_queue q JOIN radar_items rq ON rq.id=q.radar_item_id WHERE rq.story_idea_id=si.id AND (q.status IN ('approved','published') OR q.decision_by IS NOT NULL OR q.chief_decision_by IS NOT NULL OR q.site_manager_decision_by IS NOT NULL OR q.dept_editor_approved_by IS NOT NULL))" +
-      " ORDER BY si.created_at ASC LIMIT 200"
+      " ORDER BY si.created_at ASC LIMIT " + BATCH
     ).all();
     const ids = (rows.results || []).map((row) => row.id);
     if (!ids.length) break;
@@ -405,15 +410,15 @@ export async function cleanupStaleSubjects(env) {
     radarItems += Number(radar.meta?.changes || 0);
     const ideas = await env.DB.prepare("DELETE FROM story_ideas WHERE id IN (" + marks(ids) + ")").bind(...ids).run();
     storyIdeas += Number(ideas.meta?.changes || 0);
-    if (ids.length < 200) break;
+    if (ids.length < BATCH) break;
   }
-  for (let batch = 0; batch < 10; batch++) {
+  for (let batch = 0; batch < 40; batch++) {
     const rows = await env.DB.prepare(
       "SELECT i.id FROM radar_items i WHERE i.status='new' AND i.story_idea_id IS NULL" +
       " AND COALESCE(NULLIF(i.published_at,''),i.discovered_at) < " + stale +
       " AND NOT EXISTS (SELECT 1 FROM publication_workflows w WHERE w.radar_item_id=i.id)" +
       " AND NOT EXISTS (SELECT 1 FROM editorial_review_queue q WHERE q.radar_item_id=i.id AND (q.status IN ('approved','published') OR q.decision_by IS NOT NULL OR q.chief_decision_by IS NOT NULL OR q.site_manager_decision_by IS NOT NULL OR q.dept_editor_approved_by IS NOT NULL))" +
-      " ORDER BY COALESCE(NULLIF(i.published_at,''),i.discovered_at) ASC LIMIT 200"
+      " ORDER BY COALESCE(NULLIF(i.published_at,''),i.discovered_at) ASC LIMIT " + BATCH
     ).all();
     const ids = (rows.results || []).map((row) => row.id);
     if (!ids.length) break;
@@ -424,7 +429,7 @@ export async function cleanupStaleSubjects(env) {
     queueRows += Number(queue.meta?.changes || 0);
     const radar = await env.DB.prepare("DELETE FROM radar_items WHERE id IN (" + marks(ids) + ")").bind(...ids).run();
     radarItems += Number(radar.meta?.changes || 0);
-    if (ids.length < 200) break;
+    if (ids.length < BATCH) break;
   }
   const orphanQueue = await env.DB.prepare(
     "DELETE FROM editorial_review_queue WHERE radar_item_id IS NOT NULL AND article_id IS NULL AND created_at < " + stale +

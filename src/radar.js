@@ -468,13 +468,13 @@ async function runRadarUnlocked(env,metrics,options={}){
  let translation={translated:0,pending:0,error:null};
  try{translation=await translatePendingInternationalItems(env,department?{sourceIds:sourceRows.map(x=>x.id)}:{});metrics.details.translated_pending=translation.translated||0}catch(e){translation.error=clean(e.message,240);metrics.errors++;console.error("International radar translation failed",translation.error)}
  let ai={enabled:Boolean(env.AI?.run||env.FABLEAI_API_KEY||env.GEMINI_API_KEY),scored:0};
- if(env.AI?.run||env.FABLEAI_API_KEY||env.GEMINI_API_KEY){try{ai=await scoreRadarItems(env,department?{sourceIds:sourceRows.map(x=>x.id)}:{});metrics.ai_scored=ai.scored||0}catch(e){metrics.errors++;ai={enabled:true,scored:0,error:clean(e.message,240)};metrics.details.ai_error=ai.error}}
+ if(env.AI?.run||env.FABLEAI_API_KEY||env.GEMINI_API_KEY){try{ai=await scoreRadarItems(env,department?{sourceIds:sourceRows.map(x=>x.id)}:{});metrics.ai_scored=ai.scored||0}catch(e){metrics.errors++;ai={enabled:true,scored:0,error:clean(e.message,1200)};metrics.details.ai_error=ai.error}}
  let triage={checked:0,standard:0,managerReview:0,blocked:0,errors:0};
  try{triage=await triageRadarItems(env,department?{deskCode:department.ai}:{});metrics.triage_checked=triage.checked||0;metrics.errors+=triage.errors||0}catch(e){metrics.errors++;triage={checked:0,standard:0,managerReview:0,blocked:0,errors:1,error:clean(e.message,220)}}
  let reconciled={linked:0,storyIdeasPublished:0};
  try{reconciled=await reconcilePublishedRadarSubjects(env);metrics.details.reconciled_published=reconciled}catch(e){metrics.errors++;console.error("Published subject reconciliation failed",clean(e.message,220))}
  let telegram={enabled:Boolean(env.TELEGRAM_BOT_TOKEN),sent:0,errors:0};
- if(env.TELEGRAM_BOT_TOKEN&&!options.suppressTelegram){try{telegram=await sendTelegramAlerts(env);metrics.telegram_sent=telegram.sent||0;metrics.errors+=telegram.errors||0}catch(e){metrics.errors++;telegram={enabled:true,sent:0,errors:1,error:clean(e.message,240)}}}
+ if(env.TELEGRAM_BOT_TOKEN&&!options.suppressTelegram){try{telegram=await sendTelegramAlerts(env);metrics.telegram_sent=telegram.sent||0;metrics.errors+=telegram.errors||0}catch(e){metrics.errors++;telegram={enabled:true,sent:0,errors:1,error:clean(e.message,1200)}}}
  return {checked,added,errors,translation,ai,triage,reconciled,telegram,department:department?{code:department.code,ai_desk_code:department.ai,title:department.title}:null};
 }
 export async function runRadar(env,executionType="scheduled",options={}){

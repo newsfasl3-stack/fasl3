@@ -89,3 +89,9 @@ test("Workers AI fallback gets enough time and a small scoring batch", () => {
   assert.ok(radar.includes("maxOutputTokens:4000"));
   assert.ok(drafts.includes("110000"), "writing fallback is not cut at 60s");
 });
+
+test("48-hour cleanup batch stays under the D1 bound-variable limit", () => {
+  assert.ok(worker.includes("const BATCH = 50"), "D1 allows at most 100 bound variables per statement");
+  assert.ok(!worker.includes("LIMIT 200"), "200-id batches failed live with too many SQL variables");
+  assert.ok(radar.includes("clean(e.message,1200)"), "scoring error keeps every provider route reason");
+});
