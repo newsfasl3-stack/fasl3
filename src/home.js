@@ -17,7 +17,11 @@ const escUrl = (v = "") => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&am
 export function thumbImageUrl(value) {
   const url = proxiedImageUrl(value);
   const m = url.match(/^\/(cover-[a-z0-9-]+\.jpg)$/);
-  return m ? "/thumbs/" + m[1] : url;
+  if (m) return "/thumbs/" + m[1];
+  // عکس دستی دبیر نسخه سبک ۶۴۰ پیکسلی کنار اصل دارد؛ کارت همان را
+  // می‌گیرد و اگر نسخه سبک نباشد، سرور اصل را برمی‌گرداند.
+  const media = url.match(/^(\/media\/articles\/[^/]+\/[A-Za-z0-9-]+)\.(?:jpe?g|png|webp|gif|avif)$/);
+  return media && !media[1].endsWith("-640") ? media[1] + "-640.jpg" : url;
 }
 // بندانگشتی کوچک برای کارت پربازدید و تیتر کناری (۷۲ تا ۱۰۴ پیکسل):
 // عکس کامل ۳۳۵ کیلوبایتی ویکی‌مدیا برای قاب ۷۲ پیکسلی فرستاده نمی‌شود.
@@ -63,9 +67,10 @@ async function publishedSlugs(env) {
   return publishedSlugsCache.slugs;
 }
 const clip = (v, n = 180) => String(v || "").replace(/\s+/g, " ").trim().slice(0, n);
-export function renderReferencesHtml(value = "") {
+export function renderReferencesHtml(value = "", attachments = []) {
   const paragraphs = String(value || "").trim().split(/\n\s*\n/).map((part) => part.trim()).filter(Boolean);
-  if (!paragraphs.length) return "";
+  const attachmentItems = (Array.isArray(attachments) ? attachments : []).filter((a) => a && a.href && a.file_name);
+  if (!paragraphs.length && !attachmentItems.length) return "";
   const renderParagraph = (paragraph) => {
     const pattern = /https:\/\/[^\s<>"']+/gi;
     let html = "", cursor = 0, match;
@@ -83,7 +88,10 @@ export function renderReferencesHtml(value = "") {
     html += esc(paragraph.slice(cursor));
     return html.replace(/\n/g, "<br>");
   };
-  return '<section class="article-references"><h2>منابع و مستندات</h2>' + paragraphs.map((p) => "<p>" + renderParagraph(p) + "</p>").join("") + "</section>";
+  const attachmentsHtml = attachmentItems.length
+    ? '<ul class="article-attachments">' + attachmentItems.map((a) => '<li><a href="' + escUrl(a.href) + '">' + esc(a.file_name) + "</a></li>").join("") + "</ul>"
+    : "";
+  return '<section class="article-references"><h2>منابع و مستندات</h2>' + paragraphs.map((p) => "<p>" + renderParagraph(p) + "</p>").join("") + attachmentsHtml + "</section>";
 }
 
 
@@ -535,10 +543,11 @@ export async function renderArticle(request, env, slug, contentType = "news", ct
     ? `<div class="article-sources"><strong>منابع:</strong><ul>${sourceLinks.map((l) => `<li>${l}</li>`).join("")}</ul></div>`
     : "";
   const cleanBody = cooperationFormIconHtml(cleanArticleHtml(article.body, article.production_format));
-  let attachmentsHtml = "";
   const attRows = attResult?.results || [];
-  if (attRows.length) attachmentsHtml = '<section class="article-references article-attachments"><h2>فایل‌های پیوست</h2><ul>' + attRows.map((a) => '<li><a href="/api/articles/' + encodeURIComponent(article.id) + '/attachments/' + encodeURIComponent(a.id) + '/download">' + esc(a.file_name) + "</a></li>").join("") + "</ul></section>";
-  const referencesHtml = renderReferencesHtml(article.references_text) + attachmentsHtml;
+  const referencesHtml = renderReferencesHtml(article.references_text, attRows.map((a) => ({
+    file_name: a.file_name,
+    href: "/api/articles/" + encodeURIComponent(article.id) + "/attachments/" + encodeURIComponent(a.id) + "/download"
+  })));
   const plainBody = articlePlainText(article.body);
   const description = (article.meta_description || "").trim() || clip(lead || plainBody, 180);
   const eventHtml = rawEventDate ? `<span class="event-date">تاریخ رویداد: ${esc(rawEventDate)}</span>` : "";

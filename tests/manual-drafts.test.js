@@ -42,7 +42,7 @@ test("panel has clear draft save buttons and reopen path with photo, video and f
   assert.ok(panel.includes("uploadAttachment"));
   assert.ok(panel.includes("انتخاب فایل پیوست"));
   assert.ok(index.includes("/attachments"));
-  assert.ok(home.includes("فایل‌های پیوست"));
+  assert.ok(home.includes("article-attachments")); // فایل پیوست داخل «منابع و مستندات»
 });
 
 test("publishing a draft still requires senior approval for others and banned stays blocked", () => {

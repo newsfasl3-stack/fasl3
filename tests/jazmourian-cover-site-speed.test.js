@@ -42,7 +42,7 @@ test("static covers and fonts carry cache headers", () => {
 test("cards use 640px thumbs with srcset, slider capped at 8", async () => {
   const { thumbImageUrl, coverSrcset } = await import("../src/home.js");
   assert.equal(thumbImageUrl("https://faslesevom.ir/cover-jazmourian.jpg"), "/thumbs/cover-jazmourian.jpg");
-  assert.equal(thumbImageUrl("/media/articles/x/y.webp"), "/media/articles/x/y.webp");
+  assert.equal(thumbImageUrl("/media/articles/x/y.webp"), "/media/articles/x/y-640.jpg");
   assert.match(coverSrcset("/cover-jazmourian.jpg"), /640w/);
   const homeSrc = readFileSync(new URL("../src/home.js", import.meta.url), "utf8");
   assert.match(homeSrc, /items\.slice\(0, 8\)/);
