@@ -47,7 +47,7 @@ test("incomplete, archived, in-progress and published cards each show their next
   assert.ok(articles.includes('action:"resume_stalled"'));
   assert.ok(articles.includes('"مشاهده خبر منتشرشده"'));
   // حذف تکی و گروهی PR #351 سر جایش است
-  assert.ok(articles.includes('class:"btn danger draft-delete-action"'));
+  assert.ok(articles.includes('class:"btn danger draft-delete-action item-delete-action"'));
   assert.ok(articles.includes('"حذف انتخاب‌شده‌ها"'));
 });
 

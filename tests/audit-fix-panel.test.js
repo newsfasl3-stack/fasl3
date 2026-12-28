@@ -121,7 +121,7 @@ test("۵) متن زیر حداقل ویرایشگر باز دارد و انتش�
 
 test("۶) رد سوژه یک‌لمسی در فهرست خبر، کارت گردش‌کار و مطلب هوشمند؛ دکمه فقط نقش مجاز", () => {
   assert.match(PANEL_HTML, /canRejectFinal\(a\.desk_id\)\)actions\.appendChild\(rejectSubjectButton/);
-  assert.match(PANEL_HTML, /canRejectFinal\(w\.article_desk_id\)\)card\.appendChild\(rejectSubjectButton/);
+  assert.match(PANEL_HTML, /canRejectFinal\(w\.article_desk_id\)\)card\.appendChild\(deleteItemButton/);
   assert.match(PANEL_HTML, /x\.article_id&&!\[.published.,.rejected.\]\.includes\(x\.status\)&&canRejectFinal\(x\.desk_id\)/);
   assert.match(PANEL_HTML, /if\(canSelectSubject\(item\)\)\{var select=/);
   assert.match(PANEL_HTML, /if\(canDismissRadar\(\)\)bankBar\.appendChild\(rejectBankButton/);

@@ -36,8 +36,8 @@ test("subject-bank cards carry رد سوژه next to انتخاب سوژه, incl
   assert.match(bank, /bankBar\.appendChild\(select\)/);
   assert.match(bank, /if\(canDismissRadar\(\)\)bankBar\.appendChild\(rejectBankButton\(item\)\)/);
   assert.match(bank, /if\(canDismissRadar\(\)\)blockedBar\.appendChild\(rejectBankButton\(item\)\)/);
-  assert.match(bank, /\/api\/radar\/items\/"\+encodeURIComponent\(item\.id\)\+"\/dismiss","POST"/);
-  assert.ok(bank.includes("از بانک سوژه‌ها کنار گذاشته شد"));
+  assert.match(panel, /kind==="radar"\)call=api\("\/api\/radar\/items\/"\+encodeURIComponent\(opts\.id\)\+"\/dismiss","POST"/);
+  assert.ok(bank.includes("deleteItemButton({kind:\"radar\",id:item.id"));
 });
 
 test("dismiss endpoint is role-checked, audited, and refuses promoted subjects", () => {
