@@ -65,6 +65,32 @@ export function buildInviteEmail({ displayName, departmentTitle, roleTitle, invi
   return { subject, text, html };
 }
 
+// ارسال عمومی از همان مسیر Resend زنده فراخوان همکاری؛ برای هشدار
+// سقف هوش مصنوعی. پرچم دعوت INVITE_EMAIL_SENDING_ENABLED فقط دعوت را
+// می‌بندد و هشدار عملیاتی مدیر را نمی‌بندد.
+export async function sendResendEmail(env, { to, subject, text, html }, fetchImpl = fetch) {
+  if (!emailConfigured(env)) return { sent: false, status: "not_configured" };
+  const fromRaw = String(env.EMAIL_FROM).trim();
+  const from = fromRaw.includes("<") ? fromRaw : "فصل سوم <" + fromRaw + ">";
+  let response;
+  try {
+    response = await fetchImpl("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        "authorization": "Bearer " + String(env.RESEND_API_KEY).trim(),
+        "content-type": "application/json"
+      },
+      body: JSON.stringify({ from, to, subject, text, html })
+    });
+  } catch {
+    return { sent: false, status: "failed", error: "اتصال به سرویس ارسال ایمیل برقرار نشد." };
+  }
+  if (!response || !response.ok) {
+    return { sent: false, status: "failed", error: "سرویس ایمیل درخواست را نپذیرفت (کد " + (response ? response.status : "نامشخص") + ")." };
+  }
+  return { sent: true, status: "sent" };
+}
+
 export async function sendInviteEmail(env, invite, fetchImpl = fetch) {
   if (!inviteEmailSendingEnabled(env)) return { sent: false, status: "disabled" };
   if (!emailConfigured(env)) return { sent: false, status: "not_configured" };

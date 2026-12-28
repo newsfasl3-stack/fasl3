@@ -10,6 +10,7 @@ import { startRadarSubjectSelection, beginRadarSubjectDrafting } from "./subject
 import { closeAwaitingApprovalItem } from "./workflow-watchdog.js";
 import { acceptInvitation, createInvitation, listInvitations, markInviteEmailResult, previewInvitation, resendInvitation, revokeInvitation } from "./invitations.js";
 import { emailConfigured, inviteEmailSendingEnabled, sendInviteEmail } from "./email.js";
+import { listAiCapAlerts } from "./ai-alerts.js";
 import { applyRoleView, requestedActiveRole, DEPT_ROLE_DESK, EDITORIAL_MANAGER_ROLES, canReadEditorial, canUseWorkflows, canSelectSubject, isEditorialManager, isDepartmentEditor, isEditorialContributor, isInspector, isPersonalFinancePath, assignmentScopeOf, assignmentRecipientRoles, isAssignmentRecipient } from "./role-view.js";
 import { syncSourceBank, sourceDomain, homepageUrl, sourceCategory, SOURCE_CATEGORIES, SOURCE_CATEGORY_KEYS } from "./source-bank.js";
 import { ensureMeaningfulSlug } from "./slug.js";
@@ -182,6 +183,44 @@ async function deleteUnpublishedArticle(env, actor, id, options = {}) {
     workflows_cancelled: Number(workflows.meta?.changes || 0)
   });
   return { ok: true, id, title: article.title, workflows_cancelled: Number(workflows.meta?.changes || 0) };
+}
+
+// حذف خبر منتشرشده (دستور شهرام، ۷ دی ۱۴۰۵): پیش‌تر سرور حذف منتشرشده
+// را با ۴۰۹ رد می‌کرد و در ویرایشگر هم دکمه‌ای نبود. حذف منتشرشده یعنی
+// خروج فوری از سایت با بایگانی ردیف: صفحه عمومی، خانه، نقشه سایت، جست‌وجو
+// و لینک کوتاه فقط status='published' را نشان می‌دهند، پس بایگانی همه را
+// می‌بندد؛ ردیف و سابقه مالی خبرنگار حفظ می‌شود (الگوی کلیپ‌های برداشته‌شده).
+const PUBLISHED_DELETE_ROLES = ["admin", "development_manager", "chief_editor", "media_manager"];
+async function deletePublishedArticle(env, actor, id, options = {}) {
+  const article = await env.DB.prepare(
+    "SELECT id,title,slug,status,desk_id,story_idea_id,author_id,published_at FROM articles WHERE id=?"
+  ).bind(id).first();
+  if (!article) return { ok: false, id, status: 404, error: "مطلب پیدا نشد." };
+  if (!["published", "corrected"].includes(article.status)) {
+    return deleteUnpublishedArticle(env, actor, id, options);
+  }
+  if (!hasRole(actor, PUBLISHED_DELETE_ROLES)) {
+    return { ok: false, id, status: 403, error: "حذف خبر منتشرشده فقط در اختیار مدیر سامانه، مدیر ارشد، سردبیر یا مدیر رسانه است." };
+  }
+  const nowIso = stamp();
+  const reason = "خبر منتشرشده به دستور مدیر از سایت حذف و بایگانی شد.";
+  const workflows = await env.DB.prepare(
+    "UPDATE publication_workflows SET status='cancelled',current_step='حذف خبر منتشرشده',input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason',?,'$.stop_code','PUBLISHED_DELETED'),updated_at=? WHERE article_id=? AND status NOT IN ('completed','cancelled')"
+  ).bind(reason, nowIso, id).run();
+  try { await env.DB.prepare("DELETE FROM featured_articles WHERE article_id=?").bind(id).run(); } catch { /* جدول تیتر اصلی در همه محیط‌ها نیست */ }
+  const archived = await env.DB.prepare(
+    "UPDATE articles SET status='archived',updated_at=? WHERE id=? AND status IN ('published','corrected')"
+  ).bind(nowIso, id).run();
+  if (!Number(archived.meta?.changes || 0)) {
+    return { ok: false, id, status: 409, error: "حذف انجام نشد؛ وضعیت خبر هم‌زمان تغییر کرده است. فهرست را تازه کنید." };
+  }
+  await audit(env.DB, actor, "article_published_deleted", "article", id, {
+    title: article.title, slug: article.slug, previous_status: article.status,
+    desk_id: article.desk_id, published_at: article.published_at,
+    bulk: Boolean(options.bulk), preserved_for_finance: true,
+    workflows_cancelled: Number(workflows.meta?.changes || 0)
+  });
+  return { ok: true, id, title: article.title, archived: true, workflows_cancelled: Number(workflows.meta?.changes || 0) };
 }
 const RESPECTFUL_ROLE_TITLES = {
   admin: "مدیر سامانه محترم",
@@ -891,7 +930,8 @@ async function api(req, env, ctx) {
       env.DB.prepare("SELECT COUNT(*) count FROM editorial_review_queue qq LEFT JOIN articles aa ON aa.id=qq.article_id WHERE qq.status='manager_review' AND (aa.id IS NULL OR aa.status NOT IN ('published','corrected','archived'))").first(),
       env.DB.prepare("SELECT COUNT(*) count FROM articles a WHERE a.status NOT IN ('published','corrected','archived') AND (a.status='approved' OR EXISTS (SELECT 1 FROM publication_workflows w WHERE w.article_id=a.id AND w.status IN ('waiting_user','waiting_manager','ready_to_publish')) OR EXISTS (SELECT 1 FROM editorial_review_queue qq WHERE qq.article_id=a.id AND (qq.status='manager_review' OR (qq.status='awaiting_fact_check' AND qq.classification='standard'))))").first()
     ]);
-    return json({summary:{published:+published.count||0,drafts:+drafts.count||0,in_review:+review.count||0,open_ideas:+ideas.count||0,radar_new:+radar.count||0,my_assignments:+assignments.count||0,manager_review:+managerReview.count||0,awaiting_publish:+awaitingPublish.count||0,by_desk:deskCounts.results||[]}});
+    const aiAlerts=isEditorialManager(actor)?await listAiCapAlerts(env):[];
+    return json({summary:{published:+published.count||0,drafts:+drafts.count||0,in_review:+review.count||0,open_ideas:+ideas.count||0,radar_new:+radar.count||0,my_assignments:+assignments.count||0,manager_review:+managerReview.count||0,awaiting_publish:+awaitingPublish.count||0,by_desk:deskCounts.results||[],ai_alerts:aiAlerts}});
   }
     if (path === "/api/auth/change-password" && method === "POST") {
     const b = await bodyOf(req), current = typeof b.current_password === "string" ? b.current_password : "", next = typeof b.new_password === "string" ? b.new_password : "";
@@ -1963,8 +2003,8 @@ async function api(req, env, ctx) {
     return json({error:"انتشار گروهی غیرفعال است؛ هر خبر باید از انتهای صفحه ویرایش و با کلیک صریح منتشر شود.",code:"EXPLICIT_PUBLISH_REQUIRED"},410);
   }
   if (path === "/api/articles/delete" && method === "POST") {
-    if (!hasRole(actor, ["admin", "chief_editor"]) && !(actor.departmentDeskIds || []).length) {
-      return json({ error: "حذف پیش‌نویس فقط در اختیار مدیر، سردبیر یا دبیر دپارتمان است." }, 403);
+    if (!hasRole(actor, PUBLISHED_DELETE_ROLES) && !(actor.departmentDeskIds || []).length) {
+      return json({ error: "حذف خبر فقط در اختیار مدیر، سردبیر، مدیر رسانه یا دبیر دپارتمان است." }, 403);
     }
     const b = await bodyOf(req);
     const ids = Array.isArray(b.ids) ? [...new Set(b.ids.map(v => text(v, 80)).filter(Boolean))] : [];
@@ -1973,7 +2013,7 @@ async function api(req, env, ctx) {
     const deleted = [], failures = [];
     for (const id of ids) {
       let result;
-      try { result = await deleteUnpublishedArticle(env, actor, id, { bulk: ids.length > 1 }); }
+      try { result = await deletePublishedArticle(env, actor, id, { bulk: ids.length > 1 }); }
       catch (error) { result = { ok: false, id, error: "حذف انجام نشد: " + String(error && error.message || error).slice(0, 180) }; }
       if (result.ok) deleted.push({ id: result.id, title: result.title });
       else failures.push({ id, error: result.error });
@@ -2141,7 +2181,7 @@ async function api(req, env, ctx) {
   }
   if (artm && method === "DELETE") {
     const id=decodeURIComponent(artm[1]);
-    const result=await deleteUnpublishedArticle(env,actor,id);
+    const result=await deletePublishedArticle(env,actor,id);
     if (!result.ok) return json({error:result.error},result.status||409);
     return json({ok:true,deleted:true,id});
   }

@@ -1,3 +1,4 @@
+import { classifyAiCapError, recordAiCapAlert, clearAiCapAlert, checkAiSpendThreshold } from "./ai-alerts.js";
 // Shared AI provider for editorial text and radar JSON tasks.
 // Gemini handles radar by default; Claude handles editorial writing and legal analysis.
 const clean = (value, max = 500) => String(value || "").replace(/\s+/g, " ").trim().slice(0, max);
@@ -151,8 +152,17 @@ export async function runEditorialJson(env, system, user, options = {}) {
           model: clean(task === "analysis" ? env.FABLEAI_ANALYSIS_MODEL : task === "writing" ? env.FABLEAI_WRITING_MODEL : env.FABLEAI_DEFAULT_MODEL, 120) ||
             (task === "analysis" ? "claude-opus-5-6" : task === "writing" ? "claude-sonnet-5-6" : "claude-haiku-5-5"), timeoutMs });
       await recordAiUsage(env, result, task, candidates[0]);
+      await clearAiCapAlert(env, provider);
+      if (provider === "fableai") await checkAiSpendThreshold(env);
       return result;
-    } catch (error) { errors.push(provider + ": " + clean(error?.message, 400)); }
+    } catch (error) {
+      errors.push(provider + ": " + clean(error?.message, 400));
+      if (classifyAiCapError(error)) {
+        const rest = candidates.slice(candidates.indexOf(provider) + 1);
+        await recordAiCapAlert(env, { provider, task, error: error?.message,
+          fallbackState: rest.length ? "تولید با مسیر جایگزین (" + rest.join("، ") + ") ادامه دارد." : "مسیر جایگزینی نمانده و تولید متوقف است." });
+      }
+    }
   }
   if (!candidates.length) throw new Error("هر دو موتور هوش مصنوعی در پنل غیرفعال هستند.");
   throw new Error("همه مسیرهای هوش مصنوعی ناموفق بودند. " + errors.join("؛ "));
@@ -170,8 +180,17 @@ export async function runVisionJson(env, system, user, image, { maxOutputTokens 
         ? await runFableAI(env, system, user, { temperature: 0, maxOutputTokens, model: clean(env.FABLEAI_WRITING_MODEL, 120) || "claude-sonnet-5-6", timeoutMs, image })
         : await runGemini(env, system, user, { temperature: 0, maxOutputTokens, model: clean(env.GEMINI_RADAR_MODEL, 100) || "gemini-3.8-flash", timeoutMs, image });
       await recordAiUsage(env, result, "vision", primary);
+      await clearAiCapAlert(env, provider);
+      if (provider === "fableai") await checkAiSpendThreshold(env);
       return result;
-    } catch (error) { errors.push(provider + ": " + clean(error?.message, 180)); }
+    } catch (error) {
+      errors.push(provider + ": " + clean(error?.message, 180));
+      if (classifyAiCapError(error)) {
+        const rest = candidates.slice(candidates.indexOf(provider) + 1);
+        await recordAiCapAlert(env, { provider, task: "vision", error: error?.message,
+          fallbackState: rest.length ? "بررسی تصویر با مسیر جایگزین (" + rest.join("، ") + ") ادامه دارد." : "بررسی تصویر مسیر جایگزین ندارد و متوقف است." });
+      }
+    }
   }
   throw new Error("بررسی تصویر با موتورهای فعال ناموفق بود. " + errors.join("؛ "));
 }
