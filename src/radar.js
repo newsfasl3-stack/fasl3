@@ -779,6 +779,46 @@ export async function telegramWebhook(request,env,ctx){
  return json({ok:true});
 }
 
+// حذف گروهی سوژه رادار (دستور شهرام ۷ دی ۱۴۰۵): همان رد تکی با همان
+// بررسی نقش برای هر مورد؛ مورد دارای مقاله، گردش فعال، مأموریت باز،
+// تصمیم تأیید/انتشار یا پرونده دستی انسان حذف نمی‌شود و با علت گزارش
+// می‌شود تا شمارش و فهرست هم‌خوان بمانند و سابقه از دست نرود.
+export async function radarDismissPreservation(env,item){
+ if(!item)return "سوژه پیدا نشد.";
+ const row=await env.DB.prepare(
+  "SELECT "+
+  "(EXISTS (SELECT 1 FROM articles WHERE story_idea_id=?)) AS has_article,"+
+  "(EXISTS (SELECT 1 FROM publication_workflows WHERE radar_item_id=? AND status NOT IN ('cancelled','completed','failed'))) AS active_workflow,"+
+  "(EXISTS (SELECT 1 FROM assignments WHERE story_idea_id=? AND status IN ('assigned','accepted','in_progress','submitted','revision_requested'))) AS open_mission,"+
+  "(EXISTS (SELECT 1 FROM editorial_review_queue WHERE radar_item_id=? AND (status IN ('approved','published') OR decision_by IS NOT NULL OR chief_decision_by IS NOT NULL OR site_manager_decision_by IS NOT NULL OR dept_editor_approved_by IS NOT NULL))) AS has_decision"
+ ).bind(item.story_idea_id,item.id,item.story_idea_id,item.id).first();
+ if(Number(row?.has_article||0)>0)return "این سوژه مقاله دارد و حذف گروهی آن ممکن نیست.";
+ if(Number(row?.active_workflow||0)>0)return "این سوژه گردش فعال دارد و حذف گروهی آن ممکن نیست.";
+ if(Number(row?.open_mission||0)>0)return "این سوژه مأموریت باز دارد و حذف گروهی آن ممکن نیست.";
+ if(Number(row?.has_decision||0)>0)return "برای این سوژه تصمیم تأیید یا انتشار ثبت شده و حذف گروهی آن ممکن نیست.";
+ if(item.story_created_by)return "این پرونده دستی انسان است و حذف گروهی آن ممکن نیست.";
+ return null;
+}
+export async function bulkDismissRadarItems(env,actor,ids){
+ const dismissed=[],skipped=[];
+ for(const id of ids){
+  const item=await env.DB.prepare("SELECT i.id,i.status,i.title,i.story_idea_id,i.ai_desk_code,s.desk_id,si.created_by AS story_created_by FROM radar_items i LEFT JOIN radar_sources s ON s.id=i.source_id LEFT JOIN story_ideas si ON si.id=i.story_idea_id WHERE i.id=?").bind(id).first();
+  if(!item){skipped.push({id,reason:"سوژه پیدا نشد."});continue}
+  const canDismiss=canManage(actor)||(isDepartmentEditor(actor)&&departmentScopeMatches(actor,{deskId:item.desk_id,aiDeskCode:item.ai_desk_code}))||(item.story_created_by===actor.id&&canSelectSubject(actor));
+  if(!canDismiss){skipped.push({id,title:item.title||null,reason:"اجازه رد کردن این سوژه را ندارید."});continue}
+  if(item.status==="dismissed"){skipped.push({id,title:item.title||null,reason:"این سوژه قبلاً رد شده است."});continue}
+  const preserved=await radarDismissPreservation(env,item);
+  if(preserved){skipped.push({id,title:item.title||null,reason:preserved});continue}
+  await env.DB.prepare("UPDATE radar_items SET status='dismissed' WHERE id=?").bind(id).run();
+  if(item.story_idea_id)await env.DB.prepare("UPDATE story_ideas SET status='rejected',updated_at=? WHERE id=? AND status IN ('new','reviewing')").bind(stamp(),item.story_idea_id).run();
+  await env.DB.prepare("UPDATE editorial_review_queue SET status='rejected',updated_at=? WHERE radar_item_id=? AND status IN ('awaiting_fact_check','manager_review')").bind(stamp(),id).run();
+  await env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,?,'radar_item_dismissed','radar_item',?,?)").bind(uid(),actor.id,id,JSON.stringify({title:item.title||null,previous_status:item.status,bulk:true})).run();
+  dismissed.push(id);
+ }
+ await env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,?,'radar_items_bulk_dismissed','radar_item',NULL,?)").bind(uid(),actor.id,JSON.stringify({requested:ids.length,dismissed:dismissed.length,skipped:skipped.length,dismissed_ids:dismissed,skipped})).run();
+ return {requested:ids.length,dismissed:dismissed.length,skipped_count:skipped.length,dismissed_ids:dismissed,skipped};
+}
+
 export async function radarFetch(request,env,ctx){
  if(!env.DB)return json({error:"پایگاه داده در دسترس نیست."},503);
  const actor=await auth(request,env);if(!actor)return json({error:"برای دسترسی باید وارد شوید."},401);if(actor.roleSelectionRequired)return json({error:"با کدام نقش وارد می‌شوید؟ نخست نقش ورود را انتخاب کنید.",code:"ROLE_SELECTION_REQUIRED"},409);
@@ -1231,11 +1271,12 @@ export async function radarFetch(request,env,ctx){
   // امتیاز هوش مصنوعی است و فیلدهای trend_* برای سازگاری پنل از آن مشتق می‌شوند.
   for(const item of items){
     item.trend_sources=1;
-    item.trend_score=Number(item.ai_score||0);
-    item.trend_label=Number(item.ai_score||0)>=75?"مهم":Number(item.ai_score||0)>=55?"قابل پیگیری":"عادی";
-    item.importance_label=Number(item.ai_score||0)>=80?"اهمیت بالا":Number(item.ai_score||0)>=60?"مهم":item.ai_score!==null?"عادی":"ارزیابی‌نشده";
+    const scored=item.ai_scored_at!==null&&item.ai_scored_at!==undefined&&item.ai_score!==null&&item.ai_score!==undefined;
+    item.trend_score=scored?Number(item.ai_score||0):null;
+    item.trend_label=!scored?"در انتظار ارزیابی":Number(item.ai_score||0)>=75?"مهم":Number(item.ai_score||0)>=55?"قابل پیگیری":"عادی";
+    item.importance_label=!scored?"ارزیابی‌نشده":Number(item.ai_score||0)>=80?"اهمیت بالا":Number(item.ai_score||0)>=60?"مهم":"عادی";
     item.geography_label=item.ai_geography==="domestic"?"ملی":item.ai_geography==="international"?"بین‌المللی":"نامشخص";
-    item.radar_priority=Number(item.ai_score||0);
+    item.radar_priority=scored?Number(item.ai_score||0):null;
     // طبقه‌بندی تحریریه در لحظه خواندن فهرست محاسبه می‌شود، نه فقط از
     // ردیف صف: سوژه‌ای که هنوز تریاژ نشده یا پیش از طبقه‌بند سه‌خروجی
     // (PR #318) صف گرفته، نباید در بانک سوژه عادی و قابل انتخاب دیده
@@ -1360,6 +1401,14 @@ export async function radarFetch(request,env,ctx){
    return json({error:message},status);
   }
  }
+ const bulkDismiss=path==="/api/radar/items/bulk-dismiss"&&method==="POST";
+ if(bulkDismiss){
+  let body={};try{body=await request.json()}catch{}
+  const ids=[...new Set((Array.isArray(body.ids)?body.ids:[]).map(x=>clean(String(x||""),120)).filter(Boolean))].slice(0,200);
+  if(!ids.length)return json({error:"سوژه‌ای برای حذف گروهی انتخاب نشده است."},400);
+  const result=await bulkDismissRadarItems(env,actor,ids);
+  return json({ok:true,...result});
+ }
  const dismiss=path.match(/^\/api\/radar\/items\/([^/]+)\/dismiss$/);
  if(dismiss&&method==="POST"){
   const id=decodeURIComponent(dismiss[1]);
@@ -1376,6 +1425,8 @@ export async function radarFetch(request,env,ctx){
    ).bind(item.story_idea_id,id).first();
    if(Number(inProduction?.active||0)>0)return json({error:"این سوژه قبلاً انتخاب و وارد تولید شده است و رد آن ممکن نیست."},409);
   }
+  const preserved=await radarDismissPreservation(env,item);
+  if(preserved)return json({error:preserved},409);
   if(item.status!=="dismissed"){
    await env.DB.prepare("UPDATE radar_items SET status='dismissed' WHERE id=?").bind(id).run();
    if(item.story_idea_id)await env.DB.prepare("UPDATE story_ideas SET status='rejected',updated_at=? WHERE id=? AND status IN ('new','reviewing')").bind(stamp(),item.story_idea_id).run();
