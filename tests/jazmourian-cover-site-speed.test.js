@@ -22,10 +22,10 @@ test("media and share images use edge cache", () => {
 });
 
 test("public pages short edge cache, search bypasses", () => {
-  assert.match(worker, /s-maxage=60, stale-while-revalidate=300/);
+  assert.match(worker, /s-maxage=\$\{sMaxAge\}, stale-while-revalidate=\$\{swr\}/);
   assert.match(worker, /searchParams\.has\("q"\)/);
   assert.match(worker, /publicPageCached\(request, ctx, \(\) => renderHome/);
-  assert.match(worker, /publicPageCached\(request, ctx, \(\) => renderArticle/);
+  assert.match(worker, /renderArticle\(request, env, slug, "news", ctx\)/);
 });
 
 test("article view write does not block rendering and slugs are cached", () => {
@@ -35,8 +35,8 @@ test("article view write does not block rendering and slugs are cached", () => {
 });
 
 test("static covers and fonts carry cache headers", () => {
-  assert.match(headers, /\/\*\.jpg[\s\S]*s-maxage=86400/);
-  assert.match(headers, /\/fonts\/\*[\s\S]*max-age=86400/);
+  assert.match(headers, /\/\*\.jpg[\s\S]*s-maxage=604800/);
+  assert.match(headers, /\/fonts\/\*[\s\S]*max-age=604800/);
 });
 
 test("cards use 640px thumbs with srcset, slider capped at 8", async () => {

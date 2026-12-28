@@ -19,6 +19,12 @@ export function thumbImageUrl(value) {
   const m = url.match(/^\/(cover-[a-z0-9-]+\.jpg)$/);
   return m ? "/thumbs/" + m[1] : url;
 }
+// بندانگشتی کوچک برای کارت پربازدید و تیتر کناری (۷۲ تا ۱۰۴ پیکسل):
+// عکس کامل ۳۳۵ کیلوبایتی ویکی‌مدیا برای قاب ۷۲ پیکسلی فرستاده نمی‌شود.
+export function smallThumbImageUrl(value) {
+  const url = thumbImageUrl(value);
+  return url.startsWith("/img/") ? url + "?w=320" : url;
+}
 export function coverSrcset(value) {
   const full = proxiedImageUrl(value);
   const thumb = thumbImageUrl(value);
@@ -26,7 +32,7 @@ export function coverSrcset(value) {
 }
 export function articleCoverHtml(article) {
   if (!article || !article.image_url || article.video_url) return "";
-  return `<figure class="article-cover"><img src="${escUrl(thumbImageUrl(article.image_url))}"${coverSrcset(article.image_url)} sizes="(max-width: 700px) 100vw, 850px" alt="${esc(article.image_alt || article.title)}" width="1280" height="720" fetchpriority="high" decoding="async"></figure>`;
+  return `<figure class="article-cover"><img src="${escUrl(thumbImageUrl(article.image_url))}"${coverSrcset(article.image_url)} sizes="(max-width: 700px) 50vw, 850px" alt="${esc(article.image_alt || article.title)}" width="1280" height="720" fetchpriority="high" decoding="async"></figure>`;
 }
 export function articleVideoHtml(article) {
   if (!article || !article.video_url) return "";
@@ -49,7 +55,7 @@ export function cooperationFormIconHtml(html = "") {
 let publishedSlugsCache = { at: 0, slugs: [] };
 async function publishedSlugs(env) {
   const now = Date.now();
-  if (publishedSlugsCache.slugs.length && now - publishedSlugsCache.at < 60000) return publishedSlugsCache.slugs;
+  if (publishedSlugsCache.slugs.length && now - publishedSlugsCache.at < 600000) return publishedSlugsCache.slugs;
   try {
     const sr = await env.DB.prepare("SELECT slug FROM articles WHERE status='published' LIMIT 5000").all();
     publishedSlugsCache = { at: now, slugs: (sr.results || []).map((r) => r.slug) };
@@ -188,8 +194,8 @@ ${ogImageTags}
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="فصل سوم">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<link rel="preload" href="/fonts/Vazirmatn.woff2" as="font" type="font/woff2" crossorigin>
-<style>@font-face{font-family:"Vazirmatn";src:url("/fonts/Vazirmatn.woff2") format("woff2"),url("/fonts/Vazirmatn.ttf") format("truetype");font-weight:100 900;font-display:swap}</style>
+<link rel="preload" href="/fonts/Vazirmatn.woff2?v=2" as="font" type="font/woff2" crossorigin>
+<style>@font-face{font-family:"Vazirmatn";src:url("/fonts/Vazirmatn.woff2?v=2") format("woff2"),url("/fonts/Vazirmatn.ttf") format("truetype");font-weight:100 900;font-display:swap}</style>
 <style>
 :root{color-scheme:light;--ink:#172633;--muted:#667783;--line:#e2e8eb;--paper:#ffffff;--card:#fff;--accent-blue:#22668d;--deep:#22668d;--gold:#daa521;--red:#a83f3b;--soft:#8ecdde}
 *{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--paper);color:var(--ink);font:15px/2 "Vazirmatn",Tahoma,sans-serif}a{color:inherit;text-decoration:none}a:hover{color:var(--accent-blue)}button,input{font:inherit}.wrap{width:min(1200px,calc(100% - 40px));margin:auto}
@@ -392,20 +398,20 @@ const itemDeskLabel = (a, fallback = "گزارش") => a?.content_type === "artic
 
 const renderFeaturedSlider = (items = [], label = "خبرهای تازه") => {
   const slides = items.slice(0, 8);
-  const content = slides.length ? slides.map((a,i)=>`<article class="featured-slide${i===0?" active":""}" data-featured-slide aria-hidden="${i===0?"false":"true"}">${a.image_url ? `<img src="${escUrl(thumbImageUrl(a.image_url))}"${coverSrcset(a.image_url)} sizes="(max-width: 700px) 100vw, 1200px" alt="${esc(a.image_alt || a.title)}" width="1280" height="720" decoding="async" ${i===0?'fetchpriority="high"':'loading="lazy"'}>` : ""}<div class="featured-copy"><span class="kicker">${esc(itemDeskLabel(a, label))}</span><h2><a href="${a.content_type==="article"?"/articles/":"/news/"}${encodeURIComponent(a.slug)}">${esc(a.title)}</a></h2>${a.lead?`<p>${esc(clip(a.lead,230))}</p>`:""}</div></article>`).join("") : `<div class="featured-slide active" data-featured-slide aria-hidden="false"><div class="featured-copy"><span class="kicker">${esc(label)}</span><h2>هنوز خبری برای نمایش در این بخش منتشر نشده است.</h2></div></div>`;
+  const content = slides.length ? slides.map((a,i)=>`<article class="featured-slide${i===0?" active":""}" data-featured-slide aria-hidden="${i===0?"false":"true"}">${a.image_url ? `<img src="${escUrl(thumbImageUrl(a.image_url))}"${coverSrcset(a.image_url)} sizes="(max-width: 700px) 50vw, 1200px" alt="${esc(a.image_alt || a.title)}" width="1280" height="720" decoding="async" ${i===0?'fetchpriority="high"':'loading="lazy"'}>` : ""}<div class="featured-copy"><span class="kicker">${esc(itemDeskLabel(a, label))}</span><h2><a href="${a.content_type==="article"?"/articles/":"/news/"}${encodeURIComponent(a.slug)}">${esc(a.title)}</a></h2>${a.lead?`<p>${esc(clip(a.lead,230))}</p>`:""}</div></article>`).join("") : `<div class="featured-slide active" data-featured-slide aria-hidden="false"><div class="featured-copy"><span class="kicker">${esc(label)}</span><h2>هنوز خبری برای نمایش در این بخش منتشر نشده است.</h2></div></div>`;
   return `<section class="featured-slider wrap" aria-label="${esc(label)}"><div class="featured-shell" data-featured-slider>${content}<div class="featured-controls"><button type="button" data-featured-prev aria-label="خبر قبلی">‹</button><button type="button" data-featured-next aria-label="خبر بعدی">›</button><span class="featured-count">${esc(label)}</span></div></div></section><script>(function(){var root=document.querySelector("[data-featured-slider]");if(!root)return;var slides=[].slice.call(root.querySelectorAll("[data-featured-slide]")),index=0,timer=null,delay=6000;if(slides.length<2){var p=root.querySelector("[data-featured-prev]"),n=root.querySelector("[data-featured-next]");if(p)p.hidden=true;if(n)n.hidden=true;return}function show(n){index=(n+slides.length)%slides.length;slides.forEach(function(s,i){s.classList.toggle("active",i===index);s.setAttribute("aria-hidden",i===index?"false":"true")})}function stop(){if(timer){clearInterval(timer);timer=null}}function start(){stop();if(!document.hidden)timer=setInterval(function(){show(index+1)},delay)}root.querySelector("[data-featured-prev]").addEventListener("click",function(){show(index-1);start()});root.querySelector("[data-featured-next]").addEventListener("click",function(){show(index+1);start()});document.addEventListener("visibilitychange",function(){document.hidden?stop():start()});start()})();</script>`;
 };
 
-const storyCard = (a, i, featured = false) => { const lead = normalizeLead(a.lead || "", a.body || ""); const score = Number(a.importance_score); const importanceBadge = Number.isFinite(score) && score >= 80 ? `<span class="tag tag-hot">اهمیت بالا</span>` : Number.isFinite(score) && score >= 60 ? `<span class="tag tag-important">مهم</span>` : ""; const views = Number(a.view_count) > 0 ? `<span> · ${faNum(a.view_count)} بازدید</span>` : ""; return `<article class="story ${featured ? "feature" : ""}">${a.image_url ? `<a class="story-image" href="/news/${encodeURIComponent(a.slug)}"><img src="${escUrl(thumbImageUrl(a.image_url))}"${coverSrcset(a.image_url)} sizes="(max-width: 600px) 100vw, 320px" alt="${esc(a.image_alt || a.title)}" width="1280" height="720" loading="lazy" decoding="async"></a>` : ""}<span class="tag">${esc(itemDeskLabel(a))}</span>${importanceBadge}<h3><a href="/news/${encodeURIComponent(a.slug)}">${esc(a.title)}</a></h3>${lead ? `<p>${esc(clip(lead, featured ? 260 : 170))}</p>` : ""}<div class="meta">${esc(dateFa(a.published_at))}${views}</div></article>`; };
-const popularItem = (a, i) => `<a class="popular-item" href="/news/${encodeURIComponent(a.slug)}">${a.image_url ? `<img class="popular-thumb" src="${escUrl(thumbImageUrl(a.image_url))}" alt="${esc(a.image_alt || a.title)}" width="72" height="54" loading="lazy">` : ""}<span class="popular-body"><span class="popular-meta">${faNum(i + 1)} · ${esc(itemDeskLabel(a))} · ${faNum(a.view_count)} بازدید</span><strong>${esc(a.title)}</strong></span></a>`;
+const storyCard = (a, i, featured = false) => { const lead = normalizeLead(a.lead || "", a.body || ""); const score = Number(a.importance_score); const importanceBadge = Number.isFinite(score) && score >= 80 ? `<span class="tag tag-hot">اهمیت بالا</span>` : Number.isFinite(score) && score >= 60 ? `<span class="tag tag-important">مهم</span>` : ""; const views = Number(a.view_count) > 0 ? `<span> · ${faNum(a.view_count)} بازدید</span>` : ""; return `<article class="story ${featured ? "feature" : ""}">${a.image_url ? `<a class="story-image" href="/news/${encodeURIComponent(a.slug)}"><img src="${escUrl(thumbImageUrl(a.image_url))}" alt="${esc(a.image_alt || a.title)}" width="1280" height="720" loading="lazy" decoding="async"></a>` : ""}<span class="tag">${esc(itemDeskLabel(a))}</span>${importanceBadge}<h3><a href="/news/${encodeURIComponent(a.slug)}">${esc(a.title)}</a></h3>${lead ? `<p>${esc(clip(lead, featured ? 260 : 170))}</p>` : ""}<div class="meta">${esc(dateFa(a.published_at))}${views}</div></article>`; };
+const popularItem = (a, i) => `<a class="popular-item" href="/news/${encodeURIComponent(a.slug)}">${a.image_url ? `<img class="popular-thumb" src="${escUrl(smallThumbImageUrl(a.image_url))}" alt="${esc(a.image_alt || a.title)}" width="72" height="54" loading="lazy">` : ""}<span class="popular-body"><span class="popular-meta">${faNum(i + 1)} · ${esc(itemDeskLabel(a))} · ${faNum(a.view_count)} بازدید</span><strong>${esc(a.title)}</strong></span></a>`;
 
-const essayCard = (a) => { const lead = normalizeLead(a.lead || "", a.body || ""); return `<article class="story">${a.image_url ? `<a class="story-image" href="/articles/${encodeURIComponent(a.slug)}"><img src="${escUrl(thumbImageUrl(a.image_url))}"${coverSrcset(a.image_url)} sizes="(max-width: 600px) 100vw, 320px" alt="${esc(a.image_alt || a.title)}" width="1280" height="720" loading="lazy" decoding="async"></a>` : ""}<span class="tag">مقالات</span><h3><a href="/articles/${encodeURIComponent(a.slug)}">${esc(a.title)}</a></h3>${lead ? `<p>${esc(clip(lead, 170))}</p>` : ""}<div class="meta">${a.author_name ? esc(a.author_name) + (a.author_title ? "، " + esc(a.author_title) : "") + " · " : ""}${esc(dateFa(a.published_at))}</div></article>`; };
+const essayCard = (a) => { const lead = normalizeLead(a.lead || "", a.body || ""); return `<article class="story">${a.image_url ? `<a class="story-image" href="/articles/${encodeURIComponent(a.slug)}"><img src="${escUrl(thumbImageUrl(a.image_url))}" alt="${esc(a.image_alt || a.title)}" width="1280" height="720" loading="lazy" decoding="async"></a>` : ""}<span class="tag">مقالات</span><h3><a href="/articles/${encodeURIComponent(a.slug)}">${esc(a.title)}</a></h3>${lead ? `<p>${esc(clip(lead, 170))}</p>` : ""}<div class="meta">${a.author_name ? esc(a.author_name) + (a.author_title ? "، " + esc(a.author_title) : "") + " · " : ""}${esc(dateFa(a.published_at))}</div></article>`; };
 
 export async function renderArticles(request, env) {
   const url = new URL(request.url);
   let essays = [];
   try {
-    const rows = await env.DB.prepare("SELECT a.id,a.title,a.slug,a.lead,a.body,a.image_url,a.image_alt,a.published_at,a.author_name,a.author_title,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 WHERE a.status='published' AND a.content_type='article' ORDER BY a.published_at DESC,a.id DESC LIMIT 48").all();
+    const rows = await env.DB.prepare("SELECT a.id,a.title,a.slug,a.lead,substr(a.body,1,600) AS body,a.image_url,a.image_alt,a.published_at,a.author_name,a.author_title,d.title AS desk_title FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 WHERE a.status='published' AND a.content_type='article' ORDER BY a.published_at DESC,a.id DESC LIMIT 48").all();
     essays = rows.results || [];
   } catch (e) { console.error("Articles page D1 read failed", e); }
   const canonical = url.origin + "/articles";
@@ -443,8 +449,8 @@ export async function renderHome(request, env) {
   const lead = articles[0];
   const side = articles.slice(1, 5);
   const rest = articles;
-  const leadPanel = lead ? `<a class="lead-panel${lead.image_url ? " has-image" : ""}" href="/news/${encodeURIComponent(lead.slug)}">${lead.image_url ? `<img class="lead-image" src="${escUrl(thumbImageUrl(lead.image_url))}"${coverSrcset(lead.image_url)} sizes="(max-width: 700px) 100vw, 850px" alt="${esc(lead.image_alt || lead.title)}" width="1280" height="720" loading="eager">` : ""}<span class="kicker">${esc(itemDeskLabel(lead, "خبر ویژه"))}</span><h1>${esc(lead.title)}</h1>${lead.lead ? `<p>${esc(clip(lead.lead, 260))}</p>` : ""}<span class="lead-meta">${esc(dateFa(lead.published_at))}　·　مطالعه گزارش</span></a>` : `<div class="lead-panel"><span class="kicker">فصل سوم؛ حقوق ملت</span><h1>روایت حقوق ملت؛ پیگیری آنچه بر زندگی مردم اثر می‌گذارد</h1><p>خبر، تحلیل و گزارش‌های مستند درباره قانون اساسی، عدالت و مسائل جامعه.</p></div>`;
-  const sideCards = side.map(a => `<article class="side-item${a.image_url ? " has-image" : ""}">${a.image_url ? `<a class="side-thumb" href="/news/${encodeURIComponent(a.slug)}"><img src="${escUrl(thumbImageUrl(a.image_url))}" alt="${esc(a.image_alt || a.title)}" width="104" height="78" loading="lazy" decoding="async"></a>` : ""}<div><span class="tag">${esc(itemDeskLabel(a))}</span><h3><a href="/news/${encodeURIComponent(a.slug)}">${esc(a.title)}</a></h3><time>${esc(dateFa(a.published_at))}</time></div></article>`).join("");
+  const leadPanel = lead ? `<a class="lead-panel${lead.image_url ? " has-image" : ""}" href="/news/${encodeURIComponent(lead.slug)}">${lead.image_url ? `<img class="lead-image" src="${escUrl(thumbImageUrl(lead.image_url))}"${coverSrcset(lead.image_url)} sizes="(max-width: 700px) 50vw, 850px" alt="${esc(lead.image_alt || lead.title)}" width="1280" height="720" loading="eager">` : ""}<span class="kicker">${esc(itemDeskLabel(lead, "خبر ویژه"))}</span><h1>${esc(lead.title)}</h1>${lead.lead ? `<p>${esc(clip(lead.lead, 260))}</p>` : ""}<span class="lead-meta">${esc(dateFa(lead.published_at))}　·　مطالعه گزارش</span></a>` : `<div class="lead-panel"><span class="kicker">فصل سوم؛ حقوق ملت</span><h1>روایت حقوق ملت؛ پیگیری آنچه بر زندگی مردم اثر می‌گذارد</h1><p>خبر، تحلیل و گزارش‌های مستند درباره قانون اساسی، عدالت و مسائل جامعه.</p></div>`;
+  const sideCards = side.map(a => `<article class="side-item${a.image_url ? " has-image" : ""}">${a.image_url ? `<a class="side-thumb" href="/news/${encodeURIComponent(a.slug)}"><img src="${escUrl(smallThumbImageUrl(a.image_url))}" alt="${esc(a.image_alt || a.title)}" width="104" height="78" loading="lazy" decoding="async"></a>` : ""}<div><span class="tag">${esc(itemDeskLabel(a))}</span><h3><a href="/news/${encodeURIComponent(a.slug)}">${esc(a.title)}</a></h3><time>${esc(dateFa(a.published_at))}</time></div></article>`).join("");
   // «سایر اخبار» همیشه در بخش‌های خبری دیده می‌شود، حتی پیش از نخستین خبرش؛
   // بقیه بخش‌های خالی تا انتشار نخست پنهان می‌مانند.
   const deskCardList = desks.filter((d) => Number(d.article_count) > 0 || d.code === "other").map((d) => `<div class="desk-card"><span class="desk-no" title="${faNum(d.article_count)} خبر">${faNum(d.article_count)}</span><div class="desk-card-body"><a class="desk-card-title" href="/desk/${encodeURIComponent(d.code)}"><strong>${esc(d.code === "other" ? "سایر اخبار" : d.title)}</strong></a>${d.latest_slug ? `<a class="desk-latest" href="/news/${encodeURIComponent(d.latest_slug)}">${esc(d.latest_title || "")}</a><time class="desk-latest-date">${esc(dateFa(d.latest_published_at))}</time>` : `<span class="desk-latest">هنوز خبری در این بخش منتشر نشده است.</span>`}</div></div>`);
@@ -480,19 +486,21 @@ export async function renderArticle(request, env, slug, contentType = "news", ct
   const canonical = url.origin + (contentType === "article" ? "/articles/" : "/news/") + encodeURIComponent(article.slug);
   // اشتراک‌گذاری و کپی پیوند با لینک کوتاه /n/<code> انجام می‌شود؛
   // نشانی اصلی و canonical برای سئو دست‌نخورده می‌ماند.
-  const shareUrl = shortUrl(article.slug, await publishedSlugs(env), url.origin);
+  const slugsPromise = publishedSlugs(env);
   // ثبت بازدید نوشتن در D1 است و نباید نمایش خبر را معطل کند.
   if (request.method !== "HEAD") {
     const writeView = env.DB.prepare("INSERT INTO article_views (article_id,view_count,last_viewed_at) VALUES (?,1,?) ON CONFLICT(article_id) DO UPDATE SET view_count=view_count+1,last_viewed_at=excluded.last_viewed_at").bind(article.id,new Date().toISOString()).run().catch((e) => console.error("Article view tracking failed",e));
     if (ctx?.waitUntil) ctx.waitUntil(writeView); else await writeView;
   }
   // منابع، پیوست‌ها، مطالب مرتبط و شمار بازدید موازی خوانده می‌شوند.
-  const [vc, sourceRows, attResult, rr] = await Promise.all([
+  const [vc, sourceRows, attResult, rr, allSlugs] = await Promise.all([
     env.DB.prepare("SELECT view_count FROM article_views WHERE article_id=?").bind(article.id).first().catch(() => null),
     env.DB.prepare("SELECT s.title,s.url FROM article_sources x JOIN sources s ON s.id=x.source_id WHERE x.article_id=? ORDER BY s.title").bind(article.id).all().catch((e) => { console.error("Article sources read failed", e); return null; }),
     env.DB.prepare("SELECT id,file_name,byte_size FROM article_attachments WHERE article_id=? ORDER BY created_at").bind(article.id).all().catch(() => null),
-    env.DB.prepare("SELECT title,slug,image_url,image_alt,published_at,content_type FROM articles WHERE status='published' AND id<>? AND desk_id IS ? ORDER BY published_at DESC LIMIT 4").bind(article.id, article.desk_id).all().catch(() => null)
+    env.DB.prepare("SELECT title,slug,image_url,image_alt,published_at,content_type FROM articles WHERE status='published' AND id<>? AND desk_id IS ? ORDER BY published_at DESC LIMIT 4").bind(article.id, article.desk_id).all().catch(() => null),
+    slugsPromise
   ]);
+  const shareUrl = shortUrl(article.slug, allSlugs, url.origin);
   const viewCount = Number(vc?.view_count || 0);
   let articleSources = sourceRows?.results || [];
   const rawEventDate = eventDateFrom(article.lead + " " + article.body);
@@ -537,7 +545,7 @@ export async function renderArticle(request, env, slug, contentType = "news", ct
   // پیوندهای بالای مطلب به دستور شهرام برداشته شد؛ بازگشت به صفحه اصلی در پایان مطلب است.
   // نام بخش برای نشان قالب اینستاگرام در data-desk-title می‌ماند.
   const related = rr?.results || [];
-  const relatedHtml = related.length ? `<section class="related-articles"><h2>مطالب مرتبط</h2><div class="news-grid">${related.map((r) => `<article class="story">${r.image_url ? `<a class="story-image" href="${r.content_type === "article" ? "/articles/" : "/news/"}${encodeURIComponent(r.slug)}"><img src="${escUrl(thumbImageUrl(r.image_url))}"${coverSrcset(r.image_url)} sizes="(max-width: 600px) 100vw, 320px" alt="${esc(r.image_alt || r.title)}" width="1280" height="720" loading="lazy" decoding="async"></a>` : ""}<h3><a href="${r.content_type === "article" ? "/articles/" : "/news/"}${encodeURIComponent(r.slug)}">${esc(r.title)}</a></h3><div class="meta">${esc(dateFa(r.published_at))}</div></article>`).join("")}</div></section>` : "";
+  const relatedHtml = related.length ? `<section class="related-articles"><h2>مطالب مرتبط</h2><div class="news-grid">${related.map((r) => `<article class="story">${r.image_url ? `<a class="story-image" href="${r.content_type === "article" ? "/articles/" : "/news/"}${encodeURIComponent(r.slug)}"><img src="${escUrl(thumbImageUrl(r.image_url))}" alt="${esc(r.image_alt || r.title)}" width="1280" height="720" loading="lazy" decoding="async"></a>` : ""}<h3><a href="${r.content_type === "article" ? "/articles/" : "/news/"}${encodeURIComponent(r.slug)}">${esc(r.title)}</a></h3><div class="meta">${esc(dateFa(r.published_at))}</div></article>`).join("")}</div></section>` : "";
   const isReport = article.production_format === "analytical_report";
   const reportKickerSuffix = String(article.kicker || "").split("|").map((s) => s.trim()).filter((s) => s && s !== "گزارش تحلیلی فصل سوم" && s !== "گزارش تحلیلی").filter((s, i, a) => a.indexOf(s) === i).join(" | ");
   // برچسب نوع گزارش و روتیتر دو جزء مستقل‌اند؛ ترتیب نمایش در صفحه:
@@ -616,7 +624,7 @@ export async function renderDesk(request, env, code) {
   try {
     desk = await env.DB.prepare("SELECT id,code,title,description FROM desks WHERE code=? AND is_active=1 LIMIT 1").bind(code).first();
     if (desk) {
-      const rows = await env.DB.prepare("SELECT a.title,a.slug,a.lead,a.body,a.image_url,a.image_alt,a.published_at,a.importance_score,a.production_format,d.title AS desk_title,COALESCE(v.view_count,0) AS view_count FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 LEFT JOIN article_views v ON v.article_id=a.id WHERE a.desk_id=? AND a.status='published' AND COALESCE(a.content_type,'news')='news' ORDER BY a.published_at DESC,a.id DESC LIMIT 48").bind(desk.id).all();
+      const rows = await env.DB.prepare("SELECT a.title,a.slug,a.lead,substr(a.body,1,600) AS body,a.image_url,a.image_alt,a.published_at,a.importance_score,a.production_format,d.title AS desk_title,COALESCE(v.view_count,0) AS view_count FROM articles a LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 LEFT JOIN article_views v ON v.article_id=a.id WHERE a.desk_id=? AND a.status='published' AND COALESCE(a.content_type,'news')='news' ORDER BY a.published_at DESC,a.id DESC LIMIT 48").bind(desk.id).all();
       articles = rows.results || [];
     }
   } catch (e) { console.error("Desk page D1 read failed", e); }
@@ -632,7 +640,7 @@ export async function renderPopular(request, env) {
   const url = new URL(request.url);
   let articles = [];
   try {
-    const rows = await env.DB.prepare("SELECT a.title,a.slug,a.lead,a.body,a.image_url,a.image_alt,a.published_at,a.importance_score,d.title AS desk_title,COALESCE(v.view_count,0) AS view_count FROM article_views v JOIN articles a ON a.id=v.article_id LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 WHERE a.status='published' AND COALESCE(a.content_type,'news')='news' ORDER BY v.view_count DESC,v.last_viewed_at DESC,a.published_at DESC LIMIT 48").all();
+    const rows = await env.DB.prepare("SELECT a.title,a.slug,a.lead,substr(a.body,1,600) AS body,a.image_url,a.image_alt,a.published_at,a.importance_score,d.title AS desk_title,COALESCE(v.view_count,0) AS view_count FROM article_views v JOIN articles a ON a.id=v.article_id LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 WHERE a.status='published' AND COALESCE(a.content_type,'news')='news' ORDER BY v.view_count DESC,v.last_viewed_at DESC,a.published_at DESC LIMIT 48").all();
     articles = rows.results || [];
   } catch (e) { console.error("Popular page D1 read failed", e); }
   const canonical = url.origin + "/popular";
