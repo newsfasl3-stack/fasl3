@@ -79,14 +79,15 @@ test("oversized thumbnail retries at smaller widths instead of rejecting the can
   jpeg.set([0xff, 0xd8, 0xff]);
   globalThis.fetch = async (url) => {
     seen.push(String(url));
-    if (String(url).includes("/1024px-")) {
+    if (String(url).includes("/1280px-")) {
       return { ok: true, headers: new Headers({ "content-type": "image/jpeg", "content-length": String(2 * 1024 * 1024) }), arrayBuffer: async () => new ArrayBuffer(0) };
     }
     return { ok: true, headers: new Headers({ "content-type": "image/jpeg", "content-length": String(jpeg.length) }), arrayBuffer: async () => jpeg.buffer };
   };
-  const file = await downloadImageFile("https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Example.jpg/1024px-Example.jpg");
+  const file = await downloadImageFile("https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ab/Example.jpg/1280px-Example.jpg");
   assert.equal(file.mime, "image/jpeg");
-  assert.ok(seen[1].includes("/800px-"));
+  // ویکی‌مدیا فقط عرض استاندارد می‌دهد؛ نسخه بعدی ۵۰۰ است، نه ۸۰۰.
+  assert.ok(seen[1].includes("/500px-"));
   assert.equal(thumbnailUrlVariants(seen[0]).length, 3);
 });
 

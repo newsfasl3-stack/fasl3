@@ -121,7 +121,7 @@ test("draft failures count toward per-run and daily production limits", () => {
 
 test("vision checks are cost-bounded", () => {
   assert.ok(vision.includes("VISUAL_IMAGE_DEFAULT_MAX_CHECKS = 3"));
-  assert.ok(vision.includes("VISUAL_THUMBNAIL_WIDTH = 192"));
+  assert.ok(vision.includes("VISUAL_THUMBNAIL_WIDTH = 250"));
   assert.ok(vision.includes("VISUAL_THUMBNAIL_MAX_BYTES = 32 * 1024"));
   assert.ok(vision.includes("VISUAL_IMAGE_MAX_BYTES = 1024 * 1024"));
   // تلاش تولید تصویر، نه فقط موفقیت، در سقف روزانه شمرده می‌شود و

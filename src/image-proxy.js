@@ -74,7 +74,7 @@ export function wikimediaThumbUrl(value, width = 1280) {
   try { url = new URL(String(value || "")); } catch { return ""; }
   const host = url.hostname.toLowerCase();
   // نشانی ذخیره‌شده بعضی خبرها خودش بندانگشتی thumb.wikimedia است؛
-  // همان را به عرض خواسته‌شده برگردان، وگرنه بندانگشتی کوچک (w=320)
+  // همان را به عرض خواسته‌شده برگردان، وگرنه بندانگشتی کوچک (w=330)
   // هیچ نامزدی نداشت و کارت به تصویر عمومی جایگزین می‌افتاد.
   if (host === "thumb.wikimedia.org") {
     const thumb = url.pathname.match(/^\/wikipedia\/([^/]+)\/thumb\/([0-9a-f])\/([0-9a-f]{2})\/([^/]+)\/\d+px-(.+)$/i);
@@ -120,7 +120,10 @@ async function fetchSourceImage(target, fetchImpl, width = 1280) {
   // پیکسلی است. منبع غیر ویکی‌مدیا بندانگشتی ندارد؛ اصلش فقط با سقف
   // حجم کوچک می‌آید تا کارت به تصویر عمومی جایگزین نیفتد.
   const SMALL_THUMB_MAX_BYTES = 600 * 1024;
-  const wikiCandidates = [wikimediaThumbUrl(target, width), wikimediaThumbUrl(target, 1280)].filter(Boolean);
+  // ویکی‌مدیا فقط عرض‌های استاندارد ۲۵۰/۳۳۰/۵۰۰/۱۲۸۰ را می‌دهد؛
+  // ۳۲۰ و ۶۴۰ پاسخ ۴۰۰ می‌گیرند و بندانگشتی کوچک بی‌صدا به اصل
+  // ۱۲۸۰ پیکسلی چندصدکیلوبایتی برمی‌گشت.
+  const wikiCandidates = [...new Set([width, 500, 1280].map((w) => wikimediaThumbUrl(target, w)).filter(Boolean))];
   const candidates = width < 1280
     ? (wikiCandidates.length
       ? wikiCandidates.map((url) => ({ url, maxBytes: MAX_IMAGE_BYTES }))
@@ -171,7 +174,8 @@ export async function handleImageProxy(request, env, ctx, deps = {}) {
   }
   let image;
   try {
-    const width = [320, 640, 1280].includes(Number(url.searchParams.get("w"))) ? Number(url.searchParams.get("w")) : 1280;
+    const requested = Number(url.searchParams.get("w"));
+    const width = { 250: 250, 320: 330, 330: 330, 500: 500, 640: 500, 1280: 1280 }[requested] || 1280;
     image = await fetchSourceImage(target, fetchImpl, width);
   } catch (error) {
     console.error("Image proxy source failed:", parsed.hostname, String(error && error.message).slice(0, 160));

@@ -113,7 +113,7 @@ function installFetch(t, { pages, verdicts = [], claudeStatus = 200, searchPages
       return { ok: true, status: 200, json: async () => ({ query: { pages: found } }) };
     }
     if (value.includes("upload.wikimedia.org")) {
-      if (value.includes("/192px-")) calls.visualThumbs.push(value);
+      if (value.includes("/250px-")) calls.visualThumbs.push(value);
       else calls.fullDownloads.push(value);
       const bytes = jpegBytes();
       return {
@@ -162,7 +162,7 @@ test("visual verdict policy rejects persons, text, screenshots and domestic flag
   assert.equal(normalizeVisualVerdict({ relevant: true }), null);
   assert.equal(visualImageMaxChecks({}), 3);
   assert.equal(visualImageMaxChecks({ IMAGE_VISUAL_MAX_CHECKS: "99" }), 3, "hard cap: env cannot raise vision checks above 3");
-  assert.match(visualThumbnailUrl("https://upload.wikimedia.org/x/1024px-A.jpg"), /\/192px-A\.jpg$/);
+  assert.match(visualThumbnailUrl("https://upload.wikimedia.org/x/1024px-A.jpg"), /\/250px-A\.jpg$/);
 });
 
 const failures = [
@@ -243,7 +243,7 @@ for (const scenario of failures) {
     assert.equal(result.rejected[scenario.rejection], 1);
     assert.equal(calls.claude.length, 2, "candidate + generated image check");
     assert.equal(calls.visualThumbs.length, 1);
-    assert.match(calls.visualThumbs[0], /\/192px-/);
+    assert.match(calls.visualThumbs[0], /\/250px-/);
     assert.equal(calls.fullDownloads.length, 0, "rejected candidate is never downloaded as cover");
     assert.equal(auditDetails(db, "article_image_auto_attached"), null);
     assert.ok(auditDetails(db, "article_image_ai_generated"));
@@ -389,7 +389,7 @@ test("panel, API, archive path and bounds expose visual verification", () => {
   assert.ok(images.includes('stageKind: "archive-documentary"'));
   assert.ok(images.includes("پین دقیق، فایل ازپیش بررسی‌شده انسانی است"));
   assert.ok(vision.includes("VISUAL_IMAGE_TIMEOUT_MS = 8000"));
-  assert.ok(vision.includes("VISUAL_THUMBNAIL_WIDTH = 192"));
+  assert.ok(vision.includes("VISUAL_THUMBNAIL_WIDTH = 250"));
   assert.ok(wrangler.includes('IMAGE_VISUAL_MAX_CHECKS = "3"'));
   assert.ok(index.includes("image_visual_status"));
   assert.ok(index.includes("image_visual_description"));
