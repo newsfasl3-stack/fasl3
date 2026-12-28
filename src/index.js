@@ -11,6 +11,7 @@ import { closeAwaitingApprovalItem } from "./workflow-watchdog.js";
 import { acceptInvitation, createInvitation, listInvitations, markInviteEmailResult, previewInvitation, resendInvitation, revokeInvitation } from "./invitations.js";
 import { emailConfigured, inviteEmailSendingEnabled, sendInviteEmail } from "./email.js";
 import { listAiCapAlerts } from "./ai-alerts.js";
+import { listSelectedProcess } from "./selected-process.js";
 import { applyRoleView, requestedActiveRole, DEPT_ROLE_DESK, EDITORIAL_MANAGER_ROLES, canReadEditorial, canUseWorkflows, canSelectSubject, isEditorialManager, isDepartmentEditor, isEditorialContributor, isInspector, isPersonalFinancePath, assignmentScopeOf, assignmentRecipientRoles, isAssignmentRecipient } from "./role-view.js";
 import { syncSourceBank, sourceDomain, homepageUrl, sourceCategory, SOURCE_CATEGORIES, SOURCE_CATEGORY_KEYS } from "./source-bank.js";
 import { ensureMeaningfulSlug } from "./slug.js";
@@ -874,6 +875,13 @@ async function api(req, env, ctx) {
       env.DB.prepare("SELECT COUNT(*) total,COALESCE(SUM(status='published'),0) published,COALESCE(SUM(status='draft'),0) drafts,COALESCE(SUM(status='fact_check'),0) fact_check,COALESCE(SUM(status='approved'),0) approved FROM articles").first()
     ]);
     return json({days,period:{from:since,to:stamp()},totals:totals||{views:0,visitors:0,sessions:0,countries:0,article_views:0},daily:daily.results||[],countries:countries.results||[],sources:sources.results||[],referrers:referrers.results||[],devices:devices.results||[],pages:pages.results||[],articles:articles.results||[],desks:desks.results||[],content:content||{}});
+  }
+  if (path === "/api/dashboard/selected-process" && method === "GET") {
+    if (!canReadEditorial(actor) && !(actor.panelAccess || []).includes("dashboard")) return json({ error: "اجازه دسترسی به پیشخوان تحریریه را ندارید." }, 403);
+    const ids=actor.departmentDeskIds||[],global=isEditorialManager(actor)||hasRole(actor,["desk_editor","auditor"]);
+    const scope=(ids.length&&!global)?{kind:"desks",ids}:(isEditorialContributor(actor)&&!global)?{kind:"own",userId:actor.id}:{kind:"all"};
+    const items=await listSelectedProcess(env,actor,scope);
+    return json({items,active_count:items.filter(x=>x.stage!=="published"&&x.stage!=="rejected").length});
   }
   if (path === "/api/dashboard/summary" && method === "GET") {
     // هم‌خوان با منو: ۲۴ نقش تحریریه یا دسترسی اعطایی پیشخوان؛ مالی/فنی/کارمند رد.
