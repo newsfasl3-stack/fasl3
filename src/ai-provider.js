@@ -23,7 +23,50 @@ function cloudflareText(result) {
 }
 
 const FABLEAI_PRICE_PER_MILLION = {"claude-haiku-5-5":13.33,"claude-sonnet-5-6":12.90,"claude-opus-5-6":12.50};
-async function recordAiUsage(env, result, task, primary) {
+export const FABLEAI_CAP_COOLDOWN_MS = 60 * 60 * 1000;
+// برآورد محافظه‌کارانه هزینه یک فراخوان FableAI پیش از ارسال: ورودی با
+// نصف نویسه‌ها (فارسی پرتوکن‌تر از انگلیسی است)، تصویر حداکثر ۲۰۰۰ توکن
+// و خروجی با سقف درخواستی. همین برآورد برای رزرو پیش از فراخوان و برای
+// شمردن شکست‌ها در نگهبان ساعتی به کار می‌رود؛ شکستِ پس از تولید ممکن
+// است در درگاه هزینه ساخته باشد و نباید برای نگهبان نامرئی بماند.
+export function estimateFableAiCostUsd({ system = "", user = "", image = null, maxOutputTokens = 0, model = "" } = {}) {
+  const rate = FABLEAI_PRICE_PER_MILLION[String(model || "").replace(/^fableai:/, "")] ?? 13.33;
+  const imageTokens = image?.data ? Math.min(2000, Math.ceil(String(image.data).length / 700)) : 0;
+  const inputTokens = Math.ceil((String(system || "").length + String(user || "").length) / 2) + imageTokens;
+  return (inputTokens + Math.max(0, Number(maxOutputTokens) || 0)) * rate / 1000000;
+}
+async function recordAiFailure(env, provider, task, primary, model, estimatedCostUsd, error) {
+  if (!env?.DB?.prepare || provider !== "fableai") return;
+  try {
+    const id = crypto.randomUUID();
+    await env.DB.prepare("INSERT INTO audit_logs (id, actor_user_id, action, entity_type, entity_id, details_json) VALUES (?, NULL, ?, ?, ?, ?)")
+      .bind(id, "ai_usage_failed", "ai_request", id, JSON.stringify({
+        provider, model: String(model || "unknown").replace(/^fableai:/, ""), task,
+        fallback_used: provider !== primary, estimated_cost_usd: estimatedCostUsd,
+        cost_basis: "conservative pre-call estimate; failed calls count toward the hourly guard",
+        error: clean(error?.message || error, 240)
+      })).run();
+  } catch (recordError) { console.warn("AI failure audit logging failed.", clean(recordError?.message, 180)); }
+}
+// رزرو هزینه پیش از فراخوان پولی: فراخوان‌های موازی (دسته بصری، منابع
+// رادار، کرون‌های هم‌پوشان) پیش از ثبت نتیجه یکدیگر را در نگهبان ساعتی
+// می‌بینند. رزرو پس از پایان فراخوان حذف و هزینه واقعی/شکست ثبت می‌شود؛
+// اگر اجرا وسط فراخوان بمیرد، رزرو تا یک ساعت محافظه‌کارانه شمرده می‌شود.
+async function reserveFableAiSpend(env, task, model, estimatedCostUsd) {
+  if (!env?.DB?.prepare) return null;
+  const id = crypto.randomUUID();
+  await env.DB.prepare("INSERT INTO audit_logs (id, actor_user_id, action, entity_type, entity_id, details_json) VALUES (?, NULL, ?, ?, ?, ?)")
+    .bind(id, "ai_usage_reserved", "ai_request", id, JSON.stringify({
+      provider: "fableai", model: String(model || "unknown").replace(/^fableai:/, ""), task,
+      estimated_cost_usd: estimatedCostUsd, cost_basis: "pre-call reservation for the hourly guard"
+    })).run();
+  return id;
+}
+async function releaseFableAiReservation(env, id) {
+  if (!id || !env?.DB?.prepare) return;
+  try { await env.DB.prepare("DELETE FROM audit_logs WHERE id=? AND action='ai_usage_reserved'").bind(id).run(); } catch {}
+}
+async function recordAiUsage(env, result, task, primary, estimate = null) {
   if (!env?.DB?.prepare) return;
   try {
     const usage = result?.usage || {};
@@ -33,7 +76,8 @@ async function recordAiUsage(env, result, task, primary) {
     const rawModel = String(result?.model || "unknown"), model = rawModel.replace(/^fableai:/, "");
     const provider = String(result?.provider || "unknown"), rate = provider === "fableai" ? FABLEAI_PRICE_PER_MILLION[model] : null;
     const cost = rate !== undefined && rate !== null && inputTokens !== null && outputTokens !== null
-      ? ((inputTokens + outputTokens + cacheCreate + cacheRead) * rate / 1000000) : null;
+      ? ((inputTokens + outputTokens + cacheCreate + cacheRead) * rate / 1000000)
+      : provider === "fableai" && Number.isFinite(estimate) ? estimate : null;
     const id = crypto.randomUUID();
     const details = {
       provider, model, task, fallback_used: provider !== primary,
@@ -97,14 +141,18 @@ async function runGemini(env, system, user, { temperature, maxOutputTokens, mode
     finishReason: data.candidates?.[0]?.finishReason || null,
     usage: { input_tokens: data.usageMetadata?.promptTokenCount, output_tokens: data.usageMetadata?.candidatesTokenCount } };
 }
-async function geminiQuotaCoolingDown(env) {
+async function providerCapCoolingDown(env, provider, cooldownMs) {
   if (!env?.DB?.prepare) return false;
   try {
-    const row = await env.DB.prepare("SELECT last_seen_at FROM ai_provider_alerts WHERE provider='gemini' AND kind='cap'").first();
+    const row = await env.DB.prepare("SELECT last_seen_at FROM ai_provider_alerts WHERE provider=? AND kind='cap'").bind(provider).first();
     const last = row?.last_seen_at ? new Date(row.last_seen_at).getTime() : 0;
-    return Number.isFinite(last) && last > 0 && Date.now() - last < GEMINI_QUOTA_COOLDOWN_MS;
+    return Number.isFinite(last) && last > 0 && Date.now() - last < cooldownMs;
   } catch { return false; }
 }
+const geminiQuotaCoolingDown = (env) => providerCapCoolingDown(env, "gemini", GEMINI_QUOTA_COOLDOWN_MS);
+// مسیر پولیِ به‌سقف‌خورده هم مانند Gemini یک ساعت کنار می‌رود؛ پیش‌تر هر
+// فراخوان بعدی دوباره FableAI را می‌زد و فقط بعد از آن به جایگزین می‌رسید.
+const fableAiCapCoolingDown = (env) => providerCapCoolingDown(env, "fableai", FABLEAI_CAP_COOLDOWN_MS);
 async function providerSettings(env) {
   const defaults = { gemini_enabled: true, claude_enabled: true };
   if (!env?.DB?.prepare) return defaults;
@@ -121,16 +169,39 @@ async function providerSettings(env) {
 // ثبت‌شده یک ساعت گذشته از سقف ساعتی گذشت، مسیر FableAI در این
 // فراخوان کنار می‌رود و جایگزین (Gemini/Workers AI) کار می‌کند؛
 // تولید متوقف نمی‌شود و سقف درگاه دوباره در چند دقیقه خورده نمی‌شود.
+export function fableAiHourlyCapUsd(env = {}) {
+  return Number(env.FABLEAI_HOURLY_ESTIMATED_CAP_USD) > 0 ? Number(env.FABLEAI_HOURLY_ESTIMATED_CAP_USD) : 3;
+}
+export async function fableAiHourlyEstimatedCostUsd(env) {
+  if (!env?.DB?.prepare) return 0;
+  const since = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+  const row = await env.DB.prepare(
+    "SELECT COALESCE(SUM(CAST(json_extract(details_json,'$.estimated_cost_usd') AS REAL)),0) cost FROM audit_logs WHERE action IN ('ai_usage_recorded','ai_usage_failed','ai_usage_reserved') AND json_extract(details_json,'$.provider')='fableai' AND created_at>=?"
+  ).bind(since).first();
+  return Number(row?.cost || 0);
+}
 export async function fableAiHourlyBudgetExceeded(env) {
   if (!env?.DB?.prepare) return false;
-  const cap = Number(env.FABLEAI_HOURLY_ESTIMATED_CAP_USD) > 0 ? Number(env.FABLEAI_HOURLY_ESTIMATED_CAP_USD) : 3;
   try {
-    const since = new Date(Date.now() - 60 * 60 * 1000).toISOString();
-    const row = await env.DB.prepare(
-      "SELECT COALESCE(SUM(CAST(json_extract(details_json,'$.estimated_cost_usd') AS REAL)),0) cost FROM audit_logs WHERE action='ai_usage_recorded' AND json_extract(details_json,'$.provider')='fableai' AND created_at>=?"
-    ).bind(since).first();
-    return Number(row?.cost || 0) >= cap;
-  } catch { return false; }
+    return await fableAiHourlyEstimatedCostUsd(env) >= fableAiHourlyCapUsd(env);
+  } catch {
+    // نگهبان پول هنگام خطای پایگاه داده بسته می‌ماند، نه باز: اگر مصرف
+    // قابل خواندن نیست، مسیر پولی کنار می‌رود و جایگزین کار می‌کند.
+    return true;
+  }
+}
+// هشدار نگهبان ساعتی: آیکون پنل و ایمیل (با حذف تکرار ۲۴ساعته خود
+// recordAiCapAlert). اگر هشدار تازه‌ای برای همین مسیر هست، دوباره ثبت
+// نمی‌شود تا زمان آخرین خطا و خنک‌سازی سقف بی‌نهایت جلو نیفتد.
+async function recordHourlyGuardAlert(env, task) {
+  try {
+    const row = await env.DB.prepare("SELECT last_seen_at FROM ai_provider_alerts WHERE provider='fableai'").first();
+    const last = row?.last_seen_at ? new Date(row.last_seen_at).getTime() : 0;
+    if (Number.isFinite(last) && last > 0 && Date.now() - last < FABLEAI_CAP_COOLDOWN_MS) return;
+  } catch { return; }
+  await recordAiCapAlert(env, { provider: "fableai", kind: "cap", task,
+    error: "نگهبان هزینه ساعتی FableAI فعال شد: برآورد مصرف یک ساعت گذشته به سقف " + fableAiHourlyCapUsd(env) + " دلار رسید و مسیر پولی موقتاً کنار رفت.",
+    fallbackState: "تولید با مسیر جایگزین (Gemini/Workers AI) ادامه دارد؛ سقف درگاه بالا برده نشده است." });
 }
 
 async function runFableAI(env, system, user, { temperature, maxOutputTokens, model, timeoutMs, image }) {
@@ -145,14 +216,63 @@ async function runFableAI(env, system, user, { temperature, maxOutputTokens, mod
       : String(user || "") }] }),
     signal: AbortSignal.timeout(timeoutMs)
   });
-  let response = await request();
-  // خطای گذرا فقط یک بار دوباره تلاش می‌شود.
-  if (!response.ok && [429, 500, 502, 503, 504].includes(response.status) && !image) response = await request();
+  // مسیر پولی هرگز در همان فراخوان دوباره تلاش نمی‌شود: تکرار ۴۲۹/۵xx
+  // درخواست و احتمال هزینه را دو برابر می‌کرد؛ خطا به جایگزین می‌رسد و
+  // در نگهبان ساعتی شمرده می‌شود.
+  const response = await request();
   if (!response.ok) throw new Error("FableAI پاسخ " + response.status + " داد: " + clean(await response.text(), 350));
   const data = await response.json();
   const content = (data.content || []).filter((part) => part?.type === "text").map((part) => part.text || "").join("").trim();
   if (!content) throw new Error("پاسخ FableAI فاقد متن قابل‌خواندن است.");
   return { value: parseJsonText(content), model: "fableai:" + (data.model || model), provider: "fableai", finishReason: data.stop_reason || null, usage: data.usage || null };
+}
+
+// نگهبان پول مشترک هر دو مسیر متنی و بصری: خنک‌سازی سقف و سقف ساعتی
+// حتی وقتی FableAI تنها نامزد است اعمال می‌شود؛ پیش‌تر شرط «نامزد دوم
+// وجود داشته باشد» یعنی با خاموش/سهمیه‌تمام Gemini، مسیر پولی بی‌سقف بود.
+async function applyFableMoneyGuards(env, candidates, task) {
+  if (!candidates.includes("fableai")) return { candidates, blockedReason: null };
+  if (await fableAiCapCoolingDown(env)) {
+    return { candidates: candidates.filter((provider) => provider !== "fableai"),
+      blockedReason: "مسیر FableAI پس از خطای سقف در خنک‌سازی یک‌ساعته است" };
+  }
+  if (await fableAiHourlyBudgetExceeded(env)) {
+    await recordHourlyGuardAlert(env, task);
+    return { candidates: candidates.filter((provider) => provider !== "fableai"),
+      blockedReason: "نگهبان هزینه ساعتی FableAI (سقف " + fableAiHourlyCapUsd(env) + " دلار) فعال است" };
+  }
+  return { candidates, blockedReason: null };
+}
+async function attemptProvider(env, { provider, task, primary, model, system, user, image = null, maxOutputTokens }, run) {
+  const estimate = provider === "fableai"
+    ? estimateFableAiCostUsd({ system, user, image, maxOutputTokens, model }) : null;
+  let reservationId = null;
+  if (provider === "fableai" && env?.DB?.prepare) {
+    reservationId = await reserveFableAiSpend(env, task, model, estimate);
+    // بازبینی پس از رزرو: اگر رزروهای موازی سقف را پر کرده‌اند، این
+    // فراخوان پیش از ارسال کنار می‌رود و رزروش آزاد می‌شود.
+    let total = null;
+    try { total = await fableAiHourlyEstimatedCostUsd(env); } catch { total = null; }
+    if (total === null || total - estimate >= fableAiHourlyCapUsd(env)) {
+      await releaseFableAiReservation(env, reservationId);
+      await recordHourlyGuardAlert(env, task);
+      const error = new Error("نگهبان هزینه ساعتی FableAI فعال است و فراخوان پولی ارسال نشد.");
+      error.code = "FABLEAI_HOURLY_GUARD";
+      throw error;
+    }
+  }
+  try {
+    const result = await run();
+    await recordAiUsage(env, result, task, primary, estimate);
+    await releaseFableAiReservation(env, reservationId);
+    await clearAiCapAlert(env, provider);
+    if (provider === "fableai") await checkAiSpendThreshold(env);
+    return result;
+  } catch (error) {
+    await recordAiFailure(env, provider, task, primary, model, estimate, error);
+    await releaseFableAiReservation(env, reservationId);
+    throw error;
+  }
 }
 export async function runEditorialJson(env, system, user, options = {}) {
   const temperature = Number.isFinite(Number(options.temperature)) ? Number(options.temperature) : 0.1;
@@ -160,7 +280,7 @@ export async function runEditorialJson(env, system, user, options = {}) {
   const timeoutMs = Math.max(5000, Math.min(Number(options.timeoutMs) || (options.task === "analysis" ? 110000 : 45000), 120000));
   const task = ["writing", "analysis"].includes(options.task) ? options.task : "default";
   const fableModel = clean(task === "analysis" ? env.FABLEAI_ANALYSIS_MODEL : task === "writing" ? env.FABLEAI_WRITING_MODEL : env.FABLEAI_DEFAULT_MODEL, 120) ||
-    (task === "analysis" ? "claude-opus-5-6" : "claude-sonnet-5-6");
+    (task === "analysis" ? "claude-opus-5-6" : task === "writing" ? "claude-sonnet-5-6" : "claude-haiku-5-5");
   const cloudflareModel = clean(task === "default" ? env.AI_TEXT_MODEL : env.AI_WRITING_MODEL, 120) || "@cf/zai-org/glm-4.7-flash";
   const settings = await providerSettings(env);
   const geminiModel = clean(env.GEMINI_RADAR_MODEL, 100) || GEMINI_DEFAULT_MODEL;
@@ -173,33 +293,28 @@ export async function runEditorialJson(env, system, user, options = {}) {
     .filter((provider) => provider === "gemini" ? settings.gemini_enabled && Boolean(env?.GEMINI_API_KEY) && !geminiCooling
       : provider === "fableai" ? settings.claude_enabled && Boolean(env?.FABLEAI_API_KEY)
       : Boolean(env?.AI?.run));
-  if (candidates.includes("fableai") && candidates.length > 1 && await fableAiHourlyBudgetExceeded(env)) {
-    candidates = candidates.filter((provider) => provider !== "fableai");
-  }
-  const errors = [];
+  const guarded = await applyFableMoneyGuards(env, candidates, task);
+  candidates = guarded.candidates;
+  const errors = guarded.blockedReason ? ["fableai: " + guarded.blockedReason] : [];
   for (const provider of candidates) {
     try {
-      const result = provider === "cloudflare"
-        ? await runCloudflare(env, system, user, { temperature, maxOutputTokens, model: cloudflareModel, timeoutMs, task })
-        : provider === "gemini"
-        ? await runGemini(env, system, user, { temperature, maxOutputTokens, model: geminiModel, timeoutMs })
-        : await runFableAI(env, system, user, { temperature, maxOutputTokens,
-          model: clean(task === "analysis" ? env.FABLEAI_ANALYSIS_MODEL : task === "writing" ? env.FABLEAI_WRITING_MODEL : env.FABLEAI_DEFAULT_MODEL, 120) ||
-            (task === "analysis" ? "claude-opus-5-6" : task === "writing" ? "claude-sonnet-5-6" : "claude-haiku-5-5"), timeoutMs });
-      await recordAiUsage(env, result, task, candidates[0]);
-      await clearAiCapAlert(env, provider);
-      if (provider === "fableai") await checkAiSpendThreshold(env);
-      return result;
+      const model = provider === "cloudflare" ? cloudflareModel : provider === "gemini" ? geminiModel : fableModel;
+      return await attemptProvider(env, { provider, task, primary: candidates[0], model, system, user, maxOutputTokens }, () =>
+        provider === "cloudflare"
+          ? runCloudflare(env, system, user, { temperature, maxOutputTokens, model, timeoutMs, task })
+          : provider === "gemini"
+          ? runGemini(env, system, user, { temperature, maxOutputTokens, model, timeoutMs })
+          : runFableAI(env, system, user, { temperature, maxOutputTokens, model, timeoutMs }));
     } catch (error) {
       errors.push(provider + ": " + clean(error?.message, 400));
-      if (classifyAiCapError(error)) {
+      if (error?.code !== "FABLEAI_HOURLY_GUARD" && classifyAiCapError(error)) {
         const rest = candidates.slice(candidates.indexOf(provider) + 1);
         await recordAiCapAlert(env, { provider, task, error: error?.message,
           fallbackState: rest.length ? "تولید با مسیر جایگزین (" + rest.join("، ") + ") ادامه دارد." : "مسیر جایگزینی نمانده و تولید متوقف است." });
       }
     }
   }
-  if (!candidates.length) throw new Error("هر دو موتور هوش مصنوعی در پنل غیرفعال هستند.");
+  if (!candidates.length) throw new Error(errors.length ? "همه مسیرهای هوش مصنوعی ناموفق بودند. " + errors.join("؛ ") : "هر دو موتور هوش مصنوعی در پنل غیرفعال هستند.");
   throw new Error("همه مسیرهای هوش مصنوعی ناموفق بودند. " + errors.join("؛ "));
 }
 
@@ -208,23 +323,22 @@ export async function runVisionJson(env, system, user, image, { maxOutputTokens 
   const settings = await providerSettings(env);
   const primary = settings.claude_enabled ? "fableai" : "gemini";
   const geminiCooling = await geminiQuotaCoolingDown(env);
-  let candidates = [primary, primary === "fableai" ? "gemini" : "fableai"].filter((provider) => provider === "fableai" ? settings.claude_enabled : settings.gemini_enabled && !geminiCooling);
-  if (candidates.includes("fableai") && candidates.length > 1 && await fableAiHourlyBudgetExceeded(env)) {
-    candidates = candidates.filter((provider) => provider !== "fableai");
-  }
-  const errors = [];
+  let candidates = [primary, primary === "fableai" ? "gemini" : "fableai"].filter((provider) => provider === "fableai" ? settings.claude_enabled && Boolean(env?.FABLEAI_API_KEY) : settings.gemini_enabled && Boolean(env?.GEMINI_API_KEY) && !geminiCooling);
+  const guarded = await applyFableMoneyGuards(env, candidates, "vision");
+  candidates = guarded.candidates;
+  const errors = guarded.blockedReason ? ["fableai: " + guarded.blockedReason] : [];
   for (const provider of candidates) {
     try {
-      const result = provider === "fableai"
-        ? await runFableAI(env, system, user, { temperature: 0, maxOutputTokens, model: clean(env.FABLEAI_WRITING_MODEL, 120) || "claude-sonnet-5-6", timeoutMs, image })
-        : await runGemini(env, system, user, { temperature: 0, maxOutputTokens, model: clean(env.GEMINI_RADAR_MODEL, 100) || GEMINI_DEFAULT_MODEL, timeoutMs, image });
-      await recordAiUsage(env, result, "vision", primary);
-      await clearAiCapAlert(env, provider);
-      if (provider === "fableai") await checkAiSpendThreshold(env);
-      return result;
+      const model = provider === "fableai"
+        ? clean(env.FABLEAI_WRITING_MODEL, 120) || "claude-sonnet-5-6"
+        : clean(env.GEMINI_RADAR_MODEL, 100) || GEMINI_DEFAULT_MODEL;
+      return await attemptProvider(env, { provider, task: "vision", primary, model, system, user, image, maxOutputTokens }, () =>
+        provider === "fableai"
+          ? runFableAI(env, system, user, { temperature: 0, maxOutputTokens, model, timeoutMs, image })
+          : runGemini(env, system, user, { temperature: 0, maxOutputTokens, model, timeoutMs, image }));
     } catch (error) {
       errors.push(provider + ": " + clean(error?.message, 180));
-      if (classifyAiCapError(error)) {
+      if (error?.code !== "FABLEAI_HOURLY_GUARD" && classifyAiCapError(error)) {
         const rest = candidates.slice(candidates.indexOf(provider) + 1);
         await recordAiCapAlert(env, { provider, task: "vision", error: error?.message,
           fallbackState: rest.length ? "بررسی تصویر با مسیر جایگزین (" + rest.join("، ") + ") ادامه دارد." : "بررسی تصویر مسیر جایگزین ندارد و متوقف است." });

@@ -24,7 +24,9 @@ const clampInt = (value, fallback, min, max) => {
 const clean = (value, max = 500) => String(value || "").replace(/\s+/g, " ").trim().slice(0, max);
 
 export function visualImageMaxChecks(env = {}) {
-  return clampInt(env.IMAGE_VISUAL_MAX_CHECKS, VISUAL_IMAGE_DEFAULT_MAX_CHECKS, 1, 8);
+  // سقف سخت سه نامزد در هر زنجیره پیوست؛ متغیر محیطی نمی‌تواند آن را
+  // بالاتر ببرد و هزینه بررسی بصری را چند برابر کند.
+  return clampInt(env.IMAGE_VISUAL_MAX_CHECKS, VISUAL_IMAGE_DEFAULT_MAX_CHECKS, 1, VISUAL_IMAGE_DEFAULT_MAX_CHECKS);
 }
 
 export function visualThumbnailUrl(url) {
@@ -167,9 +169,13 @@ function visualPrompt(article, { domestic = false, stageKind = "", expectedPersi
 
 // نتیجه همیشه یکی از دو حالت است: verdict ساخت‌یافته، یا unavailable.
 // unavailable یعنی نامزد پذیرفته نمی‌شود و زنجیره به جایگزین تولیدی می‌رود.
+export const VISUAL_IMAGE_MAX_BYTES = 1024 * 1024;
 export async function verifyImageVisually(env, article, file, options = {}) {
-  if (!env?.FABLEAI_API_KEY) {
-    return { unavailable: true, code: "visual_unavailable", reason: "کلید Claude برای بررسی بصری در دسترس نیست." };
+  if (!env?.FABLEAI_API_KEY && !env?.GEMINI_API_KEY) {
+    return { unavailable: true, code: "visual_unavailable", reason: "کلید بررسی بصری در دسترس نیست." };
+  }
+  if (!file?.bytes?.length || file.bytes.length > VISUAL_IMAGE_MAX_BYTES) {
+    return { unavailable: true, code: "visual_oversized", reason: "حجم تصویر برای بررسی بصری بیش از سقف یک مگابایت است و فراخوانی انجام نشد." };
   }
   let raw, model;
   try {
@@ -184,7 +190,7 @@ export async function verifyImageVisually(env, article, file, options = {}) {
     const message = clean(error?.message || error, 180);
     return {
       unavailable: true,
-      code: /پاسخ 429/.test(message) ? "visual_quota" : "visual_unavailable",
+      code: /پاسخ 429|سقف|نگهبان هزینه|خنک‌سازی|quota|spend limit/i.test(message) ? "visual_quota" : "visual_unavailable",
       reason: "بررسی بصری تصویر انجام نشد: " + message
     };
   }

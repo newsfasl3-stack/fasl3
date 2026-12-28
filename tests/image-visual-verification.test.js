@@ -161,7 +161,7 @@ test("visual verdict policy rejects persons, text, screenshots and domestic flag
   assert.equal(normalizeVisualVerdict(verdict({ screenshot_or_document: true })).rejection, "visual_screenshot");
   assert.equal(normalizeVisualVerdict({ relevant: true }), null);
   assert.equal(visualImageMaxChecks({}), 3);
-  assert.equal(visualImageMaxChecks({ IMAGE_VISUAL_MAX_CHECKS: "99" }), 8);
+  assert.equal(visualImageMaxChecks({ IMAGE_VISUAL_MAX_CHECKS: "99" }), 3, "hard cap: env cannot raise vision checks above 3");
   assert.match(visualThumbnailUrl("https://upload.wikimedia.org/x/1024px-A.jpg"), /\/192px-A\.jpg$/);
 });
 
@@ -348,7 +348,7 @@ test("Claude quota or missing key never accepts an unverified candidate", async 
   assert.equal(noKey.ok, false);
   assert.equal(noKey.code, "IMAGE_HELD_NEEDS_PHOTO");
   assert.equal(noKey.visualUnavailable.code, "visual_unavailable");
-  assert.equal(calls.claude.length, 3, "quota candidate + two generated checks; missing key adds none");
+  assert.equal(calls.claude.length, 1, "quota candidate only; AI generation is skipped while vision quota is exhausted");
 });
 
 test("visual checks are bounded per article", async (t) => {

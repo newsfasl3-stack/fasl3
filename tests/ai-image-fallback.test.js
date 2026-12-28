@@ -24,7 +24,7 @@ function fakeDb({ aiToday = 0, aiMine = 0 } = {}) {
     bind: (...args) => ({
       sql, args,
       all: async () => ({ results: [] }),
-      first: async () => (sql.includes("article_image_ai_generated")
+      first: async () => (sql.includes("article_image_ai_generation_attempt")
         ? { n: aiToday, mine: aiMine }
         : { n: 1 }),
       run: async () => { runs.push({ sql, args }); return { meta: { changes: 1 } }; }
@@ -76,7 +76,7 @@ test("no relevant licensed image falls through to AI generation before generic",
   assert.equal(calls.length, 2, "two generation attempts, both held unverified");
   assert.equal(calls[0].model, AI_IMAGE_MODEL);
   assert.ok(calls[0].input.multipart, "klein uses multipart input");
-  const audit = db.batches.flat().find((s) => s.sql.includes("article_image_ai_generated"));
+  const audit = db.batches.flat().find((s) => s.sql.includes("article_image_ai_generation_attempt"));
   assert.equal(audit, undefined, "unverified generation is not attached or audited as cover");
 });
 
@@ -95,14 +95,14 @@ test("AI failure or exhausted daily budget falls back to branded generic, never 
   let called = false;
   const capped = await attachRelevantImageWithResult(
     { DB: fakeDb({ aiToday: 20 }), AI: { run: async () => { called = true; return { image: jpegBase64() }; } } },
-    { id: "a3", title: "خبر", lead: "" }, ["court building"], ""
+    { id: "a3", title: "قیمت سکه چقدر شد؟", lead: "" }, ["court building"], ""
   );
   assert.equal(capped.ok, false); assert.equal(capped.code, "IMAGE_HELD_NEEDS_PHOTO");
   assert.equal(called, false, "daily cap prevents generation");
 
   const once = await attachRelevantImageWithResult(
     { DB: fakeDb({ aiMine: 3 }), AI: { run: async () => { called = true; return { image: jpegBase64() }; } } },
-    { id: "a4", title: "خبر", lead: "" }, ["court building"], ""
+    { id: "a4", title: "قیمت سکه چقدر شد؟", lead: "" }, ["court building"], ""
   );
   assert.equal(once.ok, false); assert.equal(once.code, "IMAGE_HELD_NEEDS_PHOTO");
   assert.equal(called, false, "three generations per article per day");

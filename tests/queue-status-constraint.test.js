@@ -45,6 +45,7 @@ test("claim verification is skipped until the article has an attached image", ()
 });
 
 test("transient Gemini errors are retried once", () => {
-  assert.ok(aiProvider.includes("[429, 500, 502, 503, 504].includes(response.status)"));
+  assert.ok(aiProvider.includes("[500, 502, 503, 504].includes(response.status)"), "Gemini 5xx retried once, 429 never");
+  assert.ok(!aiProvider.includes("[429, 500, 502, 503, 504]"), "no paid-route retry on 429/5xx");
   assert.ok(aiProvider.includes("response = await request()"));
 });
