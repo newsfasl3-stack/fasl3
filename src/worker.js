@@ -391,6 +391,18 @@ export default {
       if(request.method==="GET")ctx.waitUntil(recordPageView(request,env,pathname).catch(error=>console.error("Site analytics write failed",error)));
       return request.method === "HEAD" ? new Response(null, response) : response;
     }
+    // جست‌وجوی عمومی روی صفحه اصلی است (/?q=)؛ نشانی حدسی /search هم
+    // به همان‌جا می‌رود، نه به پاسخ ۴۰۱ احراز هویت.
+    if (pathname === "/search" && (request.method === "GET" || request.method === "HEAD")) {
+      const q = url.searchParams.get("q") || "";
+      return new Response(null, { status: 301, headers: { location: new URL(q ? "/?q=" + encodeURIComponent(q) : "/", url).toString(), "cache-control": "public, max-age=3600" } });
+    }
+    // مسیر عمومی ناشناخته ۴۰۴ خوانا می‌گیرد؛ پیش‌تر به API می‌افتاد و
+    // بازدیدکننده پاسخ JSON احراز هویت (۴۰۱) می‌دید.
+    if ((request.method === "GET" || request.method === "HEAD") && !pathname.startsWith("/api/") && pathname !== "/health") {
+      const body = `<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>صفحه پیدا نشد | فصل سوم</title></head><body style="font-family:Vazirmatn,Tahoma,sans-serif;text-align:center;padding:48px 20px;color:#172633"><h1>صفحه پیدا نشد</h1><p>نشانی خواسته‌شده در فصل سوم وجود ندارد یا جابه‌جا شده است.</p><p><a href="/" style="color:#013765;font-weight:700">بازگشت به صفحه اصلی</a></p></body></html>`;
+      return new Response(request.method === "HEAD" ? null : body, { status: 404, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=0, must-revalidate", "x-content-type-options": "nosniff" } });
+    }
     return app.fetch(request, env, ctx);
   },
   async scheduled(controller, env, ctx) {

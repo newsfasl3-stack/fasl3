@@ -134,3 +134,40 @@ test("مسیر پروکسی و img-src پنل در ورکر ثبت شده‌ان
   assert.match(panel, /src:imgSrc\(a\.image_url\)/);
   assert.doesNotMatch(panel, /src:a\.image_url/);
 });
+
+test("بندانگشتی کوچک نشانی thumb.wikimedia ذخیره‌شده به ۳۲۰ پیکسل تبدیل می‌شود، نه جایگزین", async () => {
+  const storedThumb = "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1c/Fields_of_Zaveh_County.jpg/1280px-Fields_of_Zaveh_County.jpg";
+  assert.equal(
+    wikimediaThumbUrl(storedThumb, 320),
+    "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1c/Fields_of_Zaveh_County.jpg/320px-Fields_of_Zaveh_County.jpg"
+  );
+  const seen = [];
+  const request = new Request("https://faslesevom.ir" + proxiedImageUrl(storedThumb) + "?w=320&v=3");
+  const response = await handleImageProxy(request, {}, null, {
+    fetch: async (url) => {
+      seen.push(url);
+      return new Response(new Uint8Array([0xff, 0xd8, 0xff]), { headers: { "content-type": "image/jpeg" } });
+    },
+    cache: null
+  });
+  assert.equal(response.status, 200);
+  assert.match(seen[0], /\/320px-Fields_of_Zaveh_County\.jpg$/);
+});
+
+test("بندانگشتی کوچک منبع ذخیره‌شده غیر ویکی‌مدیا با سقف حجم سرو می‌شود، نه جایگزین", async () => {
+  const stored = "https://cdn.example.org/thumbnail/cover.webp";
+  const env = { DB: { prepare: () => ({ bind: () => ({ first: async () => ({ found: 1 }) }) }) } };
+  const request = new Request("https://faslesevom.ir" + proxiedImageUrl(stored) + "?w=320&v=3");
+  const ok = await handleImageProxy(request, env, null, {
+    fetch: async () => new Response(new Uint8Array([1, 2, 3]), { headers: { "content-type": "image/webp" } }),
+    cache: null
+  });
+  assert.equal(ok.status, 200);
+  // اصل چندمگابایتی برای قاب کوچک همچنان رد و جایگزین می‌شود.
+  const big = await handleImageProxy(request, env, null, {
+    fetch: async () => new Response(new Uint8Array(700 * 1024), { headers: { "content-type": "image/webp" } }),
+    cache: null
+  });
+  assert.equal(big.status, 302);
+  assert.match(big.headers.get("location"), /\/og-image\.jpg$/);
+});

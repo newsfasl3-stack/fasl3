@@ -117,7 +117,9 @@ test("editor waits for the automatic image attachment before marking an automati
 
 test("automatic image retry is available without requiring a Gemini generation key",()=>{
  const handler=drafts.slice(drafts.lastIndexOf("export async function draftsFetch"));
- assert.ok(handler.indexOf('if(body.action==="attach_image"&&articleId)') < handler.indexOf('if (!env.AI?.run && !env.FABLEAI_API_KEY)'));
+ const aiGuard=handler.indexOf('if (!env.AI?.run && !env.FABLEAI_API_KEY && !env.GEMINI_API_KEY)');
+ assert.ok(aiGuard > 0);
+ assert.ok(handler.indexOf('if(body.action==="attach_image"&&articleId)') < aiGuard);
  assert.ok(handler.includes("attachRelevantImageWithResult(env,{...article"));assert.ok(handler.includes("draftImageQuerySteps(env,articleId)"));
 });
 

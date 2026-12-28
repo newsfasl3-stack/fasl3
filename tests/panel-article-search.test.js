@@ -72,6 +72,9 @@ async function tokenFor(env, sub) {
 test("server search: normalization, fields, status/desk filters, total, scope", async () => {
   const { db, env } = makeEnv();
   try {
+    // مهاجرت‌ها خبر منتشرشده بذری دارند و با رشدشان خبرهای این تست از
+    // صفحه اول ۲۰۰تایی بیرون می‌افتادند؛ تست فقط داده خودش را می‌سنجد.
+    db.exec("DELETE FROM articles");
     db.exec(`
       INSERT INTO users (id,display_name,email,password_hash,status) VALUES
         ('admin-1','مدیر سایت','admin@example.com','x','active'),
