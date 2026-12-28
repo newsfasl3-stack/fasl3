@@ -276,5 +276,5 @@ test("runner prefilter, manual mode, article list and pending_total definitions"
   assert.match(index, /x\.status IN \('sent','failed','sending'\)/);
   assert.match(radar, /LEFT JOIN editorial_review_queue q ON q\.radar_item_id=i\.id/);
   assert.doesNotMatch(radar, /LIMIT 250/);
-  assert.match(radar, /item\.radar_priority=Number\(item\.ai_score\|\|0\)/);
+  assert.match(radar, /item\.radar_priority=scored\?Number\(item\.ai_score\|\|0\):null/);
 });
