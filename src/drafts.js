@@ -335,7 +335,7 @@ export async function geminiJson(env,system,user,{temperature=0.1,maxOutputToken
   const result = await runEditorialJson(env, system, user, {
     temperature,
     maxOutputTokens,
-    timeoutMs: task === "analysis" ? 120000 : 60000,
+    timeoutMs: task === "analysis" ? 120000 : 110000,
     task,
     geminiModel: line(requestedModel, 80) || writingModel(env)
   });
