@@ -26,7 +26,7 @@ function mockGemini(out) {
   return () => { globalThis.fetch = original; };
 }
 
-test("complete draft with soft quality issues is produced with notes, not killed", async () => {
+test("complete draft without legal angle is held with exact reason, never ready", async () => {
   const out = {
     title: "مهلت اعتراض به کالابرگ الکترونیکی تمدید نمی‌شود",
     lead: "به گزارش فصل سوم، سازمان هدفمندی یارانه‌ها اعلام کرد مهلت اعتراض به کالابرگ الکترونیکی تمدید نمی‌شود.",
@@ -45,10 +45,7 @@ test("complete draft with soft quality issues is produced with notes, not killed
   assert.equal(assessDraftQuality(out, item).ok, false);
   const restore = mockGemini(out);
   try {
-    const draft = await generate({ FABLEAI_API_KEY: "test-key", GEMINI_MODEL: "gemini-3.5-flash-lite" }, item, "gemini-3.5-flash-lite", []);
-    assert.ok(draft.title);
-    assert.ok(Array.isArray(draft.quality_issues) && draft.quality_issues.length > 0);
-    assert.ok(draft.claims.length >= 1);
+    await assert.rejects(generate({ FABLEAI_API_KEY: "test-only" }, item), (error) => error.code === "LEGAL_ANGLE_MISSING" && /نگاه حقوقی/.test(error.message));
   } finally { restore(); }
 });
 

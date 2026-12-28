@@ -1217,7 +1217,7 @@ export async function radarFetch(request,env,ctx){
   const deptIds=actor.departmentDeskIds||[],deptCodes=actor.departmentDeskCodes||[],globalView=isEditorialManager(actor)||actor.roles.includes("desk_editor")||isInspector(actor);
   let restrictionClause="",restrictionValues=[];
   if(deptIds.length&&!globalView){const aiMap=DESK_AI_CODE,ai=deptCodes.map(x=>aiMap[x]).filter(Boolean);const parts=[];if(deptIds.length){parts.push("s.desk_id IN ("+deptIds.map(()=>"?").join(",")+")");restrictionValues.push(...deptIds)}if(ai.length){parts.push("i.ai_desk_code IN ("+ai.map(()=>"?").join(",")+")");restrictionValues.push(...ai)}restrictionClause="("+parts.join(" OR ")+")";where.push(restrictionClause);values.push(...restrictionValues)}
-  if(where.length)sql+=" WHERE "+where.join(" AND ");sql+=" ORDER BY COALESCE(i.published_at,i.discovered_at) DESC,i.discovered_at DESC LIMIT ? OFFSET ?";values.push(limit,offset);
+  if(where.length)sql+=" WHERE "+where.join(" AND ");sql+=" ORDER BY (i.ai_score IS NULL) ASC,i.ai_score DESC,COALESCE(i.published_at,i.discovered_at) DESC,i.discovered_at DESC LIMIT ? OFFSET ?";values.push(limit,offset);
   const r=await env.DB.prepare(sql.replace("i.ai_scored_at","i.ai_scored_at,i.ai_desk_code,i.ai_geography,i.source_id")).bind(...values).all();
   const items=r.results||[];
   let countsByDesk={},total=items.length;
@@ -1280,7 +1280,7 @@ export async function radarFetch(request,env,ctx){
   }
   const classificationRank={standard:0,manager_review:1,blocked:2};
   const itemTime=x=>Date.parse(x.published_at||x.discovered_at||"")||0;
-  items.sort((a,b)=>(classificationRank[a.editorial_classification]??0)-(classificationRank[b.editorial_classification]??0)||itemTime(b)-itemTime(a)||String(b.discovered_at||"").localeCompare(String(a.discovered_at||"")));
+  const scoreOf=x=>x.ai_score===null||x.ai_score===undefined||x.ai_score===""||!Number.isFinite(Number(x.ai_score))?null:Number(x.ai_score);items.sort((a,b)=>(classificationRank[a.editorial_classification]??0)-(classificationRank[b.editorial_classification]??0)||((scoreOf(a)===null)-(scoreOf(b)===null))||((scoreOf(b)||0)-(scoreOf(a)||0))||itemTime(b)-itemTime(a));
   return json({items,total,countsByDesk,departmentDiagnostics,nextOffset:offset+items.length,hasMore:offset+items.length<total});
  }
  if(path==="/api/radar/sources"&&method==="POST"){
