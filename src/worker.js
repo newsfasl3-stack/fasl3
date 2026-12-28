@@ -168,7 +168,7 @@ function panelShellResponse(request, html) {
     shellEtags.set(html, etag);
   }
   const headers = { ...PANEL_HEADERS, "cache-control": "private, max-age=0, must-revalidate", etag };
-  if (request.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers });
+  if (String(request.headers.get("if-none-match") || "").replace(/^W\//, "") === etag) return new Response(null, { status: 304, headers });
   return new Response(request.method === "HEAD" ? null : html, { headers });
 }
 export default {
