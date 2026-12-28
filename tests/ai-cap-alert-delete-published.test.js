@@ -103,13 +103,19 @@ test("published delete: authorised roles archive, others blocked, finance preser
   assert.equal((index.match(/deletePublishedArticle\(env/g) || []).length >= 2, true);
 });
 
-test("panel: delete button in editor, list and detail; banner on dashboard", async () => {
+test("panel: delete button in editor, list and detail; small alert icons on dashboard", async () => {
   const panel = await read("../src/panel.js");
   assert.match(panel, /published-delete-action/);
   assert.match(panel, /حذف خبر منتشرشده/);
   assert.match(panel, /deletePublishedBtn\.hidden=!canDeleteArticleItem\(a\)/);
-  assert.match(panel, /ai-cap-alert/);
+  // دستور شهرام ۸ دی: بنر بزرگ صفحه را به‌هم می‌ریزد؛ دو آیکن کوچک با نشان شمار
+  assert.doesNotMatch(panel, /ai-cap-alert/);
+  assert.match(panel, /class:"ai-alert-icon"/);
+  assert.match(panel, /ai-alert-badge/);
+  assert.match(panel, /actions\.appendChild\(alertIcons\)/);
   assert.match(panel, /هشدار سقف هوش مصنوعی/);
+  assert.match(panel, /متن خطای ارائه‌دهنده/);
+  assert.match(panel, /aiTaskLabels/);
   assert.match(panel, /canDeleteArticle\(a\)\{return \["published","corrected"\]\.includes\(a\.status\)\?has\(\["admin","development_manager","chief_editor","media_manager"\]\)/);
   // دکمه انتشار برای خبر منتشرشده دوباره نشان داده نمی‌شود
   assert.match(panel, /publishRole=!isPublished&&canFinalPublish\(a\)/);
