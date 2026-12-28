@@ -4,9 +4,10 @@ import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import worker from "../src/worker.js";
 
-// دستور شهرام (۲۳ آذر ۱۴۰۵): فهرست پیش‌نویس‌ها امکان حذف تکی یا
-// گروهی انتخابی نداشت. حذف فقط برای منتشرنشده‌هاست؛ خبر منتشرشده
-// هرگز از این مسیر حذف نمی‌شود و گردش فعال پیش از حذف لغو می‌شود.
+// دستور شهرام (۲۳ آذر ۱۴۰۵): حذف تکی/گروهی پیش‌نویس. دستور ۷ دی ۱۴۰۵:
+// خبر منتشرشده هم برای مدیر سامانه، مدیر ارشد، سردبیر و مدیر رسانه
+// قابل حذف است (خروج از سایت با بایگانی و حفظ سابقه مالی)؛ دبیر
+// دپارتمان و بقیه نقش‌ها منتشرشده را حذف نمی‌کنند.
 
 const panel = readFileSync(new URL("../src/panel.js", import.meta.url), "utf8");
 const articles = panel.slice(panel.indexOf("function articlesView(box)"), panel.indexOf("function articleEditorView(box,id)"));
@@ -19,8 +20,8 @@ test("drafts list offers single delete, checkboxes, select-all and sticky bulk b
   assert.ok(articles.includes('class:"btn danger draft-delete-action"'));
   assert.ok(articles.includes('api("/api/articles/delete","POST",{ids:ids})'));
   assert.ok(articles.includes("مورد انتخاب شده"));
-  // منتشرشده نه چک‌باکس دارد نه دکمه حذف
-  assert.ok(articles.includes('!["published","corrected"].includes(a.status)'));
+  // منتشرشده فقط برای نقش‌های مجاز حذف دارد
+  assert.ok(articles.includes('["published","corrected"].includes(a.status)?has(["admin","development_manager","chief_editor","media_manager"])'));
   assert.ok(panel.includes(".drafts-delete-bar{position:sticky"));
 });
 
@@ -64,7 +65,7 @@ async function tokenFor(env, sub) {
   return head + "." + body + "." + b64(new Uint8Array(sig));
 }
 
-test("single and bulk draft delete cancel workflow, protect published, audit each item", async () => {
+test("single and bulk delete cancel workflow; published delete only for authorised roles, audit each item", async () => {
   const { db, env } = makeEnv();
   try {
     const now = new Date().toISOString();
@@ -115,21 +116,24 @@ test("single and bulk draft delete cancel workflow, protect published, audit eac
     assert.equal(db.prepare("SELECT status FROM story_ideas WHERE id='idea-1'").get().status, "rejected");
     assert.equal(db.prepare("SELECT COUNT(*) c FROM audit_logs WHERE action='article_draft_deleted' AND entity_id='draft-1'").get().c, 1);
 
-    // حذف گروهی مدیر: بایگانی حذف، منتشرشده محافظت‌شده با علت روشن
+    // دبیر دپارتمان خبر منتشرشده را حذف نمی‌کند
+    const deptPub = await call("dept-1", "/api/articles/delete", "POST", { ids: ["pub-1"] });
+    const deptPubBody = await deptPub.json();
+    assert.equal(deptPubBody.deleted_count, 0);
+    assert.match(deptPubBody.failures[0].error, /حذف خبر منتشرشده فقط در اختیار/);
+    assert.equal(db.prepare("SELECT status FROM articles WHERE id='pub-1'").get().status, "published");
+
+    // حذف گروهی مدیر: بایگانی حذف دائمی، منتشرشده از سایت خارج و بایگانی
     const bulk = await call("admin-1", "/api/articles/delete", "POST", { ids: ["arch-1", "pub-1", "missing-1"] });
     assert.equal(bulk.status, 200, await bulk.clone().text());
     const bulkBody = await bulk.json();
-    assert.equal(bulkBody.deleted_count, 1);
-    assert.equal(bulkBody.failed_count, 2);
-    assert.match(bulkBody.failures.find(x => x.id === "pub-1").error, /منتشرشده.*حذف نمی‌شود/);
+    assert.equal(bulkBody.deleted_count, 2);
+    assert.equal(bulkBody.failed_count, 1);
     assert.equal(db.prepare("SELECT id FROM articles WHERE id='arch-1'").get(), undefined);
-    assert.ok(db.prepare("SELECT id FROM articles WHERE id='pub-1'").get());
+    // ردیف منتشرشده برای سابقه مالی می‌ماند ولی بایگانی است و در سایت نیست
+    assert.equal(db.prepare("SELECT status FROM articles WHERE id='pub-1'").get().status, "archived");
     assert.equal(db.prepare("SELECT COUNT(*) c FROM audit_logs WHERE action='article_draft_deleted' AND entity_id='arch-1'").get().c, 1);
-
-    // مسیر قدیمی DELETE هم خبر منتشرشده را حذف نمی‌کند
-    const legacy = await call("admin-1", "/api/articles/pub-1", "DELETE", {});
-    assert.equal(legacy.status, 409);
-    assert.ok(db.prepare("SELECT id FROM articles WHERE id='pub-1'").get());
+    assert.equal(db.prepare("SELECT COUNT(*) c FROM audit_logs WHERE action='article_published_deleted' AND entity_id='pub-1'").get().c, 1);
   } finally {
     db.close();
   }

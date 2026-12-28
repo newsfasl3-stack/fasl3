@@ -68,7 +68,7 @@ test("subject detail leads straight to the editor and the editor ends with a gat
   const editor = panel.slice(panel.indexOf("function articleEditorView(box,id)"), panel.indexOf("function articleBodyPlainText(value)"));
   // دکمه انتشار آخرین کنترل فرم است و پیش‌فرض غیرفعال است.
   assert.ok(editor.includes("photoOutside([imageAttachField(image),imagePanel]),mediaSection([videoAttachField(video)"));
-  assert.ok(editor.includes("draftSaveBtn,submit,deptApprovalNote,deptApproveBtn,queueLinkBtn,publishBtn,publishHint]"));
+  assert.ok(editor.includes("draftSaveBtn,submit,deletePublishedBtn,deptApprovalNote,deptApproveBtn,queueLinkBtn,publishBtn,publishHint]"));
   assert.ok(editor.includes("publishBtn.hidden=!id;publishBtn.disabled=true;"));
   // فقط در یک شاخه فعال می‌شود: کنترل نهایی کامل، نقش مجاز، لید و متن موجود.
   const enables = editor.match(/publishBtn\.disabled=false/g) || [];
