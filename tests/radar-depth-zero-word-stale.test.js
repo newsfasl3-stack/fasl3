@@ -10,6 +10,7 @@ const worker = readFileSync(new URL("../src/worker.js", import.meta.url), "utf8"
 const drafts = readFileSync(new URL("../src/drafts.js", import.meta.url), "utf8");
 const index = readFileSync(new URL("../src/index.js", import.meta.url), "utf8");
 const selection = readFileSync(new URL("../src/subject-selection.js", import.meta.url), "utf8");
+const main = readFileSync(new URL("../src/main.js", import.meta.url), "utf8");
 
 test("screenshot service and individual-conviction items are never radar eligible", () => {
   const service = { title: "حذف نیاز به مراجعه حضوری برای شارژ من‌کارت در مشهد/ امکان اعمال تخفیف برای مسافران پرتردد" };
@@ -71,4 +72,13 @@ test("48-hour cleanup fixes ids first and preserves protected records", () => {
   assert.ok(worker.includes("radar_item_auto_deleted"));
   assert.ok(!panel.includes('"new":"تازه"'), "old subject is not labelled fresh");
   assert.ok(panel.includes("قدیمی‌تر از ۴۸ ساعت — سوژه دستی، حفظ شده است"));
+});
+
+test("48-hour cleanup runs before telegram and source bank in scheduled handler", () => {
+  const cleanupAt = main.indexOf("await cleanupStaleSubjects(env)");
+  assert.ok(cleanupAt > 0);
+  assert.ok(cleanupAt < main.indexOf("processTelegramDeletionRequests(env)"), "cleanup cannot wait behind telegram network work");
+  assert.ok(cleanupAt < main.indexOf("syncSourceBank(env)"), "cleanup cannot wait behind source bank upserts");
+  assert.ok(main.includes("subject_cleanup_48h_run"), "cleanup reach and counts are auditable");
+  assert.ok(main.includes("subject_cleanup_48h_failed"), "cleanup failure is auditable, not console-only");
 });

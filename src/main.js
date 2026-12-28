@@ -50,7 +50,27 @@ export default {
       try { await releaseStuckProcessingWorkflows(env, { limit: 20 }); } catch (e) { console.error("Minute stuck workflow release failed", e); }
       return;
     }
-    // ارسال تلگرام اول اجرا می‌شود: سریع و مستقل است و نباید پشت
+    // پاک‌سازی ۴۸ ساعته سوژه‌ها پیش از هر مرحله شبکه‌ای یا سنگین اجرا
+    // می‌شود: در چرخه‌های ۱۸:۰۰ و ۱۸:۱۵ تهران ۷ دی ۱۴۰۵، وقتی پاک‌سازی
+    // پس از تلگرام و بانک منابع بود، شمار پرونده‌های کهنه هیچ تغییری
+    // نکرد؛ یعنی اجرا یا به آن نمی‌رسید یا خطایش فقط در کنسول می‌ماند.
+    // نتیجه یا خطای هر اجرا در حسابرسی ثبت می‌شود تا رسیدن و اثرش
+    // با عدد قابل اثبات باشد، نه با حدس.
+    try {
+      const cleaned = await cleanupStaleSubjects(env);
+      console.log("پاک‌سازی ۴۸ ساعته سوژه‌ها:", JSON.stringify(cleaned));
+      try {
+        await env.DB.prepare("INSERT OR IGNORE INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,NULL,'subject_cleanup_48h_run','story_idea',NULL,?)")
+          .bind("subject-cleanup-run-" + controller.scheduledTime, JSON.stringify({ cron: controller.cron, ...cleaned })).run();
+      } catch (auditError) { console.error("Subject cleanup audit failed", auditError); }
+    } catch (error) {
+      console.error("48-hour subject cleanup failed", error);
+      try {
+        await env.DB.prepare("INSERT OR IGNORE INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,NULL,'subject_cleanup_48h_failed','story_idea',NULL,?)")
+          .bind("subject-cleanup-failed-" + controller.scheduledTime, JSON.stringify({ cron: controller.cron, error: String(error?.message || error).slice(0, 500) })).run();
+      } catch (auditError) { console.error("Subject cleanup failure audit failed", auditError); }
+    }
+    // ارسال تلگرام پس از پاک‌سازی سبک SQLی اجرا می‌شود و نباید پشت
     // مرحله‌های سنگین هوش مصنوعی بماند یا با پایان مهلت اجرا از دست برود.
     try {
       const deletions = await processTelegramDeletionRequests(env);
@@ -62,10 +82,6 @@ export default {
     try { const bank = await syncSourceBank(env); console.log("بانک منابع:", JSON.stringify(bank)); }
     catch (error) { console.error("Source bank sync failed", error); }
     if (controller.cron === "*/15 * * * *") {
-      try {
-        const cleaned = await cleanupStaleSubjects(env);
-        if (cleaned.storyIdeas || cleaned.radarItems || cleaned.queueRows) console.log("پاک‌سازی ۴۸ ساعته سوژه‌ها:", JSON.stringify(cleaned));
-      } catch (error) { console.error("48-hour subject cleanup failed", error); }
       // نگهبان ضدتوقف: سوژه تأییدشده کهنه‌تر از ۴۸ ساعت از صف‌ها
       // کنار می‌رود و انتظار بی‌علت علامت می‌خورد؛ پیش از بازیابی.
       try {
