@@ -298,10 +298,11 @@ export function evaluate(page, re, used, opts = {}) {
 export function thumbnailUrlVariants(url) {
   const value = String(url || "");
   const variants = [value];
-  // بندانگشتی ۱۰۲۴ پیکسلی PNG/JPEG گاهی از سقف ۱ مگابایت می‌گذرد؛ به‌جای
-  // رد نامزد، نسخه ۸۰۰ و سپس ۶۴۰ پیکسلی همان فایل گرفته می‌شود که برای
-  // کارت و جلد مقاله کافی است.
-  for (const width of [1024, 800, 640]) {
+  // بندانگشتی ۱۲۸۰ پیکسلی PNG/JPEG گاهی از سقف ۱ مگابایت می‌گذرد؛ به‌جای
+  // رد نامزد، نسخه ۵۰۰ و سپس ۳۳۰ پیکسلی همان فایل گرفته می‌شود.
+  // ویکی‌مدیا فقط عرض‌های استاندارد را می‌دهد و ۱۰۲۴/۸۰۰/۶۴۰ پاسخ
+  // ۴۰۰ می‌گیرند، پس آن نسخه‌ها هرگز به دست نمی‌آمدند.
+  for (const width of [500, 330]) {
     const smaller = value.replace(/\/(?:1024|1280)px-/, "/" + width + "px-").replace(/([?&]width=)(?:1024|1280)\b/, "$1" + width);
     if (smaller !== value && !variants.includes(smaller)) variants.push(smaller);
   }

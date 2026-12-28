@@ -14,7 +14,9 @@ import { runVisionJson } from "./ai-provider.js";
 export const VISUAL_IMAGE_DEFAULT_MAX_CHECKS = 3;
 export const VISUAL_IMAGE_TIMEOUT_MS = 8000;
 export const VISUAL_THUMBNAIL_TIMEOUT_MS = 3000;
-export const VISUAL_THUMBNAIL_WIDTH = 192;
+// ویکی‌مدیا فقط عرض استاندارد می‌دهد؛ ۱۹۲ پاسخ ۴۰۰ می‌گرفت و بررسی
+// بصری نامزدهای ویکی‌مدیا همیشه شکست می‌خورد.
+export const VISUAL_THUMBNAIL_WIDTH = 250;
 export const VISUAL_THUMBNAIL_MAX_BYTES = 32 * 1024;
 
 const clampInt = (value, fallback, min, max) => {
@@ -29,11 +31,11 @@ export function visualImageMaxChecks(env = {}) {
   return clampInt(env.IMAGE_VISUAL_MAX_CHECKS, VISUAL_IMAGE_DEFAULT_MAX_CHECKS, 1, VISUAL_IMAGE_DEFAULT_MAX_CHECKS);
 }
 
-export function visualThumbnailUrl(url) {
+export function visualThumbnailUrl(url, width = VISUAL_THUMBNAIL_WIDTH) {
   const value = String(url || "");
   return value
-    .replace(/\/(?:320|400|512|640|800|1024|1280)px-/, "/" + VISUAL_THUMBNAIL_WIDTH + "px-")
-    .replace(/([?&]width=)(?:320|400|512|640|800|1024|1280)\b/, "$1" + VISUAL_THUMBNAIL_WIDTH);
+    .replace(/\/(?:120|250|320|330|400|500|512|640|800|1024|1280)px-/, "/" + width + "px-")
+    .replace(/([?&]width=)(?:120|250|320|330|400|500|512|640|800|1024|1280)\b/, "$1" + width);
 }
 
 function signatureMime(bytes) {
@@ -48,25 +50,35 @@ function signatureMime(bytes) {
 // بندانگشتی کوچک فقط برای دیدن نامزد است، نه فایل نهایی جلد؛ سقف حجم و
 // قالب همان کنترل‌های فایل اصلی را دارد تا پاسخ غیرتصویری وارد مدل نشود.
 export async function downloadVisualThumbnail(url, timeoutMs = VISUAL_THUMBNAIL_TIMEOUT_MS) {
-  const response = await fetch(visualThumbnailUrl(url), {
-    headers: { "user-agent": "Fasl3ImageBot/1.0 (https://faslesevom.ir/)" },
-    signal: AbortSignal.timeout(Math.max(500, Math.min(timeoutMs || VISUAL_THUMBNAIL_TIMEOUT_MS, VISUAL_THUMBNAIL_TIMEOUT_MS)))
-  });
-  if (!response.ok) throw new Error("دریافت بندانگشتی بررسی بصری " + response.status);
-  const declared = (response.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
-  if (!["image/jpeg", "image/png", "image/webp"].includes(declared)) {
-    throw new Error("قالب بندانگشتی بررسی بصری پشتیبانی نمی‌شود");
+  // نسخه ۲۵۰ پیکسلی پرجزئیات گاهی از سقف حجم می‌گذرد؛ به‌جای رد نامزد،
+  // نسخه استاندارد ۱۲۰ پیکسلی همان فایل برای دیدن گرفته می‌شود.
+  let lastError = null;
+  for (const width of [VISUAL_THUMBNAIL_WIDTH, 120]) {
+    try {
+      const response = await fetch(visualThumbnailUrl(url, width), {
+        headers: { "user-agent": "Fasl3ImageBot/1.0 (https://faslesevom.ir/)" },
+        signal: AbortSignal.timeout(Math.max(500, Math.min(timeoutMs || VISUAL_THUMBNAIL_TIMEOUT_MS, VISUAL_THUMBNAIL_TIMEOUT_MS)))
+      });
+      if (!response.ok) throw new Error("دریافت بندانگشتی بررسی بصری " + response.status);
+      const declared = (response.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+      if (!["image/jpeg", "image/png", "image/webp"].includes(declared)) {
+        throw new Error("قالب بندانگشتی بررسی بصری پشتیبانی نمی‌شود");
+      }
+      if (Number(response.headers.get("content-length") || 0) > VISUAL_THUMBNAIL_MAX_BYTES) {
+        throw new Error("حجم بندانگشتی بررسی بصری زیاد است");
+      }
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      if (bytes.length < 1000 || bytes.length > VISUAL_THUMBNAIL_MAX_BYTES) {
+        throw new Error("حجم بندانگشتی بررسی بصری مجاز نیست");
+      }
+      const mime = signatureMime(bytes);
+      if (!mime || mime !== declared) throw new Error("محتوای بندانگشتی با قالب آن مطابقت ندارد");
+      return { mime, bytes };
+    } catch (error) {
+      lastError = error;
+    }
   }
-  if (Number(response.headers.get("content-length") || 0) > VISUAL_THUMBNAIL_MAX_BYTES) {
-    throw new Error("حجم بندانگشتی بررسی بصری زیاد است");
-  }
-  const bytes = new Uint8Array(await response.arrayBuffer());
-  if (bytes.length < 3000 || bytes.length > VISUAL_THUMBNAIL_MAX_BYTES) {
-    throw new Error("حجم بندانگشتی بررسی بصری مجاز نیست");
-  }
-  const mime = signatureMime(bytes);
-  if (!mime || mime !== declared) throw new Error("محتوای بندانگشتی با قالب آن مطابقت ندارد");
-  return { mime, bytes };
+  throw lastError || new Error("دریافت بندانگشتی بررسی بصری ناموفق بود");
 }
 
 function bytesToBase64(bytes) {
