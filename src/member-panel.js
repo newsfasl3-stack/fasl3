@@ -515,7 +515,7 @@ export async function memberFetch(req, env, actor) {
       const row = await db.prepare("SELECT photo_mime,photo_base64 FROM member_profiles WHERE user_id=?").bind(userId).first();
       if (!row?.photo_base64) return json({ error: "عکسی ثبت نشده است." }, 404);
       return new Response(unb64(row.photo_base64), { headers: {
-        "content-type": row.photo_mime || "image/jpeg", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
+        "content-type": row.photo_mime || "image/jpeg", "cache-control": "private, max-age=3600", "x-content-type-options": "nosniff" } });
     }
     if ((path === "/api/members/export.xlsx" || path === "/api/members/export.pdf") && method === "GET") {
       if (!canExportMembers(actor))

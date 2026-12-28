@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync, statSync, readdirSync, existsSync } from "node:fs";
 
 const worker = readFileSync(new URL("../src/worker.js", import.meta.url), "utf8");
 const home = readFileSync(new URL("../src/home.js", import.meta.url), "utf8");
@@ -22,7 +22,7 @@ test("media and share images use edge cache", () => {
 });
 
 test("public pages short edge cache, search bypasses", () => {
-  assert.match(worker, /s-maxage=20/);
+  assert.match(worker, /s-maxage=60, stale-while-revalidate=300/);
   assert.match(worker, /searchParams\.has\("q"\)/);
   assert.match(worker, /publicPageCached\(request, ctx, \(\) => renderHome/);
   assert.match(worker, /publicPageCached\(request, ctx, \(\) => renderArticle/);
@@ -49,4 +49,16 @@ test("cards use 640px thumbs with srcset, slider capped at 8", async () => {
   assert.match(homeSrc, /decoding="async"/);
   const thumbSize = statSync(new URL("../public/thumbs/cover-jazmourian.jpg", import.meta.url)).size;
   assert.ok(thumbSize < 80000, `thumb ${thumbSize}`);
+});
+
+test("every static cover has a light thumb and missing thumb falls back to cover", () => {
+  const covers = readdirSync(new URL("../public/", import.meta.url)).filter((f) => /^cover-[a-z0-9-]+\.jpg$/.test(f));
+  assert.ok(covers.length > 50);
+  for (const cover of covers) {
+    const thumb = new URL("../public/thumbs/" + cover, import.meta.url);
+    assert.ok(existsSync(thumb), `missing thumb ${cover}`);
+    assert.ok(statSync(thumb).size < 120000, `heavy thumb ${cover}`);
+  }
+  assert.match(worker, /thumbMatch/);
+  assert.match(worker, /status: 302/);
 });
