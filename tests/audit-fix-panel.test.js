@@ -105,7 +105,7 @@ test("۴) دکمه تأیید نهایی و انتشار فقط مدیر ارش�
   assert.match(PANEL_HTML, /var mayPublish=canFinalPublish\(a\)/);
 });
 
-test("۵) متن زیر حداقل ویرایشگر باز نمی‌کند", () => {
+test("۵) متن زیر حداقل ویرایشگر باز دارد و انتشار بسته است", () => {
   const h = loadHelpers({ roles: ["admin"] });
   assert.equal(h.minimumWords({ production_format: "news" }), 250);
   assert.equal(h.minimumWords({ production_format: "analytical_report" }), 800);
@@ -114,9 +114,9 @@ test("۵) متن زیر حداقل ویرایشگر باز نمی‌کند", () 
   assert.equal(h.isBelowMinimum({ status: "editing", word_count: 799, production_format: "analytical_report" }), true);
   assert.equal(h.isBelowMinimum({ status: "editing", word_count: 800, production_format: "analytical_report" }), false);
   assert.equal(h.isBelowMinimum({ status: "published", word_count: 10, production_format: "news" }), false);
-  assert.match(PANEL_HTML, /below-minimum-card/);
-  assert.match(PANEL_HTML, /ویرایشگر باز نمی‌شود؛ فقط وضعیت، شمار واژه، علت و تولید مجدد/);
-  assert.match(PANEL_HTML, /canEdit&&!terminal&&!isBelowMinimum\(a\)/);
+  assert.match(PANEL_HTML, /ویرایشگر باز است و تولید مجدد در دسترس است/);
+  assert.match(PANEL_HTML, /ویرایشگر باز است و تولید مجدد در دسترس است؛ انتشار تا رسیدن متن به حداقل بسته می‌ماند/);
+  assert.match(PANEL_HTML, /canEdit&&!terminal\)actions\.appendChild/);
 });
 
 test("۶) رد سوژه یک‌لمسی در فهرست خبر، کارت گردش‌کار و مطلب هوشمند؛ دکمه فقط نقش مجاز", () => {

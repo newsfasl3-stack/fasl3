@@ -39,7 +39,7 @@ function makeDb() {
     CREATE TABLE radar_items (
       id TEXT PRIMARY KEY, source_id TEXT, status TEXT, story_idea_id TEXT,
       published_at TEXT, discovered_at TEXT, ai_score INTEGER, summary TEXT, item_url TEXT, ai_geography TEXT,
-      ai_desk_code TEXT, translated_at TEXT, title TEXT
+      ai_desk_code TEXT, translated_at TEXT, title TEXT, ai_model TEXT
     );
   `);
   const DB = {
@@ -142,7 +142,7 @@ test("triaged promoted subjects remain in the bank until selected or in producti
       VALUES ('w-producing','automatic','in_progress','promoted-producing','${minutesAgo(1)}');
   `);
   const insert = db.prepare(`
-    INSERT INTO radar_items (id,source_id,status,story_idea_id,published_at,discovered_at,ai_score,ai_desk_code,translated_at) VALUES (?,?,?,?,?,?,?,?,?)
+    INSERT INTO radar_items (id,source_id,status,story_idea_id,published_at,discovered_at,ai_score,ai_desk_code,translated_at,ai_model) VALUES (?,?,?,?,?,?,?,?,?,'test:radar-v3')
   `);
   insert.run("new-fresh", "src1", "new", null, hoursAgo(1), hoursAgo(1), 82, "citizenship", hoursAgo(1));
   insert.run("promoted-selectable", "src1", "promoted", "idea-selectable", hoursAgo(2), hoursAgo(2), 84, "citizenship", hoursAgo(2));

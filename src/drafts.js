@@ -89,7 +89,10 @@ function startWorkflowHeartbeat(env, { workflowId = null, radarItemId = null, ar
 // فرصت تدوین پیدا کند؛ دومی همیشه شمرده می‌شود. ردیف‌های قدیمی از متن خطا
 // طبقه‌بندی می‌شوند.
 export function isTransientDraftError(message) {
-  return /(\b429\b|\b5\d\d\b|gemini|network|fetch failed|timeout|timed out|econn|socket|مهلت|تقاضای زیاد)/i.test(String(message || ""));
+  // سقف هزینه/سهمیه و خروجی خالی یا نامعتبر هر مسیر مدل (Gemini، مسیر
+  // اصلی و Workers AI) شکست گذراست: سوژه نباید برای همیشه سوخته شود و
+  // پس از بازگشت مسیر یا با تولید مجدد صریح دوباره فرصت دارد.
+  return /(\b429\b|\b5\d\d\b|gemini|fable|workers ai|cloudflare|quota|cap|credit|billing|rate.?limit|resource.?exhausted|empty|invalid json|parse|network|fetch failed|timeout|timed out|econn|socket|مهلت|تقاضای زیاد|سهمیه|سقف|خالی|نامعتبر)/i.test(String(message || ""));
 }
 export function isShortDraftError(message) {
   return /کمتر از حداقل (?:۲۵۰|۸۰۰) واژه|SHORT_DRAFT/.test(String(message || ""));
@@ -1786,6 +1789,9 @@ export function isShortAutoDraftBody(body, format) {
 // ورک‌فلو بازتولید می‌شود و همان‌طور منتشر نمی‌شود.
 export function needsProductionRegeneration(row = {}) {
   if (isInformationalArticle(row)) return false;
+  // متن صفر واژه هم ناقص و نیازمند تولید است؛ پیش‌تر فقط متن کوتاهِ
+  // غیرخالی شمرده می‌شد و پرونده خالی در بن‌بست می‌ماند.
+  if (!String(row.body || "").trim() && productionFormatSpec(row.production_format || row.article_production_format).minWords > 0) return true;
   if (isShortAutoDraftBody(row.body, row.production_format || row.article_production_format)) return true;
   if (hasGenericLegalFiller(row.body)) return true;
   // عکس نامرتبط/عمومی فقط مرحله تصویر را دوباره می‌خواهد؛ بازتولید متن
@@ -1803,7 +1809,7 @@ export async function explainMissingRegenerateCandidate(env, articleId, conversi
   if (!a) return "پرونده خبر پیدا نشد.";
   const allowed = conversion ? ["draft","editing","fact_check","approved","seo_review","published","corrected"] : ["draft","editing","fact_check","approved","seo_review"];
   if (!allowed.includes(a.status)) return "وضعیت پرونده («" + a.status + "») اجازه تنظیم دوباره نمی‌دهد.";
-  if (!a.body) return "پرونده متن ندارد؛ تنظیم دوباره از روی متن موجود انجام می‌شود. نخست متن را بنویسید یا تولید را از سوژه شروع کنید.";
+  if (!a.body && !a.story_idea_id) return "پرونده متن و سوژه متصل ندارد؛ متن را در ویرایشگر دستی بنویسید یا آن را به یک سوژه پیوند دهید و تولید مجدد را بزنید.";
   if (!a.desk_id) return "برای این پرونده بخش (دپارتمان) تعیین نشده است؛ در ویرایش خبر یکی از بخش‌های فعال را انتخاب و ذخیره کنید، سپس دوباره تبدیل را بزنید.";
   if (!a.desk_active) return "بخش این پرونده («" + (a.desk_title || a.desk_id) + "») فعال نیست؛ در ویرایش خبر یکی از بخش‌های فعال را انتخاب و ذخیره کنید، سپس دوباره تبدیل را بزنید.";
   if (a.story_idea_id) {
@@ -1828,7 +1834,7 @@ export async function completeShortAutoDrafts(env, model, options = {}) {
   const rows = await env.DB.prepare(
     "SELECT a.id AS article_id,a.slug,a.title AS article_title,a.lead,a.body,a.production_format AS article_production_format,a.kicker,a.image_url,a.image_alt,a.image_source_url,a.image_credit,a.image_manual,i.id AS item_id,COALESCE(i.title,a.title) AS title,COALESCE(i.summary,a.lead) AS summary,i.item_url,COALESCE(i.published_at,a.published_at) AS published_at,COALESCE(i.story_idea_id,a.story_idea_id) AS story_idea_id,i.ai_geography,i.ai_score,s.title AS source_title,s.id AS source_id,COALESCE(si.desk_id,a.desk_id) AS desk_id,si.production_format,d.title AS desk_title,d.code AS desk_code,q.classification AS review_classification " +
     "FROM articles a LEFT JOIN radar_items i ON i.story_idea_id=a.story_idea_id LEFT JOIN radar_sources s ON s.id=i.source_id LEFT JOIN story_ideas si ON si.id=i.story_idea_id LEFT JOIN desks d ON d.id=COALESCE(si.desk_id,a.desk_id) AND d.is_active=1 LEFT JOIN editorial_review_queue q ON q.radar_item_id=i.id " +
-    "WHERE a.status IN (" + statusList + ") AND (i.id IS NULL OR i.status='promoted') AND (s.id IS NULL OR s.is_active=1) AND d.id IS NOT NULL AND COALESCE(TRIM(a.body),'')<>'' AND (? IS NULL OR a.id=?) " +
+    "WHERE a.status IN (" + statusList + ") AND COALESCE(a.manual_draft,0)=0 AND (i.id IS NULL OR i.status='promoted') AND (s.id IS NULL OR s.is_active=1) AND d.id IS NOT NULL AND (? IS NULL OR a.id=?) " +
     "AND (q.classification IS NULL OR q.classification<>'blocked') " +
     "AND (?=1 OR EXISTS (SELECT 1 FROM audit_logs al WHERE al.action='ai_draft_created' AND al.entity_type='article' AND al.entity_id=a.id)) " +
     "ORDER BY a.updated_at ASC LIMIT 50"
@@ -1837,7 +1843,7 @@ export async function completeShortAutoDrafts(env, model, options = {}) {
   const errors = [];
   if (!(rows.results || []).length && options.articleId) {
     const why = await explainMissingRegenerateCandidate(env, options.articleId, conversion).catch(() => null);
-    errors.push(why || "پرونده شرایط تنظیم دوباره را ندارد (بخش فعال، متن موجود و سوژه آماده لازم است)؛ علت دقیق‌تر در سامانه ثبت نشد.");
+    errors.push(why || "پرونده شرایط تنظیم دوباره را ندارد (بخش فعال و سوژه آماده لازم است)؛ ویرایشگر برای تکمیل دستی باز است.");
   }
   const stage = async (name) => { try { await options.onStage?.(name); } catch {} };
   for (const row of rows.results || []) {
@@ -2549,7 +2555,7 @@ export async function draftsFetch(request, env, ctx) {
   }
   if (!env.AI?.run && !env.FABLEAI_API_KEY && !env.GEMINI_API_KEY) return json({ error: "هیچ موتور هوش مصنوعی فعالی در تنظیمات Worker ثبت نشده است." }, 409);
   if(body.action==="complete_short_draft"&&articleId){
-    const article=await env.DB.prepare("SELECT id,desk_id,author_id,story_idea_id,status,title,lead,kicker,slug,production_format,body,image_url,image_alt,image_source_url,image_credit FROM articles WHERE id=?").bind(articleId).first();
+    const article=await env.DB.prepare("SELECT id,desk_id,author_id,story_idea_id,status,title,lead,kicker,slug,production_format,body,manual_draft,image_url,image_alt,image_source_url,image_credit FROM articles WHERE id=?").bind(articleId).first();
     if(!article)return json({error:"پرونده خبر پیدا نشد."},404);
     const ownArticle=ownArticleScope(actor,article);
     if(!manager&&!ownArticle)return json({error:"این پرونده خارج از دپارتمان یا دسترسی شماست."},403);
@@ -2558,7 +2564,8 @@ export async function draftsFetch(request, env, ctx) {
       if(ctx&&typeof ctx.waitUntil==="function"){ctx.waitUntil(task);return json({ok:true,queued:true,manual_subject:true,message:"تولید خودکار سوژه دستی آغاز شد."},202)}
       const result=await task;return json({ok:Boolean(result?.ok),queued:false,manual_subject:true,result,message:result?.message||result?.error},result?.ok?202:422);
     }
-    if(!needsProductionRegeneration(article)||!["draft","editing"].includes(article.status))return json({error:"این پرونده پیش‌نویس ناقص تولیدشده نیست؛ تولید مجدد از این مسیر لازم نیست."},409);
+    if(article.manual_draft)return json({error:"این پیش‌نویس دستی است و تولید خودکار متن انسان را بازنویسی نمی‌کند؛ ویرایشگر باز است و متن را همان‌جا تکمیل کنید."},409);
+    if(!needsProductionRegeneration(article)||!["draft","editing","fact_check","approved","seo_review"].includes(article.status))return json({error:"این پرونده پیش‌نویس ناقص تولیدشده نیست؛ تولید مجدد از این مسیر لازم نیست و ویرایشگر در دسترس است."},409);
     const model=writingModel(env);
     const task=completeShortAutoDrafts(env,model,{articleId,explicit:true,limit:1})
       .then(async(result)=>{
