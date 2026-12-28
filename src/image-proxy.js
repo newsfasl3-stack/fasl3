@@ -105,7 +105,12 @@ const fallbackResponse = (request) => new Response(null, {
 });
 
 async function fetchSourceImage(target, fetchImpl, width = 1280) {
-  const candidates = [wikimediaThumbUrl(target, width), target].filter(Boolean);
+  // برای بندانگشتی کوچک هرگز به اصل بزرگ برنگرد: اصل ویکی‌مدیا ممکن
+  // است چند مگابایت باشد و قاب ۷۲ پیکسلی را خفه کند؛ جایگزین،
+  // بندانگشتی ۱۲۸۰ پیکسلی است.
+  const candidates = width < 1280
+    ? [wikimediaThumbUrl(target, width), wikimediaThumbUrl(target, 1280)].filter(Boolean)
+    : [wikimediaThumbUrl(target, width), target].filter(Boolean);
   let lastError = null;
   for (const candidate of [...new Set(candidates)]) {
     try {
