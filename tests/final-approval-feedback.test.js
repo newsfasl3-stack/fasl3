@@ -81,9 +81,8 @@ async function adminToken(env) {
   return head + "." + body + "." + b64(new Uint8Array(sig));
 }
 
-const BODY = Array.from({ length: 6 }, (_, p) =>
-  Array.from({ length: 55 }, (_, i) => `واژه${p}${i}`).join(" ")
-).join("\n\n");
+const LEGAL_PARA = "حق سلامت و حق درمان بیماران در اصل ۲۹ قانون اساسی به رسمیت شناخته شده و دولت مکلف به تأمین خدمات درمانی است و قانون برنامه هفتم توسعه وزارت بهداشت درمان و آموزش پزشکی را موظف کرده است پوشش بیمه‌ای بیماران را کامل کند و سازمان بیمه سلامت مکلف است هزینه دارو را بپردازد و بیمار می‌تواند برای دریافت پوشش به سازمان بیمه سلامت مراجعه کند و اعتراض خود را ثبت کند و پیگیری کند و اگر درخواست او رد شد به دادگاه مراجعه کند.";
+const BODY = Array.from({ length: 6 }, () => LEGAL_PARA).join("\n\n");
 
 test("department-less article: publish tap returns exact reason, then department assignment publishes", async () => {
   const { db, env } = makeEnv();

@@ -24,7 +24,7 @@ test("delete under every item surface", () => {
     // essays, final approval, dashboard selected process
     /canDeleteArticleItem\(a\)\)bar\.appendChild\(deleteItemButton\(\{kind:"article"/,
     /a\.id\?canDeleteArticleItem\(a\):canRejectFinal\(a\.desk_id\)\)bar\.appendChild\(deleteItemButton/,
-    /canDeleteIdeaItem\(\{desk_id:it\.desk_id\}\)\)card\.appendChild\(deleteItemButton\(\{kind:"idea",id:it\.idea_id/,
+    /canDeleteIdeaItem\(it\)\)card\.appendChild\(deleteItemButton\(\{kind:"idea",id:it\.idea_id/,
     // radar card, fact check, editorial review, instagram
     /var cardReject=deleteItemButton\(\{kind:"radar",id:item\.id/,
     /canDeleteArticleItem\(a\)\)card\.appendChild\(deleteItemButton\(\{kind:"article",id:a\.id,onDone:function\(\)\{loadArticles\(\)\}\}\)/,

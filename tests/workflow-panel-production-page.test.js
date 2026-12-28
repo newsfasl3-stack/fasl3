@@ -45,7 +45,7 @@ test("queue nav group, no tab collapse, gated manager queue and smart settings",
 });
 
 test("manager counter in dashboard summary both branches, badge cache and metric link",()=>{
- assert.equal((index.match(/manager_review:\+m/g)||[]).length,2);
+ assert.equal((index.match(/manager_review:\+m/g)||[]).length,3);
  assert.ok(index.includes("qq.status='manager_review' AND (aa.id IS NULL OR aa.status NOT IN ('published','corrected','archived'))"));
  assert.ok(panel.includes("S.managerReviewCount"));
  assert.ok(panel.includes('"صف مدیر",s.manager_review,"editorialreview"'));
@@ -103,9 +103,9 @@ test("dual approval slots UI, per-actor label, media view-only, no global drafts
  assert.ok(queue.includes("x.chief_decision_name"));
  assert.ok(queue.includes("x.site_manager_decision_name"));
  assert.ok(queue.includes('"تأیید سردبیر"'));
- assert.ok(queue.includes('"تأیید مدیر ارشد (مدیر سایت)"'));
+ assert.ok(queue.includes('"تأیید مدیر رسانه"'));
  assert.ok(queue.includes("disabled:!actorSlot"));
- assert.ok(queue.includes("مدیر رسانه صف را می‌بیند"));
+ assert.ok(queue.includes("فقط مشاهده (بدون جایگاه تأیید)"));
  assert.ok(queue.includes("d.pending_slot"));
  assert.ok(!queue.includes('api("/api/drafts/run"'));
 });

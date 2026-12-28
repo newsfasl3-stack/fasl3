@@ -1136,7 +1136,7 @@ async function revokeDelegation(db,actor,id){
 }
 
 async function bootstrapPermissions(req, db, actor, env) {
-  if (!(actor.roles || []).includes("admin")) return json({ error: "فقط مدیر سامانه می‌تواند راه‌اندازی اولیه مجوزهای مالی را آغاز کند." }, 403);
+  if (!(actor.roles || []).some(r=>["admin","media_manager"].includes(r))) return json({ error: "فقط مدیر سامانه یا مدیر رسانه می‌تواند راه‌اندازی اولیه مجوزهای مالی را آغاز کند." }, 403);
   const expected = typeof env.FINANCE_BOOTSTRAP_TOKEN === "string" && env.FINANCE_BOOTSTRAP_TOKEN.length >= 32 ? env.FINANCE_BOOTSTRAP_TOKEN : "";
   const supplied = req.headers.get("X-Finance-Bootstrap-Token") || "";
   if (expected.length < 32 || supplied.length !== expected.length) return json({ error: "کلید راه‌اندازی اولیه مالی در Worker تنظیم نشده یا معتبر نیست." }, 503);
@@ -1196,7 +1196,7 @@ export async function financeFetch(req, env, actor) {
         catalog: PERMISSION_CATALOG.map(([code,title]) => ({ code,title })) });
     }
     if (path === "/api/finance/bootstrap/options" && method === "GET") {
-      if (!(actor.roles || []).includes("admin")) return json({ error: "فقط مدیر سامانه به تنظیم اولیه دسترسی دارد." }, 403);
+      if (!(actor.roles || []).some(r=>["admin","media_manager"].includes(r))) return json({ error: "فقط مدیر سامانه یا مدیر رسانه به تنظیم اولیه دسترسی دارد." }, 403);
       const roles = await db.prepare("SELECT id,code,title FROM roles ORDER BY title").all();
       return json({ ok: true, roles: roles.results || [], catalog: PERMISSION_CATALOG.map(([code,title]) => ({ code,title })) });
     }

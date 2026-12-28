@@ -137,9 +137,8 @@ test("hand-written manual news is recognized in editor readiness", () => {
 });
 
 
-// انتشار دستی خبر یا گزارش بدون تصویر مجاز است؛ انتشار خودکار همچنان
-// تصویر و دو منبع مستقل را الزامی می‌داند.
-test("manual editorial publish may omit image while automatic publication remains blocked", async () => {
+// انتشار دستی و خودکار هر دو عکس پذیرفته‌شده می‌خواهند؛ خودکار دو منبع مستقل هم می‌خواهد.
+test("manual editorial publish without image is blocked like automatic", async () => {
   const db = {
     prepare(sql) {
       return {
@@ -154,7 +153,8 @@ test("manual editorial publish may omit image while automatic publication remain
   };
   const article = { image_url: null };
   const manual = await publicationReadiness(db, "a1", article, { editorialApproval: true, live: false });
-  assert.equal(manual.ok, true, manual.reason);
+  assert.equal(manual.ok, false);
+  assert.match(manual.reason, /عکس پذیرفته‌شده/);
   const automatic = await publicationReadiness(db, "a1", article, { live: false });
   assert.equal(automatic.ok, false);
   assert.match(automatic.reason, /دو منبع مستقل/);

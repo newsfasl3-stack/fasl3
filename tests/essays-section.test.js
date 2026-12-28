@@ -5,7 +5,8 @@ import { DatabaseSync } from "node:sqlite";
 import worker from "../src/worker.js";
 
 const panel = readFileSync(new URL("../src/panel.js", import.meta.url), "utf8");
-const BODY = Array.from({ length: 6 }, () => Array.from({ length: 55 }, () => "واژه").join(" ")).join("\n\n");
+const LEGAL_PARA = "حق سلامت و حق درمان بیماران در اصل ۲۹ قانون اساسی به رسمیت شناخته شده و دولت مکلف به تأمین خدمات درمانی است و قانون برنامه هفتم توسعه وزارت بهداشت درمان و آموزش پزشکی را موظف کرده است پوشش بیمه‌ای بیماران را کامل کند و سازمان بیمه سلامت مکلف است هزینه دارو را بپردازد و بیمار می‌تواند برای دریافت پوشش به سازمان بیمه سلامت مراجعه کند و اعتراض خود را ثبت کند و پیگیری کند و اگر درخواست او رد شد به دادگاه مراجعه کند.";
+const BODY = Array.from({ length: 6 }, () => LEGAL_PARA).join("\n\n");
 
 function makeEnv() {
   const db = new DatabaseSync(":memory:");
@@ -67,6 +68,7 @@ test("manual essay: create, editorial publish, public pages, excluded from news"
     const before = await worker.fetch(new Request("https://faslesevom.ir/articles/test-essay"), env, { waitUntil() {} });
     assert.equal(before.status, 404);
 
+    db.exec("UPDATE articles SET image_url='https://faslesevom.ir/media/essay.jpg' WHERE id='" + essay.id + "'");
     const published = await call("/api/essays/" + essay.id + "/publish", "POST", {});
     assert.equal(published.status, 200, await published.clone().text());
     assert.equal((await published.json()).url, "https://faslesevom.ir/articles/test-essay");

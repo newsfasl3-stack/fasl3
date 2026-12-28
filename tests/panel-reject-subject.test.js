@@ -34,8 +34,8 @@ test("subject-bank cards carry رد سوژه next to انتخاب سوژه, incl
   // انتخاب فقط در دامنه دبیر دپارتمان/مدیران و رد فقط نقش مجاز؛ هر دو کنار هم روی کارت.
   assert.match(bank, /if\(canSelectSubject\(item\)\)\{var select=/);
   assert.match(bank, /bankBar\.appendChild\(select\)/);
-  assert.match(bank, /if\(canDismissRadar\(\)\)bankBar\.appendChild\(rejectBankButton\(item\)\)/);
-  assert.match(bank, /if\(canDismissRadar\(\)\)blockedBar\.appendChild\(rejectBankButton\(item\)\)/);
+  assert.match(bank, /if\(canDismissRadar\(item\)\)bankBar\.appendChild\(rejectBankButton\(item\)\)/);
+  assert.match(bank, /if\(canDismissRadar\(item\)\)blockedBar\.appendChild\(rejectBankButton\(item\)\)/);
   assert.match(panel, /kind==="radar"\)call=api\("\/api\/radar\/items\/"\+encodeURIComponent\(opts\.id\)\+"\/dismiss","POST"/);
   assert.ok(bank.includes("deleteItemButton({kind:\"radar\",id:item.id"));
 });

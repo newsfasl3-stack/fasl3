@@ -18,12 +18,12 @@ test("comments route reaches the radar handler instead of the generic 404", () =
   assert.ok(panel.includes('"/api/editorial-review/"+encodeURIComponent(queueId)+"/comments"'));
 });
 
-test("dual-approval card states exact next action and missing second user", () => {
+test("sensitive card states media-manager-or-chief-only next action", () => {
   assert.ok(panel.includes("function dualApprovalNextActions(queue,availability)"));
-  assert.ok(panel.includes("اقدام بعدی: تأیید «"));
-  assert.ok(panel.includes("کاربر دومی با نقش "));
-  assert.ok(panel.includes("حساب و تنظیمات ← مدیریت کاربران"));
-  assert.ok(panel.includes("یک کاربر نمی‌تواند هر دو جایگاه را تأیید کند"));
+  assert.ok(panel.includes("فقط مدیر رسانه یا سردبیر می‌تواند تأیید ثبت کند"));
+  assert.ok(panel.includes("دبیر دپارتمان نمی‌تواند این تأیید را ثبت کند"));
+  assert.ok(panel.includes("تأیید مدیر رسانه یا سردبیر ثبت شده است"));
+  assert.ok(!panel.includes("یک کاربر نمی‌تواند هر دو جایگاه را تأیید کند"));
   assert.ok(panel.includes("dualApprovalNextActions(x,data.dual_approval_availability||null)"));
   assert.ok(panel.includes("dualApprovalNextActions(q,dualAvailability)"));
 });
@@ -87,7 +87,7 @@ test("queue comments GET/POST work through worker routing; availability lists ap
     db.exec(`
       INSERT INTO users (id,display_name,email,password_hash,status) VALUES
         ('admin-1','شهرام مختاری','admin@example.com','x','active');
-      INSERT INTO user_roles (user_id,role_id) VALUES ('admin-1','role-admin');
+      INSERT INTO user_roles (user_id,role_id) VALUES ('admin-1','role-admin'),('admin-1','role-media-manager');
       INSERT INTO articles (id,desk_id,title,slug,lead,body,status,created_at,updated_at) VALUES
         ('art-1','desk-rights','اعتراض خیابانی مردم در تهران','sensitive-one','اعتراض خیابانی مردم برگزار شد.','متن','editing','${now}','${now}');
       INSERT INTO editorial_review_queue (id,article_id,classification,status,reason,site_manager_decision_by,site_manager_decision_at,created_at,updated_at)
@@ -96,7 +96,7 @@ test("queue comments GET/POST work through worker routing; availability lists ap
     const call = async (path, method, body) => worker.fetch(
       new Request("https://faslesevom.ir" + path, {
         method,
-        headers: { authorization: "Bearer " + await tokenFor(env, "admin-1"), "content-type": "application/json" },
+        headers: { authorization: "Bearer " + await tokenFor(env, "admin-1"), "x-active-role": "media_manager", "content-type": "application/json" },
         body: method === "GET" ? undefined : JSON.stringify(body || {})
       }), env, { waitUntil() {} });
 

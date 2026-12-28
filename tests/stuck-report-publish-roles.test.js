@@ -43,5 +43,5 @@ test("publish tap always answers visibly, no silent confirm", () => {
   assert.ok(panel.includes("انتشار انجام نشد: "));
   assert.ok(panel.includes("AbortSignal.timeout(45000)"));
   assert.ok(!panel.includes('confirm("خبر پس از عبور از همه کنترل‌های انتشار'));
-  assert.ok(panel.includes('has(["admin","development_manager"])&&!q.site_manager_decision_by'));
+  assert.ok(panel.includes('var sensitiveApproved=!!(q&&(q.chief_decision_by||q.site_manager_decision_by))'));
 });

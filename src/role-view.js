@@ -52,8 +52,10 @@ export function applyRoleView(actor, requested) {
     panelAccess: keepGrants ? (actor.panelAccess || []) : [],
     panelAccessLevels: keepGrants ? (actor.panelAccessLevels || {}) : {},
     panelAccessPermissions: keepGrants ? (actor.panelAccessPermissions || {}) : {},
-    departmentDeskIds: keep.map((i) => deskIds[i]).filter(Boolean),
-    departmentDeskCodes: keep.map((i) => deskCodes[i]).filter(Boolean)
+    // نقش دبیر دپارتمان خودش دامنه است؛ نبود ردیف عضویت سازمانی نباید
+    // دامنه را خالی و در نتیجه فهرست‌ها را سراسری کند.
+    departmentDeskIds: deskCode ? [...new Set([...keep.map((i) => deskIds[i]).filter(Boolean), "desk-" + deskCode])] : [],
+    departmentDeskCodes: deskCode ? [deskCode] : []
   };
 }
 

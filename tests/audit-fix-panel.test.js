@@ -91,15 +91,15 @@ test("۳) خطای ثبت تأیید تحریریه انتشار را متوقف
 
 test("۴) دکمه تأیید نهایی و انتشار فقط مدیر ارشد یا نویسنده خود شهرام", () => {
   const chief = loadHelpers({ id: "u1", roles: ["chief_editor"], roleOptions: [{ code: "chief_editor" }] });
-  assert.equal(chief.canFinalPublish({ author_id: "u1" }), false);
+  assert.equal(chief.canFinalPublish({ author_id: "u1" }), true);
   const admin = loadHelpers({ id: "u1", roles: ["admin"], roleOptions: [{ code: "admin" }] });
   assert.equal(admin.canFinalPublish({ author_id: "other" }), true);
   const dev = loadHelpers({ id: "u1", roles: ["development_manager"], roleOptions: [] });
   assert.equal(dev.canFinalPublish({ author_id: "other" }), true);
   // شهرام در نمای نقش دپارتمانی، خبر خودش را مستقیم منتشر می‌کند؛ خبر دیگران نه
-  const shahramDeptView = loadHelpers({ id: "sh", roles: ["dept_citizenship_editor"], roleOptions: [{ code: "admin" }, { code: "dept_citizenship_editor" }] });
-  assert.equal(shahramDeptView.canFinalPublish({ author_id: "sh" }), true);
-  assert.equal(shahramDeptView.canFinalPublish({ author_id: "other" }), false);
+  const shahramDeptView = loadHelpers({ id: "sh", roles: ["dept_citizenship_editor"], departmentDeskIds: ["desk-rights"], departmentDeskCodes: ["rights"], roleOptions: [{ code: "admin" }, { code: "dept_citizenship_editor" }] });
+  assert.equal(shahramDeptView.canFinalPublish({ author_id: "other", desk_id: "desk-rights" }), true);
+  assert.equal(shahramDeptView.canFinalPublish({ author_id: "sh", desk_id: "desk-society" }), false);
   assert.match(PANEL_HTML, /در انتظار تأیید نهایی مدیر ارشد/);
   assert.match(PANEL_HTML, /awaiting&&canFinalPublish\(a\)/);
   assert.match(PANEL_HTML, /var mayPublish=canFinalPublish\(a\)/);
@@ -124,9 +124,9 @@ test("۶) رد سوژه یک‌لمسی در فهرست خبر، کارت گرد
   assert.match(PANEL_HTML, /canRejectFinal\(w\.article_desk_id\)\)card\.appendChild\(deleteItemButton/);
   assert.match(PANEL_HTML, /x\.article_id&&!\[.published.,.rejected.\]\.includes\(x\.status\)&&canRejectFinal\(x\.desk_id\)/);
   assert.match(PANEL_HTML, /if\(canSelectSubject\(item\)\)\{var select=/);
-  assert.match(PANEL_HTML, /if\(canDismissRadar\(\)\)bankBar\.appendChild\(rejectBankButton/);
+  assert.match(PANEL_HTML, /if\(canDismissRadar\(item\)\)bankBar\.appendChild\(rejectBankButton/);
   assert.match(PANEL_HTML, /if\(canSelectSubject\(item\)\)detail\.appendChild\(approve\)/);
-  assert.match(PANEL_HTML, /if\(canDismissRadar\(\)\)\{/);
+  assert.match(PANEL_HTML, /if\(canDismissRadar\(item\)\)\{/);
   const reporter = loadHelpers({ roles: ["reporter"], departmentDeskIds: [], departmentDeskCodes: [] });
   assert.equal(reporter.canSelectSubject({ source_desk_id: "d1", ai_desk_code: "society" }), false);
   assert.equal(reporter.canDismissRadar(), false);
