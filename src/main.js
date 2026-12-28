@@ -1,4 +1,4 @@
-import base, { runScheduledEditorialCycle } from "./worker.js";
+import base, { runScheduledEditorialCycle, cleanupStaleSubjects } from "./worker.js";
 import { runScheduledArticlePublication } from "./index.js";
 import { draftsFetch, processQueuedRegenerates, recoverStaleAutomaticWorkflows, resumeImageBlockedArticle, resumeStoppedAutomaticWorkflows } from "./drafts.js";
 import { runImagePlan, imagesFetch } from "./images.js";
@@ -62,6 +62,10 @@ export default {
     try { const bank = await syncSourceBank(env); console.log("بانک منابع:", JSON.stringify(bank)); }
     catch (error) { console.error("Source bank sync failed", error); }
     if (controller.cron === "*/15 * * * *") {
+      try {
+        const cleaned = await cleanupStaleSubjects(env);
+        if (cleaned.storyIdeas || cleaned.radarItems || cleaned.queueRows) console.log("پاک‌سازی ۴۸ ساعته سوژه‌ها:", JSON.stringify(cleaned));
+      } catch (error) { console.error("48-hour subject cleanup failed", error); }
       // نگهبان ضدتوقف: سوژه تأییدشده کهنه‌تر از ۴۸ ساعت از صف‌ها
       // کنار می‌رود و انتظار بی‌علت علامت می‌خورد؛ پیش از بازیابی.
       try {
