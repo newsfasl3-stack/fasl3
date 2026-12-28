@@ -116,6 +116,23 @@ async function providerSettings(env) {
   } catch { return defaults; }
 }
 
+// نگهبان هزینه ساعتی FableAI: ۸ دی ۱۴۰۵ در ۳۶ دقیقه ۱۸۷ فراخوان و
+// برآورد ۵۸٫۶۲ دلار ثبت شد و سقف ۵۰ دلاری درگاه خورد. اگر برآورد
+// ثبت‌شده یک ساعت گذشته از سقف ساعتی گذشت، مسیر FableAI در این
+// فراخوان کنار می‌رود و جایگزین (Gemini/Workers AI) کار می‌کند؛
+// تولید متوقف نمی‌شود و سقف درگاه دوباره در چند دقیقه خورده نمی‌شود.
+export async function fableAiHourlyBudgetExceeded(env) {
+  if (!env?.DB?.prepare) return false;
+  const cap = Number(env.FABLEAI_HOURLY_ESTIMATED_CAP_USD) > 0 ? Number(env.FABLEAI_HOURLY_ESTIMATED_CAP_USD) : 3;
+  try {
+    const since = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+    const row = await env.DB.prepare(
+      "SELECT COALESCE(SUM(CAST(json_extract(details_json,'$.estimated_cost_usd') AS REAL)),0) cost FROM audit_logs WHERE action='ai_usage_recorded' AND json_extract(details_json,'$.provider')='fableai' AND created_at>=?"
+    ).bind(since).first();
+    return Number(row?.cost || 0) >= cap;
+  } catch { return false; }
+}
+
 async function runFableAI(env, system, user, { temperature, maxOutputTokens, model, timeoutMs, image }) {
   const apiKey = env?.FABLEAI_API_KEY;
   if (!apiKey) throw new Error("کلید FableAI در Secrets تنظیمات Worker ثبت نشده است.");
@@ -152,10 +169,13 @@ export async function runEditorialJson(env, system, user, options = {}) {
   // بیرونی تمام شود، امتیازدهی رادار و تولید نباید کامل متوقف شود؛
   // این جایگزین پیش‌تر در زنجیره بود و در بازنویسی مسیریابی حذف شده بود.
   const geminiCooling = await geminiQuotaCoolingDown(env);
-  const candidates = [primary, primary === "gemini" ? "fableai" : "gemini", "cloudflare"]
+  let candidates = [primary, primary === "gemini" ? "fableai" : "gemini", "cloudflare"]
     .filter((provider) => provider === "gemini" ? settings.gemini_enabled && Boolean(env?.GEMINI_API_KEY) && !geminiCooling
       : provider === "fableai" ? settings.claude_enabled && Boolean(env?.FABLEAI_API_KEY)
       : Boolean(env?.AI?.run));
+  if (candidates.includes("fableai") && candidates.length > 1 && await fableAiHourlyBudgetExceeded(env)) {
+    candidates = candidates.filter((provider) => provider !== "fableai");
+  }
   const errors = [];
   for (const provider of candidates) {
     try {
@@ -188,7 +208,10 @@ export async function runVisionJson(env, system, user, image, { maxOutputTokens 
   const settings = await providerSettings(env);
   const primary = settings.claude_enabled ? "fableai" : "gemini";
   const geminiCooling = await geminiQuotaCoolingDown(env);
-  const candidates = [primary, primary === "fableai" ? "gemini" : "fableai"].filter((provider) => provider === "fableai" ? settings.claude_enabled : settings.gemini_enabled && !geminiCooling);
+  let candidates = [primary, primary === "fableai" ? "gemini" : "fableai"].filter((provider) => provider === "fableai" ? settings.claude_enabled : settings.gemini_enabled && !geminiCooling);
+  if (candidates.includes("fableai") && candidates.length > 1 && await fableAiHourlyBudgetExceeded(env)) {
+    candidates = candidates.filter((provider) => provider !== "fableai");
+  }
   const errors = [];
   for (const provider of candidates) {
     try {

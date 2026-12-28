@@ -56,7 +56,7 @@ IMAGE_PER_RUN = "6"
 AI_IMAGE_PER_DAY = "20"
 
 # حداکثر نامزدی که برای هر خبر با Claude به‌صورت بصری دیده می‌شود.
-IMAGE_VISUAL_MAX_CHECKS = "6"
+IMAGE_VISUAL_MAX_CHECKS = "3"
 
 [[rules]]
 type = "Data"

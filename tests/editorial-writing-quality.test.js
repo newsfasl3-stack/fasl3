@@ -50,7 +50,7 @@ test("quality gate rejects generic report subheadings and abstract filler", () =
 });
 
 test("incomplete output is rewritten inside production and best version kept", () => {
-  assert.match(drafts, /for \(let expansion = 0; expansion < 5; expansion\+\+\)/);
+  assert.match(drafts, /for \(let expansion = 0; expansion < 2; expansion\+\+\)/);
   assert.match(drafts, /بهترین نسخه نگه داشته می‌شود/);
   assert.match(drafts, /out = bestOut/);
 });
