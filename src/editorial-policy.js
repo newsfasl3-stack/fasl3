@@ -238,31 +238,31 @@ export function validateEditorialLength(input = {}) {
   };
 }
 
-// ── تأیید سردبیر یا مدیر سامانه برای دسته پیش‌تر ممنوعه ───────────────
+// ── تأیید مدیر رسانه یا سردبیر برای دسته پیش‌تر ممنوعه ───────────────
 // دستور اصلاحی شهرام (۵ دی ۱۴۰۵): «فقط تایید سردبیر و مدیر سامانه و
 // کس دیگری این امکان را نداشته باشد». مدیر سامانه فقط admin و سردبیر
 // فقط chief_editor است؛ دبیران دپارتمان و هیچ نقش دیگری تأییدکننده
 // این دسته نیستند. مدیر ارشد/مدیر سایت برای انتشار نهایی خبر دیگران
 // سر جایش است، اما development_manager به‌تنهایی تأییدکننده نیست.
-export const FORMER_BANNED_APPROVAL_REASON = "موضوع در دسته پیش‌تر ممنوعه بازداشت، دستگیری، حبس اشخاص، توقیف اشخاص یا امنیت داخلی قرار دارد؛ انتشار آن فقط با تأیید ثبت‌شده سردبیر یا مدیر سامانه ممکن است و کس دیگری این امکان را ندارد و انتشار خودکار آن هرگز مجاز نیست.";
+export const FORMER_BANNED_APPROVAL_REASON = "موضوع در دسته پیش‌تر ممنوعه بازداشت، دستگیری، حبس اشخاص، توقیف اشخاص یا امنیت داخلی قرار دارد؛ انتشار آن فقط با تأیید ثبت‌شده مدیر رسانه یا سردبیر ممکن است و کس دیگری این امکان را ندارد و انتشار خودکار آن هرگز مجاز نیست.";
 export const DEPARTMENT_EDITOR_APPROVAL_ROLES = Object.freeze([
   "dept_citizenship_editor", "dept_society_editor", "dept_education_editor",
   "dept_business_editor", "dept_multimedia_editor", "dept_international_editor",
   "dept_other_editor"
 ]);
 export const EDITOR_OR_ADMIN_APPROVAL_ROLES = Object.freeze([
-  "admin", "chief_editor"
+  "media_manager", "chief_editor", "admin"
 ]);
 export function editorOrAdminApprovalSlot(actorOrRoles) {
   const roles = Array.isArray(actorOrRoles) ? actorOrRoles : (actorOrRoles?.roles || []);
-  if (roles.includes("admin")) return "site_manager";
+  if (roles.includes("media_manager") || roles.includes("admin")) return "site_manager";
   if (roles.includes("chief_editor")) return "chief_editor";
   return null;
 }
 export function isEditorOrAdminApprover(actorOrRoles) {
   return editorOrAdminApprovalSlot(actorOrRoles) !== null;
 }
-// تأیید ثبت‌شده روی ردیف صف: فقط ستون سردبیر یا مدیر سامانه. تأیید
+// تأیید ثبت‌شده روی ردیف صف: فقط ستون مدیر رسانه یا سردبیر. تأیید
 // دبیر دپارتمان برای این دسته معتبر نیست و هرگز شمرده نمی‌شود.
 // decision_by به‌تنهایی کافی نیست، چون تأیید نهایی مدیر ارشد است و
 // ممکن است بدون تأیید دبیر/مدیر سامانه ثبت شده باشد.
@@ -336,19 +336,19 @@ export function classifyEditorialRisk(input = {}) {
 
 // تأیید دوگانه خبر حساس موقتاً به دستور شهرام (۲۷ آذر ۱۴۰۵) برداشته شده
 // است: تأیید نهایی خبر دیگران با مدیر ارشد است. دسته پیش‌تر ممنوعه از
-// ۲۶ دسامبر ۲۰۲۶ حساس است و تأیید ثبت‌شده سردبیر یا مدیر سامانه می‌خواهد.
+// ۲۶ دسامبر ۲۰۲۶ حساس است و تأیید ثبت‌شده مدیر رسانه یا سردبیر می‌خواهد.
 export const DUAL_APPROVAL_ENABLED = false;
 // دستور شهرام (۲۷ آذر ۱۴۰۵): فعلاً خبر دیگران فقط با تأیید نهایی مدیر
 // ارشد سایت (شهرام؛ نقش admin/development_manager) منتشر می‌شود و خبر
 // خود مدیر ارشد مستقیم منتشر می‌شود.
-export const SENIOR_APPROVAL_REASON = "در انتظار تأیید نهایی مدیر ارشد سایت؛ خبر دیگران فقط با تأیید نهایی مدیر ارشد (admin یا مدیر توسعه و برنامه‌ریزی) منتشر می‌شود.";
+export const SENIOR_APPROVAL_REASON = "در انتظار تأیید نهایی؛ انتشار با مدیر رسانه، سردبیر، مدیر سامانه یا دبیر همان دپارتمان است.";
 export function isSeniorManager(actorOrRoles) {
   // فقط نقش فعال: شهرام وقتی با نقش دیگری وارد شده، اختیار مدیر ارشد ندارد.
   const roles = Array.isArray(actorOrRoles) ? actorOrRoles : (actorOrRoles?.roles || []);
-  return roles.includes("admin") || roles.includes("development_manager");
+  return roles.includes("admin") || roles.includes("development_manager") || roles.includes("media_manager");
 }
 // دسته پیش‌تر ممنوعه override بی‌تأیید ندارد: انتشارش فقط با تأیید
-// ثبت‌شده سردبیر یا مدیر سامانه و تأیید نهایی انتشار خبر دیگران با مدیر ارشد است.
+// ثبت‌شده مدیر رسانه یا سردبیر و تأیید نهایی انتشار خبر دیگران با مدیر ارشد است.
 export const isApprovalManager = isSeniorManager;
 // مدیر ارشد = مدیر سایت (دستور ۳ دی ۱۴۰۵)؛ جایگاه site_manager در صف
 // تصمیم با نقش فعال admin یا development_manager پر می‌شود.
@@ -366,7 +366,7 @@ export function classifyManualUploadRisk(input = {}, _actor = null) {
 // وقتی هر دو جایگاه کامل شد ثبت می‌شود تا خواننده‌های موجود درست بمانند.
 export const DUAL_APPROVAL_SLOTS = Object.freeze({
   chief_editor: Object.freeze({ role: "chief_editor", by: "chief_decision_by", at: "chief_decision_at", label: "سردبیر" }),
-  site_manager: Object.freeze({ role: "admin", roles: Object.freeze(["admin", "development_manager"]), by: "site_manager_decision_by", at: "site_manager_decision_at", label: "مدیر سامانه" }),
+  site_manager: Object.freeze({ role: "admin", roles: Object.freeze(["admin", "development_manager"]), by: "site_manager_decision_by", at: "site_manager_decision_at", label: "مدیر رسانه" }),
   dept_editor: Object.freeze({ role: "dept_editor", roles: DEPARTMENT_EDITOR_APPROVAL_ROLES, by: "dept_editor_approved_by", at: "dept_editor_approved_at", label: "دبیر دپارتمان" })
 });
 
@@ -388,7 +388,7 @@ export function evaluateDualApproval({ queue = {}, actorId = null, roles = [], d
     }
     if (decision !== "approve") return { ok: false, status: 400, error: "تصمیم معتبر نیست." };
     if (!approverSlot) {
-      return { ok: false, status: 403, error: "انتشار این خبر فقط با تأیید ثبت‌شده سردبیر یا مدیر سامانه ممکن است و کس دیگری این امکان را ندارد." };
+      return { ok: false, status: 403, error: "انتشار این خبر فقط با تأیید ثبت‌شده مدیر رسانه یا سردبیر ممکن است و کس دیگری این امکان را ندارد." };
     }
     if (requestedSlot && requestedSlot !== approverSlot && !(approverSlot === "site_manager" && requestedSlot === "chief_editor")) {
       return { ok: false, status: 403, error: "نقش شما اجازه تأیید در جایگاه درخواستی را نمی‌دهد؛ جایگاه شما «" + DUAL_APPROVAL_SLOTS[approverSlot].label + "» است." };
@@ -398,7 +398,7 @@ export function evaluateDualApproval({ queue = {}, actorId = null, roles = [], d
   }
   // تأیید دوگانه حساس فعلاً برداشته شده و تأیید نهایی فقط مدیر ارشد است؛
   // رد کردن برای مدیران تحریریه آزاد است. جایگاه ثبت‌شده همان مدیر سایت است.
-  const senior = roleList.includes("admin") || roleList.includes("development_manager");
+  const senior = roleList.includes("admin") || roleList.includes("development_manager") || roleList.includes("media_manager") || roleList.includes("chief_editor");
   const manager = senior || roleList.some((role) => ["media_manager", "chief_editor", "managing_director"].includes(role));
   if (decision === "approve" && !senior) {
     return { ok: false, status: 403, error: SENIOR_APPROVAL_REASON };
@@ -465,7 +465,7 @@ export function hasContradictedClaim(claims = []) {
 // به بن‌بست «دو منبع» بیندازد. این تأیید فقط جایگزین راستی‌آزمایی
 // ماشینی ناتمام در مسیر انتشار دستی است؛ انتشار خودکار دست‌نخورده است.
 export function editorialApprovalEligibility({ classification = "", status = "", sources = [], claims = [], manualSubjectLead = false, formerBanned = false, actorRoles = null, approvalRecorded = false } = {}) {
-  if (classification === "blocked") return { eligible: false, reason: "این پرونده با طبقه‌بندی قدیمی مسدود ثبت شده است؛ نخست باید به صف تأیید سردبیر یا مدیر سامانه منتقل شود." };
+  if (classification === "blocked") return { eligible: false, reason: "این پرونده با طبقه‌بندی قدیمی مسدود ثبت شده است؛ نخست باید به صف تأیید مدیر رسانه یا سردبیر منتقل شود." };
   if (classification !== "standard") {
     // دسته پیش‌تر ممنوعه: تأیید تحریریه فقط وقتی واجد شرایط است که
     // تأییدکننده سردبیر/مدیر سامانه باشد یا تأییدش از پیش ثبت شده باشد.
@@ -483,7 +483,7 @@ export function editorialApprovalEligibility({ classification = "", status = "",
   if (!hasHttpsSource && manualSubjectLead !== true) return { eligible: false, reason: "برای تأیید تحریریه دست‌کم یک منبع با نشانی HTTPS یا سوژه دستی با لید دبیر لازم است." };
   if (hasContradictedClaim(claims)) return { eligible: false, reason: "ادعای ردشده یا گمراه‌کننده یا مستند ناقض وجود دارد؛ انتشار تا رفع آن ممکن نیست." };
   return { eligible: true, reason: formerBanned === true
-    ? "خبر حساس دسته پیش‌تر ممنوعه با تأیید ثبت‌شده سردبیر یا مدیر سامانه و یک منبع دسترس‌پذیر و بدون ادعای ناقض واجد شرایط ادامه مسیر انسانی است؛ انتشار خودکار آن هرگز مجاز نیست."
+    ? "خبر حساس دسته پیش‌تر ممنوعه با تأیید ثبت‌شده مدیر رسانه یا سردبیر و یک منبع دسترس‌پذیر و بدون ادعای ناقض واجد شرایط ادامه مسیر انسانی است؛ انتشار خودکار آن هرگز مجاز نیست."
     : "خبر عادی با یک منبع دسترس‌پذیر و بدون ادعای ناقض، با مسئولیت تأییدکننده انسانی واجد شرایط تأیید تحریریه است؛ شرط دو منبع فقط انتشار خودکار است." };
 }
 

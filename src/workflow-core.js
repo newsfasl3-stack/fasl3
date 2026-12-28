@@ -350,10 +350,10 @@ export function isArticleWorkflowStatus(value) {
 export function evaluateAutomaticPublication(input = {}) {
   const state = evaluateArticleWorkflowState(input);
   // دسته پیش‌تر ممنوعه هرگز خودکار منتشر نمی‌شود؛ حتی با تأیید ثبت‌شده
-  // سردبیر یا مدیر سامانه و حتی با مجوز انتشار خودکار گردش.
+  // مدیر رسانه یا سردبیر و حتی با مجوز انتشار خودکار گردش.
   if (input?.risk?.formerBanned === true || input?.risk?.requiresEditorOrAdminApproval === true) {
     return { ...state, status: ARTICLE_WORKFLOW_STATUS.WAITING_MANAGER, canPublish: false, authorized: false, shouldPublish: false,
-      authorizationReason: "انتشار خودکار خبر دسته پیش‌تر ممنوعه هرگز مجاز نیست؛ انتشار فقط با دستور انسانی پس از تأیید ثبت‌شده سردبیر یا مدیر سامانه انجام می‌شود." };
+      authorizationReason: "انتشار خودکار خبر دسته پیش‌تر ممنوعه هرگز مجاز نیست؛ انتشار فقط با دستور انسانی پس از تأیید ثبت‌شده مدیر رسانه یا سردبیر انجام می‌شود." };
   }
   if (state.status !== ARTICLE_WORKFLOW_STATUS.READY_TO_PUBLISH) return { ...state, authorized: false, shouldPublish: false, authorizationReason: null };
   const authorization = own(input.authorization) ? input.authorization : {};
