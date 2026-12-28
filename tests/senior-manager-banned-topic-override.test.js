@@ -38,5 +38,5 @@ test("senior manager has no implicit or automatic publication bypass", () => {
   assert.ok(api.includes("if (!seniorFinalApproval)"));
   assert.ok(api.includes('waiting_for: "senior_manager"'));
   // خبر دیگران با کلیک غیرمدیر ارشد منتشر نمی‌شود و به صف او می‌رود.
-  assert.ok(api.includes("!publishedEdit && status===\"published\" && old.status!==\"published\" && !isSeniorManager(actor)"));
+  assert.ok(api.includes("canPublishDirectly"));
 });

@@ -11,7 +11,7 @@ const provider = readFileSync(new URL("../src/ai-provider.js", import.meta.url),
 test("senior manager is site manager, active role only", () => {
   assert.equal(isSiteManager({ roles: ["development_manager"] }), true);
   assert.equal(isSiteManager({ roles: ["admin"] }), true);
-  assert.equal(isSiteManager({ roles: ["media_manager"] }), false);
+  assert.equal(isSiteManager({ roles: ["media_manager"] }), true);
   assert.equal(isSeniorManager({ roles: ["chief_editor"] }), false);
   const dual = evaluateDualApproval({ queue: {}, actorId: "u1", roles: ["development_manager"], decision: "approve", requestedSlot: "site_manager" });
   assert.equal(dual.ok, true); assert.equal(dual.slot, "site_manager");

@@ -204,7 +204,8 @@ test("no role downgrades a former banned topic; senior manager is admin/developm
   // تأیید نهایی خبر دیگران فقط مدیر ارشد است.
   assert.equal(isSeniorManager({ roles: ["admin"] }), true);
   assert.equal(isSeniorManager({ roles: ["development_manager"] }), true);
-  for (const role of ["media_manager", "chief_editor", "managing_director", "desk_editor", "dept_society_editor", "reporter"]) {
+  assert.equal(isSeniorManager({ roles: ["media_manager"] }), true);
+  for (const role of ["chief_editor", "managing_director", "desk_editor", "dept_society_editor", "reporter"]) {
     assert.equal(isSeniorManager({ roles: [role] }), false, role);
   }
 });

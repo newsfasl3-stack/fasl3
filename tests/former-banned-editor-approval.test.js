@@ -25,7 +25,7 @@ test("former banned is sensitive, legal citation of imprisonment is ordinary", (
   assert.equal(legal.formerBanned, false);
 });
 
-test("only chief editor and admin approve; nobody else has this possibility", () => {
+test("only media manager or chief editor approve; nobody else has this possibility", () => {
   assert.equal(editorOrAdminApprovalSlot(["admin"]), "site_manager");
   assert.equal(editorOrAdminApprovalSlot(["chief_editor"]), "chief_editor");
   for (const role of DEPARTMENT_EDITOR_APPROVAL_ROLES) {
@@ -35,13 +35,13 @@ test("only chief editor and admin approve; nobody else has this possibility", ()
     assert.equal(result.ok, false, role);
     assert.equal(result.status, 403, role);
   }
-  for (const role of ["development_manager", "managing_director", "media_manager", "desk_editor", "reporter", "auditor", "finance_manager", "employee", "technical_support"]) {
+  for (const role of ["development_manager", "managing_director", "desk_editor", "reporter", "auditor", "finance_manager", "employee", "technical_support"]) {
     assert.equal(isEditorOrAdminApprover([role]), false, role);
     const result = evaluateDualApproval({ queue: {}, actorId: "u1", roles: [role], formerBanned: true });
     assert.equal(result.ok, false, role);
     assert.equal(result.status, 403, role);
   }
-  for (const role of ["admin", "chief_editor"]) {
+  for (const role of ["admin", "chief_editor", "media_manager"]) {
     assert.equal(evaluateDualApproval({ queue: {}, actorId: "u1", roles: [role], formerBanned: true }).ok, true, role);
   }
 });
@@ -108,10 +108,10 @@ test("migration 0246 invalidates department-editor-only approval without publish
   assert.doesNotMatch(sql, /status='published'|DELETE FROM|DROP TABLE/);
 });
 
-test("panel names only chief editor or admin and gives department editors no approval slot", () => {
+test("panel names only media manager or chief editor and gives department editors no approval slot", () => {
   const panel = readFileSync(new URL("../src/panel.js", import.meta.url), "utf8");
-  assert.ok(panel.includes("تأیید سردبیر یا مدیر سامانه"));
-  assert.ok(panel.includes("حساس — تأیید سردبیر یا مدیر سامانه"));
+  assert.ok(panel.includes("تأیید مدیر رسانه یا سردبیر"));
+  assert.ok(panel.includes("حساس — تأیید مدیر رسانه یا سردبیر"));
   assert.ok(!panel.includes('actorSlot="dept_editor"'));
   assert.ok(!panel.includes("تأیید دبیر یا مدیر سامانه"));
 });

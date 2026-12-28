@@ -56,7 +56,7 @@ test("admin user table exposes additive role assignment and per-member panel sec
   assert.ok(panelSource.includes("دسترسی به بخش‌های پنل"));
   assert.ok(panelSource.includes("/roles/assign"));
   assert.ok(panelSource.includes("/access"));
-  assert.ok(panelSource.includes("نقش‌های قبلی حفظ شدند"));
+  assert.ok(panelSource.includes("نقش ثبت شد"));
   assert.ok(panelSource.includes("دسترسی مدیریتی"));
   assert.ok(panelSource.includes("ذخیره دسترسی‌ها"));
   assert.ok(panelSource.includes("تعیین نوع اقدام"));

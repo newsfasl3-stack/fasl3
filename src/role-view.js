@@ -81,7 +81,7 @@ export const EDITORIAL_MENU_ROLES = Object.freeze([...EDITORIAL_PRODUCTION_ROLES
 export const NON_EDITORIAL_ROLES = Object.freeze([
   "finance_manager", "finance_officer", "finance_support_manager", "technical_support", "employee"
 ]);
-export const SENIOR_MANAGER_ROLES = Object.freeze(["admin", "development_manager"]);
+export const SENIOR_MANAGER_ROLES = Object.freeze(["admin", "development_manager", "media_manager"]);
 // دستور شهرام (۳ دی ۱۴۰۵): مدیر ارشد همان مدیر سایت است؛ نقش جدا
 // site_manager وجود ندارد و هر بررسی مدیر سایت با همین دو نقش فعال است.
 export const SITE_MANAGER_ROLES = SENIOR_MANAGER_ROLES;

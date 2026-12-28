@@ -967,7 +967,7 @@ export async function radarFetch(request,env,ctx){
    item.classification="manager_review";item.status="manager_review";
   }
   if(currentRisk.formerBanned){
-   // تأیید دسته پیش‌تر ممنوعه: فقط سردبیر یا مدیر سامانه و کس دیگری
+   // تأیید دسته پیش‌تر ممنوعه: فقط مدیر رسانه یا سردبیر و کس دیگری
    // این امکان را ندارد؛ تأیید در ستون جایگاه ثبت می‌شود، خبر خودکار منتشر
    // نمی‌شود و انتشار نهایی خبر دیگران همچنان با مدیر ارشد است.
    const slot=editorOrAdminApprovalSlot(actor);
@@ -975,7 +975,7 @@ export async function radarFetch(request,env,ctx){
    if(!slot){
     return json({error:FORMER_BANNED_APPROVAL_REASON,classification:"manager_review",former_banned:true,complete:false,pending_slot:"editor_or_admin_approval"},403);
    }
-   if(item.status!=="manager_review")return json({error:"این مورد در صف تأیید سردبیر یا مدیر سامانه قرار ندارد.",complete:false,pending_slot:null},409);
+   if(item.status!=="manager_review")return json({error:"این مورد در صف تأیید مدیر رسانه یا سردبیر قرار ندارد.",complete:false,pending_slot:null},409);
    const dual=evaluateDualApproval({queue:item,actorId:actor.id,roles:actor.roles,decision:"approve",requestedSlot,formerBanned:true});
    if(!dual.ok)return json({error:dual.error,complete:false,pending_slot:null},dual.status||409);
    const slotColumns=DUAL_APPROVAL_SLOTS[dual.slot];

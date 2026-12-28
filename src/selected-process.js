@@ -26,7 +26,7 @@ export function selectedNextStep(row, stage) {
   if (stage.key === "stopped") return row.workflow_status === "image_blocked"
     ? "عکس مرتبط دستی بگذارید یا تولید مجدد بزنید؛ مسئول: دبیر دپارتمان."
     : "تولید مجدد از پرونده سوژه؛ مسئول: دبیر دپارتمان.";
-  if (stage.key === "awaiting_approval") return "تأیید نهایی سردبیر یا مدیر سامانه.";
+  if (stage.key === "awaiting_approval") return "تأیید نهایی مدیر رسانه یا سردبیر.";
   if (stage.key === "ready") return "انتشار با دستور صریح انسانی.";
   return "ادامه خودکار گردش؛ اگر بیش از ۱۵ دقیقه در این مرحله ماند، تولید مجدد بزنید.";
 }

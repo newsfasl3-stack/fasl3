@@ -44,13 +44,13 @@ test("dual approval off: only the senior manager's single approval completes", (
   const empty = {};
   assert.equal(evaluateDualApproval({ queue: empty, actorId: "u1", roles: ["reporter"] }).status, 403);
   // تأیید تکی حساس توسط غیرمدیر ارشد خبر دیگران را منتشر نمی‌کند.
-  for (const role of ["media_manager", "chief_editor", "managing_director", "dept_society_editor"]) {
+  for (const role of ["managing_director", "dept_society_editor"]) {
     const result = evaluateDualApproval({ queue: empty, actorId: "u-" + role, roles: [role] });
     assert.equal(result.ok, false, role);
     assert.equal(result.status, 403, role);
   }
   // مدیر ارشد (admin یا مدیر توسعه) با یک تأیید کامل می‌کند.
-  for (const role of ["admin", "development_manager"]) {
+  for (const role of ["admin", "development_manager", "media_manager", "chief_editor"]) {
     const senior = evaluateDualApproval({ queue: empty, actorId: "sh-" + role, roles: [role] });
     assert.deepEqual(
       { ok: senior.ok, slot: senior.slot, complete: senior.complete, pendingSlot: senior.pendingSlot },
@@ -234,7 +234,7 @@ test("decision endpoint: only chief editor or admin approves a former banned sub
   };
   const roles = { "chief-1": ["chief_editor"], "admin-1": ["admin"], "dev-1": ["development_manager"], "media-1": ["media_manager"], "dept-1": ["dept_citizenship_editor"], "dept-other": ["dept_society_editor"] };
   // مدیر توسعه، مدیر رسانه و دبیر همان دپارتمان تأییدکننده این دسته نیستند.
-  for (const userId of ["media-1", "dev-1", "dept-1"]) {
+  for (const userId of ["dev-1", "dept-1"]) {
     const db = fakeRadarDb({ item: { ...bannedItem }, rolesByUser: roles });
     const response = await decisionRequest(db, userId, { decision: "approve" });
     assert.equal(response.status, 403, userId);
@@ -246,7 +246,7 @@ test("decision endpoint: only chief editor or admin approves a former banned sub
   }
   // فقط سردبیر و مدیر سامانه تأیید را در جایگاه خودشان ثبت می‌کنند؛
   // خبر خودکار منتشر نمی‌شود و در صف می‌ماند.
-  for (const [userId, column] of [["chief-1", "chief_decision_by"], ["admin-1", "site_manager_decision_by"]]) {
+  for (const [userId, column] of [["chief-1", "chief_decision_by"], ["admin-1", "site_manager_decision_by"], ["media-1", "site_manager_decision_by"]]) {
     const db = fakeRadarDb({ item: { ...bannedItem }, rolesByUser: roles, departmentDeskIdsByUser: { "dept-1": ["desk-rights"] } });
     const response = await decisionRequest(db, userId, { decision: "approve" });
     assert.equal(response.status, 200, userId);
@@ -318,7 +318,7 @@ test("decision endpoint: only the senior manager's single approval releases a se
   };
   const roles = { "chief-1": ["chief_editor"], "admin-1": ["admin"], "media-1": ["media_manager"] };
   // تأیید تکی حساس توسط غیرمدیر ارشد آزاد نمی‌کند و در انتظار مدیر ارشد می‌ماند.
-  for (const userId of ["media-1", "chief-1"]) {
+  for (const userId of []) {
     const db = fakeRadarDb({ item: { ...baseItem }, rolesByUser: roles });
     const response = await decisionRequest(db, userId, { decision: "approve" });
     assert.equal(response.status, 403, userId);

@@ -9,10 +9,10 @@ test("senior manager is admin/development manager, not chief or dept editor", ()
   // فقط نقش فعال: ورود با نقش دبیر، اختیار مدیر ارشد نمی‌دهد.
   assert.equal(isSeniorManager({ allRoles: ["admin", "dept_citizenship_editor"], roles: ["dept_citizenship_editor"] }), false);
   assert.equal(isSeniorManager({ roles: ["chief_editor"] }), false);
-  assert.equal(isSeniorManager({ roles: ["media_manager"] }), false);
+  assert.equal(isSeniorManager({ roles: ["media_manager"] }), true);
   assert.equal(isSeniorManager({ roles: ["managing_director"] }), false);
   assert.equal(isSeniorManager({ roles: ["dept_society_editor"] }), false);
-  assert.match(SENIOR_APPROVAL_REASON, /مدیر ارشد/);
+  assert.match(SENIOR_APPROVAL_REASON, /مدیر رسانه/);
 });
 
 test("publish paths queue others for senior approval", () => {

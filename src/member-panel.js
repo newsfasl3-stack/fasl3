@@ -2,6 +2,7 @@
 // شماره ملی و شبا رمزنگاری‌شده و ماسک‌شده‌اند؛ فیلدهای حساس با تأیید مدیر اعمال می‌شوند.
 import { validNationalCode, validIban, buildXlsx } from "./finance-ops.js";
 import { PANEL_HEADER_CSS, panelHeader } from "./panel-header.js";
+import { MAIN_ROLE_CODES, MAIN_ROLE_SET, sortMainRoles } from "./main-roles.js";
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" }
@@ -97,7 +98,7 @@ async function sha256Hex(value) {
   const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
   return [...new Uint8Array(d)].map(x => x.toString(16).padStart(2, "0")).join("");
 }
-const isManager = (actor) => (actor.roles || []).includes("admin");
+const isManager = (actor) => (actor.roles || []).some(r => ["admin","media_manager"].includes(r));
 const hasMembersAccess = (actor) => isManager(actor) || (actor.panelAccess || []).includes("members");
 const canSeeNational = (actor, userId) => actor.id === userId || hasMembersAccess(actor);
 
@@ -240,8 +241,10 @@ async function canAccessFinanceManagement(db, actor) {
   } catch { return false; }
 }
 async function roleCatalog(db) {
-  const r = await db.prepare("SELECT code,title FROM roles ORDER BY title").all();
-  return r.results || [];
+  // فقط نقش‌های اصلی و مهم در فهرست تخصیص دیده می‌شوند.
+  const r = await db.prepare("SELECT code,title FROM roles WHERE code IN (" +
+    MAIN_ROLE_CODES.map(() => "?").join(",") + ")").bind(...MAIN_ROLE_CODES).all();
+  return sortMainRoles(r.results || []);
 }
 async function rolesByUser(db) {
   const r = await db.prepare(`SELECT ur.user_id,r.code,r.title FROM user_roles ur
@@ -574,6 +577,13 @@ export async function memberFetch(req, env, actor) {
       if (!codes.length) return json({ error: "دست‌کم یک نقش برای عضو لازم است." }, 400);
       if (userId === actor.id && !codes.includes("admin"))
         return json({ error: "نمی‌توانید نقش مدیر ارشد خودتان را بردارید." }, 400);
+      if (codes.some(c => !MAIN_ROLE_SET.has(c)))
+        return json({ error: "فقط نقش‌های اصلی و مهم قابل تخصیص‌اند؛ نقش انتخاب‌شده در فهرست اصلی نیست." }, 400);
+      const MANAGER_CODES = ["admin","managing_director","chief_editor","media_manager","finance_manager","auditor"];
+      const beforeCodes = ((await rolesByUser(db)).get(userId) || []).map(r => r.code);
+      const managerChange = MANAGER_CODES.some(c => codes.includes(c) !== beforeCodes.includes(c));
+      if (managerChange && !(actor.roles || []).includes("media_manager"))
+        return json({ error: "تعیین نقش مدیران فقط با مدیر رسانه است." }, 403);
       const found = await db.prepare("SELECT id,code,title FROM roles WHERE code IN (" + codes.map(() => "?").join(",") + ")")
         .bind(...codes).all();
       if ((found.results || []).length !== codes.length) return json({ error: "یکی از نقش‌های انتخاب‌شده معتبر نیست." }, 400);
@@ -585,17 +595,24 @@ export async function memberFetch(req, env, actor) {
         if (Number(admins?.count || 0) <= 1)
           return json({ error: "آخرین مدیر ارشد سایت را نمی‌توان از این نقش برداشت." }, 400);
       }
-      const statements = [db.prepare("DELETE FROM user_roles WHERE user_id=?").bind(userId)];
+      // نقش‌های فرعی فعلی عضو (بیرون از فهرست اصلی) بی‌صدا حذف نمی‌شوند؛
+      // فقط نقش‌های اصلی با انتخاب تازه جایگزین می‌شوند.
+      const preserved = before.filter(r => !MAIN_ROLE_SET.has(r.code));
+      const statements = [db.prepare(
+        "DELETE FROM user_roles WHERE user_id=? AND role_id IN (SELECT id FROM roles WHERE code IN (" +
+        MAIN_ROLE_CODES.map(() => "?").join(",") + "))").bind(userId, ...MAIN_ROLE_CODES)];
       for (const role of found.results)
-        statements.push(db.prepare("INSERT INTO user_roles(user_id,role_id) VALUES(?,?)").bind(userId, role.id));
+        statements.push(db.prepare("INSERT OR IGNORE INTO user_roles(user_id,role_id) VALUES(?,?)").bind(userId, role.id));
       await db.batch(statements);
       const roles = (await rolesByUser(db)).get(userId) || [];
       await auditMember(db, actor, "roles_changed", userId,
         { before: before.map(r => r.code), after: roles.map(r => r.code) });
       const member = await presentMember(env, actor, await memberRow(db, userId), { includePending: true });
       member.roles = roles;
-      return json({ ok: true, roles, member,
-        message: "نقش‌های " + target.display_name + " ذخیره و اعمال شد." });
+      const mainTitles = roles.filter(r => MAIN_ROLE_SET.has(r.code)).map(r => r.title);
+      return json({ ok: true, roles, member, preserved_roles: preserved,
+        message: "نقش ثبت شد: " + target.display_name + " ـ " + mainTitles.join("، ") +
+          (preserved.length ? " (نقش‌های فرعی قبلی هم حفظ شدند: " + preserved.map(r => r.title).join("، ") + ")" : "") });
     }
     const positionMatch = path.match(/^\/api\/members\/([^/]+)\/position$/);
     if (positionMatch && method === "POST") {
@@ -948,10 +965,11 @@ function roleSection(m){
  if(!me.is_manager)return head+'</section>';
  var current=memberRoleCodes(m);
  return head+'<details><summary>مدیریت نقش‌ها ـ دادن یا برداشتن نقش</summary>'+
- '<p class="muted">نقش‌های این عضو را انتخاب کنید و ذخیره بزنید؛ دست‌کم یک نقش لازم است و نقش مدیر ارشد خودتان برداشته نمی‌شود.</p>'+
+ '<p class="muted">فقط نقش‌های اصلی و مهم اینجاست. مدیر رسانه همه اختیارات سایت را دارد و نقش مدیران را او تعیین می‌کند؛ سردبیر همه اختیارات تحریریه را دارد؛ دبیر دپارتمان فقط مطالب دپارتمان خودش را منتشر می‌کند. دست‌کم یک نقش لازم است.</p>'+
  '<div class="role-options">'+availableRoles.map(function(r){
   return '<label><input type="checkbox" name="member-role" value="'+esc(r.code)+'"'+(current.indexOf(r.code)>=0?' checked':'')+'> '+esc(r.title)+'</label>'}).join("")+'</div>'+
- '<button type="button" class="primary save-roles" data-action="save-member-roles" data-id="'+esc(m.user_id)+'">ذخیره نقش‌های '+esc(m.display_name)+'</button></details></section>';
+ '<button type="button" class="primary save-roles" data-action="save-member-roles" data-id="'+esc(m.user_id)+'">ذخیره نقش‌های '+esc(m.display_name)+'</button>'+
+ '<div class="role-save-status" role="status" aria-live="polite" style="margin-top:8px;font-weight:800"></div></details></section>';
 }
 function loadMembers(q){
  api("/api/members"+(q?"?q="+encodeURIComponent(q):"")).then(function(d){
@@ -1158,15 +1176,18 @@ root.addEventListener("click",function(e){
  if(b.dataset.action==="save-member-roles"){
   var article=b.closest(".member-item");
   var codes=Array.prototype.map.call(article.querySelectorAll('input[name="member-role"]:checked'),function(x){return x.value});
-  if(!codes.length){notice.textContent="دست‌کم یک نقش برای عضو لازم است.";return}
-  b.disabled=true;
+  var statusEl=article.querySelector(".role-save-status");
+  if(!codes.length){notice.textContent="دست‌کم یک نقش برای عضو لازم است.";if(statusEl)statusEl.textContent=notice.textContent;return}
+  b.disabled=true;if(statusEl)statusEl.textContent="در حال ثبت نقش…";
   api("/api/members/"+encodeURIComponent(b.dataset.id)+"/roles","PUT",{roles:codes})
   .then(function(d){
    if(membersById[b.dataset.id])membersById[b.dataset.id].roles=d.roles;
    var wrap=article.querySelector(".role-chips-wrap");if(wrap)wrap.innerHTML=roleChips({roles:d.roles});
    notice.textContent=d.message;
-   if(me.member&&b.dataset.id===me.member.user_id)load();
-  }).catch(showError).then(function(){b.disabled=false});return}
+   if(statusEl){statusEl.textContent="✓ "+d.message;statusEl.scrollIntoView({behavior:"smooth",block:"center"})}
+   if(me.member&&b.dataset.id===me.member.user_id)load(true);
+  }).catch(function(e){var msg="نقش ثبت نشد: "+(e.message||"خطای نامشخص");notice.textContent=msg;if(statusEl)statusEl.textContent=msg})
+  .then(function(){b.disabled=false});return}
  if(b.dataset.action==="edit-member"){editingMember=membersById[b.dataset.id]||null;render();return}
  if(b.dataset.action==="close-editor"){editingMember=null;openCard="فهرست همه اعضای فصل سوم";render();return}
  if(b.dataset.action==="export-members-xlsx"){exportMembers("xlsx");return}

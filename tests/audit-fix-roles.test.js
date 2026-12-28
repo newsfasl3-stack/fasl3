@@ -85,7 +85,7 @@ test("فقط نقش فعال سنجیده می‌شود، نه allRoles", () => 
   assert.equal(isSeniorManager(actor("admin")), true);
   assert.equal(isSeniorManager(actor("development_manager")), true);
   assert.equal(isSeniorManager(actor("chief_editor")), false);
-  assert.equal(isSeniorManager(actor("media_manager")), false);
+  assert.equal(isSeniorManager(actor("media_manager")), true);
 });
 
 test("دسته ممنوعه برای admin و مدیر توسعه هم blocked است و override ندارد", () => {
@@ -125,8 +125,8 @@ test("خبر تقنینی واقعی اصلاح مجازات حبس blocked نی
 });
 
 test("تأیید نهایی: approve فقط مدیر ارشد، reject برای مدیران تحریریه", () => {
-  assert.equal(evaluateDualApproval({ actorId: "1", roles: ["chief_editor"], decision: "approve" }).ok, false);
-  assert.equal(evaluateDualApproval({ actorId: "1", roles: ["media_manager"], decision: "approve" }).ok, false);
+  assert.equal(evaluateDualApproval({ actorId: "1", roles: ["chief_editor"], decision: "approve" }).ok, true);
+  assert.equal(evaluateDualApproval({ actorId: "1", roles: ["media_manager"], decision: "approve" }).ok, true);
   assert.equal(evaluateDualApproval({ actorId: "1", roles: ["managing_director"], decision: "approve" }).ok, false);
   const senior = evaluateDualApproval({ actorId: "1", roles: ["development_manager"], decision: "approve", requestedSlot: "chief_editor" });
   assert.equal(senior.ok, true);

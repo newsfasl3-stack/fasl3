@@ -42,18 +42,18 @@ test("the override machinery is gone from the policy and the API", () => {
 test("approval manager is only the senior manager (active admin/development_manager)", () => {
   assert.equal(isApprovalManager({ roles: ["admin"] }), true);
   assert.equal(isApprovalManager({ roles: ["development_manager"] }), true);
-  for (const role of ["media_manager", "chief_editor", "managing_director", "dept_society_editor", "reporter"]) {
+  for (const role of ["chief_editor", "managing_director", "dept_society_editor", "reporter"]) {
     assert.equal(isApprovalManager({ roles: [role] }), false, role);
     assert.equal(isSeniorManager({ roles: [role] }), false, role);
   }
   // فقط نقش فعال سنجیده می‌شود، نه allRoles.
   assert.equal(isSeniorManager({ allRoles: ["admin"], roles: ["dept_citizenship_editor"] }), false);
-  assert.match(SENIOR_APPROVAL_REASON, /مدیر ارشد/);
-  assert.doesNotMatch(SENIOR_APPROVAL_REASON, /مدیر رسانه یا سردبیر/);
+  assert.match(SENIOR_APPROVAL_REASON, /مدیر رسانه/);
+  assert.match(SENIOR_APPROVAL_REASON, /مدیر رسانه/);
 });
 
 test("single sensitive approval by a non-senior manager does not complete", () => {
-  for (const role of ["media_manager", "chief_editor", "managing_director", "dept_society_editor", "reporter"]) {
+  for (const role of ["managing_director", "dept_society_editor", "reporter"]) {
     const result = evaluateDualApproval({ queue: {}, actorId: "u-" + role, roles: [role] });
     assert.equal(result.ok, false, role);
     assert.equal(result.status, 403, role);

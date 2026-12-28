@@ -295,7 +295,9 @@ test("senior manager gives and removes member roles under the member name; other
   let r = await call("/api/members", "GET", undefined, admin);
   assert.equal(r.status, 200, r.text);
   assert.equal(r.data.can_manage_roles, true);
-  assert.ok(r.data.available_roles.length >= 29, "همه نقش‌ها برای انتخاب هست");
+  assert.ok(r.data.available_roles.length <= 16, "فقط نقش‌های اصلی برای انتخاب هست");
+  assert.ok(r.data.available_roles.every(x => !["finance_officer","technical_support","researcher","seo_editor","employee","scientific_collaborator"].includes(x.code)), "نقش فرعی در فهرست تخصیص نیست");
+  assert.ok(r.data.available_roles.some(x => x.code === "media_manager"), "مدیر رسانه در فهرست اصلی هست");
   const listed = r.data.items.find(m => m.user_id === "u-member");
   assert.deepEqual(listed.roles.map(x => x.code), ["desk_editor"]);
   r = await call("/api/members", "GET", undefined, granted);
@@ -309,7 +311,7 @@ test("senior manager gives and removes member roles under the member name; other
     { roles: ["reporter", "dept_business_editor"] }, admin);
   assert.equal(r.status, 200, r.text);
   assert.deepEqual(r.data.roles.map(x => x.code).sort(), ["dept_business_editor", "reporter"]);
-  assert.match(r.data.message, /ذخیره و اعمال شد/);
+  assert.match(r.data.message, /نقش ثبت شد/);
   assert.deepEqual(
     db.prepare("SELECT r.code FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id='u-member' ORDER BY r.code")
       .all().map(x => x.code),
@@ -334,7 +336,7 @@ test("senior manager gives and removes member roles under the member name; other
   assert.equal(r.status, 400);
   r = await call("/api/members/49041eae-6a2f-4a83-96e4-97320c1a9e4a/roles", "PUT",
     { roles: ["reporter"] }, actor("u-other", ["admin"]));
-  assert.equal(r.status, 400);
+  assert.equal(r.status, 403, "تغییر نقش مدیر فقط با مدیر رسانه است");
   assert.ok(db.prepare(`SELECT 1 ok FROM user_roles ur JOIN roles r ON r.id=ur.role_id
     WHERE ur.user_id='49041eae-6a2f-4a83-96e4-97320c1a9e4a' AND r.code='admin'`).get());
 });
@@ -476,7 +478,7 @@ test("فهرست اعضا سربرگ شماره‌دار پیشخوان است �
   for (const role of roles) {
     const r = await call("/api/members/me", "GET", undefined, actor("u-member", [role]));
     assert.equal(r.status, 200, role + " " + r.text);
-    assert.equal(r.data.can_manage_members, role === "admin", role);
+    assert.equal(r.data.can_manage_members, role === "admin" || role === "media_manager", role);
   }
   const granted = await call("/api/members/me", "GET", undefined,
     { id: "u-finmgr", roles: ["finance_manager"], panelAccess: ["members"] });
@@ -507,4 +509,20 @@ test("خروجی مشخصات اعضا سربرگ و صفحه جدا دارد و
     MEMBER_PANEL_HTML.indexOf('openCard==="خروجی مشخصات اعضا"?'));
   assert.doesNotMatch(listPage, /export-cols|export-members|خروجی مشخصات اعضا/);
   assert.match(listPage, /members-list/);
+});
+
+test("main roles only: minor role preserved on save, new minor assignment rejected, confirmation message", async () => {
+  const { db, actor, call } = setup();
+  const admin = actor("49041eae-6a2f-4a83-96e4-97320c1a9e4a", ["admin","media_manager"]);
+  db.prepare("INSERT INTO user_roles(user_id,role_id) SELECT 'u-member',id FROM roles WHERE code='technical_support'").run();
+  let r = await call("/api/members/u-member/roles", "PUT", { roles: ["media_manager"] }, admin);
+  assert.equal(r.status, 200, r.text);
+  assert.match(r.data.message, /نقش ثبت شد/);
+  assert.match(r.data.message, /مدیر رسانه/);
+  const codes = db.prepare("SELECT r.code FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id='u-member' ORDER BY r.code").all().map(x => x.code);
+  assert.deepEqual(codes, ["media_manager", "technical_support"], "نقش فرعی قبلی حفظ شد");
+  r = await call("/api/members/u-member/roles", "PUT", { roles: ["seo_editor"] }, admin);
+  assert.equal(r.status, 400);
+  assert.match(MEMBER_PANEL_HTML, /role-save-status/);
+  assert.match(MEMBER_PANEL_HTML, /نقش ثبت نشد/);
 });
