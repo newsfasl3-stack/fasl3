@@ -229,6 +229,19 @@ input,select,textarea{border-color:#dfe8f3!important;border-radius:11px!importan
 .media-compact-body{display:grid;gap:8px;padding:10px 0}
 .media-actions{display:flex;flex-wrap:wrap;gap:6px}
 .media-actions .btn{flex:1 1 44%;min-height:38px;padding:7px 8px;font-size:13px;text-align:center}
+/* پیوست زیر هر خبر/سوژه (دستور شهرام، ۸ دی ۱۴۰۵): سه دکمه همیشه
+   دیده می‌شوند و داخل بخش جمع‌شونده پنهان نیستند؛ روی گوشی سه ستون
+   هم‌اندازه با ارتفاع لمسی کافی. */
+.item-attachments{display:grid;gap:8px;margin-top:4px}
+.item-attachment-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.item-attachment-actions .btn{min-height:48px;padding:9px 6px;display:inline-flex;align-items:center;justify-content:center;text-align:center}
+.item-attachment-status{margin:0;font-size:12px;font-weight:700;line-height:1.9}
+.item-attachment-status.bad{color:#b3261e}
+.item-attachment-progress{height:8px;border-radius:99px;background:var(--surface2);overflow:hidden;display:none}
+.item-attachment-progress>div{height:100%;width:0;background:var(--accent);transition:width .2s}
+.item-attachment-photo-note{display:grid;gap:8px}
+.item-attachment-photo-note input{width:100%;min-height:46px}
+@media(max-width:340px){.item-attachment-actions{grid-template-columns:minmax(0,1fr)}}
 .media-compact .btn{min-height:38px;padding:7px 10px;font-size:13px}
 .media-compact .article-image-panel{padding:8px 10px}
 .media-compact .article-image-preview{min-height:0}
@@ -682,6 +695,129 @@ function deleteItemButton(opts){
  });
  return btn;
 }
+// پیوست عکس، فایل و ویدیو زیر هر خبر/سوژه (دستور شهرام، ۸ دی ۱۴۰۵:
+// «زیر خبر چرا جای پیوست عکس، فایل و ویدیو نداره»). سه دکمه همیشه
+// دیده می‌شوند؛ مجوز نهایی در سرور با همان نقش‌های ویرایش همان مورد
+// سنجیده می‌شود و این کنترل فقط برای نقش مجاز ساخته می‌شود.
+function canAttachToArticle(item){
+ if(!item||!S.user)return false;
+ var dept=(S.user.departmentDeskIds||[]).includes(item.desk_id);
+ if(["published","corrected"].includes(item.status))return has(["admin","development_manager","chief_editor"])||dept;
+ if(item.status==="archived")return has(["admin","development_manager","media_manager","chief_editor","managing_director","desk_editor"]);
+ return has(["admin","development_manager","media_manager","chief_editor","managing_director","desk_editor"])||dept||item.author_id===S.user.id;
+}
+function attachmentControls(opts){
+ opts=opts||{};
+ var articleId=opts.articleId||null;
+ var status=h("p",{class:"item-attachment-status",role:"status","aria-live":"polite"},[]);
+ var progressBar=h("div",{}),progress=h("div",{class:"item-attachment-progress"},[progressBar]);
+ var photoInput=h("input",{type:"file",accept:"image/jpeg,image/png,image/webp,image/gif,image/avif","aria-label":"انتخاب عکس خبر"});
+ var fileInput=h("input",{type:"file",accept:".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.odt,.ods,.odp,.rtf,.zip","aria-label":"انتخاب فایل پیوست خبر"});
+ var videoInput=h("input",{type:"file",accept:"video/*,video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm","aria-label":"انتخاب ویدیوی خبر"});
+ [photoInput,fileInput,videoInput].forEach(function(input){input.style.display="none"});
+ var provenance=inp("text","منشأ عکس (اختیاری؛ مثلاً عکس اختصاصی فصل سوم یا نام عکاس)");
+ provenance.setAttribute("aria-label","منشأ عکس");
+ var photoConfirm=h("button",{class:"btn item-attach-photo-confirm",type:"button"}, ["ثبت عکس به‌عنوان جلد خبر"]);
+ var photoNote=h("div",{class:"item-attachment-photo-note"},[provenance,photoConfirm]);
+ photoNote.style.display="none";
+ var photoBtn=h("button",{class:"btn ghost item-attach-photo",type:"button"},["پیوست عکس"]);
+ var fileBtn=h("button",{class:"btn ghost item-attach-file",type:"button"},["پیوست فایل"]);
+ var videoBtn=h("button",{class:"btn ghost item-attach-video",type:"button"},["پیوست ویدیو"]);
+ var buttons=[photoBtn,fileBtn,videoBtn,photoConfirm];
+ var busy=false;
+ function say(message,bad){
+  status.textContent=message||"";
+  status.className="item-attachment-status"+(bad?" bad":"");
+  if(opts.showFeedback)opts.showFeedback(message,bad);
+ }
+ function setBusy(on){
+  busy=on;
+  buttons.forEach(function(btn){btn.disabled=on});
+  if(!on){progress.style.display="none";progressBar.style.width="0"}
+ }
+ function showProgress(pct,label){
+  progress.style.display="block";
+  progressBar.style.width=Math.max(0,Math.min(100,pct||0))+"%";
+  say(label+"… "+fa(pct||0)+"٪");
+ }
+ function noArticle(){
+  say("هنوز پرونده خبر این سوژه ساخته نشده است؛ پس از تأیید سوژه و ساخت پرونده، پیوست عکس، فایل و ویدیو همین‌جا فعال می‌شود.",true);
+  toast("هنوز پرونده خبر این سوژه ساخته نشده است.",true);
+ }
+ function finish(kind,result,fallback){
+  setBusy(false);
+  var message=(result&&result.message)||fallback;
+  say(message);toast(message);
+  if(opts.onDone)opts.onDone(kind,result);
+ }
+ function failed(error,label){
+  setBusy(false);
+  var message=label+" انجام نشد: "+((error&&error.message)||"خطای ناشناخته");
+  say(message,true);toast(message,true);
+ }
+ photoBtn.addEventListener("click",function(){if(busy)return;if(!articleId){noArticle();return}photoInput.click()});
+ fileBtn.addEventListener("click",function(){if(busy)return;if(!articleId){noArticle();return}fileInput.click()});
+ videoBtn.addEventListener("click",function(){if(busy)return;if(!articleId){noArticle();return}videoInput.click()});
+ photoInput.addEventListener("change",function(){
+  var file=photoInput.files&&photoInput.files[0];
+  if(!file)return;
+  if(!/^image\/(jpeg|png|webp|gif|avif)$/.test(file.type||"")&&!/\.(jpe?g|png|webp|gif|avif)$/i.test(file.name||"")){
+   say("فقط تصویرهای JPEG، PNG، WebP، GIF و AVIF پذیرفته می‌شوند.",true);return;
+  }
+  photoNote.style.display="grid";
+  say("عکس انتخاب شد: "+file.name+"؛ منشأ آن را اگر می‌دانید بنویسید و «ثبت عکس به‌عنوان جلد خبر» را بزنید. عکس دستی قفل می‌شود و خودکار جایگزین نمی‌شود.");
+  provenance.focus();
+ });
+ photoConfirm.addEventListener("click",function(){
+  var file=photoInput.files&&photoInput.files[0];
+  if(!file){say("نخست با «پیوست عکس» یک عکس انتخاب کنید.",true);return}
+  setBusy(true);showProgress(0,"در حال بارگذاری عکس");
+  uploadImage("/api/articles/"+encodeURIComponent(articleId)+"/image",file,{provenance:provenance.value.trim()},function(pct){showProgress(pct,"در حال بارگذاری عکس")})
+   .then(function(result){
+    photoNote.style.display="none";try{photoInput.value=""}catch(e){}
+    finish("photo",result,result&&result.workflow_resumed?"عکس جلد ثبت و قفل شد؛ توقف کنترل تصویر برداشته شد و گردش از راستی‌آزمایی ادامه پیدا می‌کند.":"عکس جلد ثبت و قفل شد؛ نسخه سبک ۶۴۰ پیکسلی آن هم ساخته شد.");
+   })
+   .catch(function(error){failed(error,"پیوست عکس")});
+ });
+ fileInput.addEventListener("change",function(){
+  var file=fileInput.files&&fileInput.files[0];
+  if(!file)return;
+  var error=attachmentFileError(file);
+  if(error){say(error,true);toast(error,true);return}
+  setBusy(true);showProgress(0,"در حال بارگذاری فایل پیوست");
+  uploadAttachment(articleId,file,function(pct){showProgress(pct,"در حال بارگذاری فایل پیوست")})
+   .then(function(result){try{fileInput.value=""}catch(e){}finish("file",result,"فایل پیوست ثبت شد؛ پس از انتشار در «منابع و مستندات» خبر دیده می‌شود.")})
+   .catch(function(error){failed(error,"پیوست فایل")});
+ });
+ videoInput.addEventListener("change",function(){
+  var file=videoInput.files&&videoInput.files[0];
+  if(!file)return;
+  var error=videoFileError(file);
+  if(error){say(error,true);toast(error,true);return}
+  setBusy(true);showProgress(0,"در حال بارگذاری ویدیو");
+  uploadVideo("/api/articles/"+encodeURIComponent(articleId)+"/video",file,"",function(pct,detail){
+    if(pct===null||pct===undefined){if(detail)say(detail);return}
+    progress.style.display="block";progressBar.style.width=Math.max(0,Math.min(100,pct))+"%";
+    say(detail||("در حال بارگذاری ویدیو… "+fa(pct)+"٪"));
+   })
+   .then(function(result){try{videoInput.value=""}catch(e){}finish("video",result,"ویدیو ثبت شد و همراه خبر در بخش چندرسانه‌ای پخش می‌شود.")})
+   .catch(function(error){failed(error,"پیوست ویدیو")});
+ });
+ return h("div",{class:"item-attachments"},[
+  h("div",{class:"item-attachment-actions"},[photoBtn,fileBtn,videoBtn]),
+  photoInput,fileInput,videoInput,photoNote,progress,status
+ ]);
+}
+// ساخت کنترل فقط برای نقشی که ویرایش همان مورد را دارد؛ سوژه بدون
+// پرونده خبر هم دکمه‌ها را می‌بیند و علت فعال‌نبودن روی کارت گفته می‌شود.
+function attachmentControlsFor(item,onDone,showFeedback){
+ item=item||{};
+ var articleId=item.article_id||item.id||null;
+ var probe={desk_id:item.desk_id||item.article_desk_id||null,author_id:item.author_id||item.article_author_id||item.created_by||null,status:item.article_status||item.status||""};
+ if(articleId&&!canAttachToArticle(probe))return null;
+ if(!articleId&&!(has(["admin","development_manager","media_manager","chief_editor","managing_director","desk_editor"])||(S.user.departmentDeskIds||[]).includes(probe.desk_id)||probe.author_id===S.user.id||item.assigned_editor_id===S.user.id))return null;
+ return attachmentControls({articleId:articleId,onDone:onDone,showFeedback:showFeedback});
+}
 function assignmentMenuLabel(roles){
  var list=roles||((S.user&&S.user.roles)||[]);
  var hasRole=function(wanted){return wanted.some(function(r){return list.includes(r)})};
@@ -933,17 +1069,58 @@ function shrinkImageFile(file){
   img.src=url;
  });
 }
-function uploadImage(path,file,meta){
- return shrinkImageFile(file).then(function(file){
- var fd=new FormData();fd.append("image",file);fd.append("image_alt",meta.alt||"");fd.append("image_credit",meta.credit||"");fd.append("image_license",meta.license||"");fd.append("image_source_url",meta.source||"");
- var headers={};if(S.token)headers.Authorization="Bearer "+S.token;if(S.activeRole)headers["x-active-role"]=S.activeRole;
- return fetch(path,{method:"POST",headers:headers,body:fd}).then(function(r){return r.json().catch(function(){return {}}).then(function(d){if(!r.ok)throw new Error(d.error||("خطا ("+fa(r.status)+")"));return d})});
+function uploadFormWithProgress(path,fd,onProgress,label){
+ return new Promise(function(resolve,reject){
+  var xhr=new XMLHttpRequest();xhr.open("POST",path,true);xhr.timeout=240000;
+  if(S.token)xhr.setRequestHeader("Authorization","Bearer "+S.token);
+  if(S.activeRole)xhr.setRequestHeader("x-active-role",S.activeRole);
+  if(xhr.upload)xhr.upload.onprogress=function(ev){if(ev.lengthComputable&&onProgress)onProgress(Math.min(100,Math.round(ev.loaded/ev.total*100)))};
+  xhr.onload=function(){var d={};try{d=JSON.parse(xhr.responseText||"{}")}catch(e){}
+   if(xhr.status>=200&&xhr.status<300)resolve(d);
+   else{var err=new Error(d.error||((label||"بارگذاری")+" انجام نشد (خطای "+fa(xhr.status)+")"));err.status=xhr.status;err.response=d;reject(err)}};
+  xhr.onerror=function(){reject(new Error("ارتباط هنگام "+(label||"بارگذاری")+" قطع شد؛ اتصال را بررسی و دوباره تلاش کنید."))};
+  xhr.ontimeout=function(){reject(new Error((label||"بارگذاری")+" بیش از حد طول کشید؛ دوباره تلاش کنید."))};
+  xhr.send(fd);
  });
 }
-function uploadAttachment(articleId,file){
+// نسخه سبک ۶۴۰ پیکسلی جلد روی گوشی ساخته و همراه عکس فرستاده می‌شود تا
+// کارت‌های سایت عکس چندمگابایتی نگیرند؛ سرور آن را کنار اصل ذخیره می‌کند.
+function makeImageThumb640(file){
+ if(!file||!/^image\//.test(file.type||""))return Promise.resolve(null);
+ return new Promise(function(resolve){
+  var url=URL.createObjectURL(file),img=new Image();
+  img.onload=function(){try{
+   var scale=Math.min(1,640/Math.max(1,img.naturalWidth));
+   var canvas=document.createElement("canvas");
+   canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));
+   canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
+   canvas.getContext("2d").drawImage(img,0,0,canvas.width,canvas.height);
+   canvas.toBlob(function(blob){URL.revokeObjectURL(url);resolve(blob?new File([blob],"cover-640.jpg",{type:"image/jpeg"}):null)},"image/jpeg",0.82);
+  }catch(e){URL.revokeObjectURL(url);resolve(null)}};
+  img.onerror=function(){URL.revokeObjectURL(url);resolve(null)};
+  img.src=url;
+ });
+}
+function uploadImage(path,file,meta,onProgress){
+ meta=meta||{};
+ return Promise.all([shrinkImageFile(file),makeImageThumb640(file)]).then(function(parts){
+ var shrunk=parts[0],thumb=parts[1];
+ var fd=new FormData();fd.append("image",shrunk);fd.append("image_alt",meta.alt||"");fd.append("image_credit",meta.credit||"");fd.append("image_license",meta.license||"");fd.append("image_source_url",meta.source||"");fd.append("image_provenance",meta.provenance||"");
+ if(thumb)fd.append("image_thumb",thumb);
+ return uploadFormWithProgress(path,fd,onProgress,"بارگذاری عکس");
+ });
+}
+var ATTACHMENT_MAX_BYTES=25*1024*1024;
+function attachmentFileError(file){
+ if(!file)return "نخست یک فایل سند انتخاب کنید.";
+ if(file.size<1)return "فایل انتخاب‌شده خالی است؛ فایل دیگری انتخاب کنید.";
+ if(file.size>ATTACHMENT_MAX_BYTES)return "حجم فایل "+fa((file.size/1048576).toFixed(1))+" مگابایت است و از سقف ۲۵ مگابایت بیشتر است.";
+ if(!/\.(pdf|doc|docx|xls|xlsx|ppt|pptx|txt|csv|odt|ods|odp|rtf|zip)$/i.test(file.name||""))return "فقط سندهای PDF، Word، Excel، PowerPoint، متن، CSV، OpenDocument و ZIP پذیرفته می‌شوند.";
+ return "";
+}
+function uploadAttachment(articleId,file,onProgress){
  var fd=new FormData();fd.append("file",file);
- var headers={};if(S.token)headers.Authorization="Bearer "+S.token;if(S.activeRole)headers["x-active-role"]=S.activeRole;
- return fetch("/api/articles/"+encodeURIComponent(articleId)+"/attachments",{method:"POST",headers:headers,body:fd}).then(function(r){return r.json().catch(function(){return {}}).then(function(d){if(!r.ok)throw new Error(d.error||("بارگذاری فایل پیوست انجام نشد (خطای "+fa(r.status)+")"));return d})});
+ return uploadFormWithProgress("/api/articles/"+encodeURIComponent(articleId)+"/attachments",fd,onProgress,"بارگذاری فایل پیوست");
 }
 function attachmentControls(articleId){
  var input=inp("file",""),status=h("p",{class:"mut","aria-live":"polite"},["در حال دریافت فایل‌های پیوست…"]),list=h("div",{});
@@ -1245,7 +1422,7 @@ function ideasView(box){
     ideaFormatSave.addEventListener("click",function(){ideaFormatSave.disabled=true;ideaFormatSave.textContent="در حال ذخیره قالب و شروع تولید…";api("/api/story-ideas/"+encodeURIComponent(item.id),"PATCH",{production_format:ideaFormat.value()}).then(function(d){item.production_format=ideaFormat.value();toast(d&&d.production&&d.production.started?(ideaFormat.value()==="analytical_report"?"تولید گزارش تحلیلی شروع شد؛ متن در «منتظر تأیید انتشار» می‌نشیند.":"تولید خبر شروع شد؛ پیش‌نویس در حال تدوین است."):"قالب تولید سوژه ذخیره شد.");load()}).catch(function(e){fail(e);refreshIdeaFormat()})});
     card.appendChild(h("div",{class:"production-format-control"},[ideaFormat.node,ideaFormatSave]));
     if(canDeleteIdeaItem(item))actions.appendChild(deleteItemButton({kind:"idea",id:item.id,onDone:function(){card.remove();load()}}));
-    card.appendChild(actions);list.appendChild(card)});var oldMore=list.querySelector(".ideas-more");if(oldMore)oldMore.remove();if(ideaShown<ideaTotal){var more=h("button",{class:"btn ghost ideas-more",type:"button"},["بارگذاری ۱۰۰ پرونده بعدی ("+fa(ideaTotal-ideaShown)+" باقی‌مانده)"]);more.addEventListener("click",function(){more.disabled=true;more.textContent="در حال دریافت…";load(true)});list.appendChild(more)}
+    card.appendChild(actions);var ideaAttach=attachmentControlsFor({article_id:item.article_id||null,desk_id:item.desk_id,author_id:item.article_author_id||item.created_by,assigned_editor_id:item.assigned_editor_id,article_status:item.article_status||""},function(){load()});if(ideaAttach)card.appendChild(ideaAttach);list.appendChild(card)});var oldMore=list.querySelector(".ideas-more");if(oldMore)oldMore.remove();if(ideaShown<ideaTotal){var more=h("button",{class:"btn ghost ideas-more",type:"button"},["بارگذاری ۱۰۰ پرونده بعدی ("+fa(ideaTotal-ideaShown)+" باقی‌مانده)"]);more.addEventListener("click",function(){more.disabled=true;more.textContent="در حال دریافت…";load(true)});list.appendChild(more)}
   }).catch(fail)}
  st.addEventListener("change",function(){load()});dk.addEventListener("change",function(){load()});box.appendChild(h("p",{class:"mut"},["این فهرست پرونده سوژه‌هاست: سوژه‌هایی که دستی ثبت یا از رادار تریاژ شده‌اند و پیش از تأیید تولید، منتظر تصمیم تحریریه‌اند. برای شروع تولید یک سوژه، «مشاهده سوژه و اقدامات» را باز کنید و «تأیید سوژه و شروع تولید خبر» را بزنید؛ ویرایش خبر و انتشار پس از آماده‌شدن پیش‌نویس انجام می‌شود."]));box.appendChild(h("div",{class:"bar subject-filter"},[add,field("وضعیت پرونده",st),field("دپارتمان",dk)]));box.appendChild(list);load();
 }
@@ -1374,6 +1551,7 @@ function ideaDetailView(box,id){
    actions.appendChild(h("p",{class:"mut"},["برای اقدام روی این سوژه، دسترسی دبیر یا مدیر دپارتمان لازم است."]));
   }
   box.appendChild(actions);
+  var ideaFileAttach=attachmentControlsFor({article_id:item.article_id||null,desk_id:item.desk_id,author_id:item.created_by,assigned_editor_id:item.assigned_editor_id,article_status:item.article_status||""},function(){openPage("ideas","detail",item.id)});if(ideaFileAttach)box.appendChild(h("section",{class:"card"},[h("strong",{},["پیوست عکس، فایل و ویدیو"]),ideaFileAttach]));
   var assignmentBox=h("section",{class:"card"},[h("strong",{},["سوابق ارجاع و پیگیری"])]);
   box.appendChild(assignmentBox);
   api("/api/assignments?limit=100").then(function(a){var rows=(a.assignments||[]).filter(function(x){return x.story_idea_id===item.id});
@@ -1733,7 +1911,7 @@ function essaysView(box){
     pub.addEventListener("click",function(){pub.disabled=true;pub.textContent="در حال انتشار…";api("/api/essays/"+encodeURIComponent(a.id)+"/publish","POST",{}).then(function(r){toast("مقاله منتشر شد.");status.textContent="مقاله منتشر شد: "+r.url;load()}).catch(function(e){status.textContent="انتشار مقاله انجام نشد: "+(e&&e.message?e.message:e);fail(e)}).finally(function(){pub.disabled=false;pub.textContent="تأیید نهایی و انتشار"})});
     bar.appendChild(pub)}
    else if(a.status==="published")bar.appendChild(h("a",{class:"btn ghost",href:"https://faslesevom.ir/articles/"+encodeURIComponent(a.slug),target:"_blank",rel:"noopener"},["مشاهده مقاله منتشرشده"]));
-   card.appendChild(bar);
+   card.appendChild(bar);var essayAttach=attachmentControlsFor({article_id:a.id,desk_id:a.desk_id,author_id:a.author_id,status:a.status},function(){load()});if(essayAttach)card.appendChild(essayAttach);
    var essayFormat=productionFormatField(a.production_format),essayFormatSave=h("button",{class:"btn ghost production-format-save",type:"button",disabled:true},["تغییری در قالب تولید نیست"]);
    function refreshEssayFormat(){var dirty=essayFormat.value()!==(a.production_format==="analytical_report"?"analytical_report":"news");essayFormatSave.disabled=!dirty;essayFormatSave.textContent=dirty?"ذخیره قالب تولید":"تغییری در قالب تولید نیست";essayFormatSave.classList.toggle("is-dirty",dirty)}
    essayFormat.select.addEventListener("change",refreshEssayFormat);essayFormat.select.addEventListener("input",refreshEssayFormat);
@@ -2071,6 +2249,7 @@ function articlesView(box){
     if(!terminal&&!a.manual_draft&&canRejectFinal(a.desk_id))actions.appendChild(rejectSubjectButton({article_id:a.id,queue_id:q?q.id:null,workflow_id:w?w.id:null},function(){card.remove();load()},showFeedback));
     if(canDelete)actions.appendChild(h("button",{class:"btn danger draft-delete-action item-delete-action",type:"button",onclick:function(event){deleteArticles([a.id],[event.currentTarget])}},["حذف"]));
     if(actions.children.length)card.appendChild(actions);
+    var draftAttach=attachmentControlsFor({article_id:a.id,desk_id:a.desk_id,author_id:a.author_id,status:a.status},function(){load()},showFeedback);if(draftAttach)card.appendChild(draftAttach);
     card.appendChild(feedback);
     list.appendChild(card);
    });
@@ -2235,6 +2414,7 @@ function articleEditorView(box,id){
    var a=d.article||{};
    if(!a.id){allowManual("پرونده خبر پیدا نشد.");return}
    fillArticle(a);
+   if(editorAttachBox){editorAttachBox.textContent="";var editorAttach=attachmentControlsFor({article_id:id,desk_id:a.desk_id,author_id:a.author_id,status:a.status},function(kind){loadAttachments();if(kind==="photo"||kind==="video")api("/api/articles/"+encodeURIComponent(id)).then(function(latest){if(latest.article)fillArticle(latest.article)}).catch(function(){})});if(editorAttach){editorAttachBox.appendChild(h("strong",{},["پیوست عکس، فایل و ویدیو"]));editorAttachBox.appendChild(h("p",{class:"mut"},["بدون ذخیره فرم هم همین‌جا بارگذاری می‌شود؛ عکس جلد قفل می‌شود و فایل پس از انتشار در «منابع و مستندات» می‌آید."]));editorAttachBox.appendChild(editorAttach)}else editorAttachBox.style.display="none"}
    if(!String(a.body||"").trim()&&a.story_idea_id&&!["published","corrected","archived"].includes(a.status)&&!a.manual_draft){startDraft(a)}
    else if(!String(a.body||"").trim())generationStatus.textContent="این پرونده هنوز متن ندارد و به سوژه قابل تدوین متصل نیست؛ متن را دستی وارد کنید.";
    else if(a.manual_draft){generationStatus.textContent="پیش‌نویس شما باز شد؛ متن و تیتر و بخش را ویرایش کنید و عکس، ویدیو یا فایل پیوست اضافه کنید. با «ذخیره پیش‌نویس» دوباره ذخیره و با انتشار نهایی منتشر می‌شود."}
@@ -2290,7 +2470,10 @@ function articleEditorView(box,id){
    h("p",{class:"mut"},["اگر متن آماده‌ای برای تفکیک ندارید، اطلاعات را مستقیماً در فیلدهای زیر وارد کنید. اگر از بخش اول استفاده کرده‌اید، همین‌جا فیلدهای استخراج‌شده را بازبینی و تکمیل کنید؛ سپس بخش خبری را انتخاب و خبر را در گردش کار ثبت کنید."])
   ]),form.children[2]||null);
  }
- box.appendChild(editorBackButton());box.appendChild(form);box.appendChild(editorBackButton());
+ box.appendChild(editorBackButton());box.appendChild(form);
+ var editorAttachBox=id?h("section",{class:"card"},[h("strong",{},["پیوست عکس، فایل و ویدیو"]),h("p",{class:"mut"},["در حال دریافت پرونده…"])]):null;
+ if(editorAttachBox)box.appendChild(editorAttachBox);
+ box.appendChild(editorBackButton());
 }
 function articleBodyPlainText(value){
  var raw=String(value||"").replace(/<\s*h[23]\b[^>]*>/gi,"\n\n## ").replace(/<\s*\/h[23]\s*>/gi,"\n\n").replace(/<\s*br\s*\/?\s*>/gi,"\n").replace(/<\s*\/p\s*>/gi,"\n\n").replace(/<\s*\/div\s*>/gi,"\n");
@@ -2323,6 +2506,7 @@ function articleDetailView(box,id){
   if(mayEdit){if(!["published","corrected","archived"].includes(a.status))card.appendChild(h("button",{class:"btn",type:"button",onclick:function(){openPage("articles","edit",a.id)}},["ویرایش خبر"]));if(a.status!=="archived")card.appendChild(h("button",{class:"btn ghost",type:"button",onclick:function(){if(!confirm("این خبر از انتشار خارج و به بایگانی منتقل شود؟"))return;api("/api/articles/"+encodeURIComponent(a.id),"PATCH",{status:"archived",change_note:"بایگانی از صفحه اختصاصی خبر"}).then(function(){toast("خبر بایگانی شد.");openPage("articles","detail",a.id)}).catch(fail)}},["انتقال به بایگانی"]))}
   if(deptIds.includes(a.desk_id)&&(a.editorial_classification!=="manager_review"||a.manager_approved_by)&&["fact_check","editing","seo_review"].includes(a.status))card.appendChild(h("button",{class:"btn",type:"button",onclick:function(){if(!confirm("بازبینی دپارتمان تکمیل و خبر برای صدور دستور انتشار آماده شود؟"))return;api("/api/articles/"+encodeURIComponent(a.id),"PATCH",{status:"approved",change_note:"تأیید بازبینی دپارتمان؛ آماده دستور انتشار"}).then(function(){toast("بازبینی دپارتمان ثبت شد؛ اکنون می‌توانید دستور انتشار بدهید.");openPage("articles","detail",a.id)}).catch(fail)}},["تأیید بازبینی دپارتمان"]));
   if(canDeleteArticleItem(a))card.appendChild(h("button",{class:"btn danger published-delete-action item-delete-action",type:"button",onclick:function(){if(!confirm(["published","corrected"].includes(a.status)?"این خبر منتشرشده از سایت حذف و برای سابقه مالی بایگانی شود؟":"حذف دائمی این خبر انجام شود؟ این عملیات قابل بازگشت نیست."))return;if(!confirm("برای تأیید نهایی حذف، دوباره تأیید کنید."))return;api("/api/articles/"+encodeURIComponent(a.id),"DELETE",{}).then(function(){toast(["published","corrected"].includes(a.status)?"خبر منتشرشده از سایت حذف و بایگانی شد.":"خبر حذف دائمی شد.");openPage("articles","list")}).catch(fail)}},[["published","corrected"].includes(a.status)?"حذف خبر منتشرشده":"حذف دائمی خبر"]));
+  var detailAttach=attachmentControlsFor({article_id:a.id,desk_id:a.desk_id,author_id:a.author_id,status:a.status},function(){openPage("articles","detail",a.id)});if(detailAttach)card.appendChild(detailAttach);
   box.appendChild(card);
   var quality=h("button",{class:"btn ghost",type:"button",onclick:function(){quality.disabled=true;quality.textContent="در حال بررسی…";api("/api/articles/"+encodeURIComponent(a.id)+"/quality").then(function(d){var q=d.quality||{},panel=h("div",{class:"card"},[h("strong",{},["ارزیابی کیفیت و سئو: "+fa(q.score)+"/۱۰۰ — "+q.grade]),h("div",{class:"meta"},["واژه‌ها: "+fa(q.words),"عنوان: "+fa(q.title_length),"توضیحات متا: "+fa(q.description_length),"میان‌تیترها: "+fa(q.headings),"تصاویر بدون متن جایگزین: "+fa(q.missing_alt)]),(q.issues||[]).length?h("ul",{},q.issues.map(function(x){return h("li",{},[x.message])})):h("p",{class:"mut"},["مورد قابل اصلاحی در بررسی پایه پیدا نشد."]),h("p",{class:"mut"},[q.note||""])]);box.insertBefore(panel,quality)}).catch(fail).finally(function(){quality.disabled=false;quality.textContent="کنترل کیفیت و سئو"})}},["کنترل کیفیت و سئو"]);
   box.appendChild(quality);
@@ -2588,6 +2772,7 @@ function finalApprovalView(box){
     if(a.id&&(canFinalApprove||a.author_id===S.user.id))bar.appendChild(h("button",{class:"btn ghost",type:"button",onclick:function(){openPage("articles","edit",a.id)}},["ویرایش خبر"]));
     if(a.id?canDeleteArticleItem(a):canRejectFinal(a.desk_id))bar.appendChild(deleteItemButton(a.id?{kind:"article",id:a.id,onDone:function(){load()}}:{kind:"queue",queue_id:q?q.id:null,workflow_id:w?w.id:null,onDone:function(){load()}}));
     card.appendChild(bar);
+    var awaitingAttach=attachmentControlsFor({article_id:a.id||null,desk_id:a.desk_id,author_id:a.author_id,status:a.status||""},function(){load()},showFeedback);if(awaitingAttach)card.appendChild(awaitingAttach);
     card.appendChild(feedback);
     card.appendChild(unifiedEditorialProgress(a||{},{status:sensitive?"waiting_manager":(w?w.status:"waiting_user")},"final-approval"));
     list.appendChild(card);
@@ -2763,6 +2948,7 @@ function dashboardView(box){
     var btn=h("button",{class:"btn ghost",type:"button"},["پرونده سوژه"]);btn.onclick=function(){openPage("ideas","detail",it.idea_id)};card.appendChild(btn);
     if(it.article_id){var eb=h("button",{class:"btn ghost",type:"button"},["ویرایشگر خبر"]);eb.onclick=function(){openPage("articles","edit",it.article_id)};card.appendChild(eb)}
     if(canDeleteIdeaItem(it))card.appendChild(deleteItemButton({kind:"idea",id:it.idea_id,onDone:function(){load()}}));
+    var selectedAttach=attachmentControlsFor({article_id:it.article_id||null,desk_id:it.desk_id,author_id:it.article_author_id||null,article_status:it.article_status||""},function(){load()});if(selectedAttach)card.appendChild(selectedAttach);
     selSec.appendChild(card)})}).catch(function(){selSec.appendChild(h("p",{class:"mut"},["دریافت پروسه سوژه‌ها ناموفق بود؛ آمار را به‌روزرسانی کنید."]))});
   var desks=Array.isArray(s.by_desk)?s.by_desk:null;
   var statsIncomplete=!desks||!desks.length||desks.some(function(x){return !x||!x.title||x.published_count===undefined||x.published_count===null||!Number.isFinite(Number(x.published_count))});
@@ -3266,7 +3452,7 @@ function factCheckView(box){
    list.textContent="";
    var articles=d.articles||[];
    if(!articles.length)list.appendChild(h("p",{class:"mut"},["مطلبی در صف راستی‌آزمایی این حساب وجود ندارد."]));
-   articles.forEach(function(a){visible.push(String(a.id));var check=h("input",{type:"checkbox"});checks[a.id]=check;check.addEventListener("change",function(){if(check.checked)selected[a.id]=true;else delete selected[a.id];syncSelection()});(function(){var card=h("div",{class:"card"},[h("label",{class:"row",style:"justify-content:flex-start;gap:8px"},[check,"انتخاب خبر"]),h("strong",{},[a.title]),h("div",{class:"meta"},[a.desk_title||"بدون میز",a.author_name||""])]);card.appendChild(unifiedEditorialProgress(a,null,"fact-check"));card.appendChild(h("button",{class:"btn",type:"button",onclick:function(){openArticle(a)}},["بررسی ادعاها و مستندات"]));if(canDeleteArticleItem(a))card.appendChild(deleteItemButton({kind:"article",id:a.id,onDone:function(){loadArticles()}}));list.appendChild(card)})()});syncSelection();
+   articles.forEach(function(a){visible.push(String(a.id));var check=h("input",{type:"checkbox"});checks[a.id]=check;check.addEventListener("change",function(){if(check.checked)selected[a.id]=true;else delete selected[a.id];syncSelection()});(function(){var card=h("div",{class:"card"},[h("label",{class:"row",style:"justify-content:flex-start;gap:8px"},[check,"انتخاب خبر"]),h("strong",{},[a.title]),h("div",{class:"meta"},[a.desk_title||"بدون میز",a.author_name||""])]);card.appendChild(unifiedEditorialProgress(a,null,"fact-check"));card.appendChild(h("button",{class:"btn",type:"button",onclick:function(){openArticle(a)}},["بررسی ادعاها و مستندات"]));if(canDeleteArticleItem(a))card.appendChild(deleteItemButton({kind:"article",id:a.id,onDone:function(){loadArticles()}}));var factAttach=attachmentControlsFor({article_id:a.id,desk_id:a.desk_id,author_id:a.author_id,status:a.status},function(){loadArticles()});if(factAttach)card.appendChild(factAttach);list.appendChild(card)})()});syncSelection();
   }).catch(fail)
  }
  box.appendChild(h("p",{class:"mut"},["هر ادعا باید جداگانه ثبت شود؛ مستندات می‌توانند مؤید، مخالف یا صرفاً توضیح‌دهنده زمینه باشند. نتیجه نهایی فقط با نقش راستی‌آزما یا سردبیر ثبت می‌شود."]));
@@ -3379,6 +3565,7 @@ function editorialReviewView(box){
      card.appendChild(bar);card.appendChild(feedback);
     }
     if(x.status==="blocked")card.appendChild(h("p",{class:"mut"},["این مورد قابل تأیید برای انتشار نیست و در مسیر مسدود باقی می‌ماند."]));
+    var managerAttach=attachmentControlsFor({article_id:x.article_id||null,desk_id:x.article_desk_id||x.source_desk_id||null,author_id:x.article_author_id||null,article_status:x.article_status||""},function(){load()},showFeedback);if(managerAttach)card.appendChild(managerAttach);
     list.appendChild(card);
    });
    if(!(data.items||[]).length)list.appendChild(h("p",{class:"mut"},["در حال حاضر مورد قابل اقدامی در صف مدیر نیست؛ سابقه ردشده و منتشرشده در این صف حساب نمی‌شود."]));
@@ -3599,6 +3786,7 @@ function workflowRunCard(w){
   card.appendChild(h("p",{class:"workflow-stop-reason"},["علت توقف: "+workflowStopReason(w)]));
   if(w.status==="waiting_manager"){var wmInput={};try{wmInput=JSON.parse(w.input_json||"{}")}catch(_){}card.appendChild(h("p",{class:"workflow-stop-reason"},["در انتظار "+(wmInput.waiting_for||"تأیید سردبیر یا مدیر")+" از "+fdateTime(wmInput.waiting_since||w.updated_at)]))}
   var stoppedAction=nextAction();if(stoppedAction)card.appendChild(stoppedAction);
+  var stoppedAttach=attachmentControlsFor({article_id:w.article_id||null,desk_id:w.article_desk_id,author_id:w.article_author_id||null,article_status:w.article_status||""},function(){setTimeout(render,600)});if(stoppedAttach)card.appendChild(stoppedAttach);
   if(!["completed","cancelled"].includes(w.status)&&canRejectFinal(w.article_desk_id))card.appendChild(deleteItemButton(w.article_id?{kind:"article",id:w.article_id,onDone:function(){card.remove()}}:{kind:"queue",workflow_id:w.id,onDone:function(){card.remove()}}));
   return card;
  }
@@ -3608,6 +3796,7 @@ function workflowRunCard(w){
  if(["waiting_user","waiting_manager"].includes(w.status)){var wInput={};try{wInput=JSON.parse(w.input_json||"{}")}catch(_){}card.appendChild(h("p",{class:"workflow-stop-reason"},["در انتظار "+(wInput.waiting_for||(w.status==="waiting_manager"?"تأیید سردبیر یا مدیر":"تأیید ویراستار یا مدیر برای انتشار"))+" از "+fdateTime(wInput.waiting_since||w.updated_at)]))}
  var publicationNote=workflowPublicationNote(w);if(publicationNote)card.appendChild(publicationNote);
  var action=nextAction();if(action)card.appendChild(action);
+ var workflowAttach=attachmentControlsFor({article_id:w.article_id||null,desk_id:w.article_desk_id,author_id:w.article_author_id||null,article_status:w.article_status||""},function(){setTimeout(render,600)});if(workflowAttach)card.appendChild(workflowAttach);
  if(!["completed","cancelled"].includes(w.status)&&canRejectFinal(w.article_desk_id))card.appendChild(deleteItemButton(w.article_id?{kind:"article",id:w.article_id,onDone:function(){card.remove()}}:{kind:"queue",workflow_id:w.id,onDone:function(){card.remove()}}));
  return card;
 }

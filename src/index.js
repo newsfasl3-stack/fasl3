@@ -1239,7 +1239,7 @@ async function api(req, env, ctx) {
   if (path === "/api/story-ideas" && method === "GET") {
     if (!canReadEditorial(actor) && !(actor.panelAccess || []).includes("ideas")) return json({ error: "اجازه دسترسی به سوژه‌ها را ندارید." }, 403);
     const limit=Math.min(Math.max(Number(url.searchParams.get("limit")||50),1),100),offset=Math.max(0,Math.min(Number(url.searchParams.get("offset")||0),100000)),status=text(url.searchParams.get("status"),30),desk=text(url.searchParams.get("desk_id"),80);
-    let sql="SELECT s.id,s.title,s.summary,s.desk_id,s.target_type,s.production_format,d.title desk_title,s.status,s.priority,s.source_url,s.created_by,s.assigned_editor_id,s.created_at,s.updated_at FROM story_ideas s LEFT JOIN desks d ON d.id=s.desk_id AND d.is_active=1";
+    let sql="SELECT s.id,s.title,s.summary,s.desk_id,s.target_type,s.production_format,d.title desk_title,s.status,s.priority,s.source_url,s.created_by,s.assigned_editor_id,s.created_at,s.updated_at,(SELECT a.id FROM articles a WHERE a.story_idea_id=s.id ORDER BY a.updated_at DESC LIMIT 1) article_id,(SELECT a.status FROM articles a WHERE a.story_idea_id=s.id ORDER BY a.updated_at DESC LIMIT 1) article_status,(SELECT a.author_id FROM articles a WHERE a.story_idea_id=s.id ORDER BY a.updated_at DESC LIMIT 1) article_author_id FROM story_ideas s LEFT JOIN desks d ON d.id=s.desk_id AND d.is_active=1";
     const where=[],values=[],ids=actor.departmentDeskIds||[];
     // status=open یعنی پرونده‌های در انتظار تصمیم (تازه و در حال بررسی)؛
     // همان تعریف کارت نمای کلی تحریریه.
@@ -1777,8 +1777,13 @@ async function api(req, env, ctx) {
     const articleId = decodeURIComponent(attachmentsMatch[1]);
     const article = await env.DB.prepare("SELECT id,author_id,desk_id,status,title,lead,body FROM articles WHERE id=?").bind(articleId).first();
     if (!article) return json({error:"مطلب پیدا نشد."},404);
-    const canManage = isSeniorManager(actor) || isEditorialManager(actor) || hasRole(actor,["desk_editor"]) || (actor.departmentDeskIds||[]).includes(article.desk_id) || article.author_id===actor.id;
+    const departmentEditor = (actor.departmentDeskIds||[]).includes(article.desk_id);
+    const canManage = isSeniorManager(actor) || isEditorialManager(actor) || hasRole(actor,["desk_editor"]) || departmentEditor || article.author_id===actor.id;
     if (!canManage) return json({error:"اجازه دسترسی به فایل‌های پیوست این مطلب را ندارید."},403);
+    // افزودن/حذف پیوست همان مجوز ویرایش همان مورد را دارد؛ خواندن
+    // فهرست برای نقش‌های مجاز بالا باز است.
+    if (method !== "GET" && ["published","corrected"].includes(article.status) && !hasRole(actor,["admin","development_manager","chief_editor"]) && !departmentEditor) return json({error:"تغییر فایل پیوست خبر منتشرشده فقط برای مدیر، سردبیر یا دبیر همان دپارتمان مجاز است."},403);
+    if (method !== "GET" && article.status==="archived" && !(isEditorialManager(actor)||hasRole(actor,["desk_editor"]))) return json({error:"برای مطلب بایگانی‌شده اجازه تغییر فایل پیوست ندارید."},403);
     if (method === "GET" && !attachmentsMatch[2]) {
       const rows = await env.DB.prepare("SELECT id,file_name,mime_type,byte_size,created_at FROM article_attachments WHERE article_id=? ORDER BY created_at DESC").bind(articleId).all().catch(()=>({results:[]}));
       return json({ok:true,attachments:(rows.results||[]).map(r=>({...r,download_url:"/api/articles/"+encodeURIComponent(articleId)+"/attachments/"+encodeURIComponent(r.id)+"/download"}))});
@@ -1802,10 +1807,12 @@ async function api(req, env, ctx) {
       const form = await req.formData();
       const file = form.get("file");
       if (!file || typeof file.arrayBuffer !== "function") return json({error:"فایل پیوست انتخاب نشده است."},400);
-      if (file.size < 1 || file.size > 25 * 1024 * 1024) return json({error:"حجم فایل پیوست باید حداکثر ۲۵ مگابایت باشد."},413);
+      if (file.size < 1) return json({error:"فایل پیوست خالی است؛ فایل دیگری انتخاب کنید."},400);
+      if (file.size > 25 * 1024 * 1024) return json({error:"حجم فایل پیوست "+(file.size/1048576).toFixed(1).replace(".", "٫")+" مگابایت است و از سقف ۲۵ مگابایت بیشتر است."},413);
       const mime = String(file.type || "application/octet-stream").toLowerCase();
-      const blockedMime = /^(application\/x-msdownload|application\/x-executable|application\/x-sh|text\/x-shellscript)/.test(mime) || /\.(exe|msi|bat|cmd|sh|ps1|dll|com|scr)$/i.test(file.name||"");
-      if (blockedMime) return json({error:"این قالب فایل برای پیوست مجاز نیست."},415);
+      const allowedAttachment = /\.(pdf|doc|docx|xls|xlsx|ppt|pptx|txt|csv|odt|ods|odp|rtf|zip)$/i.test(file.name||"") &&
+        ["application/pdf","application/msword","application/vnd.openxmlformats-officedocument.wordprocessingml.document","application/vnd.ms-excel","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","application/vnd.ms-powerpoint","application/vnd.openxmlformats-officedocument.presentationml.presentation","text/plain","text/csv","application/vnd.oasis.opendocument.text","application/vnd.oasis.opendocument.spreadsheet","application/vnd.oasis.opendocument.presentation","application/rtf","text/rtf","application/zip","application/x-zip-compressed","application/octet-stream"].includes(mime);
+      if (!allowedAttachment) return json({error:"فقط سندهای PDF، Word، Excel، PowerPoint، متن، CSV، OpenDocument و ZIP پذیرفته می‌شوند."},415);
       const bytes = new Uint8Array(await file.arrayBuffer());
       const attachmentId = uid();
       const fileName = text(file.name,240) || "attachment";
@@ -1814,8 +1821,8 @@ async function api(req, env, ctx) {
       for (let i=0,idx=0;i<bytes.length;i+=CHUNK,idx++) statements.push(env.DB.prepare("INSERT INTO article_attachment_chunks (attachment_id,chunk_index,file_data) VALUES (?,?,?)").bind(attachmentId,idx,bytes.slice(i,i+CHUNK)));
       statements.push(env.DB.prepare("UPDATE articles SET updated_at=? WHERE id=?").bind(stamp(),articleId));
       await env.DB.batch(statements);
-      await audit(env.DB,actor,"article_attachment_uploaded","article",articleId,{attachment_id:attachmentId,file_name:fileName,size:bytes.length});
-      return json({ok:true,attachment:{id:attachmentId,file_name:fileName,mime_type:mime,byte_size:bytes.length,download_url:"/api/articles/"+encodeURIComponent(articleId)+"/attachments/"+encodeURIComponent(attachmentId)+"/download"},message:"فایل پیوست ثبت شد."},201);
+      await audit(env.DB,actor,"article_attachment_uploaded","article",articleId,{attachment_id:attachmentId,file_name:fileName,mime_type:mime,size:bytes.length,uploader:actor.display_name||actor.email||actor.id});
+      return json({ok:true,attachment:{id:attachmentId,file_name:fileName,mime_type:mime,byte_size:bytes.length,download_url:"/api/articles/"+encodeURIComponent(articleId)+"/attachments/"+encodeURIComponent(attachmentId)+"/download"},message:"فایل پیوست ثبت شد؛ پس از انتشار در «منابع و مستندات» خبر دیده می‌شود."},201);
     }
     return json({error:"روش نامعتبر است."},405);
   }
@@ -1843,6 +1850,8 @@ async function api(req, env, ctx) {
     const credit = text(form.get("image_credit"),300);
     const license = text(form.get("image_license"),300);
     const sourceUrl = text(form.get("image_source_url"),2000);
+    const provenance = text(form.get("image_provenance"),500);
+    const thumbFile = form.get("image_thumb");
     if (!file || typeof file.arrayBuffer !== "function") return json({error:"فایل تصویر انتخاب نشده است."},400);
     
     if (file.size < 1 || file.size > 4 * 1024 * 1024) return json({error:"حجم تصویر باید حداکثر ۴ مگابایت باشد."},413);
@@ -1859,8 +1868,28 @@ async function api(req, env, ctx) {
     if (!signatureOK) return json({error:"محتوای فایل با قالب تصویر اعلام‌شده مطابقت ندارد."},415);
     const key = "articles/"+articleId+"/"+uid()+"."+extensions[mime];
     if (!bytes.length) return json({error:"داده تصویر خالی است."},400);
+    // نسخه سبک ۶۴۰ پیکسلی که پنل روی گوشی ساخته است؛ کنار اصل ذخیره
+    // می‌شود و کارت‌ها همان را می‌گیرند. نامعتبر بودنش عکس اصلی را
+    // متوقف نمی‌کند؛ کارت در نبود نسخه سبک به اصل برمی‌گردد.
+    let thumbKey = null, thumbBytes = null, thumbMime = null;
+    if (thumbFile && typeof thumbFile.arrayBuffer === "function" && thumbFile.size >= 1 && thumbFile.size <= 1024 * 1024) {
+      const candidateMime = String(thumbFile.type || "").toLowerCase();
+      if (["image/jpeg","image/png","image/webp"].includes(candidateMime)) {
+        const candidate = new Uint8Array(await thumbFile.arrayBuffer());
+        const thumbSignatureOK =
+          (candidateMime==="image/jpeg" && candidate[0]===0xff && candidate[1]===0xd8 && candidate[2]===0xff) ||
+          (candidateMime==="image/png" && candidate[0]===0x89 && candidate[1]===0x50 && candidate[2]===0x4e && candidate[3]===0x47) ||
+          (candidateMime==="image/webp" && String.fromCharCode(...candidate.slice(0,4))==="RIFF" && String.fromCharCode(...candidate.slice(8,12))==="WEBP");
+        if (thumbSignatureOK) {
+          thumbMime = candidateMime; thumbBytes = candidate;
+          thumbKey = key.replace(/\.[^.]+$/, "-640." + extensions[candidateMime]);
+        }
+      }
+    }
     try {
-      await env.DB.batch(articleImageInsertStatements(env.DB,{key,articleId,mime,bytes,createdAt:stamp(),createdBy:actor.id}));
+      const imageStatements = articleImageInsertStatements(env.DB,{key,articleId,mime,bytes,createdAt:stamp(),createdBy:actor.id});
+      if (thumbKey) imageStatements.push(...articleImageInsertStatements(env.DB,{key:thumbKey,articleId,mime:thumbMime,bytes:thumbBytes,createdAt:stamp(),createdBy:actor.id}));
+      await env.DB.batch(imageStatements);
     } catch (error) {
       console.error("Manual image store failed", articleId, file.size, String(error && error.message || error).slice(0,220));
       return json({error:"ذخیره عکس انجام نشد؛ حجم عکس "+Math.round(file.size/1024)+" کیلوبایت است. دوباره تلاش کنید و اگر باز هم نشد، نسخه کوچک‌تری از عکس انتخاب کنید."},503);
@@ -1872,12 +1901,39 @@ async function api(req, env, ctx) {
     // منشأ/مجوز فقط برای نامزدهای خودکار است و هرگز عکس دستی را مسدود
     // نمی‌کند. اعتبار عکس اختیاری است و پیش‌فرض آن نام بارگذارنده است.
     const manualLicense = license && !license.includes("عکس پیوست‌شده توسط دبیر") ? license + "؛ عکس پیوست‌شده توسط دبیر" : (license || "عکس پیوست‌شده توسط دبیر");
+    const imageCredit = provenance || credit || actor.display_name || "دبیر فصل سوم";
     await env.DB.prepare("UPDATE articles SET image_url=?,image_alt=?,image_credit=?,image_license=?,image_source_url=?,image_manual=1,editor_id=?,updated_at=? WHERE id=?")
-      .bind(imageUrl,alt||article.title||null,credit||actor.display_name||"دبیر فصل سوم",manualLicense,/^https:\/\//i.test(sourceUrl)?sourceUrl:imageUrl,globalEditor||departmentEditor?actor.id:null,stamp(),articleId).run();
+      .bind(imageUrl,alt||article.title||null,imageCredit,manualLicense,/^https:\/\//i.test(sourceUrl)?sourceUrl:imageUrl,globalEditor||departmentEditor?actor.id:null,stamp(),articleId).run();
     const previousKey = mediaStorageKey(article.image_url);
-    if (previousKey && previousKey !== key) await env.DB.batch(articleImageDeleteStatements(env.DB,"storage_key=?",previousKey));
-    await audit(env.DB,actor,publishedImageEdit?"article_published_image_changed":"article_image_uploaded","article",articleId,{mime,size:file.size,manual:true,published:publishedImageEdit,previous_image_url:article.image_url||null,uploader:actor.display_name||actor.email||actor.id,origin:"عکس پیوست‌شده توسط دبیر"});
-    return json({ok:true,published:publishedImageEdit,message:publishedImageEdit?"عکس خبر منتشرشده تغییر کرد و روی سایت به‌روز شد.":undefined,image_url:imageUrl,image_alt:alt||article.title||null,image_credit:credit||actor.display_name||"دبیر فصل سوم",image_license:manualLicense,image_source_url:/^https:\/\//i.test(sourceUrl)?sourceUrl:imageUrl,manual:true});
+    if (previousKey && previousKey !== key) {
+      await env.DB.batch(articleImageDeleteStatements(env.DB,"storage_key=?",previousKey));
+      const previousThumbKey = previousKey.replace(/\.[^.]+$/, "-640.jpg");
+      await env.DB.batch(articleImageDeleteStatements(env.DB,"storage_key=?",previousThumbKey)).catch(()=>{});
+    }
+    // عکس دستی توقف کنترل تصویر را همان لحظه برمی‌دارد: پرونده از
+    // پیش‌نویس به تدوین، صف به راستی‌آزمایی و گردش به مرحله
+    // راستی‌آزمایی می‌رود؛ ادامه راستی‌آزمایی در پس‌زمینه همان مسیر
+    // نجات موجود است و انتشار همچنان تابع تأیید انسانی است.
+    let workflowResumed = false;
+    if (!publishedImageEdit) {
+      const blockedWorkflow = await env.DB.prepare("SELECT id FROM publication_workflows WHERE article_id=? AND mode='automatic' AND status='image_blocked' ORDER BY updated_at DESC LIMIT 1").bind(articleId).first().catch(()=>null);
+      if (blockedWorkflow) {
+        const queueRow = await env.DB.prepare("SELECT classification,decision_by FROM editorial_review_queue WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(articleId).first().catch(()=>null);
+        const reviewStatus = queueRow?.classification === "manager_review" && !queueRow?.decision_by ? "manager_review" : "awaiting_fact_check";
+        const stepLabels = ["انتخاب سوژه","بررسی منابع مکمل","تدوین خبر","کنترل تصویر","راستی‌آزمایی ادعاها","بازبینی نهایی","انتشار"];
+        const steps = stepLabels.map((label,index)=>({key:String(index+1),label,status:index<4?"completed":index===4?"in_progress":"pending"}));
+        await env.DB.batch([
+          env.DB.prepare("UPDATE articles SET status='editing',updated_at=? WHERE id=? AND status='draft'").bind(stamp(),articleId),
+          env.DB.prepare("UPDATE editorial_review_queue SET status=?,reason='عکس دستی دبیر پیوست و قفل شد؛ راستی‌آزمایی ادعاها از سر گرفته می‌شود.',updated_at=? WHERE article_id=? AND status IN ('awaiting_fact_check','manager_review')").bind(reviewStatus,stamp(),articleId),
+          env.DB.prepare("UPDATE publication_workflows SET status='in_progress',current_step='راستی‌آزمایی ادعاها',progress=57,steps_json=?,input_json=json_remove(COALESCE(input_json,'{}'),'$.stop_reason','$.stop_code','$.image_error','$.image_status'),updated_at=? WHERE id=? AND status='image_blocked'").bind(JSON.stringify(steps),stamp(),blockedWorkflow.id)
+        ]);
+        workflowResumed = true;
+        const resumeTask = import("./drafts.js").then(({resumeImageBlockedArticle}) => resumeImageBlockedArticle(env, articleId)).catch((error)=>console.error("Manual photo workflow resume failed", articleId, String(error && error.message || error).slice(0,220)));
+        if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(resumeTask);
+      }
+    }
+    await audit(env.DB,actor,publishedImageEdit?"article_published_image_changed":"article_image_uploaded","article",articleId,{mime,size:file.size,manual:true,manual_locked:true,published:publishedImageEdit,previous_image_url:article.image_url||null,uploader:actor.display_name||actor.email||actor.id,origin:"عکس پیوست‌شده توسط دبیر",provenance:provenance||null,thumb_640:thumbKey?"https://faslesevom.ir/media/"+thumbKey:null,workflow_resumed:workflowResumed});
+    return json({ok:true,published:publishedImageEdit,manual_locked:true,workflow_resumed:workflowResumed,thumb_url:thumbKey?"https://faslesevom.ir/media/"+thumbKey:null,provenance:provenance||null,message:publishedImageEdit?"عکس خبر منتشرشده تغییر کرد و روی سایت به‌روز شد.":workflowResumed?"عکس جلد ثبت و قفل شد؛ توقف کنترل تصویر برداشته شد و گردش از راستی‌آزمایی ادامه پیدا می‌کند.":"عکس جلد ثبت و قفل شد؛ نسخه سبک ۶۴۰ پیکسلی آن هم ساخته شد.",image_url:imageUrl,image_alt:alt||article.title||null,image_credit:imageCredit,image_license:manualLicense,image_source_url:/^https:\/\//i.test(sourceUrl)?sourceUrl:imageUrl,manual:true});
   }
   // ویدیوی خبر: انتخاب فایل از گوشی دبیر، همان مجوزها و دروازه دسته ممنوعه
   // عکس دستی. تا امروز هیچ مسیر بارگذاری ویدیو وجود نداشت.

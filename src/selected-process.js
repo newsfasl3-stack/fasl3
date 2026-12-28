@@ -38,7 +38,7 @@ export async function listSelectedProcess(env, actor, scope) {
   if (scope.kind === "own") { where += " AND (si.created_by=? OR si.assigned_editor_id=? OR a.author_id=? OR EXISTS (SELECT 1 FROM assignments asg WHERE asg.story_idea_id=si.id AND asg.assigned_to=?))"; binds.push(scope.userId, scope.userId, scope.userId, scope.userId); }
   const sql = `SELECT si.id idea_id,si.title,si.status idea_status,si.desk_id,si.created_by,si.assigned_editor_id,d.title desk_title,
     si.created_at idea_created_at,si.updated_at idea_updated_at,
-    a.id article_id,a.status article_status,a.updated_at article_updated_at,length(a.body) body_len,
+    a.id article_id,a.status article_status,a.author_id article_author_id,a.updated_at article_updated_at,length(a.body) body_len,
     w.id workflow_id,w.status workflow_status,w.current_step,w.progress,w.created_at workflow_created_at,w.updated_at workflow_updated_at,
     json_extract(w.input_json,'$.selected_at') selected_at,
     json_extract(w.input_json,'$.stop_reason') stop_reason,
@@ -66,7 +66,7 @@ export async function listSelectedProcess(env, actor, scope) {
       selected_by: r.selector_name || null, selected_at: r.selected_at || r.workflow_created_at || r.idea_created_at,
       stage: stage.key, stage_label: stage.label, progress: stage.progress,
       current_step: r.current_step || null, workflow_status: r.workflow_status || null,
-      article_status: r.article_status || null, body_chars: r.body_len || 0,
+      article_status: r.article_status || null, article_author_id: r.article_author_id || null, body_chars: r.body_len || 0,
       stage_since: since, minutes_in_stage: since ? Math.max(0, Math.round((now - Date.parse(since)) / 60000)) : null,
       queue_position: queuePos.get(r.idea_id) || null,
       blocker: stage.key === "stopped" ? (r.stop_reason || r.image_error || "علت توقف ثبت نشده است.") : null,

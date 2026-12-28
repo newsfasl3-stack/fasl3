@@ -203,6 +203,13 @@ export default {
         console.error("D1 image read failed", error);
         return new Response("فضای تصویر موقتاً در دسترس نیست.", {status:503});
       }
+      if (!stored && key.endsWith("-640.jpg")) {
+        // نسخه سبک ۶۴۰ برای عکس‌های قدیمی ساخته نشده است؛ اصل عکس
+        // برگردد تا کارت خالی نماند.
+        const baseKey = key.slice(0, -"-640.jpg".length);
+        stored = await env.DB.prepare("SELECT ai.storage_key, ai.mime_type, ai.image_data, a.image_source_url FROM article_images ai LEFT JOIN articles a ON a.id = ai.article_id WHERE ai.storage_key LIKE ? AND ai.storage_key NOT LIKE '%-640.%' ORDER BY ai.created_at DESC LIMIT 1").bind(baseKey + ".%").first().catch(()=>null);
+        if (stored) key = stored.storage_key;
+      }
       if (!stored) return new Response("تصویر پیدا نشد.", {status:404});
       let bytes = await loadStoredImageBytes(env.DB, key, stored);
       let mime = stored.mime_type;
