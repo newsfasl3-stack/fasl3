@@ -220,7 +220,7 @@ async function scoreRadarBatch(env,options={}) {
  // سوژه promotedِ هنوز انتخاب‌نشده هم با نسخه تازه دوباره سنجیده می‌شود تا
  // مورد واقعی گم نشود و مورد سطحی قبلی واجد شرایط نماند؛ سوژه دارای مقاله
  // یا گردش تولید دست نمی‌خورد.
- const pending=await env.DB.prepare("SELECT i.id,i.title,i.summary,i.item_url,i.published_at,i.ai_desk_code FROM radar_items i WHERE i.status IN ('new','promoted') AND i.translated_at IS NOT NULL AND COALESCE(i.ai_model,'') NOT LIKE '%:"+RADAR_SCORING_VERSION+"' AND "+RADAR_FRESH_WINDOW+sourceFilter+" AND NOT EXISTS (SELECT 1 FROM articles ax WHERE ax.story_idea_id=i.story_idea_id) AND NOT EXISTS (SELECT 1 FROM publication_workflows w WHERE w.radar_item_id=i.id AND w.mode='automatic') "+RADAR_NEWEST_FIRST+" LIMIT 30").bind(...(sourceIds||[])).all();
+ const pending=await env.DB.prepare("SELECT i.id,i.title,i.summary,i.item_url,i.published_at,i.ai_desk_code FROM radar_items i WHERE i.status IN ('new','promoted') AND i.translated_at IS NOT NULL AND COALESCE(i.ai_model,'') NOT LIKE '%:"+RADAR_SCORING_VERSION+"' AND "+RADAR_FRESH_WINDOW+sourceFilter+" AND NOT EXISTS (SELECT 1 FROM articles ax WHERE ax.story_idea_id=i.story_idea_id) AND NOT EXISTS (SELECT 1 FROM publication_workflows w WHERE w.radar_item_id=i.id AND w.mode='automatic') "+RADAR_NEWEST_FIRST+" LIMIT 10").bind(...(sourceIds||[])).all();
  const items=pending.results||[];
  if(!items.length) return {enabled:true,scored:0,candidates:0};
  const model=clean(env.GEMINI_RADAR_MODEL,100)||"gemini-3.8-flash";
@@ -249,15 +249,16 @@ async function scoreRadarBatch(env,options={}) {
  return {enabled:true,scored,candidates:items.length};
 }
 // ورودی رادار در هر چرخه می‌تواند چند برابر سقف یک دسته امتیازدهی باشد؛
-// تا سه دسته ۳۰تایی در همان چرخه پردازش می‌شود و به‌محض خالی‌شدن صف
-// تازه متوقف می‌شود. سقف بودجه حفظ می‌شود، اما اولویت با تازه‌ترین است.
+// دسته‌های کوچک ۱۰تایی تا نه دسته در همان چرخه پردازش می‌شود تا مسیر
+// جایگزین هم خروجی JSON کامل برگرداند؛ به‌محض خالی‌شدن صف تازه متوقف
+// می‌شود و اولویت با تازه‌ترین است.
 export async function scoreRadarItems(env,options={}) {
  let scored=0,batches=0;
- for(let batch=0;batch<3;batch++){
+ for(let batch=0;batch<9;batch++){
   const result=await scoreRadarBatch(env,options);
   if(!result.enabled)return result;
   batches++;scored+=result.scored||0;
-  if((result.candidates||0)<30||!(result.scored>0))break;
+  if((result.candidates||0)<10||!(result.scored>0))break;
  }
  return {enabled:true,scored,batches};
 }
@@ -467,7 +468,7 @@ async function runRadarUnlocked(env,metrics,options={}){
  let translation={translated:0,pending:0,error:null};
  try{translation=await translatePendingInternationalItems(env,department?{sourceIds:sourceRows.map(x=>x.id)}:{});metrics.details.translated_pending=translation.translated||0}catch(e){translation.error=clean(e.message,240);metrics.errors++;console.error("International radar translation failed",translation.error)}
  let ai={enabled:Boolean(env.AI?.run||env.FABLEAI_API_KEY||env.GEMINI_API_KEY),scored:0};
- if(env.AI?.run||env.FABLEAI_API_KEY||env.GEMINI_API_KEY){try{ai=await scoreRadarItems(env,department?{sourceIds:sourceRows.map(x=>x.id)}:{});metrics.ai_scored=ai.scored||0}catch(e){metrics.errors++;ai={enabled:true,scored:0,error:clean(e.message,240)}}}
+ if(env.AI?.run||env.FABLEAI_API_KEY||env.GEMINI_API_KEY){try{ai=await scoreRadarItems(env,department?{sourceIds:sourceRows.map(x=>x.id)}:{});metrics.ai_scored=ai.scored||0}catch(e){metrics.errors++;ai={enabled:true,scored:0,error:clean(e.message,240)};metrics.details.ai_error=ai.error}}
  let triage={checked:0,standard:0,managerReview:0,blocked:0,errors:0};
  try{triage=await triageRadarItems(env,department?{deskCode:department.ai}:{});metrics.triage_checked=triage.checked||0;metrics.errors+=triage.errors||0}catch(e){metrics.errors++;triage={checked:0,standard:0,managerReview:0,blocked:0,errors:1,error:clean(e.message,220)}}
  let reconciled={linked:0,storyIdeasPublished:0};

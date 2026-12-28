@@ -441,6 +441,16 @@ export async function runScheduledEditorialCycle(controller, env) {
   const errors = {};
   let result = null;
   let drafts = null;
+  // پاک‌سازی سبک و SQLی اول اجرا می‌شود؛ پشت رادار و تدوین طولانی می‌ماند
+  // و با پایان مهلت اجرای زمان‌بندی‌شده هرگز به آن نمی‌رسید.
+  try {
+    const cleaned = await cleanupStaleSubjects(env);
+    if (cleaned.storyIdeas || cleaned.radarItems || cleaned.queueRows) console.log("پاک‌سازی سوژه‌های کهنه‌تر از ۴۸ ساعت:", JSON.stringify(cleaned));
+  } catch (error) {
+    errors.cleanup = String(error?.message || error).slice(0, 240);
+    console.error("پاک‌سازی سوژه‌های خام رادار ناموفق بود:", error);
+  }
+
   try {
     result = await runRadar(env);
     console.log("رادار فصل سوم:", JSON.stringify(result));
@@ -455,14 +465,6 @@ export async function runScheduledEditorialCycle(controller, env) {
   } catch (error) {
     errors.drafts = String(error?.message || error).slice(0, 240);
     console.error("تدوین زمان‌بندی‌شده ناموفق بود:", error);
-  }
-
-  try {
-    const cleaned = await cleanupStaleSubjects(env);
-    if (cleaned.storyIdeas || cleaned.radarItems || cleaned.queueRows) console.log("پاک‌سازی سوژه‌های کهنه‌تر از ۴۸ ساعت:", JSON.stringify(cleaned));
-  } catch (error) {
-    errors.cleanup = String(error?.message || error).slice(0, 240);
-    console.error("پاک‌سازی سوژه‌های خام رادار ناموفق بود:", error);
   }
 
   if (new Date(controller.scheduledTime).getUTCHours() === 0) {
