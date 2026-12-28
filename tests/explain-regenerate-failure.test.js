@@ -15,7 +15,7 @@ test("بخش غیرفعال", async () => {
   assert.match(await explainMissingRegenerateCandidate(envWith({ ...ok, desk_active: 0 }), "a1", true), /فعال نیست/);
 });
 test("پرونده بدون متن", async () => {
-  assert.match(await explainMissingRegenerateCandidate(envWith({ ...ok, body: "" }), "a1", true), /متن ندارد/);
+  assert.match(await explainMissingRegenerateCandidate(envWith({ ...ok, body: "" }), "a1", true), /متن و سوژه متصل ندارد/);
 });
 test("خبر منتشرشده بدون حالت تبدیل مجاز نیست", async () => {
   assert.match(await explainMissingRegenerateCandidate(envWith(ok), "a1", false), /اجازه تنظیم دوباره نمی‌دهد/);

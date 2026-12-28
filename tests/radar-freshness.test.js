@@ -25,7 +25,7 @@ function makeDb() {
     CREATE TABLE sources (id TEXT PRIMARY KEY, title TEXT, source_type TEXT, url TEXT, reliability_note TEXT);
     CREATE TABLE article_sources (article_id TEXT, source_id TEXT, note TEXT, PRIMARY KEY (article_id, source_id));
     CREATE TABLE editorial_review_queue (id TEXT PRIMARY KEY, radar_item_id TEXT UNIQUE, article_id TEXT, classification TEXT, status TEXT, reason TEXT, created_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')), updated_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')));
-    CREATE TABLE publication_workflows (id TEXT PRIMARY KEY, radar_item_id TEXT);
+    CREATE TABLE publication_workflows (id TEXT PRIMARY KEY, radar_item_id TEXT, story_idea_id TEXT, mode TEXT, status TEXT);
     CREATE TABLE radar_items (
       id TEXT PRIMARY KEY, source_id TEXT, title TEXT, summary TEXT, item_url TEXT UNIQUE,
       published_at TEXT, status TEXT DEFAULT 'new', story_idea_id TEXT,

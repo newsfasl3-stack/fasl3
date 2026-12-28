@@ -22,8 +22,8 @@ test("published news stays public regardless of age (no freshness window on arti
 });
 
 test("unused radar subjects older than 48 hours are deleted with an audit record", () => {
-  assert.match(worker, /DELETE FROM radar_items WHERE status='new'/);
-  assert.match(worker, /discovered_at < strftime\('%Y-%m-%dT%H:%M:%fZ','now','-48 hours'\)/);
+  assert.match(worker, /SELECT i\.id FROM radar_items i WHERE i\.status='new'/);
+  assert.match(worker, /COALESCE\(NULLIF\(i\.published_at,''\),i\.discovered_at\) < /);
   assert.match(worker, /radar_item_auto_deleted/);
   // فقط سوژه خامِ استفاده‌نشده: نه سوژه انتخاب‌شده، نه وارد گردش کار شده.
   assert.match(worker, /story_idea_id IS NULL/);

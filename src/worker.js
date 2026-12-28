@@ -373,6 +373,67 @@ export default {
 // به‌صورت تابع جداگانه صادر می‌شود تا نقطه ورود اصلی (main.js) بتواند آن را
 // مستقیم await کند و سپس تصویر را اجرا کند؛ در غیر این صورت runDrafts دو بار
 // و هم‌زمان با زنجیره اصلی اجرا می‌شد.
+// پاک‌سازی ۴۸ ساعته سوژه‌های استفاده‌نشده (دستور شهرام). شناسه نامزدها
+// نخست ثابت می‌شود و همه حذف‌ها با همان شناسه‌ها انجام می‌شود؛ نسخه پیشین
+// شرط پیوند رادار را پس از حذف سوژه رادار دوباره می‌سنجید و حذف پرونده
+// سوژه صفر می‌شد، پس ۵۰۹ پرونده کهنه بدون پیوند رادار ماندند. سوژه دستی
+// انسان (created_by دارد و پیوند رادار ندارد) حفظ و در پنل با علت نشان
+// داده می‌شود؛ مطلب ساخته‌شده، گردش فعال، مأموریت باز و تصمیم تأیید یا
+// انتشار هرگز حذف نمی‌شود و برای هر حذف سند حسابرسی ثبت می‌شود.
+export async function cleanupStaleSubjects(env) {
+  const stale = "strftime('%Y-%m-%dT%H:%M:%fZ','now','-48 hours')";
+  const marks = (ids) => ids.map(() => "?").join(",");
+  let storyIdeas = 0, radarItems = 0, queueRows = 0;
+  for (let batch = 0; batch < 10; batch++) {
+    const rows = await env.DB.prepare(
+      "SELECT si.id FROM story_ideas si WHERE si.status IN ('new','reviewing') AND si.created_at < " + stale +
+      " AND (si.created_by IS NULL OR EXISTS (SELECT 1 FROM radar_items ri WHERE ri.story_idea_id=si.id))" +
+      " AND NOT EXISTS (SELECT 1 FROM articles a WHERE a.story_idea_id=si.id)" +
+      " AND NOT EXISTS (SELECT 1 FROM publication_workflows w WHERE w.story_idea_id=si.id AND w.status NOT IN ('cancelled','completed','failed'))" +
+      " AND NOT EXISTS (SELECT 1 FROM assignments asn WHERE asn.story_idea_id=si.id AND asn.status IN ('assigned','accepted','in_progress','submitted','revision_requested'))" +
+      " AND NOT EXISTS (SELECT 1 FROM editorial_review_queue q JOIN radar_items rq ON rq.id=q.radar_item_id WHERE rq.story_idea_id=si.id AND (q.status IN ('approved','published') OR q.decision_by IS NOT NULL OR q.chief_decision_by IS NOT NULL OR q.site_manager_decision_by IS NOT NULL OR q.dept_editor_approved_by IS NOT NULL))" +
+      " ORDER BY si.created_at ASC LIMIT 200"
+    ).all();
+    const ids = (rows.results || []).map((row) => row.id);
+    if (!ids.length) break;
+    await env.DB.prepare(
+      "INSERT OR IGNORE INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) SELECT 'story-idea-cleanup-48h-' || si.id,NULL,'story_idea_auto_deleted','story_idea',si.id,json_object('reason','پرونده سوژه رادار ظرف ۴۸ ساعت تعیین تکلیف نشد','created_at',si.created_at,'status',si.status) FROM story_ideas si WHERE si.id IN (" + marks(ids) + ")"
+    ).bind(...ids).run();
+    const queue = await env.DB.prepare("DELETE FROM editorial_review_queue WHERE radar_item_id IN (SELECT ri.id FROM radar_items ri WHERE ri.story_idea_id IN (" + marks(ids) + "))").bind(...ids).run();
+    queueRows += Number(queue.meta?.changes || 0);
+    const radar = await env.DB.prepare("DELETE FROM radar_items WHERE story_idea_id IN (" + marks(ids) + ")").bind(...ids).run();
+    radarItems += Number(radar.meta?.changes || 0);
+    const ideas = await env.DB.prepare("DELETE FROM story_ideas WHERE id IN (" + marks(ids) + ")").bind(...ids).run();
+    storyIdeas += Number(ideas.meta?.changes || 0);
+    if (ids.length < 200) break;
+  }
+  for (let batch = 0; batch < 10; batch++) {
+    const rows = await env.DB.prepare(
+      "SELECT i.id FROM radar_items i WHERE i.status='new' AND i.story_idea_id IS NULL" +
+      " AND COALESCE(NULLIF(i.published_at,''),i.discovered_at) < " + stale +
+      " AND NOT EXISTS (SELECT 1 FROM publication_workflows w WHERE w.radar_item_id=i.id)" +
+      " AND NOT EXISTS (SELECT 1 FROM editorial_review_queue q WHERE q.radar_item_id=i.id AND (q.status IN ('approved','published') OR q.decision_by IS NOT NULL OR q.chief_decision_by IS NOT NULL OR q.site_manager_decision_by IS NOT NULL OR q.dept_editor_approved_by IS NOT NULL))" +
+      " ORDER BY COALESCE(NULLIF(i.published_at,''),i.discovered_at) ASC LIMIT 200"
+    ).all();
+    const ids = (rows.results || []).map((row) => row.id);
+    if (!ids.length) break;
+    await env.DB.prepare(
+      "INSERT OR IGNORE INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) SELECT 'radar-cleanup-48h-' || id,NULL,'radar_item_auto_deleted','radar_item',id,json_object('reason','سوژه خام رادار ظرف ۴۸ ساعت استفاده نشد','discovered_at',discovered_at,'published_at',published_at) FROM radar_items WHERE id IN (" + marks(ids) + ")"
+    ).bind(...ids).run();
+    const queue = await env.DB.prepare("DELETE FROM editorial_review_queue WHERE radar_item_id IN (" + marks(ids) + ")").bind(...ids).run();
+    queueRows += Number(queue.meta?.changes || 0);
+    const radar = await env.DB.prepare("DELETE FROM radar_items WHERE id IN (" + marks(ids) + ")").bind(...ids).run();
+    radarItems += Number(radar.meta?.changes || 0);
+    if (ids.length < 200) break;
+  }
+  const orphanQueue = await env.DB.prepare(
+    "DELETE FROM editorial_review_queue WHERE radar_item_id IS NOT NULL AND article_id IS NULL AND created_at < " + stale +
+    " AND NOT EXISTS (SELECT 1 FROM radar_items ri WHERE ri.id=editorial_review_queue.radar_item_id)"
+  ).run();
+  queueRows += Number(orphanQueue.meta?.changes || 0);
+  return { storyIdeas, radarItems, queueRows };
+}
+
 export async function runScheduledEditorialCycle(controller, env) {
   // شکست رادار نباید مانع پردازش سوژه‌هایی شود که دبیران قبلاً انتخاب کرده‌اند.
   // هر مرحله مستقل ثبت می‌شود تا خطای شبکه/خوراک، تولید پیش‌نویس یا پاک‌سازی را
@@ -396,30 +457,9 @@ export async function runScheduledEditorialCycle(controller, env) {
     console.error("تدوین زمان‌بندی‌شده ناموفق بود:", error);
   }
 
-  // پاک‌سازی فقط سوژه خام و استفاده‌نشده؛ هرگز workflow یا خبر ساخته‌شده حذف نمی‌شود.
-  // ردیف صف بازبینی به‌تنهایی سوژه را جاودانه نمی‌کند: تریاژ برای هر سوژه
-  // با امتیاز بالا ردیف صف می‌سازد و شرط قبلی (نبود هر ردیف صف) یعنی
-  // دقیقاً همان سوژه‌های بالای بانک هرگز منقضی نمی‌شدند و خبر تازه را
-  // دفن می‌کردند. فقط تصمیم گرفته‌شده (approved/published) یا گردش فعال
-  // سوژه را نگه می‌دارد؛ مسدود و حساسِ بی‌تصمیم هم با همان انقضای ۴۸
-  // ساعته می‌روند و برای هر حذف سند حسابرسی ثبت می‌شود.
   try {
-    const staleAudit = await env.DB.prepare("INSERT OR IGNORE INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) SELECT 'radar-cleanup-48h-' || id,NULL,'radar_item_auto_deleted','radar_item',id,json_object('reason','سوژه خام رادار ظرف ۴۸ ساعت استفاده نشد','discovered_at',discovered_at,'published_at',published_at) FROM radar_items WHERE status='new' AND story_idea_id IS NULL AND discovered_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-48 hours') AND COALESCE(NULLIF(published_at,''),discovered_at) < strftime('%Y-%m-%dT%H:%M:%fZ','now','-48 hours') AND NOT EXISTS (SELECT 1 FROM editorial_review_queue q WHERE q.radar_item_id=radar_items.id AND q.status IN ('approved','published')) AND NOT EXISTS (SELECT 1 FROM publication_workflows w WHERE w.radar_item_id=radar_items.id)").run();
-    const staleQueue = await env.DB.prepare("DELETE FROM editorial_review_queue WHERE radar_item_id IN (SELECT id FROM radar_items WHERE status='new' AND story_idea_id IS NULL AND discovered_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-48 hours') AND COALESCE(NULLIF(published_at,''),discovered_at) < strftime('%Y-%m-%dT%H:%M:%fZ','now','-48 hours') AND NOT EXISTS (SELECT 1 FROM editorial_review_queue q WHERE q.radar_item_id=radar_items.id AND q.status IN ('approved','published')) AND NOT EXISTS (SELECT 1 FROM publication_workflows w WHERE w.radar_item_id=radar_items.id))").run();
-    const stale = await env.DB.prepare("DELETE FROM radar_items WHERE status='new' AND story_idea_id IS NULL AND discovered_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-48 hours') AND COALESCE(NULLIF(published_at,''),discovered_at) < strftime('%Y-%m-%dT%H:%M:%fZ','now','-48 hours') AND NOT EXISTS (SELECT 1 FROM editorial_review_queue q WHERE q.radar_item_id=radar_items.id AND q.status IN ('approved','published')) AND NOT EXISTS (SELECT 1 FROM publication_workflows w WHERE w.radar_item_id=radar_items.id)").run();
-    if (Number(stale.meta?.changes || 0) > 0) console.log("سوژه‌های استفاده‌نشده رادار پس از ۴۸ ساعت حذف شدند:", JSON.stringify({deleted:stale.meta.changes,queueRows:staleQueue.meta?.changes || 0,audit:staleAudit.meta?.changes || 0}));
-    // پرونده سوژه تریاژشده هم همان انقضای ۴۸ ساعته را دارد: پاک‌سازی
-    // بالا فقط سوژه خام بدون پرونده را می‌گرفت و پرونده‌های در انتظار
-    // تصمیم (new/reviewing) برای همیشه انباشته می‌شدند. پرونده کهنه
-    // فقط وقتی حذف می‌شود که مطلب ساخته‌شده، گردش فعال، مأموریت باز یا
-    // تصمیم تأیید/انتشار نداشته باشد؛ مطلب منتشرشده و پیش‌نویس و داده
-    // مالی هرگز دست نمی‌خورد و برای هر حذف سند حسابرسی ثبت می‌شود.
-    const staleIdeaWhere = "si.status IN ('new','reviewing') AND si.created_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-48 hours') AND EXISTS (SELECT 1 FROM radar_items ri WHERE ri.story_idea_id=si.id) AND NOT EXISTS (SELECT 1 FROM articles a WHERE a.story_idea_id=si.id) AND NOT EXISTS (SELECT 1 FROM publication_workflows w WHERE w.story_idea_id=si.id AND w.status NOT IN ('cancelled','completed','failed')) AND NOT EXISTS (SELECT 1 FROM assignments asn WHERE asn.story_idea_id=si.id AND asn.status IN ('assigned','accepted','in_progress','submitted','revision_requested')) AND NOT EXISTS (SELECT 1 FROM editorial_review_queue q JOIN radar_items rq ON rq.id=q.radar_item_id WHERE rq.story_idea_id=si.id AND q.status IN ('approved','published'))";
-    const staleIdeaAudit = await env.DB.prepare("INSERT OR IGNORE INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) SELECT 'story-idea-cleanup-48h-' || si.id,NULL,'story_idea_auto_deleted','story_idea',si.id,json_object('reason','پرونده سوژه رادار ظرف ۴۸ ساعت تعیین تکلیف نشد','created_at',si.created_at,'status',si.status) FROM story_ideas si WHERE " + staleIdeaWhere).run();
-    const staleIdeaQueue = await env.DB.prepare("DELETE FROM editorial_review_queue WHERE radar_item_id IN (SELECT ri.id FROM radar_items ri JOIN story_ideas si ON si.id=ri.story_idea_id WHERE " + staleIdeaWhere + ")").run();
-    const staleIdeaRadar = await env.DB.prepare("DELETE FROM radar_items WHERE story_idea_id IN (SELECT si.id FROM story_ideas si WHERE " + staleIdeaWhere + ")").run();
-    const staleIdeas = await env.DB.prepare("DELETE FROM story_ideas WHERE id IN (SELECT si.id FROM story_ideas si WHERE " + staleIdeaWhere + ")").run();
-    if (Number(staleIdeas.meta?.changes || 0) > 0) console.log("پرونده‌های سوژه کهنه‌تر از ۴۸ ساعت حذف شدند:", JSON.stringify({deleted:staleIdeas.meta.changes,radarItems:staleIdeaRadar.meta?.changes || 0,queueRows:staleIdeaQueue.meta?.changes || 0,audit:staleIdeaAudit.meta?.changes || 0}));
+    const cleaned = await cleanupStaleSubjects(env);
+    if (cleaned.storyIdeas || cleaned.radarItems || cleaned.queueRows) console.log("پاک‌سازی سوژه‌های کهنه‌تر از ۴۸ ساعت:", JSON.stringify(cleaned));
   } catch (error) {
     errors.cleanup = String(error?.message || error).slice(0, 240);
     console.error("پاک‌سازی سوژه‌های خام رادار ناموفق بود:", error);

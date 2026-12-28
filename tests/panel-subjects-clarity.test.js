@@ -14,9 +14,9 @@ test("subjects list explains what subject files are and how production starts", 
 
 test("subjects list defaults to awaiting-decision with glossed status labels, values unchanged", () => {
   assert.ok(ideas.includes('st.value=(S.page&&S.page.status)||"open"'));
-  assert.ok(ideas.includes("در انتظار تصمیم (تازه و در حال بررسی)"));
+  assert.ok(ideas.includes("در انتظار تصمیم (بدون تصمیم و در حال بررسی)"));
   assert.ok(ideas.includes("همه وضعیت‌ها (نمایش همه پرونده‌ها)"));
-  for (const gloss of ["تازه — هنوز تصمیمی گرفته نشده", "پذیرفته‌شده — تولید خبر شروع شده است", "ردشده — تولید نمی‌شود"]) {
+  for (const gloss of ["در انتظار تصمیم — هنوز تصمیمی گرفته نشده", "پذیرفته‌شده — تولید خبر شروع شده است", "ردشده — تولید نمی‌شود"]) {
     assert.ok(ideas.includes(gloss), gloss);
   }
   // option values still come from ST keys / "open" / "" — API contract untouched

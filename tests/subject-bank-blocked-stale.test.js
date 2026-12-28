@@ -53,11 +53,11 @@ test("48-hour cleanup expires stale raw subjects even with a queue row", () => {
   // فقط تصمیم گرفته‌شده یا گردش فعال سوژه را نگه می‌دارد؛ مسدود و حساس
   // بی‌تصمیم هم منقضی می‌شوند و ردیف صفشان پیش از خود سوژه حذف می‌شود.
   assert.ok(worker.includes("q.status IN ('approved','published')"));
-  assert.ok(worker.includes("NOT EXISTS (SELECT 1 FROM publication_workflows w WHERE w.radar_item_id=radar_items.id)"));
+  assert.ok(worker.includes("NOT EXISTS (SELECT 1 FROM publication_workflows w WHERE w.radar_item_id=i.id)"));
   assert.ok(worker.includes("DELETE FROM editorial_review_queue WHERE radar_item_id IN"));
   assert.ok(worker.includes("story_idea_id IS NULL"));
-  assert.ok(worker.includes("discovered_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-48 hours')"));
-  assert.ok(worker.includes("COALESCE(NULLIF(published_at,''),discovered_at) < strftime('%Y-%m-%dT%H:%M:%fZ','now','-48 hours')"), "an item still inside the displayed source-time window is never purged");
+  assert.ok(worker.includes("COALESCE(NULLIF(i.published_at,''),i.discovered_at) < "));
+  assert.ok(worker.includes("cleanupStaleSubjects"), "ids are fixed before any delete so the sweep cannot re-evaluate itself to zero");
   assert.ok(worker.includes("radar-cleanup-48h-"));
   assert.ok(!worker.includes("'-24 hours'"), "cleanup must not purge at 24 hours anymore");
   assert.doesNotMatch(worker, /DELETE\s+FROM\s+articles/i);

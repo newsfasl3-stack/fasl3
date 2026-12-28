@@ -72,7 +72,7 @@ export async function sharedDailyDraftCapReached(env){
 // منتشرشده هرگز حذف نمی‌شوند.
 export async function cleanupExpiredSmartItems(env){
  const result=await env.DB.prepare(
-  "DELETE FROM smart_publication_items WHERE article_id IS NULL AND status IN ('rejected','error','eligible','discovered') AND discovered_at<datetime('now','-72 hours')"
+  "DELETE FROM smart_publication_items WHERE article_id IS NULL AND status IN ('rejected','error','eligible','discovered') AND discovered_at<datetime('now','-48 hours')"
  ).run();
  return Number(result.meta?.changes||0);
 }
