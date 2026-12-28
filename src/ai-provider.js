@@ -47,7 +47,16 @@ async function recordAiUsage(env, result, task, primary) {
 // GLM-4.7-Flash مدل استدلالی است: با استدلال داخلی روشن، یک خبر فارسی
 // بیش از ۶۰ ثانیه طول می‌کشید و تولید در مهلت پس‌زمینه/بازیابی می‌مرد؛
 // با enable_thinking:false همان کار حدود ۶ تا ۱۰ ثانیه تمام می‌شود.
-async function runCloudflare(env, system, user, { temperature, maxOutputTokens, model, timeoutMs }) {
+async function runCloudflare(env, system, user, { temperature, maxOutputTokens, model, timeoutMs, task }) {
+  // مدل جایگزین حجم فارسی را کمتر از واقع می‌شمارد و خروجی ۱۸۰ تا ۲۳۰
+  // واژه‌ای می‌داد؛ هدف عددی بالاتر از حداقل تحریریه داده می‌شود تا متن
+  // نهایی از کف ۲۵۰/۸۰۰ واژه بگذرد، بدون پایین آوردن خود کف‌ها.
+  const lengthNote = task === "writing"
+    ? "\nتوجه پایانی: بدنه (body) را دست‌کم ۴۵۰ واژه در ۷ تا ۸ پاراگراف جدا بنویسید؛ هر پاراگراف حدود ۶۰ واژه. متن کوتاه‌تر از ۳۳۰ واژه رد می‌شود و باید همان‌جا کامل شود."
+    : task === "analysis"
+    ? "\nتوجه پایانی: بدنه (body) را دست‌کم ۱۲۰۰ واژه بنویسید؛ متن کوتاه‌تر از ۹۰۰ واژه رد می‌شود و باید همان‌جا کامل شود."
+    : "";
+  system = String(system || "") + lengthNote;
   if (!env?.AI?.run) throw new Error("اتصال Workers AI از طریق binding با نام AI در دسترس نیست.");
   let timeout, result;
   try {
@@ -135,7 +144,7 @@ export async function runEditorialJson(env, system, user, options = {}) {
   for (const provider of candidates) {
     try {
       const result = provider === "cloudflare"
-        ? await runCloudflare(env, system, user, { temperature, maxOutputTokens, model: cloudflareModel, timeoutMs })
+        ? await runCloudflare(env, system, user, { temperature, maxOutputTokens, model: cloudflareModel, timeoutMs, task })
         : provider === "gemini"
         ? await runGemini(env, system, user, { temperature, maxOutputTokens, model: geminiModel, timeoutMs })
         : await runFableAI(env, system, user, { temperature, maxOutputTokens,

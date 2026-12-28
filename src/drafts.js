@@ -805,7 +805,7 @@ export async function generate(env, item, _model, corroboratingSources = [], edi
     return (words < effectiveMinWords ? 10000 + (effectiveMinWords - words) * 10 : 0) + assessed.issues.length * 10 + (similarity?.nearDuplicate ? 50 : 0);
   };
   bestScore = candidateScore(out);
-  for (let expansion = 0; expansion < (isReport ? 5 : 3); expansion++) {
+  for (let expansion = 0; expansion < 5; expansion++) {
     const words = countPublicationWords(draftBodyToHtml(text(out.body, bodyCap)));
     const assessedQuality = assessDraftQuality(out, qualityItem);
     const similarity = options.previousVersion ? assessRegenerateSimilarity(out, options.previousVersion) : null;
@@ -1334,6 +1334,21 @@ async function draftManualIdeaWithoutSource(env, articleId, research) {
       drafted = retry;
       manualQuality = retryQuality;
     }
+  }
+  // خروجی کوتاه سوژه دستی همان‌جا گسترش می‌یابد: مدل جایگزین ۱۸۳ واژه
+  // داده بود و پرونده صفر واژه می‌ماند؛ تا سه بازنویسی با هدف عددی بالاتر.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const wordsNow = countPublicationWords(draftBodyToHtml(text(drafted.out?.body, 14000)));
+    const minNow = articleMinimumWords({ ...article, title: drafted.out?.title || article.title, lead: drafted.out?.lead || article.lead, production_format: manualFormat });
+    if (!minNow || wordsNow >= minNow) break;
+    const retry = await geminiJson(env,
+      (manualFormat === "analytical_report" ? ANALYTICAL_REPORT_PROMPT : SYSTEM_PROMPT) +
+      "\nخروجی قبلی فقط " + wordsNow + " واژه داشت و حداقل لازم " + minNow + " واژه است؛ همان متن را با شرح زمینه، پیامد، پل حقوقی و پرسش پایانیِ فقط برگرفته از ورودی به دست‌کم " + Math.round(minNow * 1.8) + " واژه برسانید. واقعیت تازه نسازید.",
+      JSON.stringify({ title: research.ideaTitle || article.title, lead: research.ideaSummary || article.lead, desk: article.desk_title, production_format: manualFormat }) +
+      "\nخروجی قبلی:\n" + JSON.stringify(drafted.out),
+      { temperature: 0.25, maxOutputTokens: manualFormat === "analytical_report" ? 9000 : 6000, model });
+    const retryWords = countPublicationWords(draftBodyToHtml(text(retry.out?.body, 14000)));
+    if (retryWords > wordsNow) drafted = retry;
   }
   const body = draftBodyToHtml(text(drafted.out?.body, 14000));
   // طبقه‌بندی پس از تولید روی متن کامل: خروجی ممنوعه مقاله قابل ویرایش
@@ -2324,7 +2339,7 @@ export async function resumeStoppedAutomaticWorkflows(env, options = {}) {
   const limit = clamp(options.limit, 2, 1, 5);
   const rows = await env.DB.prepare(
     "SELECT id,radar_item_id,article_id,status,input_json,updated_at FROM publication_workflows " +
-    "WHERE mode='automatic' AND status IN ('blocked','failed') AND (radar_item_id IS NOT NULL OR (article_id IS NOT NULL AND json_extract(input_json,'$.manual_subject_research')=1)) AND updated_at<=? " +
+    "WHERE mode='automatic' AND (status IN ('blocked','failed') OR (status='waiting_user' AND json_extract(input_json,'$.stop_code')='MANUAL_SUBJECT_PRODUCTION_FAILED')) AND (radar_item_id IS NOT NULL OR (article_id IS NOT NULL AND json_extract(input_json,'$.manual_subject_research')=1)) AND updated_at<=? " +
     "ORDER BY updated_at ASC LIMIT ?"
   ).bind(cutoff, limit * 3).all();
   let resumed = 0, skipped = 0, errors = 0, checked = 0;
@@ -2340,7 +2355,7 @@ export async function resumeStoppedAutomaticWorkflows(env, options = {}) {
     checked++;
     const claimedAt = stamp();
     const claim = await env.DB.prepare(
-      "UPDATE publication_workflows SET status='in_progress',current_step='بررسی منابع مکمل',progress=?,steps_json=?,input_json=json_set(json_remove(COALESCE(input_json,'{}'),'$.stop_reason','$.stop_code'),'$.auto_resume_attempts',?,'$.auto_resume_last_at',?),updated_at=? WHERE id=? AND status IN ('blocked','failed') AND updated_at=?"
+      "UPDATE publication_workflows SET status='in_progress',current_step='بررسی منابع مکمل',progress=?,steps_json=?,input_json=json_set(json_remove(COALESCE(input_json,'{}'),'$.stop_reason','$.stop_code'),'$.auto_resume_attempts',?,'$.auto_resume_last_at',?),updated_at=? WHERE id=? AND status IN ('blocked','failed','waiting_user') AND updated_at=?"
     ).bind(automaticWorkflowProgress(1), JSON.stringify(automaticWorkflowStepRows(1)), Number(input.auto_resume_attempts || 0) + 1, claimedAt, claimedAt, row.id, row.updated_at).run();
     if (Number(claim.meta?.changes || 0) === 0) { skipped++; continue; }
     try {
