@@ -65,7 +65,7 @@ export async function splitPastedArticle(env, raw, { model } = {}) {
   if (input.length < 80) return { ok: false, error: "متن چسبانده‌شده برای تفکیک خیلی کوتاه است؛ تیتر و متن کامل مطلب را بچسبانید." };
   let out = null, method = "ai", note = "";
   try {
-    const result = await geminiJson(env, SYSTEM, JSON.stringify({ pasted_text: input }), { temperature: 0.1, maxOutputTokens: 8192, model });
+    const result = await geminiJson(env, SYSTEM, JSON.stringify({ pasted_text: input }), { temperature: 0.1, maxOutputTokens: 8192, model, task: "default" });
     out = result.out || null;
   } catch (error) {
     note = "تفکیک هوشمند در دسترس نبود (" + oneLine(error && error.message, 120) + ")؛ تفکیک ساده انجام شد. فیلدها را بازبینی کنید.";

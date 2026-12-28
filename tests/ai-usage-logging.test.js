@@ -7,8 +7,10 @@ function usageDb() {
   return {
     rows,
     prepare(sql) {
-      assert.match(sql, /INSERT INTO audit_logs/);
-      return { bind(...args) { return { async run() { rows.push(args); return { success: true }; } }; } };
+      return { bind(...args) { return {
+        async first() { return sql.includes("ai_provider_settings") ? { gemini_enabled: 1, claude_enabled: 1 } : sql.includes("SUM(") ? { cost: 0 } : null; },
+        async run() { if (sql.startsWith("INSERT INTO audit_logs")) rows.push(args); return { success: true, meta: { changes: 1 } }; }
+      }; } };
     }
   };
 }
@@ -22,10 +24,12 @@ test("records FableAI model, task, tokens and estimated token cost", async () =>
   }), { status: 200, headers: { "content-type": "application/json" } });
   try {
     await runEditorialJson({ DB, AI_PROVIDER: "fableai", FABLEAI_API_KEY: "test-only" }, "system", "user", { task: "default" });
-    assert.equal(DB.rows.length, 1);
-    const details = JSON.parse(DB.rows[0][4]);
-    assert.equal(DB.rows[0][1], "ai_usage_recorded");
-    assert.equal(DB.rows[0][2], "ai_request");
+    const recorded = DB.rows.filter((row) => row[1] === "ai_usage_recorded");
+    assert.equal(recorded.length, 1);
+    assert.equal(DB.rows.filter((row) => row[1] === "ai_usage_reserved").length, 1, "spend is reserved before the paid call");
+    const details = JSON.parse(recorded[0][4]);
+    assert.equal(recorded[0][1], "ai_usage_recorded");
+    assert.equal(recorded[0][2], "ai_request");
     assert.equal(details.provider, "fableai");
     assert.equal(details.model, "claude-haiku-5-5");
     assert.equal(details.task, "default");
@@ -45,8 +49,12 @@ test("records successful fallback without inventing token counts or cost", async
       DB, AI_PROVIDER: "fableai", AI_FALLBACK_PROVIDER: "cloudflare", FABLEAI_API_KEY: "test-only",
       AI: { async run() { return { response: '{"ok":true}' }; } }
     }, "system", "user", { task: "writing" });
-    assert.equal(DB.rows.length, 1);
-    const details = JSON.parse(DB.rows[0][4]);
+    const recorded = DB.rows.filter((row) => row[1] === "ai_usage_recorded");
+    assert.equal(recorded.length, 1);
+    const failed = DB.rows.filter((row) => row[1] === "ai_usage_failed");
+    assert.equal(failed.length, 1, "failed paid call is counted toward the hourly guard");
+    assert.ok(JSON.parse(failed[0][4]).estimated_cost_usd > 0);
+    const details = JSON.parse(recorded[0][4]);
     assert.equal(details.provider, "cloudflare");
     assert.equal(details.fallback_used, true);
     assert.equal(details.input_tokens, null);

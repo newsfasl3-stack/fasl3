@@ -1,5 +1,6 @@
 import { actorOf } from "./index.js";
 import { panelHeader, PANEL_HEADER_CSS } from "./panel-header.js";
+import { manusDailyBudgetAvailable, MANUS_JOBS_PER_USER_PER_DAY } from "./manus-budget.js";
 
 const json = (data, status=200) => new Response(JSON.stringify(data), { status, headers: { "content-type":"application/json; charset=utf-8", "cache-control":"no-store" } });
 const allowed = (actor) => Boolean(actor && (
@@ -65,6 +66,7 @@ export async function manusAudioFetch(request,env) {
     const tone=["professional","warm","documentary"].includes(body.tone)?body.tone:"professional";
     const speed=["normal","slow","fast"].includes(body.speed)?body.speed:"normal";
     if(script.length<20)return json({error:"متن گویندگی باید دست‌کم ۲۰ نویسه داشته باشد."},400);
+    if(!(await manusDailyBudgetAvailable(env,actor.id)))return json({error:"سقف روزانه تولید Manus برای حساب شما تکمیل شده است ("+MANUS_JOBS_PER_USER_PER_DAY+" کار در شبانه‌روز)؛ فردا دوباره تلاش کنید."},429);
     if(!env.MANUS_API_KEY)return json({error:"کلید Manus در سرور تنظیم نشده است."},503);
     const id=crypto.randomUUID(),now=new Date().toISOString();
     try{

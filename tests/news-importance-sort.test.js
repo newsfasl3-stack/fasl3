@@ -52,6 +52,6 @@ test("radar dedupes before translation and caps fresh items per feed", () => {
   assert.match(radar, /blocks\.slice\(0,100\)/);
   assert.match(radar, /const selected=await freshFeedItems\(env,ordered,20\)/);
   const runStart = radar.indexOf("async function runRadarUnlocked");
-  assert.ok(radar.indexOf("freshFeedItems(env,ordered,20)", runStart) < radar.indexOf("translateInternationalItems(env,needsTranslation)", runStart));
+  assert.ok(radar.indexOf("freshFeedItems(env,ordered,20)", runStart) < radar.indexOf("translateInternationalItems(env,toTranslate)", runStart));
   assert.doesNotMatch(radar, /dailyLimit|acceptedToday/);
 });

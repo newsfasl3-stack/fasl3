@@ -11,12 +11,14 @@ export const AI_ALERT_RECIPIENT = "mokhtari.sh@gmail.com";
 const PROVIDER_LABELS = {
   fableai: "FableAI (مدل‌های Claude)",
   gemini: "Gemini",
-  cloudflare: "Cloudflare Workers AI"
+  cloudflare: "Cloudflare Workers AI",
+  manus: "Manus"
 };
 const TASK_LABELS = {
   writing: "خبرنویسی",
   analysis: "گزارش تحلیلی",
   vision: "بررسی بصری تصویر",
+  image: "تولید تصویر",
   default: "رادار و کار سبک"
 };
 
@@ -76,13 +78,21 @@ export async function recordAiCapAlert(env, { provider, kind = "cap", task, erro
   try {
     const now = new Date().toISOString();
     const existing = await env.DB.prepare(
-      "SELECT provider,kind,first_seen_at,error_count,email_sent_at FROM ai_provider_alerts WHERE provider=?"
+      "SELECT provider,kind,first_seen_at,last_seen_at,error_count,email_sent_at,email_status FROM ai_provider_alerts WHERE provider=?"
     ).bind(provider).first();
     const sameIncident = existing && existing.kind === kind;
     const firstSeenAt = sameIncident ? existing.first_seen_at : now;
     const errorCount = sameIncident ? Number(existing.error_count || 0) + 1 : 1;
     const lastEmailAt = sameIncident ? existing.email_sent_at : null;
-    const emailDue = !lastEmailAt || (Date.now() - new Date(lastEmailAt).getTime() > 24 * 3600 * 1000);
+    // ایمیل ناموفق در هر خطای بعدی دوباره فرستاده نمی‌شود؛ تلاش بعدی
+    // دست‌کم یک ساعت پس از آخرین خطای ثبت‌شده است تا مسیر ایمیل هم
+    // در حلقه خطا مصرف نشود. آیکون پنل در این فاصله سر جایش است.
+    const lastSeenMs = existing?.last_seen_at ? new Date(existing.last_seen_at).getTime() : 0;
+    const failedEmailRecently = sameIncident && !lastEmailAt && existing.email_status &&
+      !["sent", "throttled", "pending"].includes(existing.email_status) &&
+      Number.isFinite(lastSeenMs) && Date.now() - lastSeenMs < 3600 * 1000;
+    const emailDue = !failedEmailRecently &&
+      (!lastEmailAt || (Date.now() - new Date(lastEmailAt).getTime() > 24 * 3600 * 1000));
     let emailStatus = sameIncident ? "throttled" : "pending";
     let emailed = false;
     if (emailDue) {

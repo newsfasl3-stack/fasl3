@@ -19,7 +19,7 @@ test("all AI dashboard amounts go through the two-decimal formatter", () => {
   for (const field of ["money(t.today_cost)", "money(t.month_cost)", "money(t.total_cost)", "money(row.total_cost)"]) {
     assert.ok(panel.includes(field), field);
   }
-  assert.ok(panel.includes("money(Math.max(0,100-Number(t.total_cost||0)))"), "remaining balance formatted");
+  assert.ok(panel.includes("money(Math.max(0,(Number(c.spend_limit_usd)>0?Number(c.spend_limit_usd):50)-Number(t.total_cost||0)))"), "remaining balance uses configured 50 dollar cap, formatted");
   assert.ok(!panel.includes("toFixed(4)"), "no four-decimal display left");
 });
 
