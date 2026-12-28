@@ -14,14 +14,12 @@ const dashboardView = panel.slice(
   panel.indexOf("function analyticsView")
 );
 
-test("radar counter matches the active eligible subject-bank list, not all stale new rows", () => {
-  // Same eligibility as /api/radar/items?active=1: fresh 48h by source time,
-  // score >= 75, desk assigned, translated, triaged promoted subjects still selectable included.
+test("radar counter matches the fresh radar list, not all stale new rows", () => {
+  // Same list as /api/radar/items?active=1 (Shahram, 7 Dey 1405): fresh
+  // 48h by source time, any importance score or pending score, triaged
+  // promoted subjects still selectable included.
   for (const fragment of [
     "radarActiveWhere",
-    "i.ai_score>=75",
-    "i.ai_desk_code IS NOT NULL",
-    "i.translated_at IS NOT NULL",
     "COALESCE(NULLIF(i.published_at,''),i.discovered_at) >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-48 hours')",
     "i.status='promoted'",
     "NOT EXISTS (SELECT 1 FROM articles ax WHERE ax.story_idea_id=i.story_idea_id)",
@@ -46,10 +44,10 @@ test("open-ideas counter is one definition in every scope: awaiting decision onl
 test("overview cards name the two different stages with plain definitions", () => {
   assert.ok(dashboardView.includes('"پرونده سوژه در انتظار تصمیم"'));
   assert.ok(dashboardView.includes('"ثبت‌شده یا تریاژشده؛ پیش از تأیید تولید"'));
-  assert.ok(dashboardView.includes('"سوژه‌های واجد شرایط رادار"'));
+  assert.ok(dashboardView.includes('"خبرهای تازه رادار"'));
   assert.ok(dashboardView.includes('"تازه‌های ۴۸ ساعت اخیرِ قابل انتخاب"'));
   assert.ok(!dashboardView.includes('"سوژه‌های در انتظار بررسی"'));
-  assert.ok(!dashboardView.includes('"سوژه‌های تازه رادار"'));
+  assert.ok(!dashboardView.includes('"سوژه‌های واجد شرایط رادار"'));
   assert.ok(panel.includes(".dashboard-metric-def"));
 });
 

@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { classifyRadarLegalDepth, applyRadarDepthGate, RADAR_SCORING_VERSION } from "../src/radar-eligibility.js";
 import { needsProductionRegeneration, isTransientDraftError } from "../src/drafts.js";
 
 const radar = readFileSync(new URL("../src/radar.js", import.meta.url), "utf8");
@@ -12,37 +11,18 @@ const index = readFileSync(new URL("../src/index.js", import.meta.url), "utf8");
 const selection = readFileSync(new URL("../src/subject-selection.js", import.meta.url), "utf8");
 const main = readFileSync(new URL("../src/main.js", import.meta.url), "utf8");
 
-test("screenshot service and individual-conviction items are never radar eligible", () => {
-  const service = { title: "حذف نیاز به مراجعه حضوری برای شارژ من‌کارت در مشهد/ امکان اعمال تخفیف برای مسافران پرتردد" };
-  const individual = { title: "محکومیت پزشک متخصص زنان به دلیل دریافت زیرمیزی" };
-  assert.equal(classifyRadarLegalDepth(service).deep, false);
-  assert.equal(classifyRadarLegalDepth(individual).deep, false);
-  assert.ok(applyRadarDepthGate(85, service).score < 75);
-  assert.ok(applyRadarDepthGate(88, individual).score < 75);
-});
-
-test("genuine legal and accountability subjects stay eligible", () => {
-  for (const title of [
-    "رأی وحدت رویه دیوان عالی کشور درباره خسارت تأخیر تأدیه صادر شد",
-    "آیین‌نامه اجرایی قانون مالیات بر سوداگری ابلاغ شد",
-    "محکومیت مدیرعامل هلدینگ خلیج فارس به انفصال از خدمت قطعی شد",
-    "کانون وکلا درباره دسترسی شهروندان به معاضدت قضایی تصمیم گرفت",
-    "قانون درباره افزایش حقوق و دستمزد چه می‌گوید؟",
-  ]) {
-    assert.equal(classifyRadarLegalDepth({ title }).deep, true, title);
-    assert.equal(applyRadarDepthGate(90, { title }).score, 90, title);
-  }
-});
-
-test("every radar eligibility path requires the current depth-gated scoring version", () => {
-  assert.equal(RADAR_SCORING_VERSION, "radar-v3");
-  assert.ok(radar.includes("RADAR_ELIGIBLE_MODEL_SQL"));
-  assert.ok(radar.includes("applyRadarDepthGate(score"));
-  assert.ok(radar.includes("classifyRadarLegalDepth(item).deep"));
-  assert.ok(radar.includes("ACTIVE_RADAR_ELIGIBLE_WHERE+\" AND i.status='new'"), "telegram private subjects use eligible set");
-  assert.ok(index.includes("LIKE '%:radar-v3'"), "dashboard count uses same version");
-  assert.ok(panel.includes('endsWith(":radar-v3")'), "panel checkbox and bulk selection use same version");
-  assert.ok(selection.includes("classifyRadarLegalDepth(item)"), "direct selection cannot bypass depth gate");
+test("radar shows fresh news with importance and the user decides conversion", () => {
+  // دستور شهرام ۷ دی ۱۴۰۵: دروازه عمق برداشته شد؛ خبر بیشتر بهتر از
+  // رادار خالی است و تبدیل به سوژه تصمیم کاربر است.
+  assert.ok(radar.includes('const RADAR_SCORING_VERSION = "radar-v2"'));
+  assert.ok(radar.includes("ACTIVE_RADAR_ELIGIBLE_WHERE=\"(i.status='new' OR \"+SELECTABLE_PROMOTED_RADAR_WHERE+\") AND \"+RADAR_FRESH_WINDOW"));
+  assert.ok(!radar.includes("classifyRadarLegalDepth"));
+  assert.ok(!radar.includes("applyRadarDepthGate"));
+  assert.ok(!selection.includes("classifyRadarLegalDepth"), "direct selection has no depth gate");
+  assert.ok(!panel.includes('endsWith(":radar-v3")'), "panel selection has no scoring-version gate");
+  assert.ok(!index.includes("radar-v3"), "dashboard count has no scoring-version gate");
+  assert.ok(panel.includes("در انتظار ارزیابی"), "unscored items still appear as pending");
+  assert.ok(radar.includes("ACTIVE_RADAR_ELIGIBLE_WHERE+\" AND i.status='new'"), "telegram private subjects use the same broad set");
 });
 
 test("zero-word draft needs regeneration and editor is never locked", () => {
