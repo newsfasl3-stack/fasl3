@@ -855,7 +855,7 @@ async function api(req, env, ctx) {
       claude_enabled:aiSettings ? Number(aiSettings.claude_enabled)===1 : true,
       default_model:text(env.GEMINI_RADAR_MODEL,100)||"gemini-3.6-flash",
       writing_model:text(env.FABLEAI_WRITING_MODEL,100)||"claude-sonnet-5-6",
-      analysis_model:text(env.FABLEAI_ANALYSIS_MODEL,100)||"claude-opus-5-6",spend_limit_usd:100
+      analysis_model:text(env.FABLEAI_ANALYSIS_MODEL,100)||"claude-opus-5-6",spend_limit_usd:Number(env.FABLEAI_SPEND_CAP_USD)>0?Number(env.FABLEAI_SPEND_CAP_USD):50,hourly_guard_usd:Number(env.FABLEAI_HOURLY_ESTIMATED_CAP_USD)>0?Number(env.FABLEAI_HOURLY_ESTIMATED_CAP_USD):3
     },totals,breakdown:rows});
   }
   if (path === "/api/admin/ai-provider-settings" && method === "POST") {

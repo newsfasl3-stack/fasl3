@@ -1,5 +1,6 @@
 import { actorOf } from "./index.js";
 import { panelHeader, PANEL_HEADER_CSS } from "./panel-header.js";
+import { manusDailyBudgetAvailable, MANUS_JOBS_PER_USER_PER_DAY } from "./manus-budget.js";
 
 const json = (data, status=200) => new Response(JSON.stringify(data), { status, headers: { "content-type":"application/json; charset=utf-8", "cache-control":"no-store" } });
 const allowed = (actor) => Boolean(actor && (
@@ -71,6 +72,7 @@ export async function manusVideoFetch(request, env, ctx) {
     const template=["vertical-9x16","horizontal-16x9","square-1x1"].includes(body.template)?body.template:"vertical-9x16";
     const duration=["30","60","90"].includes(String(body.duration))?String(body.duration):"60";
     if(!title||brief.length<30) return json({error:"عنوان و متن مبنا (حداقل ۳۰ نویسه) الزامی است."},400);
+    if(!(await manusDailyBudgetAvailable(env,actor.id)))return json({error:"سقف روزانه تولید Manus برای حساب شما تکمیل شده است ("+MANUS_JOBS_PER_USER_PER_DAY+" کار در شبانه‌روز)؛ فردا دوباره تلاش کنید."},429);
     const id=crypto.randomUUID(), now=new Date().toISOString();
     if(!env.MANUS_API_KEY){
       await env.DB.prepare("INSERT INTO video_jobs (id,created_by,title,format,status,error,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)").bind(id,actor.id,title,format,"setup_required","کلید MANUS_API_KEY در محیط سرور تنظیم نشده است.",now,now).run();

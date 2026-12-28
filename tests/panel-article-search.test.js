@@ -81,7 +81,7 @@ test("server search: normalization, fields, status/desk filters, total, scope", 
         VALUES ('m1','org-dept-citizenship','dept-1','role-dept-citizenship-editor');
     `);
     const ins = db.prepare("INSERT INTO articles (id,desk_id,title,slug,lead,body,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)");
-    const t = "2026-12-14T08:00:00.000Z";
+    const t = new Date().toISOString();
     ins.run("a1", "desk-rights", "وکالت زبرجدی در سال ۱۴۹۹", "advocacy-1499", "لید", "متن خبر", "published", t, t);
     ins.run("a2", "desk-economy", "بازار مسکن", "housing-market", "لید", "درباره وکالت زبرجدی و قرارداد", "draft", t, t);
     ins.run("a3", "desk-rights", "خبر اصلاح‌شده", "corrected-item", "لید", "متن", "corrected", t, t);

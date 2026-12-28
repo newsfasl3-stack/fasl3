@@ -5,6 +5,7 @@ import { sessionTokenOf } from "./session.js";
 // عکس موجود — دستی دبیر یا اصلاح‌شده — هرگز با پین قدیمی جایگزین نمی‌شود. برای پین‌ها جست‌وجوی جایگزین (FALLBACK) انجام نمی‌شود.
 import { IMAGE_PLAN, FALLBACK } from "./image-plan.js";
 import { classifyEditorialRisk } from "./editorial-policy.js";
+import { classifyAiCapError, recordAiCapAlert } from "./ai-alerts.js";
 import {
   downloadVisualThumbnail,
   verifyImageVisually,
@@ -653,7 +654,7 @@ export async function attachGenericBrandedImage(env, article) {
 // در صورت اتمام سهمیه، زنجیره به تصویر عمومی اختصاصی می‌رسد و خبر نمی‌ماند.
 export const AI_IMAGE_MODEL = "@cf/black-forest-labs/flux-2-klein-4b";
 export const AI_IMAGE_FALLBACK_MODEL = "@cf/black-forest-labs/flux-1-schnell";
-const AI_IMAGE_MAX_BYTES = 3 * 1024 * 1024;
+const AI_IMAGE_MAX_BYTES = 1024 * 1024;
 const AI_IMAGE_TIMEOUT_MS = 18000;
 
 // قاعده شهرام (۲ دی ۱۴۰۵): در عکس تولیدی خبر، کلیدواژه یا عبارت کوتاه
@@ -757,12 +758,14 @@ export async function attachGeneratedImage(env, article, file, prompt) {
   return { imageUrl, file: "تصویر تولیدشده مرتبط با موضوع خبر", license: "تصویر تولیدشده با هوش مصنوعی (Cloudflare Workers AI)", fallbackKind: "ai_generated" };
 }
 
-// نگهبان هزینه/سهمیه: سقف روزانه تولید و حداکثر یک تولید برای هر خبر.
-// خطای بررسی سقف، تولید را متوقف می‌کند تا سهمیه رایگان بی‌حساب مصرف نشود.
+// نگهبان هزینه/سهمیه: سقف روزانه تلاش تولید و حداکثر سه تلاش برای هر
+// خبر در شبانه‌روز. تلاش ردشده/ناموفق هم شمرده می‌شود؛ پیش‌تر فقط
+// تولید موفقِ پیوست‌شده در سقف بود و رد بصری مکرر سهمیه را بی‌حساب
+// می‌خورد. خطای بررسی سقف، تولید را متوقف می‌کند.
 export async function aiImageBudgetAvailable(env, article) {
   const perDay = clamp(env.AI_IMAGE_PER_DAY, 20, 1, 60);
   const row = await env.DB.prepare(
-    "SELECT COUNT(*) n, SUM(CASE WHEN entity_id=? THEN 1 ELSE 0 END) mine FROM audit_logs WHERE action='article_image_ai_generated' AND created_at >= datetime('now','-1 day')"
+    "SELECT COUNT(*) n, SUM(CASE WHEN entity_id=? THEN 1 ELSE 0 END) mine FROM audit_logs WHERE action='article_image_ai_generation_attempt' AND created_at >= datetime('now','-1 day')"
   ).bind(article.id).first();
   if (Number(row?.mine || 0) >= 3) return false;
   return Number(row?.n || 0) < perDay;
@@ -778,7 +781,18 @@ export async function tryAttachAiGeneratedImage(env, article, queries, timeoutMs
   // یک تولید دوباره با همان موضوع، و فقط پس از آن زنجیره به عمومی می‌رسد.
   let lastError = null;
   for (let attempt = 0; attempt < 2; attempt++) {
-    const file = await generateAiImageFile(env, prompt, timeoutMs);
+    if (!(await aiImageBudgetAvailable(env, article))) return null;
+    await env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,NULL,'article_image_ai_generation_attempt','article',?,?)")
+      .bind(uid(), article.id, JSON.stringify({ attempt: attempt + 1, prompt })).run();
+    let file;
+    try { file = await generateAiImageFile(env, prompt, timeoutMs); }
+    catch (error) {
+      if (classifyAiCapError(error)) {
+        await recordAiCapAlert(env, { provider: "cloudflare", task: "image", error: error?.message,
+          fallbackState: "تولید تصویر متوقف است؛ پرونده نیازمند عکس نگه داشته می‌شود." });
+      }
+      throw error;
+    }
     if (!file) return null;
     let visual = null;
     try {
@@ -794,6 +808,9 @@ export async function tryAttachAiGeneratedImage(env, article, queries, timeoutMs
       // هرگز پذیرفته نمی‌شود؛ پرونده با علت دقیق نگه داشته می‌شود.
       console.error("تصویر تولیدشده پذیرفته نشد:", article.id,
         visual?.verdict?.rejection || visual?.code || "visual_unavailable");
+      // سهمیه/سقف بررسی بصری با تولید دوم حل نمی‌شود؛ تولید دوباره فقط
+      // سهمیه Workers AI و یک فراخوان بصری دیگر می‌سوزاند.
+      if (visual?.unavailable && visual.code === "visual_quota") break;
       continue;
     }
     const attached = await attachGeneratedImage(env, article, file, prompt);
@@ -818,7 +835,7 @@ export function extractOgImage(html, baseUrl) {
   } catch { return null; }
 }
 
-export async function tryAttachSameNewsImage(env, article, sourceUrl, publishedAt, timeoutMs = 12000) {
+export async function tryAttachSameNewsImage(env, article, sourceUrl, publishedAt, timeoutMs = 12000, onVisualAttempt = null) {
   let pageUrl;
   try { pageUrl = new URL(String(sourceUrl || "")); } catch { return null; }
   if (pageUrl.protocol !== "https:") return null;
@@ -831,7 +848,12 @@ export async function tryAttachSameNewsImage(env, article, sourceUrl, publishedA
   const ogImage = extractOgImage(await page.text(), pageUrl.toString());
   if (!ogImage) return null;
   const file = await downloadImageFile(ogImage, Math.max(500, deadline - Date.now()));
-  const visual = await verifyImageVisually(env, article, file, {
+  // برای داوری بصری نخست بندانگشتی کوچک همان عکس آزموده می‌شود؛ فایل
+  // کامل فقط وقتی به مدل می‌رود که بندانگشتی در دسترس نباشد.
+  let visualFile = file;
+  try { visualFile = await downloadVisualThumbnail(ogImage, Math.max(500, deadline - Date.now())); } catch {}
+  if (typeof onVisualAttempt === "function") onVisualAttempt();
+  const visual = await verifyImageVisually(env, article, visualFile, {
     domestic: isDomesticImageSubject(article, []),
     stageKind: "same-news",
     allowPersonSubject: true,
@@ -870,10 +892,11 @@ export async function attachRelevantImageWithResult(env, article, queries, alt, 
     return { ok: true, image: { imageUrl: article.image_url, file: "عکس پیوست‌شده توسط دبیر", license: article.image_license || "عکس پیوست‌شده توسط دبیر", fallbackKind: "editor_manual" } };
   }
   const sourceItemUrl = article?.source_item_url || article?.item_url || opts.sourceItemUrl || "";
+  let sameNewsVisualChecks = 0;
   if (sourceItemUrl) {
     try {
-      const sameNews = await tryAttachSameNewsImage(env, article, sourceItemUrl, article?.source_published_at || opts.sourcePublishedAt || null);
-      if (sameNews) return { ok: true, image: sameNews, rejected: {}, visualChecks: 1, visualVerdicts: [{ source: sourceItemUrl, stage: "same-news", ...sameNews.visual }] };
+      const sameNews = await tryAttachSameNewsImage(env, article, sourceItemUrl, article?.source_published_at || opts.sourcePublishedAt || null, 12000, () => { sameNewsVisualChecks++; });
+      if (sameNews) return { ok: true, image: sameNews, rejected: {}, visualChecks: sameNewsVisualChecks, visualVerdicts: [{ source: sourceItemUrl, stage: "same-news", ...sameNews.visual }] };
     } catch (error) {
       if (error?.code === "MANUAL_PHOTO_PROTECTED") return { ok: true, image: { imageUrl: article.image_url, file: "عکس پیوست‌شده توسط دبیر", fallbackKind: "editor_manual" } };
       console.error("عکس همان خبر پذیرفته نشد:", article.id, String(error && error.message || error).slice(0, 180));
@@ -886,7 +909,7 @@ export async function attachRelevantImageWithResult(env, article, queries, alt, 
   const visualVerdicts = [];
   const maxVisualChecks = visualImageMaxChecks(env);
   let foundPages = 0, eligibleFiles = 0, searchError = "", lastFileError = "", downloads = 0;
-  let visualChecks = 0, visualUnavailable = null, visualBudgetExhausted = false;
+  let visualChecks = sameNewsVisualChecks, visualUnavailable = null, visualBudgetExhausted = false;
   // بودجه سخت کل مرحله: هرگز در کنترل تصویر پارک نمی‌شود. جست‌وجو و
   // بررسی بصری تا ذخیره جایگزین ادامه دارد؛ سپس تولید هوش مصنوعی و در
   // پایان تصویر عمومی، همه در همان اجرا و زیر سقف کلی.
@@ -1043,7 +1066,7 @@ export async function attachRelevantImageWithResult(env, article, queries, alt, 
   // جایگزین نهایی پیش از تصویر عمومی: تولید تصویر مرتبط با هوش مصنوعی
   // (Workers AI رایگان). شکست یا اتمام سهمیه، خبر را متوقف نمی‌کند و
   // زنجیره به تصویر عمومی اختصاصی می‌رسد.
-  if (opts.allowAiFallback !== false) {
+  if (opts.allowAiFallback !== false && visualUnavailable?.code !== "visual_quota") {
     try {
       const aiBudget = remainingMs(stageDeadline) - 3000;
       const generated = aiBudget >= 3000
@@ -1230,14 +1253,17 @@ export async function runImagePlan(env, opts = {}) {
       }
       continue;
     }
-    const failed = await env.DB.prepare("SELECT COUNT(*) n,MAX(created_at) last_at,(SELECT details_json FROM audit_logs WHERE action='article_image_not_found' AND entity_id=? ORDER BY created_at DESC LIMIT 1) last_details FROM audit_logs WHERE action='article_image_not_found' AND entity_id=?").bind(article.id, article.id).first();
+    const failed = await env.DB.prepare("SELECT COUNT(*) n,MAX(created_at) last_at,(SELECT details_json FROM audit_logs WHERE action='article_image_not_found' AND entity_id=? ORDER BY created_at DESC LIMIT 1) last_details FROM audit_logs WHERE action='article_image_not_found' AND entity_id=? AND created_at>=datetime('now','-1 day')").bind(article.id, article.id).first();
     const runs = Number(failed ? failed.n : 0);
     const lastAt = failed?.last_at ? Date.parse(failed.last_at) : NaN;
     let lastFailureCode = "";
     try { lastFailureCode = JSON.parse(failed?.last_details || "{}").code || ""; } catch {}
-    // شکست‌های قدیمیِ «نامزد رد شد» نباید نجات زنجیره تازه را با backoff
-    // عقب بیندازند؛ backoff فقط برای خطای واقعی ذخیره fallback است.
-    if (!opts.force && lastFailureCode === "IMAGE_FALLBACK_SAVE_FAILED" && runs > 0 && Number.isFinite(lastAt) && Date.now() - lastAt < imageRetryBackoffMinutes(runs) * 60000) {
+    // هر شکست زنجیره تصویر backoff دارد (۱۵ دقیقه تا ۱۲ ساعت بر اساس
+    // شکست‌های ۲۴ ساعت گذشته)؛ پیش‌تر فقط خطای ذخیره backoff داشت و
+    // خبر image_blocked هر ۱۵ دقیقه کل زنجیره و فراخوان‌های بصری و
+    // تولید تصویر را از سر می‌گرفت. اجرای دستی force از آن می‌گذرد و
+    // بن‌بست دائمی هم ساخته نمی‌شود.
+    if (!opts.force && runs > 0 && Number.isFinite(lastAt) && Date.now() - lastAt < imageRetryBackoffMinutes(runs) * 60000) {
       summary.backoff++;
       continue;
     }

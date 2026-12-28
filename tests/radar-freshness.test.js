@@ -34,6 +34,9 @@ function makeDb() {
       ai_desk_code TEXT, ai_geography TEXT, original_title TEXT, original_summary TEXT,
       source_language TEXT, translated_at TEXT
     );
+    CREATE TABLE audit_logs (id TEXT PRIMARY KEY, actor_user_id TEXT, action TEXT, entity_type TEXT, entity_id TEXT, details_json TEXT, created_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')));
+    CREATE TABLE ai_provider_alerts (id TEXT PRIMARY KEY, provider TEXT, task TEXT, kind TEXT, message TEXT, fallback_state TEXT, occurrences INTEGER DEFAULT 1, first_seen_at TEXT, last_seen_at TEXT, email_sent_at TEXT, resolved_at TEXT);
+    CREATE TABLE ai_provider_settings (id INTEGER PRIMARY KEY, gemini_enabled INTEGER DEFAULT 1, claude_enabled INTEGER DEFAULT 1);
     INSERT INTO desks VALUES ('desk-rights','rights','حقوق شهروندی',1);
     INSERT INTO radar_sources (id,title,feed_url,desk_id) VALUES ('src1','منبع','https://example.ir/feed','desk-rights');
   `);

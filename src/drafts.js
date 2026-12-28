@@ -778,7 +778,7 @@ export async function generate(env, item, _model, corroboratingSources = [], edi
   // هرکدام با مهلت ۱۲ ثانیه، مرحله تدوین را بی‌دلیل چند دقیقه کش می‌داد.
   const [fullText, corroborating] = await Promise.all([
     fetchArticleEvidence(item.item_url).catch(() => null),
-    Promise.all((corroboratingSources || []).map(async (src) => {
+    Promise.all((corroboratingSources || []).slice(0, 4).map(async (src) => {
       const srcFull = await fetchArticleEvidence(src.item_url).catch(() => null);
       return { source_name: src.source_title, source_url: src.item_url, published_at: src.published_at, title: src.title, summary: String(src.summary || "").slice(0, 1600), full_text: srcFull ? srcFull.slice(0, 2500) : null };
     }))
@@ -1030,7 +1030,7 @@ async function findCorroboratingSources(env, item, model) {
   }
   const candidates = [...byHost.values()].slice(0, 20);
   if (!candidates.length) return [];
-  const generated = await geminiJson(env,"شما پژوهشگر تحریریه هستید. منابع مکمل را در دو گروه جدا کنید: event برای گزارش‌های مستقل درباره همین رویداد و context برای سابقه، تحولات قبلی، تصمیم‌های پیشین و زمینه حقوقی مرتبط. شباهت موضوعی کافی نیست؛ ارتباط واقعی را بررسی کنید و منبع تکراری یا بازنشر یک رسانه را مستقل ندانید. هیچ داده‌ای نسازید. خروجی فقط JSON با کلید matches و آرایه‌ای از {id,confidence,role} باشد؛ role فقط event یا context است، confidence بین صفر و یک. فقط منابع مرتبط با اطمینان حداقل 0.85 را برگردانید؛ حداکثر چهار مورد.",JSON.stringify({primary:{title:item.title,summary:item.summary,url:item.item_url},candidates:candidates.map(x=>({id:x.id,title:x.title,summary:String(x.summary).slice(0,900),url:x.item_url,source:x.source_title}))}),{temperature:0.05,maxOutputTokens:1200,model});
+  const generated = await geminiJson(env,"شما پژوهشگر تحریریه هستید. منابع مکمل را در دو گروه جدا کنید: event برای گزارش‌های مستقل درباره همین رویداد و context برای سابقه، تحولات قبلی، تصمیم‌های پیشین و زمینه حقوقی مرتبط. شباهت موضوعی کافی نیست؛ ارتباط واقعی را بررسی کنید و منبع تکراری یا بازنشر یک رسانه را مستقل ندانید. هیچ داده‌ای نسازید. خروجی فقط JSON با کلید matches و آرایه‌ای از {id,confidence,role} باشد؛ role فقط event یا context است، confidence بین صفر و یک. فقط منابع مرتبط با اطمینان حداقل 0.85 را برگردانید؛ حداکثر چهار مورد.",JSON.stringify({primary:{title:item.title,summary:String(item.summary||"").slice(0,2000),url:item.item_url},candidates:candidates.map(x=>({id:x.id,title:x.title,summary:String(x.summary).slice(0,900),url:x.item_url,source:x.source_title}))}),{temperature:0.05,maxOutputTokens:1200,model,task:"default"});
   const out = generated.out;
   const allowed = new Map(candidates.map(x => [x.id, x]));
   const selected = [];
@@ -1155,14 +1155,14 @@ async function createManualResearchRadarItem(env, storyIdeaId, fallbackDeskId = 
       candidates: candidates.map((item, index) => ({
         index,
         title: item.title,
-        summary: item.summary,
+        summary: String(item.summary || "").slice(0, 900),
         publisher: item.source_title,
         date: item.date,
         search_type: item.search_type,
         url: item.url
       }))
     }),
-    { temperature: 0.05, maxOutputTokens: 1400, model: writingModel(env) }
+    { temperature: 0.05, maxOutputTokens: 1400, model: writingModel(env), task: "default" }
   );
 
   const ranked = (Array.isArray(selection.out?.matches) ? selection.out.matches : [])
@@ -1239,7 +1239,7 @@ async function createManualResearchRadarItem(env, storyIdeaId, fallbackDeskId = 
       env,
       "شما مترجم خبری فارسی هستید. تیتر و خلاصه ورودی را دقیق و روان به فارسی ترجمه کنید؛ هیچ واقعیت یا توضیحی اضافه نکنید. خروجی فقط JSON با کلید title_fa و summary_fa باشد.",
       JSON.stringify({ title: primary.title, summary: primary.summary || "" }),
-      { temperature: 0.05, maxOutputTokens: 700, model: writingModel(env) }
+      { temperature: 0.05, maxOutputTokens: 700, model: writingModel(env), task: "default" }
     );
     const translatedTitle = line(translated.out.title_fa, 500);
     const translatedSummary = line(translated.out.summary_fa, 2200);
@@ -1339,7 +1339,11 @@ async function draftManualIdeaWithoutSource(env, articleId, research) {
     recent_report_headings: recentReportStructures.flatMap((report) => report.subheadings)
   };
   let manualQuality = assessDraftQuality(drafted.out || {}, manualQualityItem);
-  for (let attempt = 0; attempt < 3 && !manualQuality.ok; attempt++) {
+  // بودجه بازنویسی سوژه دستی در مجموع سه فراخوان است (کیفیت + گسترش)؛
+  // پیش‌تر هر حلقه جدا تا سه بار می‌رفت و یک سوژه تا هفت فراخوان می‌ساخت.
+  // بازنویسیِ بی‌پیشرفت هم همان‌جا متوقف می‌شود.
+  let manualRewrites = 0;
+  for (let attempt = 0; attempt < 2 && manualRewrites < 3 && !manualQuality.ok; attempt++, manualRewrites++) {
     const defects = manualQuality.issues.map((code) => DRAFT_QUALITY_ISSUE_LABELS_FA[code] || code).join("؛ ");
     const retry = await geminiJson(env,
       manualFormat === "analytical_report" ? ANALYTICAL_REPORT_PROMPT : SYSTEM_PROMPT + (multimedia ? "\nبخش چندرسانه‌ای حداقل و سقف واژه ندارد؛ متن کلیپ روان و پیوسته و دعوت‌کننده به دیدن کلیپ باشد و استناد قانونی اجباری نیاورید." : ""),
@@ -1350,11 +1354,12 @@ async function draftManualIdeaWithoutSource(env, articleId, research) {
     if (retryQuality.issues.length < manualQuality.issues.length) {
       drafted = retry;
       manualQuality = retryQuality;
-    }
+    } else break;
   }
   // خروجی کوتاه سوژه دستی همان‌جا گسترش می‌یابد: مدل جایگزین ۱۸۳ واژه
-  // داده بود و پرونده صفر واژه می‌ماند؛ تا سه بازنویسی با هدف عددی بالاتر.
-  for (let attempt = 0; attempt < 3; attempt++) {
+  // داده بود و پرونده صفر واژه می‌ماند؛ حداکثر دو بازنویسی گسترشی و
+  // در سقف بودجه مشترک سه بازنویسی، با توقف در صورت بی‌پیشرفتی.
+  for (let attempt = 0; attempt < 2 && manualRewrites < 3; attempt++, manualRewrites++) {
     const wordsNow = countPublicationWords(draftBodyToHtml(text(drafted.out?.body, 14000)));
     const minNow = articleMinimumWords({ ...article, title: drafted.out?.title || article.title, lead: drafted.out?.lead || article.lead, production_format: manualFormat });
     if (!minNow || wordsNow >= minNow) break;
@@ -1366,6 +1371,7 @@ async function draftManualIdeaWithoutSource(env, articleId, research) {
       { temperature: 0.25, maxOutputTokens: manualFormat === "analytical_report" ? 9000 : 6000, model });
     const retryWords = countPublicationWords(draftBodyToHtml(text(retry.out?.body, 14000)));
     if (retryWords > wordsNow) drafted = retry;
+    else break;
   }
   const body = draftBodyToHtml(text(drafted.out?.body, 14000));
   // طبقه‌بندی پس از تولید روی متن کامل: خروجی ممنوعه مقاله قابل ویرایش
@@ -1578,13 +1584,13 @@ async function fetchArticleEvidence(url) {
 
 export async function verifyArticleClaims(env, article, claims, sources, model) {
   if (!claims.length || sources.length < 2) return { verified: false, reason: "برای تطبیق مستقل ادعاها دست‌کم دو منبع هم‌رویداد از میزبان‌های متفاوت پیدا نشد." };
-  const fetched = await Promise.all(sources.map(async source => ({ ...source, full_text: await fetchArticleEvidence(source.url) })));
+  const fetched = await Promise.all(sources.slice(0, 6).map(async source => ({ ...source, full_text: await fetchArticleEvidence(source.url) })));
   const usable = fetched.filter(x => evidenceHost(x.url) && x.full_text && x.full_text.length >= 500);
   const hosts = new Set(usable.map(x => x.host));
   if (hosts.size < 2) return { verified: false, reason: "متن کامل دست‌کم دو گزارش مستقل از میزبان‌های متفاوت قابل دریافت نبود؛ خبر تا دسترسی به شواهد کافی منتشر نمی‌شود." };
   let out;
   try{
-    const generated=await geminiJson(env,"شما راستی‌آزمای مستقل خبر هستید. هر ادعا را فقط با متن کامل صفحات منبع ارائه‌شده بسنجید. صرف هم‌موضوعی یا بازنشر، تأیید نیست. برای هر ادعا وضعیت supported یا contradicted یا insufficient بدهید. برای supported باید دست‌کم دو متن کامل از منابع با میزبان متفاوت همان گزاره را صریحاً پشتیبانی کنند. برای هر شاهد، excerpt را عیناً و پیوسته از full_text همان منبع نقل کنید؛ اگر عبارت دقیق در متن نیست، آن شاهد را ندهید. اگر منبع‌ها فقط بخشی از ادعا را پوشش می‌دهند یا اختلاف دارند، insufficient/contradicted بدهید. خروجی فقط JSON با کلید claims و آرایه‌ای از {index,status,evidence:[{url,excerpt,relation}]} باشد. relation فقط supports یا contradicts یا context.",JSON.stringify({article:{title:article.title,lead:article.lead},claims:claims.map((x,index)=>({index,claim:x.claim_text})),sources:usable.map(x=>({title:x.title,url:x.url,full_text:x.full_text.slice(0,7000)}))}),{temperature:0,maxOutputTokens:2600,model});
+    const generated=await geminiJson(env,"شما راستی‌آزمای مستقل خبر هستید. هر ادعا را فقط با متن کامل صفحات منبع ارائه‌شده بسنجید. صرف هم‌موضوعی یا بازنشر، تأیید نیست. برای هر ادعا وضعیت supported یا contradicted یا insufficient بدهید. برای supported باید دست‌کم دو متن کامل از منابع با میزبان متفاوت همان گزاره را صریحاً پشتیبانی کنند. برای هر شاهد، excerpt را عیناً و پیوسته از full_text همان منبع نقل کنید؛ اگر عبارت دقیق در متن نیست، آن شاهد را ندهید. اگر منبع‌ها فقط بخشی از ادعا را پوشش می‌دهند یا اختلاف دارند، insufficient/contradicted بدهید. خروجی فقط JSON با کلید claims و آرایه‌ای از {index,status,evidence:[{url,excerpt,relation}]} باشد. relation فقط supports یا contradicts یا context.",JSON.stringify({article:{title:article.title,lead:article.lead},claims:claims.map((x,index)=>({index,claim:x.claim_text})),sources:usable.map(x=>({title:x.title,url:x.url,full_text:x.full_text.slice(0,7000)}))}),{temperature:0,maxOutputTokens:2600,model,task:"default"});
     out=generated.out;
   }catch(error){throw new Error("راستی‌آزمایی ادعاها با Gemini متوقف شد: "+line(error.message,240))}
   const sourceByUrl = new Map(usable.map(x => [x.url, x]));
@@ -1765,9 +1771,27 @@ async function retryPendingVerifications(env, model, preferredRadarItemId = null
         sources = await attachEvidenceSources(env, row.id, item, related);
         const storedHosts = new Set(storedSources.map((x) => x.host));
         if (!sources.some((x) => x.host && !storedHosts.has(x.host))) { await parkForFinalApproval(env, row, "منبع مستقل تازه‌ای برای تطبیق ادعاها پیدا نشد", sources, allClaims); held++; continue; }
-      } else if (storedSources.length < 2) {
-        const related = await findCorroboratingSources(env, item, model);
-        sources = await attachEvidenceSources(env, row.id, item, related);
+      } else {
+        // راستی‌آزمایی خودکارِ ادعای unverified هم سقف تلاش دارد: پیش‌تر
+        // شکست فراخوان مدل ادعا را unverified نگه می‌داشت و بازیابی
+        // دقیقه‌ای هر چند دقیقه دوباره همان فراخوان را می‌زد. حداکثر
+        // سه تلاش خودکار در ۲۴ ساعت با فاصله ۱۵ دقیقه؛ تلاش هدفمند
+        // انسانی (targetArticleId) از این سقف مستثناست.
+        if (!targetArticleId) {
+          const attemptsResult = await env.DB.prepare(
+            "SELECT created_at FROM audit_logs WHERE action='claim_reverify_attempt' AND entity_id=? AND created_at>=datetime('now','-24 hours') ORDER BY created_at DESC"
+          ).bind(row.id).all();
+          const attempts = attemptsResult.results || [];
+          if (attempts.length >= MAX_REVERIFY_ATTEMPTS_24H) { await parkForFinalApproval(env, row, "تلاش‌های راستی‌آزمایی دوباره به سقف رسید", storedSources, allClaims); held++; continue; }
+          const lastAttempt = Date.parse(attempts[0]?.created_at || "") || 0;
+          if (lastAttempt && Date.now() - lastAttempt < 15 * 60 * 1000) { held++; continue; }
+        }
+        await env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,NULL,'claim_reverify_attempt','article',?,?)")
+          .bind(uid(), row.id, JSON.stringify({ radar_item_id: row.item_id, targeted: Boolean(targetArticleId) })).run();
+        if (storedSources.length < 2) {
+          const related = await findCorroboratingSources(env, item, model);
+          sources = await attachEvidenceSources(env, row.id, item, related);
+        }
       }
       const result = await verifyArticleClaims(env, row, claims, sources, model);
       await env.DB.prepare("UPDATE editorial_review_queue SET reason=?,updated_at=? WHERE id=?")
