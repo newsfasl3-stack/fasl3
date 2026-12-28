@@ -2,7 +2,7 @@ import { runEditorialJson } from "./ai-provider.js";
 import { attachRelevantImage } from "./images.js";
 import { sessionTokenOf } from "./session.js";
 import { generate, verifyArticleClaims, resolveFinalUrl } from "./drafts.js";
-import { classifyEditorialRisk, countEditorialWords, trustedSourceAssessment, isInformationalArticle, hasRecordedEditorOrAdminApproval } from "./editorial-policy.js";
+import { classifyEditorialRisk, countEditorialWords, countPublicationWords, trustedSourceAssessment, isInformationalArticle, hasRecordedEditorOrAdminApproval } from "./editorial-policy.js";
 import { publishAutomaticArticle } from "./index.js";
 import { applyRoleView, requestedActiveRole, canUseWorkflows, isEditorialManager, isDepartmentEditor, departmentScopeMatches, AI_DESK_CODE } from "./role-view.js";
 const HEADERS={"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"};
@@ -403,8 +403,8 @@ export async function publicationWorkflowFetch(request,env){
     values.push(actor.id,...ids,...ids);
    }else{where.push("w.actor_user_id=?");values.push(actor.id)}
   }
-  const rows=await env.DB.prepare("SELECT w.id,w.mode,w.channel,w.status,w.current_step,w.progress,w.input_json,w.radar_item_id,w.story_idea_id,w.article_id,w.created_at,w.updated_at,a.title AS article_title,a.status AS article_status,a.slug AS article_slug,a.created_at AS article_created_at,a.published_at AS article_published_at,a.desk_id AS article_desk_id,ad.title AS article_desk_title,si.title AS story_title FROM publication_workflows w LEFT JOIN articles a ON a.id=w.article_id LEFT JOIN desks ad ON ad.id=a.desk_id LEFT JOIN story_ideas si ON si.id=w.story_idea_id "+(where.length?"WHERE "+where.join(" AND "):"")+" ORDER BY w.updated_at DESC LIMIT 100").bind(...values).all();
-  return json({workflows:rows.results||[]});
+  const rows=await env.DB.prepare("SELECT w.id,w.mode,w.channel,w.status,w.current_step,w.progress,w.input_json,w.radar_item_id,w.story_idea_id,w.article_id,w.created_at,w.updated_at,a.title AS article_title,a.status AS article_status,a.slug AS article_slug,a.created_at AS article_created_at,a.published_at AS article_published_at,a.desk_id AS article_desk_id,ad.title AS article_desk_title,ad.code AS article_desk_code,a.lead AS article_lead,a.body AS article_body,a.author_id AS article_author_id,a.production_format AS article_production_format,a.image_url AS article_image_url,si.title AS story_title FROM publication_workflows w LEFT JOIN articles a ON a.id=w.article_id LEFT JOIN desks ad ON ad.id=a.desk_id LEFT JOIN story_ideas si ON si.id=w.story_idea_id "+(where.length?"WHERE "+where.join(" AND "):"")+" ORDER BY w.updated_at DESC LIMIT 100").bind(...values).all();
+  return json({workflows:(rows.results||[]).map((row)=>{const {article_body,...rest}=row;return {...rest,article_word_count:countPublicationWords(article_body||"")};})});
  }
  if(path==="/api/publication-workflows/failed-automatic"&&method==="DELETE"){
   if(!manager(actor))return json({error:"پاک‌سازی گروهی فقط در اختیار مدیر یا سردبیر است."},403);

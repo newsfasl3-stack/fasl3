@@ -1,7 +1,8 @@
 // International radar translation deployment trigger.
 import { sessionTokenOf } from "./session.js";
 import { runEditorialJson } from "./ai-provider.js";
-import { classifyEditorialRisk, evaluateDualApproval, DUAL_APPROVAL_SLOTS, normalizeProductionFormat, isSeniorManager, SENIOR_APPROVAL_REASON, isEditorOrAdminApprover, editorOrAdminApprovalSlot, FORMER_BANNED_APPROVAL_REASON, hasRecordedEditorOrAdminApproval } from "./editorial-policy.js";
+import { MAIN_ROLE_SET } from "./main-roles.js";
+import { classifyEditorialRisk, countPublicationWords, evaluateDualApproval, DUAL_APPROVAL_SLOTS, normalizeProductionFormat, isSeniorManager, SENIOR_APPROVAL_REASON, isEditorOrAdminApprover, editorOrAdminApprovalSlot, FORMER_BANNED_APPROVAL_REASON, hasRecordedEditorOrAdminApproval } from "./editorial-policy.js";
 import { startRadarSubjectSelection, beginRadarSubjectDrafting } from "./subject-selection.js";
 import { resolveFinalUrl, runDrafts } from "./drafts.js";
 import { publishAutomaticArticle } from "./index.js";
@@ -896,7 +897,7 @@ export async function radarFetch(request,env,ctx){
   const rows=await env.DB.prepare(query).bind(effectiveStatus).all();
   const reviewItems=(rows.results||[]).filter((row)=>!deptEditorOnly||(actor.departmentDeskIds||[]).includes(row.article_desk_id)||(actor.departmentDeskIds||[]).includes(row.source_desk_id)).map((row)=>{
    const risk=classifyEditorialRisk({title:row.article_title||row.radar_title,lead:row.article_lead||"",summary:row.radar_summary||"",body:row.article_body||"",deskTitle:row.article_desk_title||row.desk_title||""});
-   const {article_lead,article_body,...item}=row;
+   const {article_lead,article_body,...item}=row;item.article_lead=article_lead||"";item.article_word_count=countPublicationWords(article_body||"");
    return {...item,former_banned:risk.formerBanned===true,requires_editor_or_admin_approval:risk.requiresEditorOrAdminApproval===true,approval_recorded:hasRecordedEditorOrAdminApproval(row)};
   });
   // شمارنده صف مدیر فقط موارد قابل اقدام همان فهرست است؛ سابقه ردشده/
@@ -908,7 +909,7 @@ export async function radarFetch(request,env,ctx){
   // کارت تأیید دوگانه باید اقدام بعدی را دقیق بگوید؛ اگر کاربر دومی با
   // نقش جایگاه باقی‌مانده وجود ندارد، پنل همان‌جا اعلام می‌کند و راه
   // ساخت کاربر را نشان می‌دهد. قاعده دو کاربر متفاوت سر جایش است.
-  const approvers=await env.DB.prepare("SELECT u.id,u.display_name,r.code FROM users u JOIN user_roles ur ON ur.user_id=u.id JOIN roles r ON r.id=ur.role_id WHERE u.status='active' AND r.code IN ('chief_editor','admin') ORDER BY u.display_name").all();
+  const approvers=await env.DB.prepare("SELECT u.id,u.display_name,r.code FROM users u JOIN user_roles ur ON ur.user_id=u.id JOIN roles r ON r.id=ur.role_id WHERE u.status='active' AND r.code IN ('chief_editor','media_manager') ORDER BY u.display_name").all();
   const dualApprovalAvailability={chief_editor:[],site_manager:[]};
   (approvers.results||[]).forEach((row)=>{
    const seat=row.code==="chief_editor"?"chief_editor":"site_manager";
@@ -1095,21 +1096,29 @@ export async function radarFetch(request,env,ctx){
   if(!isEditorialManager(actor))return json({error:"فقط مدیران تحریریه می‌توانند انتصاب سازمانی ثبت کنند."},403);
   const b=await request.json(),unit=clean(b.org_unit_id,80),user=clean(b.user_id,80),role=clean(b.role_code,64),note=clean(b.note,500);
   const target=await env.DB.prepare("SELECT id,unit_type FROM org_units WHERE id=? AND is_active=1").bind(unit).first();
-  const member=await env.DB.prepare("SELECT id FROM users WHERE id=? AND status='active'").bind(user).first();
-  const roleRow=await env.DB.prepare("SELECT id,code FROM roles WHERE code=?").bind(role).first();
+  const member=await env.DB.prepare("SELECT id,display_name FROM users WHERE id=? AND status='active'").bind(user).first();
+  const roleRow=await env.DB.prepare("SELECT id,code,title FROM roles WHERE code=?").bind(role).first();
   if(!target||!member||!roleRow)return json({error:"واحد سازمانی، کاربر فعال یا نقش معتبر نیست."},400);
+  if(!MAIN_ROLE_SET.has(role))return json({error:"فقط نقش‌های اصلی و مهم قابل تخصیص‌اند."},400);
+  if(["admin","managing_director","chief_editor","media_manager","finance_manager","auditor"].includes(role)&&!actor.roles.includes("media_manager"))return json({error:"تعیین نقش مدیران فقط با مدیر رسانه است."},403);
   if(actor.roles.includes("chief_editor")&&!actor.roles.some(x=>["admin","media_manager"].includes(x))&&target.unit_type!=="editorial"&&target.unit_type!=="coordination")return json({error:"سردبیر فقط می‌تواند در تحریریه و اتاق خبر انتصاب ثبت کند."},403);
   const id=uid();
   await env.DB.prepare("INSERT INTO org_unit_members(id,org_unit_id,user_id,role_id,appointed_by,note) VALUES(?,?,?,?,?,?) ON CONFLICT(org_unit_id,user_id,role_id) DO UPDATE SET note=excluded.note").bind(id,unit,user,roleRow.id,actor.id,note||null).run();
   await env.DB.prepare("INSERT OR IGNORE INTO user_roles(user_id,role_id) VALUES(?,?)").bind(user,roleRow.id).run();
-  return json({ok:true});
+  return json({ok:true,message:"نقش ثبت شد: "+member.display_name+" ـ "+roleRow.title});
  }
  const orgMemberMatch=path.match(/^\/api\/radar\/organization-members\/([^/]+)$/);
  if(orgMemberMatch&&method==="DELETE"){
   if(!isEditorialManager(actor))return json({error:"اجازه حذف انتصاب را ندارید."},403);
   const id=decodeURIComponent(orgMemberMatch[1]);
+  const existing=await env.DB.prepare("SELECT m.user_id,m.role_id,r.code FROM org_unit_members m JOIN roles r ON r.id=m.role_id WHERE m.id=?").bind(id).first();
+  if(existing&&["admin","managing_director","chief_editor","media_manager","finance_manager","auditor"].includes(existing.code)&&!actor.roles.includes("media_manager"))return json({error:"برداشتن نقش مدیران فقط با مدیر رسانه است."},403);
   const result=await env.DB.prepare("DELETE FROM org_unit_members WHERE id=?").bind(id).run();
   if(!result.meta?.changes)return json({error:"انتصاب پیدا نشد."},404);
+  // انتصاب نقش را هم داده بود؛ اگر انتصاب دیگری با همان نقش نمانده،
+  // نقش کاربر هم برداشته می‌شود تا حذف انتصاب بی‌اثر نماند.
+  const remaining=await env.DB.prepare("SELECT id FROM org_unit_members WHERE user_id=? AND role_id=? LIMIT 1").bind(existing.user_id,existing.role_id).first();
+  if(!remaining)await env.DB.prepare("DELETE FROM user_roles WHERE user_id=? AND role_id=?").bind(existing.user_id,existing.role_id).run();
   return json({ok:true});
  }
  if(path==="/api/radar/organization-telegram-groups"&&method==="GET"){
@@ -1269,6 +1278,10 @@ export async function radarFetch(request,env,ctx){
   const r=await env.DB.prepare(sql.replace("i.ai_scored_at","i.ai_scored_at,i.ai_desk_code,i.ai_geography,i.source_id")).bind(...values).all();
   const items=r.results||[];
   let countsByDesk={},total=items.length;
+  if(!activeOnly){
+   const countRow=await env.DB.prepare("SELECT COUNT(*) AS total FROM radar_items i JOIN radar_sources s ON s.id=i.source_id"+(where.length?" WHERE "+where.join(" AND"):"")).bind(...values.slice(0,-2)).first();
+   total=Number(countRow?.total||0);
+  }
   if(activeOnly){
    const countSql="SELECT COALESCE(i.ai_desk_code,CASE s.desk_id WHEN 'desk-rights' THEN 'citizenship' WHEN 'desk-society' THEN 'society' WHEN 'desk-education-public' THEN 'education' WHEN 'desk-economy' THEN 'business' WHEN 'desk-multimedia' THEN 'multimedia' WHEN 'desk-world' THEN 'international' END,'uncertain') AS desk_code,COUNT(*) AS total FROM radar_items i JOIN radar_sources s ON s.id=i.source_id"+(where.length?" WHERE "+where.join(" AND"):"")+" GROUP BY desk_code";
    const countRows=await env.DB.prepare(countSql).bind(...values.slice(0,-2)).all();

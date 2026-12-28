@@ -441,7 +441,7 @@ export function editorialMenuFor(actor) {
   if (has(managerRoles)) tabs.push(["smart","تنظیمات انتشار هوشمند"],["analytics","تحلیل سایت و اخبار"],["organization","ساختار سازمانی"]);
   // داشبورد هزینه هوش مصنوعی فقط نقش فعال مدیر سامانه (admin) است؛
   // actor.roles در نمای نقش فقط نقش فعال است، پس نقش‌های دیگر آن را نمی‌بینند.
-  if (has(["admin"])) tabs.push(["ai-usage","هوش مصنوعی و هزینه‌ها"]);
+  if (has(["admin","media_manager"])) tabs.push(["ai-usage","هوش مصنوعی و هزینه‌ها"]);
   if (has(["admin","media_manager","development_manager"])) tabs.push(["users","کاربران"]);
   const extra = {analytics:"تحلیل سایت و اخبار",organization:"ساختار سازمانی",telegram:"تلگرام",instagram:"اینستاگرام",assignments:assignmentLabel,sources:"منابع",desks:"بخش‌های خبری",chat:"گفت‌وگو",radar:"رادار خبری",ideas:"سوژه‌ها",articles:"مدیریت مطالب",factcheck:"راستی‌آزمایی",finalapproval:"منتظر تأیید انتشار",editorialreview:"صف مدیر",publication:"تولید خبر",dashboard:"نمای کلی"};
   if (!auditorOnly) for (const code of actor.panelAccess || []) {

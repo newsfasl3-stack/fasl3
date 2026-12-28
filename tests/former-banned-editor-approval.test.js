@@ -26,7 +26,8 @@ test("former banned is sensitive, legal citation of imprisonment is ordinary", (
 });
 
 test("only media manager or chief editor approve; nobody else has this possibility", () => {
-  assert.equal(editorOrAdminApprovalSlot(["admin"]), "site_manager");
+  assert.equal(editorOrAdminApprovalSlot(["admin"]), null);
+  assert.equal(editorOrAdminApprovalSlot(["media_manager"]), "site_manager");
   assert.equal(editorOrAdminApprovalSlot(["chief_editor"]), "chief_editor");
   for (const role of DEPARTMENT_EDITOR_APPROVAL_ROLES) {
     assert.equal(editorOrAdminApprovalSlot([role]), null, role);
@@ -35,13 +36,13 @@ test("only media manager or chief editor approve; nobody else has this possibili
     assert.equal(result.ok, false, role);
     assert.equal(result.status, 403, role);
   }
-  for (const role of ["development_manager", "managing_director", "desk_editor", "reporter", "auditor", "finance_manager", "employee", "technical_support"]) {
+  for (const role of ["admin", "development_manager", "managing_director", "desk_editor", "reporter", "auditor", "finance_manager", "employee", "technical_support"]) {
     assert.equal(isEditorOrAdminApprover([role]), false, role);
     const result = evaluateDualApproval({ queue: {}, actorId: "u1", roles: [role], formerBanned: true });
     assert.equal(result.ok, false, role);
     assert.equal(result.status, 403, role);
   }
-  for (const role of ["admin", "chief_editor", "media_manager"]) {
+  for (const role of ["chief_editor", "media_manager"]) {
     assert.equal(evaluateDualApproval({ queue: {}, actorId: "u1", roles: [role], formerBanned: true }).ok, true, role);
   }
 });
@@ -61,12 +62,13 @@ test("editorial approval eligibility follows the approver rule", () => {
   };
   assert.equal(editorialApprovalEligibility({ ...base, actorRoles: ["development_manager"] }).eligible, false);
   assert.equal(editorialApprovalEligibility({ ...base, actorRoles: ["dept_society_editor"] }).eligible, false);
-  assert.equal(editorialApprovalEligibility({ ...base, actorRoles: ["admin"] }).eligible, true);
+  assert.equal(editorialApprovalEligibility({ ...base, actorRoles: ["admin"] }).eligible, false);
+  assert.equal(editorialApprovalEligibility({ ...base, actorRoles: ["media_manager"] }).eligible, true);
   assert.equal(editorialApprovalEligibility({ ...base, actorRoles: ["chief_editor"] }).eligible, true);
   assert.equal(editorialApprovalEligibility({ ...base, approvalRecorded: true }).eligible, true);
   // ادعای ناقض همچنان مانع مطلق است.
   assert.equal(editorialApprovalEligibility({
-    ...base, actorRoles: ["admin"], claims: [{ status: "false", evidence: [] }]
+    ...base, actorRoles: ["media_manager"], claims: [{ status: "false", evidence: [] }]
   }).eligible, false);
 });
 

@@ -251,11 +251,11 @@ export const DEPARTMENT_EDITOR_APPROVAL_ROLES = Object.freeze([
   "dept_other_editor"
 ]);
 export const EDITOR_OR_ADMIN_APPROVAL_ROLES = Object.freeze([
-  "media_manager", "chief_editor", "admin"
+  "media_manager", "chief_editor"
 ]);
 export function editorOrAdminApprovalSlot(actorOrRoles) {
   const roles = Array.isArray(actorOrRoles) ? actorOrRoles : (actorOrRoles?.roles || []);
-  if (roles.includes("media_manager") || roles.includes("admin")) return "site_manager";
+  if (roles.includes("media_manager")) return "site_manager";
   if (roles.includes("chief_editor")) return "chief_editor";
   return null;
 }
@@ -366,7 +366,7 @@ export function classifyManualUploadRisk(input = {}, _actor = null) {
 // وقتی هر دو جایگاه کامل شد ثبت می‌شود تا خواننده‌های موجود درست بمانند.
 export const DUAL_APPROVAL_SLOTS = Object.freeze({
   chief_editor: Object.freeze({ role: "chief_editor", by: "chief_decision_by", at: "chief_decision_at", label: "سردبیر" }),
-  site_manager: Object.freeze({ role: "admin", roles: Object.freeze(["admin", "development_manager"]), by: "site_manager_decision_by", at: "site_manager_decision_at", label: "مدیر رسانه" }),
+  site_manager: Object.freeze({ role: "media_manager", roles: Object.freeze(["media_manager"]), by: "site_manager_decision_by", at: "site_manager_decision_at", label: "مدیر رسانه" }),
   dept_editor: Object.freeze({ role: "dept_editor", roles: DEPARTMENT_EDITOR_APPROVAL_ROLES, by: "dept_editor_approved_by", at: "dept_editor_approved_at", label: "دبیر دپارتمان" })
 });
 
@@ -390,7 +390,7 @@ export function evaluateDualApproval({ queue = {}, actorId = null, roles = [], d
     if (!approverSlot) {
       return { ok: false, status: 403, error: "انتشار این خبر فقط با تأیید ثبت‌شده مدیر رسانه یا سردبیر ممکن است و کس دیگری این امکان را ندارد." };
     }
-    if (requestedSlot && requestedSlot !== approverSlot && !(approverSlot === "site_manager" && requestedSlot === "chief_editor")) {
+    if (requestedSlot && requestedSlot !== approverSlot) {
       return { ok: false, status: 403, error: "نقش شما اجازه تأیید در جایگاه درخواستی را نمی‌دهد؛ جایگاه شما «" + DUAL_APPROVAL_SLOTS[approverSlot].label + "» است." };
     }
     const holder = queue[DUAL_APPROVAL_SLOTS[approverSlot].by] || null;

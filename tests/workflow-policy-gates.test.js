@@ -222,7 +222,7 @@ async function decisionRequest(db, userId, body) {
   }), { DB: db, AUTH_SECRET: SECRET }, {});
 }
 
-test("decision endpoint: only chief editor or admin approves a former banned subject", async () => {
+test("decision endpoint: only media manager or chief editor approves a former banned subject", async () => {
   const bannedItem = {
     id: "q1", radar_item_id: "r1", article_id: null,
     classification: "manager_review", status: "manager_review",
@@ -234,7 +234,7 @@ test("decision endpoint: only chief editor or admin approves a former banned sub
   };
   const roles = { "chief-1": ["chief_editor"], "admin-1": ["admin"], "dev-1": ["development_manager"], "media-1": ["media_manager"], "dept-1": ["dept_citizenship_editor"], "dept-other": ["dept_society_editor"] };
   // مدیر توسعه، مدیر رسانه و دبیر همان دپارتمان تأییدکننده این دسته نیستند.
-  for (const userId of ["dev-1", "dept-1"]) {
+  for (const userId of ["dev-1", "dept-1", "admin-1"]) {
     const db = fakeRadarDb({ item: { ...bannedItem }, rolesByUser: roles });
     const response = await decisionRequest(db, userId, { decision: "approve" });
     assert.equal(response.status, 403, userId);
@@ -246,7 +246,7 @@ test("decision endpoint: only chief editor or admin approves a former banned sub
   }
   // فقط سردبیر و مدیر سامانه تأیید را در جایگاه خودشان ثبت می‌کنند؛
   // خبر خودکار منتشر نمی‌شود و در صف می‌ماند.
-  for (const [userId, column] of [["chief-1", "chief_decision_by"], ["admin-1", "site_manager_decision_by"], ["media-1", "site_manager_decision_by"]]) {
+  for (const [userId, column] of [["chief-1", "chief_decision_by"], ["media-1", "site_manager_decision_by"]]) {
     const db = fakeRadarDb({ item: { ...bannedItem }, rolesByUser: roles, departmentDeskIdsByUser: { "dept-1": ["desk-rights"] } });
     const response = await decisionRequest(db, userId, { decision: "approve" });
     assert.equal(response.status, 200, userId);

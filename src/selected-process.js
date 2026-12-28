@@ -8,9 +8,9 @@ export function selectedStage(row) {
   if (idea === "rejected" || idea === "archived") return { key: "rejected", label: "ردشده", progress: 100 };
   if (wf === "failed" || wf === "blocked" || wf === "image_blocked" || wf === "cancelled")
     return { key: "stopped", label: "متوقف با علت", progress: row.progress ?? 0 };
-  if (wf === "waiting_manager" || wf === "waiting_user" || art === "approved")
-    return { key: "awaiting_approval", label: "منتظر تأیید", progress: Math.max(row.progress || 0, 85) };
   if (wf === "ready_to_publish") return { key: "ready", label: "آماده انتشار", progress: 95 };
+  if (wf === "waiting_manager" || wf === "waiting_user" || wf === "completed" || art === "approved")
+    return { key: "awaiting_approval", label: "منتظر تأیید", progress: Math.max(row.progress || 0, 85) };
   if (/تصویر|عکس/.test(step)) return { key: "image", label: "عکس", progress: row.progress ?? 43 };
   if (/راستی/.test(step)) return { key: "factcheck", label: "راستی‌آزمایی", progress: row.progress ?? 57 };
   if (/بازبینی|ویرایش/.test(step) || art === "editing" || art === "seo_review") return { key: "editing", label: "ویرایش", progress: row.progress ?? 71 };
@@ -36,7 +36,7 @@ export async function listSelectedProcess(env, actor, scope) {
   const binds = [];
   if (scope.kind === "desks") { where += " AND si.desk_id IN (" + scope.ids.map(() => "?").join(",") + ")"; binds.push(...scope.ids); }
   if (scope.kind === "own") { where += " AND (si.created_by=? OR si.assigned_editor_id=? OR a.author_id=? OR EXISTS (SELECT 1 FROM assignments asg WHERE asg.story_idea_id=si.id AND asg.assigned_to=?))"; binds.push(scope.userId, scope.userId, scope.userId, scope.userId); }
-  const sql = `SELECT si.id idea_id,si.title,si.status idea_status,si.desk_id,d.title desk_title,
+  const sql = `SELECT si.id idea_id,si.title,si.status idea_status,si.desk_id,si.created_by,si.assigned_editor_id,d.title desk_title,
     si.created_at idea_created_at,si.updated_at idea_updated_at,
     a.id article_id,a.status article_status,a.updated_at article_updated_at,length(a.body) body_len,
     w.id workflow_id,w.status workflow_status,w.current_step,w.progress,w.created_at workflow_created_at,w.updated_at workflow_updated_at,
@@ -61,6 +61,7 @@ export async function listSelectedProcess(env, actor, scope) {
     const since = r.workflow_updated_at || r.article_updated_at || r.idea_updated_at;
     return {
       idea_id: r.idea_id, article_id: r.article_id, title: r.title,
+      created_by: r.created_by || null, assigned_editor_id: r.assigned_editor_id || null,
       desk_id: r.desk_id, desk_title: r.desk_title || "بدون دپارتمان",
       selected_by: r.selector_name || null, selected_at: r.selected_at || r.workflow_created_at || r.idea_created_at,
       stage: stage.key, stage_label: stage.label, progress: stage.progress,
@@ -72,4 +73,18 @@ export async function listSelectedProcess(env, actor, scope) {
       next_step: selectedNextStep(r, stage),
     };
   });
+}
+
+// شمارش دقیق جدا از صفحه ۱۰۰تایی نمایش: فعال یعنی سوژه تأیید/ارجاع‌شده
+// هنوز منتشر/رد نشده؛ مجموع شامل پایان‌یافته‌های ۴۸ ساعت اخیر هم هست.
+export async function selectedProcessTotals(env, scope) {
+  let where = "(si.status IN ('approved','assigned') OR (si.status IN ('published','rejected','archived') AND si.updated_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-48 hours')))";
+  const binds = [];
+  if (scope.kind === "desks") { where += " AND si.desk_id IN (" + scope.ids.map(() => "?").join(",") + ")"; binds.push(...scope.ids); }
+  const join = scope.kind === "own" ? " LEFT JOIN articles a ON a.id=(SELECT id FROM articles WHERE story_idea_id=si.id ORDER BY updated_at DESC LIMIT 1)" : "";
+  if (scope.kind === "own") { where += " AND (si.created_by=? OR si.assigned_editor_id=? OR a.author_id=? OR EXISTS (SELECT 1 FROM assignments asg WHERE asg.story_idea_id=si.id AND asg.assigned_to=?))"; binds.push(scope.userId, scope.userId, scope.userId, scope.userId); }
+  const row = await env.DB.prepare(
+    "SELECT COUNT(*) total_count, SUM(CASE WHEN si.status IN ('approved','assigned') THEN 1 ELSE 0 END) active_count FROM story_ideas si" + join + " WHERE " + where
+  ).bind(...binds).first();
+  return { total_count: Number(row?.total_count || 0), active_count: Number(row?.active_count || 0) };
 }

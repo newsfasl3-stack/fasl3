@@ -30,7 +30,7 @@ test("unscored items show pending badge, never blank importance", () => {
 test("blocked subjects stay last and sensitive keep their rank", () => {
   assert.ok(radar.includes("const classificationRank={standard:0,manager_review:1,blocked:2}"));
   assert.ok(panel.includes("var classificationRank={standard:0,manager_review:1,blocked:2}"));
-  assert.ok(panel.includes("حساس — تأیید تکی کافی است"));
+  assert.ok(panel.includes("حساس — تأیید مدیر رسانه یا سردبیر"));
 });
 
 test("panel radar list sorts scored first by importance", () => {

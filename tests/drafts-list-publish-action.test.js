@@ -24,7 +24,7 @@ test("ready/awaiting cards publish in place with feedback, desk select and dual-
   assert.ok(articles.includes('api("/api/articles/"+encodeURIComponent(a.id),"PATCH",{status:"published",explicit_publish:true})'));
   assert.ok(articles.includes('api("/api/articles/"+encodeURIComponent(a.id)+"/editorial-approval","POST",{})'));
   assert.ok(articles.includes('"/decision","POST",{decision:"approve",slot:slot'));
-  assert.ok(articles.includes("جایگاه باقی‌مانده"));
+  assert.ok(articles.includes("تأیید مدیر رسانه یا سردبیر"));
   assert.ok(articles.includes('class:"draft-department-select"'));
   assert.ok(articles.includes("در حال تأیید نهایی و انتشار خبر…"));
   // موفقیت انتشار کارت تیتر و دکمه مشاهده دارد، نه نشانی خام

@@ -16,7 +16,7 @@ test("panel shows inspector read-only final approval, no approve/reject buttons"
   // canRejectFinal نیست و دکمه تأیید نهایی هم فقط مدیر ارشد/نویسنده ارشد.
   assert.ok(panel.includes("if(canRejectFinal(a.desk_id))bar.appendChild(reject)"));
   assert.ok(panel.includes('function canRejectFinal(deskId){return has(["admin","media_manager","chief_editor"])'));
-  assert.ok(panel.includes('function canFinalPublish(a){return has(["admin","development_manager"])'));
+  assert.ok(panel.includes('function canFinalPublish(a){if(has(["admin","development_manager","media_manager","chief_editor"]))return true'));
   // منوی بازرس بخش مدیریتی/فنی ندارد و پیوند مدیریت مالی هم نمی‌بیند
   assert.ok(panel.includes("var auditorOnly="));
   assert.ok(!panel.includes('class:"header-actions"') || !/class:"header-actions"[^\n]*href:"\/panel\/(?:finance|tickets|members)"/.test(panel));
@@ -111,7 +111,8 @@ test("inspector views panel and submits own news; delete/edit-others/approve ref
   assert.equal(delSingle.status, 403, await delSingle.clone().text());
   assert.ok(db.prepare("SELECT id FROM articles WHERE id='other-draft'").get());
   const delBulk = await call("/api/articles/delete", "POST", { ids: ["other-draft"] });
-  assert.equal(delBulk.status, 403, await delBulk.clone().text());
+  assert.equal(delBulk.status, 200, await delBulk.clone().text());
+  assert.equal((await delBulk.json()).deleted_count, 0);
   assert.ok(db.prepare("SELECT id FROM articles WHERE id='other-draft'").get());
 
   // ویرایش خبر دیگران ممنوع

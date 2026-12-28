@@ -1,5 +1,5 @@
 import { panelActionForRequest, panelPermissionGranted } from "./panel-permissions.js";
-import { classifyEditorialRisk, countEditorialWords, countPublicationWords, trustedSourceAssessment, editorialApprovalEligibility, hasContradictedClaim, isSeniorManager, SENIOR_APPROVAL_REASON, normalizeProductionFormat, stripInternalDraftNotice, articleMinimumWords, isInformationalArticle, isEditorOrAdminApprover, editorOrAdminApprovalSlot, hasRecordedEditorOrAdminApproval, FORMER_BANNED_APPROVAL_REASON, DUAL_APPROVAL_SLOTS } from "./editorial-policy.js";
+import { classifyEditorialRisk, countEditorialWords, countPublicationWords, trustedSourceAssessment, editorialApprovalEligibility, hasContradictedClaim, isSeniorManager, SENIOR_APPROVAL_REASON, normalizeProductionFormat, stripInternalDraftNotice, articleMinimumWords, isInformationalArticle, isMultimediaArticle, isEditorOrAdminApprover, editorOrAdminApprovalSlot, hasRecordedEditorOrAdminApproval, FORMER_BANNED_APPROVAL_REASON, DUAL_APPROVAL_SLOTS } from "./editorial-policy.js";
 import { bytesToArrayBuffer, mediaStorageKey, articleImageInsertStatements, articleImageDeleteStatements } from "./images.js";
 import { VIDEO_MAX_BYTES, VIDEO_TYPES, VIDEO_UPLOAD_CHUNK_BYTES, VIDEO_UPLOAD_PARALLEL, VIDEO_CHUNK_BYTES, detectVideoMime, videoStorageKey, videoUploadPlan, videoChunkStorageRange, articleVideoInsertStatements, articleVideoDeleteStatements } from "./video-upload.js";
 import { normalizeVideoImportUrl, videoImportProgress, processPendingVideoImports } from "./video-import.js";
@@ -11,7 +11,7 @@ import { closeAwaitingApprovalItem } from "./workflow-watchdog.js";
 import { acceptInvitation, createInvitation, listInvitations, markInviteEmailResult, previewInvitation, resendInvitation, revokeInvitation } from "./invitations.js";
 import { emailConfigured, inviteEmailSendingEnabled, sendInviteEmail } from "./email.js";
 import { listAiCapAlerts } from "./ai-alerts.js";
-import { listSelectedProcess } from "./selected-process.js";
+import { listSelectedProcess, selectedProcessTotals } from "./selected-process.js";
 import { applyRoleView, requestedActiveRole, DEPT_ROLE_DESK, EDITORIAL_MANAGER_ROLES, canReadEditorial, canUseWorkflows, canSelectSubject, isEditorialManager, isDepartmentEditor, isEditorialContributor, isInspector, isPersonalFinancePath, assignmentScopeOf, assignmentRecipientRoles, isAssignmentRecipient } from "./role-view.js";
 import { syncSourceBank, sourceDomain, homepageUrl, sourceCategory, SOURCE_CATEGORIES, SOURCE_CATEGORY_KEYS } from "./source-bank.js";
 import { ensureMeaningfulSlug } from "./slug.js";
@@ -392,6 +392,17 @@ export function reachableCached(rawUrl) {
   return promise;
 }
 
+
+// دروازه نگاه حقوقی در انتشار دستی/مقاله هم اجرا می‌شود، نه فقط تولید
+// خودکار؛ اطلاع‌رسانی صرف و چندرسانه‌ای مستثنایند.
+async function legalAnglePublishBlock(article) {
+  if (isMultimediaArticle(article) || isInformationalArticle(article)) return null;
+  const { assessLegalAnalysisRelevance, legalAngleCoreIssues } = await import("./drafts.js");
+  const issues = legalAngleCoreIssues(assessLegalAnalysisRelevance(article.body || "", { evidenceHasArticle: false }).issues);
+  if (!issues.length) return null;
+  const labels = { missing_named_law:"نام کامل قانون حاکم", missing_exact_article:"اصل یا ماده دقیق", missing_specific_right:"حق مشخص", missing_responsible_authority:"نهاد مسئول", missing_citizen_route:"مسیر عملی شهروند", missing_concrete_duty:"تکلیف معین", generic_filler:"حذف تحلیل کلی و پرکننده" };
+  return "نگاه حقوقی متن کامل نیست؛ این موارد باید در متن یکپارچه بیاید: " + issues.map((x) => labels[x] || x).join("، ") + ".";
+}
 export async function publicationReadiness(db, articleId, article, opts = {}) {
   // opts.live=false یعنی کنترل ساختاری صرف (مسیر ذخیره) بدون fetch زنده؛
   // مسیر انتشار همیشه کنترل کامل زنده را اجرا می‌کند. fetchهای زنده موازی و
@@ -513,8 +524,8 @@ export async function publicationReadiness(db, articleId, article, opts = {}) {
   // شناخته‌شده صادقانه در فراداده ثبت می‌شود.
   // تصویر برای انتشار خودکار الزامی است؛ در انتشار دستی با تأیید صریح
   // تحریریه، ثبت خبر بدون تصویر مجاز است و تصویر می‌تواند بعداً افزوده شود.
-  if (!article.image_url && !editorialApproval) {
-    return { ok:false, reason:"تصویر خبر پیوست نشده است." };
+  if (!article.image_url && !isInformationalArticle(article) && !isMultimediaArticle(article)) {
+    return { ok:false, reason:"عکس پذیرفته‌شده خبر پیوست نشده است؛ انتشار بدون عکس انجام نمی‌شود." };
   }
   if (article.image_url && !String(normalizeImageUrl(article.image_url)||"").startsWith("https://")) {
     return { ok:false, reason:"نشانی تصویر باید امن و معتبر باشد." };
@@ -832,7 +843,7 @@ async function api(req, env, ctx) {
     return json({ ok: true, status: "rejected", message: "سوژه رد شد و از فهرست منتظر تأیید انتشار کنار رفت.", closed: result.closed });
   }
   if (path === "/api/admin/ai-usage" && method === "GET") {
-    if (!hasRole(actor, ["admin"])) return json({ error: "این گزارش فقط در اختیار مدیر سامانه است." }, 403);
+    if (!hasRole(actor, ["admin","media_manager"])) return json({ error: "این گزارش فقط در اختیار مدیر سامانه یا مدیر رسانه است." }, 403);
     const tehranParts = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tehran", year: "numeric", month: "2-digit", day: "2-digit" })
       .formatToParts(new Date()).reduce((out, part) => { if (part.type !== "literal") out[part.type] = part.value; return out; }, {});
     const offset = 210 * 60 * 1000;
@@ -891,7 +902,8 @@ async function api(req, env, ctx) {
     const ids=actor.departmentDeskIds||[],global=isEditorialManager(actor)||hasRole(actor,["desk_editor","auditor"]);
     const scope=(ids.length&&!global)?{kind:"desks",ids}:(isEditorialContributor(actor)&&!global)?{kind:"own",userId:actor.id}:{kind:"all"};
     const items=await listSelectedProcess(env,actor,scope);
-    return json({items,active_count:items.filter(x=>x.stage!=="published"&&x.stage!=="rejected").length});
+    const totals=await selectedProcessTotals(env,scope);
+    return json({items,active_count:totals.active_count,total_count:totals.total_count,shown_count:items.length,truncated:totals.total_count>items.length});
   }
   if (path === "/api/dashboard/summary" && method === "GET") {
     // هم‌خوان با منو: ۲۴ نقش تحریریه یا دسترسی اعطایی پیشخوان؛ مالی/فنی/کارمند رد.
@@ -925,7 +937,7 @@ async function api(req, env, ctx) {
       return json({summary:{published:+p.count||0,drafts:+d.count||0,in_review:+r.count||0,open_ideas:+i.count||0,radar_new:+ra.count||0,my_assignments:+a.count||0,manager_review:+mr.count||0,awaiting_publish:+ap.count||0,by_desk:by.results||[],department_only:true}});
     }
     if (isEditorialContributor(actor) && !global) {
-      const [p,d,r,i,ra,a,by,ap]=await Promise.all([
+      const [p,d,r,i,ra,a,by,ap,mr]=await Promise.all([
         env.DB.prepare("SELECT COUNT(*) count FROM articles WHERE status IN ('published','corrected') AND author_id=?").bind(actor.id).first(),
         env.DB.prepare("SELECT COUNT(*) count FROM articles WHERE status='draft' AND author_id=?").bind(actor.id).first(),
         env.DB.prepare("SELECT COUNT(*) count FROM articles WHERE status IN ('fact_check','editing','seo_review','approved') AND author_id=?").bind(actor.id).first(),
@@ -933,9 +945,10 @@ async function api(req, env, ctx) {
         env.DB.prepare("SELECT COUNT(*) count FROM radar_items i JOIN radar_sources s ON s.id=i.source_id WHERE "+radarActiveWhere).first(),
         env.DB.prepare("SELECT COUNT(*) count FROM assignments WHERE assigned_to=? AND status IN ('assigned','accepted','in_progress','submitted','revision_requested')").bind(actor.id).first(),
         env.DB.prepare(publishedByDeskSql).all(),
-        env.DB.prepare("SELECT COUNT(*) count FROM articles a WHERE a.status NOT IN ('published','corrected','archived') AND a.author_id=? AND (a.status='approved' OR EXISTS (SELECT 1 FROM publication_workflows w WHERE w.article_id=a.id AND w.status IN ('waiting_user','waiting_manager','ready_to_publish')))").bind(actor.id).first()
+        env.DB.prepare("SELECT COUNT(*) count FROM articles a WHERE a.status NOT IN ('published','corrected','archived') AND a.author_id=? AND (a.status='approved' OR EXISTS (SELECT 1 FROM publication_workflows w WHERE w.article_id=a.id AND w.status IN ('waiting_user','waiting_manager','ready_to_publish')))").bind(actor.id).first(),
+        env.DB.prepare("SELECT COUNT(*) count FROM editorial_review_queue qq JOIN articles aa ON aa.id=qq.article_id WHERE qq.status='manager_review' AND aa.author_id=? AND aa.status NOT IN ('published','corrected','archived')").bind(actor.id).first()
       ]);
-      return json({summary:{published:+p.count||0,drafts:+d.count||0,in_review:+r.count||0,open_ideas:+i.count||0,radar_new:+ra.count||0,my_assignments:+a.count||0,manager_review:0,awaiting_publish:+ap.count||0,by_desk:by.results||[],own_only:true}});
+      return json({summary:{published:+p.count||0,drafts:+d.count||0,in_review:+r.count||0,open_ideas:+i.count||0,radar_new:+ra.count||0,my_assignments:+a.count||0,manager_review:+mr.count||0,awaiting_publish:+ap.count||0,by_desk:by.results||[],own_only:true}});
     }
     const [published,drafts,review,ideas,radar,assignments,deskCounts,managerReview,awaitingPublish]=await Promise.all([
       env.DB.prepare("SELECT COUNT(*) count FROM articles WHERE status IN ('published','corrected')").first(),
@@ -999,7 +1012,7 @@ async function api(req, env, ctx) {
   // تا وقتی پرچم INVITE_EMAIL_SENDING_ENABLED روی Worker دقیقاً "true"
   // نشده، در سرور هم قفل است (نه فقط در رابط پنل).
   if (path === "/api/invitations" && (method === "GET" || method === "POST")) {
-    if (!hasRole(actor, ["admin"])) return json({ error: "فقط مدیر سامانه می‌تواند دعوت‌نامه را مدیریت کند." }, 403);
+    if (!hasRole(actor, ["admin","media_manager"])) return json({ error: "فقط مدیر سامانه یا مدیر رسانه می‌تواند دعوت‌نامه را مدیریت کند." }, 403);
     if (method === "GET") {
       return json({
         ok: true, invitations: await listInvitations(env.DB),
@@ -1013,6 +1026,8 @@ async function api(req, env, ctx) {
     if (!displayName || !emailOK(email) || !departmentCode) {
       return json({ error: "نام، ایمیل معتبر و سمت/دپارتمان لازم است." }, 400);
     }
+    if (["managing-director","auditor-office"].includes(departmentCode) && !hasRole(actor, ["media_manager"]))
+      return json({ error: "تعیین نقش مدیران فقط با مدیر رسانه است." }, 403);
     const created = await createInvitation(env.DB, {
       displayName, email, departmentCode, roleCode: roleCode || null, invitedBy: actor.id
     });
@@ -1029,7 +1044,7 @@ async function api(req, env, ctx) {
   }
   const inviteAction = path.match(/^\/api\/invitations\/([^/]+)\/(resend|revoke|send-email)$/);
   if (inviteAction && method === "POST") {
-    if (!hasRole(actor, ["admin"])) return json({ error: "فقط مدیر سامانه می‌تواند دعوت‌نامه را مدیریت کند." }, 403);
+    if (!hasRole(actor, ["admin","media_manager"])) return json({ error: "فقط مدیر سامانه یا مدیر رسانه می‌تواند دعوت‌نامه را مدیریت کند." }, 403);
     const inviteId = decodeURIComponent(inviteAction[1]);
     if (inviteAction[2] === "revoke") {
       const revoked = await revokeInvitation(env.DB, inviteId);
@@ -1083,7 +1098,7 @@ async function api(req, env, ctx) {
   }
 
   if (path === "/api/users" && method === "GET") {
-    if (!hasRole(actor, ["admin"])) return json({ error: "فقط مدیر سامانه به فهرست اعضا و کاربران دسترسی دارد." }, 403);
+    if (!hasRole(actor, ["admin","media_manager"])) return json({ error: "فقط مدیر سامانه یا مدیر رسانه به فهرست اعضا و کاربران دسترسی دارد." }, 403);
     const us = await env.DB.prepare("SELECT id,display_name,email,username,status,created_at FROM users ORDER BY created_at DESC LIMIT 200").all();
     const rs = await env.DB.prepare("SELECT ur.user_id,r.code,r.title FROM user_roles ur JOIN roles r ON r.id=ur.role_id").all();
     const accessRows = await env.DB.prepare("SELECT user_id,section_code,access_level,actions_json FROM user_panel_access WHERE can_view=1").all();
@@ -1101,7 +1116,7 @@ async function api(req, env, ctx) {
   }
   const assignRolesMatch = path.match(/^\/api\/users\/([^/]+)\/roles\/assign$/);
   if (assignRolesMatch && method === "POST") {
-    if (!hasRole(actor, ["admin"])) return json({ error: "فقط مدیر سامانه می‌تواند نقش اعضا را تغییر دهد." }, 403);
+    if (!hasRole(actor, ["admin","media_manager"])) return json({ error: "فقط مدیر سامانه یا مدیر رسانه می‌تواند نقش اعضا را تغییر دهد." }, 403);
     const userId = decodeURIComponent(assignRolesMatch[1]);
     if (!(await env.DB.prepare("SELECT id FROM users WHERE id=?").bind(userId).first())) return json({ error: "کاربر پیدا نشد." }, 404);
     const b = await bodyOf(req);
@@ -1124,7 +1139,7 @@ async function api(req, env, ctx) {
   }
   const userAccessMatch = path.match(/^\/api\/users\/([^/]+)\/access$/);
   if (userAccessMatch && method === "PATCH") {
-    if (!hasRole(actor, ["admin"])) return json({ error: "فقط مدیر سامانه می‌تواند دسترسی پنل اعضا را تغییر دهد." }, 403);
+    if (!hasRole(actor, ["admin","media_manager"])) return json({ error: "فقط مدیر سامانه یا مدیر رسانه می‌تواند دسترسی پنل اعضا را تغییر دهد." }, 403);
     const userId = decodeURIComponent(userAccessMatch[1]);
     if (!(await env.DB.prepare("SELECT id FROM users WHERE id=?").bind(userId).first())) return json({ error: "کاربر پیدا نشد." }, 404);
     const b = await bodyOf(req);
@@ -1144,21 +1159,24 @@ async function api(req, env, ctx) {
     return json({ ok: true, access });
   }
   if (path === "/api/users" && method === "POST") {
-    if (!hasRole(actor, ["admin"])) return json({ error: "فقط مدیر سامانه می‌تواند کاربر ایجاد کند." }, 403);
+    if (!hasRole(actor, ["admin","media_manager"])) return json({ error: "فقط مدیر سامانه یا مدیر رسانه می‌تواند کاربر ایجاد کند." }, 403);
     const b = await bodyOf(req), name = text(b.display_name, 120), email = text(b.email, 254).toLowerCase(), password = typeof b.password === "string" ? b.password : "";
     const codes = Array.isArray(b.roles) ? [...new Set(b.roles.map(x => text(x, 40)))] : [];
     if (!name || !emailOK(email) || password.length < 12 || !codes.length) return json({ error: "نام، ایمیل، گذرواژه حداقل ۱۲ نویسه‌ای و دست‌کم یک نقش لازم است." }, 400);
-    const rs = await env.DB.prepare("SELECT id,code FROM roles WHERE code IN (" + codes.map(() => "?").join(",") + ")").bind(...codes).all();
+    if (codes.some(c => !MAIN_ROLE_SET.has(c))) return json({ error: "فقط نقش‌های اصلی و مهم قابل تخصیص‌اند." }, 400);
+    if (codes.some(c => ["admin","managing_director","chief_editor","media_manager","finance_manager","auditor"].includes(c)) && !hasRole(actor, ["media_manager"]))
+      return json({ error: "تعیین نقش مدیران فقط با مدیر رسانه است." }, 403);
+    const rs = await env.DB.prepare("SELECT id,code,title FROM roles WHERE code IN (" + codes.map(() => "?").join(",") + ")").bind(...codes).all();
     if ((rs.results || []).length !== codes.length) return json({ error: "یکی از نقش‌ها معتبر نیست." }, 400);
     const userId = uid();
     await env.DB.prepare("INSERT INTO users (id,display_name,email,password_hash,status) VALUES (?,?,?,?,'active')").bind(userId, name, email, await passwordHash(password)).run();
     for (const r of rs.results) await env.DB.prepare("INSERT INTO user_roles (user_id,role_id) VALUES (?,?)").bind(userId, r.id).run();
     await audit(env.DB, actor, "user_created", "user", userId, { roles: codes });
-    return json({ ok: true, user: { id: userId, display_name: name, email, status: "active", roles: codes } }, 201);
+    return json({ ok: true, user: { id: userId, display_name: name, email, status: "active", roles: codes }, message: "نقش ثبت شد: " + name + " ـ " + rs.results.map(r => r.title).join("، ") }, 201);
   }
   const um = path.match(/^\/api\/users\/([^/]+)\/(roles|status)$/);
   if (um && method === "PATCH") {
-    if (!hasRole(actor, ["admin"])) return json({ error: "فقط مدیر سامانه می‌تواند کاربران را تغییر دهد." }, 403);
+    if (!hasRole(actor, ["admin","media_manager"])) return json({ error: "فقط مدیر سامانه یا مدیر رسانه می‌تواند کاربران را تغییر دهد." }, 403);
     const userId = decodeURIComponent(um[1]), kind = um[2];
     const exists = await env.DB.prepare("SELECT id FROM users WHERE id=?").bind(userId).first();
     if (!exists) return json({ error: "کاربر پیدا نشد." }, 404);
@@ -1171,13 +1189,20 @@ async function api(req, env, ctx) {
       return json({ ok: true });
     }
     const codes = Array.isArray(b.roles) ? [...new Set(b.roles.map(x => text(x, 40)))] : [];
-    if (!codes.length || (userId === actor.id && !codes.includes("admin"))) return json({ error: "حداقل یک نقش لازم است و نمی‌توانید نقش مدیر خود را حذف کنید." }, 400);
-    const rs = await env.DB.prepare("SELECT id,code FROM roles WHERE code IN (" + codes.map(() => "?").join(",") + ")").bind(...codes).all();
+    if (!codes.length || (userId === actor.id && hasRole(actor,["admin"]) && !codes.includes("admin")) || (userId === actor.id && hasRole(actor,["media_manager"]) && !codes.includes("media_manager"))) return json({ error: "حداقل یک نقش لازم است و نمی‌توانید نقش مدیر خود را حذف کنید." }, 400);
+    if (codes.some(c => !MAIN_ROLE_SET.has(c))) return json({ error: "فقط نقش‌های اصلی و مهم قابل تخصیص‌اند." }, 400);
+    const beforeRows = await env.DB.prepare("SELECT r.code FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=?").bind(userId).all();
+    const beforeCodes = (beforeRows.results || []).map(r => r.code);
+    const managerCodes = ["admin","managing_director","chief_editor","media_manager","finance_manager","auditor"];
+    if (managerCodes.some(c => codes.includes(c) !== beforeCodes.includes(c)) && !hasRole(actor, ["media_manager"]))
+      return json({ error: "تعیین نقش مدیران فقط با مدیر رسانه است." }, 403);
+    const rs = await env.DB.prepare("SELECT id,code,title FROM roles WHERE code IN (" + codes.map(() => "?").join(",") + ")").bind(...codes).all();
     if ((rs.results || []).length !== codes.length) return json({ error: "یکی از نقش‌ها معتبر نیست." }, 400);
-    await env.DB.prepare("DELETE FROM user_roles WHERE user_id=?").bind(userId).run();
-    for (const r of rs.results) await env.DB.prepare("INSERT INTO user_roles (user_id,role_id) VALUES (?,?)").bind(userId, r.id).run();
+    await env.DB.prepare("DELETE FROM user_roles WHERE user_id=? AND role_id IN (SELECT id FROM roles WHERE code IN (" + MAIN_ROLE_CODES.map(() => "?").join(",") + "))").bind(userId, ...MAIN_ROLE_CODES).run();
+    for (const r of rs.results) await env.DB.prepare("INSERT OR IGNORE INTO user_roles (user_id,role_id) VALUES (?,?)").bind(userId, r.id).run();
     await audit(env.DB, actor, "user_roles_changed", "user", userId, { roles: codes });
-    return json({ ok: true, roles: codes });
+    const targetUser = await env.DB.prepare("SELECT display_name FROM users WHERE id=?").bind(userId).first();
+    return json({ ok: true, roles: codes, message: "نقش ثبت شد: " + (targetUser?.display_name || "") + " ـ " + rs.results.map(r => r.title).join("، ") });
   }
 
   if (path === "/api/desks" && method === "GET") {
@@ -1408,11 +1433,19 @@ async function api(req, env, ctx) {
     if (!title || !sourceUrl || !sourceUrl.startsWith("https://")) return json({error:"عنوان و نشانی HTTPS منبع الزامی است."},400);
     await env.DB.prepare("UPDATE sources SET title=?,url=?,reliability_note=? WHERE id=?").bind(title,sourceUrl,note || null,sourceId).run();
     await env.DB.prepare("UPDATE article_claims SET status='unverified',assessment=NULL,checked_by=NULL,checked_at=NULL,updated_at=? WHERE article_id IN (SELECT article_id FROM article_sources WHERE source_id=?)").bind(stamp(),sourceId).run();
-    await env.DB.prepare("UPDATE editorial_review_queue SET dept_editor_approved_by=NULL,dept_editor_approved_at=NULL,dept_editor_approval_note=NULL,updated_at=? WHERE article_id IN (SELECT article_id FROM article_sources WHERE source_id=?)").bind(stamp(),sourceId).run();
+    await env.DB.prepare("UPDATE editorial_review_queue SET status=CASE WHEN classification='manager_review' THEN 'manager_review' ELSE 'awaiting_fact_check' END," + QUEUE_DECISION_RESET + ",updated_at=? WHERE article_id IN (SELECT article_id FROM article_sources WHERE source_id=?) AND status NOT IN ('published','rejected','blocked')").bind(stamp(),sourceId).run();
     await audit(env.DB,actor,"source_verification_updated","source",sourceId,{url:sourceUrl});
     return json({ok:true,id:sourceId,reliability_note:note || null});
   }
 
+  if (sourceMatch && !sourceMatch.includes("/") && method === "DELETE") {
+    if (!isEditorialManager(actor)) return json({error:"حذف منبع از بانک منابع فقط در اختیار مدیران تحریریه است."},403);
+    const sourceId = decodeURIComponent(sourceMatch);
+    const deleted = await env.DB.prepare("DELETE FROM source_bank WHERE id=?").bind(sourceId).run();
+    if (!Number(deleted.meta?.changes || 0)) return json({error:"منبع در بانک منابع پیدا نشد."},404);
+    await audit(env.DB,actor,"source_bank_deleted","source",sourceId,{});
+    return json({ok:true,id:sourceId});
+  }
   if (path === "/api/assignments/assignees" && method === "GET") {
     // دستور شهرام (۶ دی ۱۴۰۵): دبیر دپارتمان فقط به خبرنگاران و رابطین
     // استانی سفارش کار می‌دهد و نام خودش و دبیران و مدیران در فهرست
@@ -1507,6 +1540,16 @@ async function api(req, env, ctx) {
     return json({ok:true,status});
   }
 
+  if (am && method === "DELETE") {
+    const id = decodeURIComponent(am[1]);
+    const old = await env.DB.prepare("SELECT id,assigned_by,assigned_to,desk_id,status FROM assignments WHERE id=?").bind(id).first();
+    if (!old) return json({ error: "مأموریت پیدا نشد." },404);
+    const editor=(isEditorialManager(actor)||hasRole(actor,["desk_editor"])),deptEditor=(actor.departmentDeskIds||[]).includes(old.desk_id);
+    if(!editor&&!deptEditor&&old.assigned_by!==actor.id)return json({error:"حذف این مأموریت در اختیار مدیران تحریریه، دبیر همان دپارتمان یا ارجاع‌دهنده آن است."},403);
+    await env.DB.prepare("DELETE FROM assignments WHERE id=?").bind(id).run();
+    await audit(env.DB,actor,"assignment_deleted","assignment",id,{status:old.status});
+    return json({ok:true,id});
+  }
   if (path === "/api/featured" && method === "GET") {
     const rows = await env.DB.prepare("SELECT a.id,a.title,a.slug,a.lead,a.image_url,a.image_alt,a.published_at,d.title desk_title,f.position FROM featured_articles f JOIN articles a ON a.id=f.article_id LEFT JOIN desks d ON d.id=a.desk_id AND d.is_active=1 WHERE a.status='published' ORDER BY f.position LIMIT 5").all();
     return json({articles:rows.results||[]});
@@ -1606,7 +1649,7 @@ async function api(req, env, ctx) {
       const riskDesk = essay.desk_id ? await env.DB.prepare("SELECT title,code FROM desks WHERE id=?").bind(essay.desk_id).first() : null;
       const risk = classifyEditorialRisk({title:essay.title,lead:essay.lead,body:essay.body,deskTitle:riskDesk?.title || "",deskCode:riskDesk?.code || ""});
       if (risk.classification === "blocked") return json({error:risk.reason,classification:"blocked"},409);
-      if (risk.formerBanned && !hasRole(actor,["media_manager","chief_editor","admin"])) {
+      if (risk.formerBanned && !hasRole(actor,["media_manager","chief_editor"])) {
         const q=await env.DB.prepare("SELECT id,chief_decision_by,site_manager_decision_by,dept_editor_approved_by FROM editorial_review_queue WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(id).first();
         if(!hasRecordedEditorOrAdminApproval(q||{})){
           if(q)await env.DB.prepare("UPDATE editorial_review_queue SET classification='manager_review',status='manager_review',reason=?,updated_at=? WHERE id=?").bind(FORMER_BANNED_APPROVAL_REASON,stamp(),q.id).run();
@@ -1624,12 +1667,16 @@ async function api(req, env, ctx) {
       const essayMinimum = essay.production_format === "analytical_report" ? 800 : 250;
       if (!String(essay.title || "").trim() || !String(essay.lead || "").trim() || countPublicationWords(essay.body || "") < essayMinimum)
         return json({error:"برای انتشار مقاله، تیتر، لید و متن دست‌کم " + (essayMinimum === 800 ? "۸۰۰" : "۲۵۰") + " واژه لازم است."},409);
+      const essayLegalBlock = await legalAnglePublishBlock(essay);
+      if (essayLegalBlock) return json({error:essayLegalBlock,code:"LEGAL_ANGLE_REQUIRED"},409);
+      if (!essay.image_url && essay.desk_id !== "desk-multimedia" && !isInformationalArticle(essay))
+        return json({error:"عکس پذیرفته‌شده مقاله پیوست نشده است؛ انتشار بدون عکس انجام نمی‌شود.",code:"IMAGE_REQUIRED"},409);
       await ensureMeaningfulSlug(env.DB, essay);
       const publishedAt = essay.published_at || stamp();
       await env.DB.prepare("UPDATE articles SET status='published',published_at=?,editor_id=?,updated_at=? WHERE id=?").bind(publishedAt,actor.id,stamp(),id).run();
       await recordFinancePublishEvent(env.DB,id,"published",publishedAt);
-      if(risk.formerBanned&&hasRole(actor,["media_manager","chief_editor","admin"]))await env.DB.prepare("UPDATE editorial_review_queue SET site_manager_decision_by=COALESCE(site_manager_decision_by,?),site_manager_decision_at=COALESCE(site_manager_decision_at,?),decision_by=?,decision_at=?,decision_note=?,status='approved',updated_at=? WHERE article_id=?")
-        .bind(actor.id,stamp(),actor.id,stamp(),"تأیید مدیر سامانه با دستور صریح انتشار مقاله دسته پیش‌تر ممنوعه",stamp(),id).run();
+      if(risk.formerBanned&&hasRole(actor,["media_manager","chief_editor"])){const slot=editorOrAdminApprovalSlot(actor),cols=DUAL_APPROVAL_SLOTS[slot];await env.DB.prepare("UPDATE editorial_review_queue SET "+cols.by+"=COALESCE("+cols.by+",?),"+cols.at+"=COALESCE("+cols.at+",?),decision_by=?,decision_at=?,decision_note=?,status='approved',updated_at=? WHERE article_id=?")
+        .bind(actor.id,stamp(),actor.id,stamp(),"تأیید "+cols.label+" با دستور صریح انتشار مقاله دسته پیش‌تر ممنوعه",stamp(),id).run();}
       else await env.DB.prepare("UPDATE editorial_review_queue SET dept_editor_approved_by=?,dept_editor_approved_at=?,dept_editor_approval_note=?,status='approved',updated_at=? WHERE article_id=?")
         .bind(actor.id,stamp(),"تأیید تحریریه انتشار مقاله",stamp(),id).run();
       await audit(env.DB,actor,"essay_published","article",id,{slug:essay.slug});
@@ -1782,7 +1829,7 @@ async function api(req, env, ctx) {
     const departmentEditor = (actor.departmentDeskIds||[]).includes(article.desk_id);
     if (!globalEditor && !departmentEditor && article.author_id !== actor.id) return json({error:"اجازه بارگذاری تصویر برای این مطلب را ندارید."},403);
     const publishedImageEdit=["published","corrected"].includes(article.status);
-    if (publishedImageEdit && !hasRole(actor,["admin","development_manager","chief_editor"]) && !departmentEditor) return json({error:"تغییر عکس خبر منتشرشده فقط برای مدیر، سردبیر یا دبیر همان دپارتمان مجاز است."},403);
+    if (publishedImageEdit && !hasRole(actor,["admin","development_manager","chief_editor","media_manager"]) && !departmentEditor) return json({error:"تغییر عکس خبر منتشرشده فقط برای مدیر، سردبیر یا دبیر همان دپارتمان مجاز است."},403);
     if (article.status==="archived" && !(isEditorialManager(actor)||hasRole(actor,["desk_editor"]))) return json({error:"برای مطلب بایگانی‌شده اجازه تغییر تصویر ندارید."},403);
     const imageDesk=article.desk_id?await env.DB.prepare("SELECT title,code FROM desks WHERE id=?").bind(article.desk_id).first():null;
     const imageRisk=classifyEditorialRisk({title:article.title,lead:article.lead,body:article.body,deskTitle:imageDesk?.title||"",deskCode:imageDesk?.code||""});
@@ -2053,8 +2100,8 @@ async function api(req, env, ctx) {
     return json({error:"انتشار گروهی غیرفعال است؛ هر خبر باید از انتهای صفحه ویرایش و با کلیک صریح منتشر شود.",code:"EXPLICIT_PUBLISH_REQUIRED"},410);
   }
   if (path === "/api/articles/delete" && method === "POST") {
-    if (!hasRole(actor, PUBLISHED_DELETE_ROLES) && !(actor.departmentDeskIds || []).length) {
-      return json({ error: "حذف خبر فقط در اختیار مدیر، سردبیر، مدیر رسانه یا دبیر دپارتمان است." }, 403);
+    if (!canUseWorkflows(actor) && !isInspector(actor) && !(actor.departmentDeskIds || []).length) {
+      return json({ error: "حذف خبر در اختیار نقش شما نیست." }, 403);
     }
     const b = await bodyOf(req);
     const ids = Array.isArray(b.ids) ? [...new Set(b.ids.map(v => text(v, 80)).filter(Boolean))] : [];
@@ -2142,7 +2189,7 @@ async function api(req, env, ctx) {
       managerReview:{status:article.editorial_status,classification:article.editorial_classification,decision_by:article.manager_approved_by,chief_decision_by:article.chief_decision_by,site_manager_decision_by:article.site_manager_decision_by,dept_editor_approved_by:article.dept_editor_approved_by},
       risk:{classification:risk.classification,reason:risk.reason,blocked:risk.classification==="blocked",formerBanned:risk.formerBanned,requiresEditorOrAdminApproval:risk.requiresEditorOrAdminApproval},
       publicationReadiness:readiness,
-      allowMissingImage:editorialPath,
+      allowMissingImage:isInformationalArticle(article) || isMultimediaArticle(article),
       manualEditorialApproval:editorialPath
     });
     const reason=state.blockers.map(item=>item.message).filter(Boolean).join("؛ ")||(!state.canPublish&&state.status==="editing"?"کنترل نهایی انتشار هنوز تکمیل نشده است.":"");
@@ -2260,6 +2307,8 @@ async function api(req, env, ctx) {
     const seoTitle=b.seo_title===undefined?old.seo_title:(seo?text(b.seo_title,240):old.seo_title), meta=b.meta_description===undefined?old.meta_description:(seo?text(b.meta_description,320):old.meta_description);
     const imageUrl=normalizeImageUrl(b.image_url===undefined?old.image_url:(text(b.image_url,2000)||null)), imageAlt=b.image_alt===undefined?old.image_alt:(text(b.image_alt,300)||null), imageCredit=b.image_credit===undefined?old.image_credit:text(b.image_credit,300), imageLicense=b.image_license===undefined?old.image_license:(text(b.image_license,300)||null), imageSource=normalizeImageUrl(b.image_source_url===undefined?old.image_source_url:(text(b.image_source_url,2000)||null));
     if(imageUrl && !/^https:\/\//i.test(imageUrl)) return json({error:"نشانی تصویر باید HTTPS باشد."},400);
+    if(Number(old.image_manual||0)===1 && b.image_url!==undefined && imageUrl!==old.image_url)
+      return json({error:"عکس دستی قفل است و با ذخیره ویرایش جایگزین نمی‌شود؛ برای جایگزینی آگاهانه از «انتخاب عکس» و بارگذاری عکس تازه استفاده کنید.",code:"MANUAL_IMAGE_LOCKED"},409);
     const saveAsDraft=b.save_as_draft===true&&!["published","corrected","archived"].includes(old.status);
     let status=saveAsDraft?"draft":(b.status===undefined?old.status:text(b.status,30));
     const contentChanged=kicker!==(old.kicker||"")||title!==old.title||lead!==old.lead||body!==old.body;
@@ -2274,7 +2323,7 @@ async function api(req, env, ctx) {
     const riskDesk = deskId ? await env.DB.prepare("SELECT title,code FROM desks WHERE id=?").bind(deskId).first() : null;
     const currentRisk = classifyEditorialRisk({ title: [kicker,title].filter(Boolean).join(" "), lead, body, deskTitle: riskDesk?.title || "", deskCode: riskDesk?.code || "" });
     const editorialQueue = await env.DB.prepare("SELECT id,classification,status,decision_by,chief_decision_by,site_manager_decision_by,dept_editor_approved_by FROM editorial_review_queue WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(id).first();
-    const editorialTextChanged = contentChanged;
+    const editorialTextChanged = contentChanged || deskId!==old.desk_id || imageUrl!==old.image_url || referencesText!==(old.references_text||null) || authorName!==(old.author_name||null) || authorTitle!==(old.author_title||null);
     if (currentRisk.classification === "blocked" && status !== "archived" && (status === "published" || contentChanged || status !== old.status)) {
       // دسته ممنوعه با ذخیره یا انتشار هم وارد تولید نمی‌شود؛ صف و گردش با
       // علت مسدود می‌شوند و متن تازه ذخیره نمی‌شود. بایگانی‌کردن مستثناست.
@@ -2309,7 +2358,7 @@ async function api(req, env, ctx) {
     if (!publishedEdit && (title!==old.title || lead!==old.lead || body!==old.body)) {
       await env.DB.prepare("UPDATE article_claims SET status='unverified',assessment=NULL,checked_by=NULL,checked_at=NULL,updated_at=? WHERE article_id=?").bind(stamp(),id).run();
     }
-    if (!publishedEdit && status==="published" && old.status!=="published" && currentRisk.formerBanned && !hasRole(actor,["media_manager","chief_editor","admin"]) && !hasRecordedEditorOrAdminApproval(editorialQueue||{})) {
+    if (!publishedEdit && status==="published" && old.status!=="published" && currentRisk.formerBanned && !hasRole(actor,["media_manager","chief_editor"]) && !hasRecordedEditorOrAdminApproval(editorialQueue||{})) {
       // مدیر ارشد با نقش مدیر توسعه به‌تنهایی تأییدکننده دسته پیش‌تر
       // ممنوعه نیست؛ نخست تأیید ثبت‌شده مدیر رسانه یا سردبیر لازم است.
       if(editorialQueue)await env.DB.prepare("UPDATE editorial_review_queue SET classification='manager_review',status='manager_review',reason=?,updated_at=? WHERE id=?").bind(FORMER_BANNED_APPROVAL_REASON,stamp(),editorialQueue.id).run();
@@ -2343,10 +2392,11 @@ async function api(req, env, ctx) {
         // کلیک مدیر سامانه (admin) هم‌زمان تأیید مدیر سامانه است و در
         // ستون جایگاه خودش ثبت می‌شود؛ بدون آن و بدون تأیید ثبت‌شده دبیر،
         // گیت بالاتر انتشار را به صف برگردانده است.
-        if(risk.formerBanned&&hasRole(actor,["media_manager","chief_editor","admin"])){
-          await env.DB.prepare("UPDATE editorial_review_queue SET status='approved',decision_by=?,decision_at=?,decision_note=?,site_manager_decision_by=COALESCE(site_manager_decision_by,?),site_manager_decision_at=COALESCE(site_manager_decision_at,?),updated_at=? WHERE id=?")
-            .bind(actor.id,stamp(),"تأیید مدیر سامانه و تأیید نهایی با دستور صریح انتشار خبر دسته پیش‌تر ممنوعه",actor.id,stamp(),stamp(),review.id).run();
-          await audit(env.DB,actor,"former_banned_editor_admin_approval","article",id,{slot:"site_manager",roles:actor.roles,via:"publish_click"});
+        if(risk.formerBanned&&hasRole(actor,["media_manager","chief_editor"])){
+          const slot=editorOrAdminApprovalSlot(actor),cols=DUAL_APPROVAL_SLOTS[slot];
+          await env.DB.prepare("UPDATE editorial_review_queue SET status='approved',decision_by=?,decision_at=?,decision_note=?,"+cols.by+"=COALESCE("+cols.by+",?),"+cols.at+"=COALESCE("+cols.at+",?),updated_at=? WHERE id=?")
+            .bind(actor.id,stamp(),"تأیید "+cols.label+" و تأیید نهایی با دستور صریح انتشار خبر دسته پیش‌تر ممنوعه",actor.id,stamp(),stamp(),review.id).run();
+          await audit(env.DB,actor,"former_banned_editor_admin_approval","article",id,{slot,roles:actor.roles,via:"publish_click"});
         }else{
           await env.DB.prepare("UPDATE editorial_review_queue SET status='approved',decision_by=?,decision_at=?,decision_note=?,updated_at=? WHERE id=?")
             .bind(actor.id,stamp(),"تأیید نهایی مدیر ارشد با دستور صریح انتشار",stamp(),review.id).run();
@@ -2360,6 +2410,12 @@ async function api(req, env, ctx) {
     const publicationBody = stripInternalDraftNotice(body);
     const publishMinimum = articleMinimumWords({ title, lead, kicker, slug, desk_id: deskId, production_format: productionFormat });
     if (!publishedEdit && status==="published" && countPublicationWords(publicationBody) < publishMinimum) return json({error:"متن برای انتشار باید دست‌کم " + (publishMinimum === 800 ? "۸۰۰" : "۲۵۰") + " واژه داشته باشد."},409);
+    if (!publishedEdit && status==="published") {
+      const legalBlock = await legalAnglePublishBlock({title,lead,kicker,slug,body:publicationBody,desk_id:deskId,production_format:productionFormat});
+      if (legalBlock) return json({error:legalBlock,code:"LEGAL_ANGLE_REQUIRED"},409);
+      if (!imageUrl && deskId !== "desk-multimedia" && !isInformationalArticle({title,lead,kicker,slug,desk_id:deskId}))
+        return json({error:"عکس پذیرفته‌شده خبر پیوست نشده است؛ انتشار بدون عکس انجام نمی‌شود.",code:"IMAGE_REQUIRED"},409);
+    }
     let implicitEditorialApproval=false;
     if (!publishedEdit && status==="published") {
       const storedEditorialApproval = !contentChanged && ((currentRisk.classification === "standard" && Boolean(editorialQueue?.dept_editor_approved_by)) || (currentRisk.formerBanned && hasRecordedEditorOrAdminApproval(editorialQueue||{})));
@@ -2380,7 +2436,7 @@ async function api(req, env, ctx) {
         managerReview:review,
         risk:{classification:currentRisk.classification,reason:currentRisk.reason,blocked:currentRisk.classification==="blocked",formerBanned:currentRisk.formerBanned,requiresEditorOrAdminApproval:currentRisk.requiresEditorOrAdminApproval},
         publicationReadiness:readiness,
-        allowMissingImage:implicitEditorialApproval || storedEditorialApproval,
+        allowMissingImage:isInformationalArticle({title,lead,kicker,slug,desk_id:deskId}) || deskId === "desk-multimedia",
         manualEditorialApproval:implicitEditorialApproval || storedEditorialApproval
       });
       if(workflowState.status==="waiting_manager"){
@@ -2503,7 +2559,7 @@ async function api(req, env, ctx) {
     await env.DB.prepare("INSERT OR REPLACE INTO article_sources (article_id,source_id,note) VALUES (?,?,?)").bind(articleId,sourceId,note || null).run();
     await env.DB.prepare("UPDATE publication_workflows SET status='in_progress',current_step='راستی‌آزمایی ادعاها',progress=55,updated_at=? WHERE article_id=? AND mode='manual'").bind(stamp(),articleId).run();
     await env.DB.prepare("UPDATE article_claims SET status='unverified',assessment=NULL,checked_by=NULL,checked_at=NULL,updated_at=? WHERE article_id=?").bind(stamp(),articleId).run();
-    await env.DB.prepare("UPDATE editorial_review_queue SET dept_editor_approved_by=NULL,dept_editor_approved_at=NULL,dept_editor_approval_note=NULL,updated_at=? WHERE article_id=?").bind(stamp(),articleId).run();
+    await env.DB.prepare("UPDATE editorial_review_queue SET status=CASE WHEN classification='manager_review' THEN 'manager_review' ELSE 'awaiting_fact_check' END," + QUEUE_DECISION_RESET + ",updated_at=? WHERE article_id=? AND status NOT IN ('published','rejected','blocked')").bind(stamp(),articleId).run();
     await audit(env.DB,actor,"article_source_linked","article",articleId,{source_id:sourceId});
     return json({ok:true});
   }
@@ -2567,7 +2623,7 @@ async function api(req, env, ctx) {
     const evidenceId = uid();
     await env.DB.prepare("INSERT INTO claim_evidence (id,claim_id,source_id,evidence_title,evidence_url,excerpt,relation,created_by) VALUES (?,?,?,?,?,?,?,?)").bind(evidenceId,claimId,sourceId || null,title,urlValue || null,excerpt || null,relation,actor.id).run();
     await env.DB.prepare("UPDATE article_claims SET status='unverified',assessment=NULL,checked_by=NULL,checked_at=NULL,updated_at=? WHERE id=?").bind(stamp(),claimId).run();
-    await env.DB.prepare("UPDATE editorial_review_queue SET dept_editor_approved_by=NULL,dept_editor_approved_at=NULL,dept_editor_approval_note=NULL,updated_at=? WHERE article_id=?").bind(stamp(),claim.article_id).run();
+    await env.DB.prepare("UPDATE editorial_review_queue SET status=CASE WHEN classification='manager_review' THEN 'manager_review' ELSE 'awaiting_fact_check' END," + QUEUE_DECISION_RESET + ",updated_at=? WHERE article_id=? AND status NOT IN ('published','rejected','blocked')").bind(stamp(),claim.article_id).run();
     await audit(env.DB,actor,"claim_evidence_added","claim_evidence",evidenceId,{claim_id:claimId,relation});
     return json({ok:true,id:evidenceId},201);
   }

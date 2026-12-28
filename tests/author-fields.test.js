@@ -4,7 +4,8 @@ import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import worker from "../src/worker.js";
 const panel = readFileSync(new URL("../src/panel.js", import.meta.url), "utf8");
-const BODY = Array.from({length:6},()=>Array.from({length:55},()=>"واژه").join(" ")).join("\n\n");
+const LEGAL_PARA = "حق سلامت و حق درمان بیماران در اصل ۲۹ قانون اساسی به رسمیت شناخته شده و دولت مکلف به تأمین خدمات درمانی است و قانون برنامه هفتم توسعه وزارت بهداشت درمان و آموزش پزشکی را موظف کرده است پوشش بیمه‌ای بیماران را کامل کند و سازمان بیمه سلامت مکلف است هزینه دارو را بپردازد و بیمار می‌تواند برای دریافت پوشش به سازمان بیمه سلامت مراجعه کند و اعتراض خود را ثبت کند و پیگیری کند و اگر درخواست او رد شد به دادگاه مراجعه کند.";
+const BODY = Array.from({ length: 6 }, () => LEGAL_PARA).join("\n\n");
 function makeEnv(){
   const db=new DatabaseSync(":memory:"); db.exec("PRAGMA foreign_keys=OFF");
   const dir=new URL("../migrations/",import.meta.url);
@@ -46,7 +47,7 @@ test("manual news and essay store optional author and title; empty shows nothing
     assert.equal(essayRes.status,201,await essayRes.clone().text());
     const essay=(await essayRes.json()).essay;
     assert.equal(essay.author_title,"وکیل دادگستری");
-    await call("/api/essays/"+essay.id+"/publish","POST",{});
+    db.exec("UPDATE articles SET image_url='https://faslesevom.ir/media/essay.jpg' WHERE id='"+essay.id+"'");await call("/api/essays/"+essay.id+"/publish","POST",{});
     const page=await worker.fetch(new Request("https://faslesevom.ir/articles/essay-author-test"),env,{waitUntil(){}});
     const html=await page.text();
     assert.match(html,/نویسنده: مهدی امینی، وکیل دادگستری/);
