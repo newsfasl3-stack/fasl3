@@ -69,7 +69,7 @@ async function recordPageView(request, env, pathname) {
 }
 const xml = (value = "") => String(value).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" }[c]));
 const xmlResponse = (body, type = "application/xml; charset=utf-8") => new Response(body, {
-  headers: { "content-type": type, "cache-control": "no-store, no-cache, must-revalidate",
+  headers: { "content-type": type, "cache-control": "public, max-age=0, s-maxage=300, stale-while-revalidate=600",
   "pragma": "no-cache", "x-content-type-options": "nosniff" }
 });
 
@@ -136,22 +136,40 @@ async function edgeCached(request, ctx, producer) {
   const key = new Request(request.url, { method: "GET" });
   try { const hit = await cache.match(key); if (hit) return hit; } catch {}
   const response = await producer();
-  if (response && response.status === 200 && ctx?.waitUntil) {
+  if (response && (response.status === 200 || response.status === 301) && ctx?.waitUntil) {
     try { ctx.waitUntil(cache.put(key, response.clone()).catch(() => {})); } catch {}
   }
   return response;
 }
 // صفحه‌های عمومی حداکثر ۲۰ ثانیه در لبه می‌مانند تا خبر تازه و اصلاح
 // تیتر/عکس دیر نرسد، ولی موج بازدید هر بار پنج کوئری D1 نزند.
-async function publicPageCached(request, ctx, producer) {
+async function publicPageCached(request, ctx, producer, sMaxAge = 120, swr = 600) {
   if (request.method !== "GET" || new URL(request.url).searchParams.has("q")) return producer();
   return edgeCached(request, ctx, async () => {
     const response = await producer();
     if (!response || response.status !== 200) return response;
     const headers = new Headers(response.headers);
-    headers.set("cache-control", "public, max-age=0, s-maxage=60, stale-while-revalidate=300");
+    // کش لبه هر مرکز کلادفلر جداست و با ترافیک کم سرد می‌ماند؛ عمر
+    // کوتاه ۶۰ ثانیه‌ای یعنی بیشتر بازدیدها مستقیم به ورکر و D1 می‌خورد.
+    headers.set("cache-control", `public, max-age=0, s-maxage=${sMaxAge}, stale-while-revalidate=${swr}, stale-if-error=86400`);
     return new Response(response.body, { status: response.status, headers });
   });
+}
+// پوسته پنل ۴۹۶ کیلوبایت است و با no-store هر بار کامل دانلود می‌شد؛
+// پوسته داده خصوصی ندارد (داده از API با احراز هویت می‌آید)، پس با
+// ETag و revalidate خصوصی، بازدید بعدی ۳۰۴ سبک می‌گیرد.
+const shellEtags = new Map();
+function panelShellResponse(request, html) {
+  let etag = shellEtags.get(html);
+  if (!etag) {
+    let h = 2166136261;
+    for (let i = 0; i < html.length; i += 97) { h ^= html.charCodeAt(i); h = Math.imul(h, 16777619); }
+    etag = '"shell-' + html.length + "-" + (h >>> 0).toString(36) + '"';
+    shellEtags.set(html, etag);
+  }
+  const headers = { ...PANEL_HEADERS, "cache-control": "private, max-age=0, must-revalidate", etag };
+  if (request.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers });
+  return new Response(request.method === "HEAD" ? null : html, { headers });
 }
 export default {
   async fetch(request, env, ctx) {
@@ -257,7 +275,7 @@ export default {
     }
     if ((pathname === "/sitemap.xml" || pathname === "/feed.xml") && (request.method === "GET" || request.method === "HEAD")) {
       try {
-        const response = pathname === "/sitemap.xml" ? await sitemap(env) : await feed(env);
+        const response = await edgeCached(request, ctx, () => pathname === "/sitemap.xml" ? sitemap(env) : feed(env));
         return request.method === "HEAD" ? new Response(null, response) : response;
       } catch (error) {
         console.error("SEO feed generation failed", error);
@@ -270,12 +288,12 @@ export default {
       return request.method === "HEAD" ? new Response(null, response) : response;
     }
     if (pathname === "/about" && (request.method === "GET" || request.method === "HEAD")) {
-      const response = renderAbout(request);
+      const response = await publicPageCached(request, ctx, () => renderAbout(request), 3600, 86400);
       if(request.method==="GET")ctx.waitUntil(recordPageView(request,env,pathname).catch(error=>console.error("Site analytics write failed",error)));
       return request.method === "HEAD" ? new Response(null, response) : response;
     }
     if (pathname === "/chapter-three" && (request.method === "GET" || request.method === "HEAD")) {
-      const response = renderChapterThree(request);
+      const response = await publicPageCached(request, ctx, () => renderChapterThree(request), 3600, 86400);
       if(request.method==="GET")ctx.waitUntil(recordPageView(request,env,pathname).catch(error=>console.error("Site analytics write failed",error)));
       return request.method === "HEAD" ? new Response(null, response) : response;
     }
@@ -285,22 +303,22 @@ export default {
       return request.method === "HEAD" ? new Response(null, response) : response;
     }
     if (pathname === "/cooperation" && (request.method === "GET" || request.method === "HEAD")) {
-      const response = renderCooperation(request);
+      const response = await publicPageCached(request, ctx, () => renderCooperation(request), 3600, 86400);
       if(request.method==="GET")ctx.waitUntil(recordPageView(request,env,pathname).catch(error=>console.error("Site analytics write failed",error)));
       return request.method === "HEAD" ? new Response(null, response) : response;
     }
     if (pathname === "/api/cooperation" && request.method === "POST") return handleCooperationSubmit(request, env);
     if (pathname === "/panel/finance" && (request.method === "GET" || request.method === "HEAD")) {
-      return new Response(request.method === "HEAD" ? null : FINANCE_PANEL_HTML, { headers: PANEL_HEADERS });
+      return panelShellResponse(request, FINANCE_PANEL_HTML);
     }
     if (pathname === "/panel/members" && (request.method === "GET" || request.method === "HEAD")) {
-      return new Response(request.method === "HEAD" ? null : MEMBER_PANEL_HTML, { headers: PANEL_HEADERS });
+      return panelShellResponse(request, MEMBER_PANEL_HTML);
     }
     if (pathname === "/panel/tickets" && (request.method === "GET" || request.method === "HEAD")) {
-      return new Response(request.method === "HEAD" ? null : TICKETS_PANEL_HTML, { headers: PANEL_HEADERS });
+      return panelShellResponse(request, TICKETS_PANEL_HTML);
     }
     if ((pathname === "/panel" || pathname.startsWith("/panel/")) && (request.method === "GET" || request.method === "HEAD")) {
-      return new Response(request.method === "HEAD" ? null : PANEL_HTML, { headers: PANEL_HEADERS });
+      return panelShellResponse(request, PANEL_HTML);
     }
     if (pathname.startsWith("/desk/") && (request.method === "GET" || request.method === "HEAD")) {
       let code;
@@ -329,7 +347,7 @@ export default {
       const code = pathname.slice("/n/".length).replace(/\/$/, "");
       const notFound = () => new Response("پیوند کوتاه پیدا نشد.", { status: 404, headers: { "content-type": "text/plain; charset=utf-8", "x-content-type-options": "nosniff" } });
       if (!/^[0-9a-z]{6,12}$/.test(code)) return notFound();
-      if (PAGE_SHORT_LINKS[code]) return Response.redirect(new URL(PAGE_SHORT_LINKS[code], url).toString(), 301);
+      if (PAGE_SHORT_LINKS[code]) return edgeCached(request, ctx, async () => new Response(null, { status: 301, headers: { location: new URL(PAGE_SHORT_LINKS[code], url).toString(), "cache-control": "public, max-age=3600, s-maxage=86400" } }));
       let rows;
       try {
         rows = await env.DB.prepare("SELECT slug,content_type FROM articles WHERE status='published' LIMIT 5000").all();
@@ -342,7 +360,8 @@ export default {
       // تولیدشده برای موارد برخوردی ۹نویسه‌ای و یکتا هستند.
       if (matches.length !== 1) return notFound();
       const target = matches[0];
-      return Response.redirect(new URL((target.content_type === "article" ? "/articles/" : "/news/") + encodeURIComponent(target.slug), url).toString(), 301);
+      const location = new URL((target.content_type === "article" ? "/articles/" : "/news/") + encodeURIComponent(target.slug), url).toString();
+      return edgeCached(request, ctx, async () => new Response(null, { status: 301, headers: { location, "cache-control": "public, max-age=3600, s-maxage=86400" } }));
     }
     if (pathname === "/articles" && (request.method === "GET" || request.method === "HEAD")) {
       const response = await publicPageCached(request, ctx, () => renderArticles(request, env));
@@ -353,8 +372,10 @@ export default {
       let slug;
       try { slug = decodeURIComponent(pathname.slice("/articles/".length)); }
       catch { return new Response("نشانی معتبر نیست.", { status: 400 }); }
-      try { const r = await env.DB.prepare("SELECT new_slug,content_type FROM slug_redirects WHERE old_slug=? LIMIT 1").bind(slug).first(); if (r) return Response.redirect(new URL((r.content_type === "article" ? "/articles/" : "/news/") + encodeURIComponent(r.new_slug), url).toString(), 301); } catch {}
-      const response = await publicPageCached(request, ctx, () => renderArticle(request, env, slug, "article", ctx));
+      const response = await publicPageCached(request, ctx, async () => {
+        try { const r = await env.DB.prepare("SELECT new_slug,content_type FROM slug_redirects WHERE old_slug=? LIMIT 1").bind(slug).first(); if (r) return Response.redirect(new URL((r.content_type === "article" ? "/articles/" : "/news/") + encodeURIComponent(r.new_slug), url).toString(), 301); } catch {}
+        return renderArticle(request, env, slug, "article", ctx);
+      }, 300, 600);
       if(request.method==="GET")ctx.waitUntil(recordPageView(request,env,pathname).catch(error=>console.error("Site analytics write failed",error)));
       return request.method === "HEAD" ? new Response(null, response) : response;
     }
@@ -362,9 +383,11 @@ export default {
       let slug;
       try { slug = decodeURIComponent(pathname.slice("/news/".length)); }
       catch { return new Response("نشانی معتبر نیست.", { status: 400 }); }
-      try { const r = await env.DB.prepare("SELECT new_slug,content_type FROM slug_redirects WHERE old_slug=? LIMIT 1").bind(slug).first(); if (r) return Response.redirect(new URL((r.content_type === "article" ? "/articles/" : "/news/") + encodeURIComponent(r.new_slug), url).toString(), 301); } catch {}
-      try { const moved = await env.DB.prepare("SELECT slug FROM articles WHERE slug=? AND status='published' AND content_type='article' LIMIT 1").bind(slug).first(); if (moved) return Response.redirect(new URL("/articles/" + encodeURIComponent(moved.slug), url).toString(), 301); } catch {}
-      const response = await publicPageCached(request, ctx, () => renderArticle(request, env, slug, "news", ctx));
+      const response = await publicPageCached(request, ctx, async () => {
+        try { const r = await env.DB.prepare("SELECT new_slug,content_type FROM slug_redirects WHERE old_slug=? LIMIT 1").bind(slug).first(); if (r) return Response.redirect(new URL((r.content_type === "article" ? "/articles/" : "/news/") + encodeURIComponent(r.new_slug), url).toString(), 301); } catch {}
+        try { const moved = await env.DB.prepare("SELECT slug FROM articles WHERE slug=? AND status='published' AND content_type='article' LIMIT 1").bind(slug).first(); if (moved) return Response.redirect(new URL("/articles/" + encodeURIComponent(moved.slug), url).toString(), 301); } catch {}
+        return renderArticle(request, env, slug, "news", ctx);
+      }, 300, 600);
       if(request.method==="GET")ctx.waitUntil(recordPageView(request,env,pathname).catch(error=>console.error("Site analytics write failed",error)));
       return request.method === "HEAD" ? new Response(null, response) : response;
     }

@@ -69,7 +69,7 @@ export function isAllowedImageHost(value) {
 // اصل بزرگ ویکی‌مدیا برای خواننده سنگین است؛ نسخه بندانگشتی ۱۲۸۰
 // پیکسلی همان فایل برای کارت و جلد کافی است. اگر بندانگشتی نبود،
 // دریافت اصل به‌عنوان تلاش دوم انجام می‌شود.
-export function wikimediaThumbUrl(value) {
+export function wikimediaThumbUrl(value, width = 1280) {
   let url;
   try { url = new URL(String(value || "")); } catch { return ""; }
   if (url.hostname.toLowerCase() !== "upload.wikimedia.org") return "";
@@ -78,7 +78,7 @@ export function wikimediaThumbUrl(value) {
   const [, project, first, pair, file] = match;
   const ext = (file.match(/\.([a-z0-9]+)$/i) || [])[1]?.toLowerCase() || "";
   if (!["jpg", "jpeg", "png", "webp", "gif", "svg"].includes(ext)) return "";
-  const thumbName = ext === "svg" ? `1280px-${file}.png` : `1280px-${file}`;
+  const thumbName = ext === "svg" ? `${width}px-${file}.png` : `${width}px-${file}`;
   return `https://thumb.wikimedia.org/wikipedia/${project}/thumb/${first}/${pair}/${file}/${thumbName}`;
 }
 
@@ -104,8 +104,8 @@ const fallbackResponse = (request) => new Response(null, {
   }
 });
 
-async function fetchSourceImage(target, fetchImpl) {
-  const candidates = [wikimediaThumbUrl(target), target].filter(Boolean);
+async function fetchSourceImage(target, fetchImpl, width = 1280) {
+  const candidates = [wikimediaThumbUrl(target, width), target].filter(Boolean);
   let lastError = null;
   for (const candidate of [...new Set(candidates)]) {
     try {
@@ -150,7 +150,8 @@ export async function handleImageProxy(request, env, ctx, deps = {}) {
   }
   let image;
   try {
-    image = await fetchSourceImage(target, fetchImpl);
+    const width = [320, 640, 1280].includes(Number(url.searchParams.get("w"))) ? Number(url.searchParams.get("w")) : 1280;
+    image = await fetchSourceImage(target, fetchImpl, width);
   } catch (error) {
     console.error("Image proxy source failed:", parsed.hostname, String(error && error.message).slice(0, 160));
     return fallbackResponse(request);
