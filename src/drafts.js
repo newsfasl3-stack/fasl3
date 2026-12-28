@@ -816,7 +816,7 @@ export async function generate(env, item, _model, corroboratingSources = [], edi
     return (words < effectiveMinWords ? 10000 + (effectiveMinWords - words) * 10 : 0) + assessed.issues.length * 10 + (similarity?.nearDuplicate ? 50 : 0);
   };
   bestScore = candidateScore(out);
-  for (let expansion = 0; expansion < 5; expansion++) {
+  for (let expansion = 0; expansion < 2; expansion++) {
     const words = countPublicationWords(draftBodyToHtml(text(out.body, bodyCap)));
     const assessedQuality = assessDraftQuality(out, qualityItem);
     const similarity = options.previousVersion ? assessRegenerateSimilarity(out, options.previousVersion) : null;
@@ -2046,7 +2046,10 @@ export async function runDrafts(env, options = {}) {
   // انتخاب صریح سوژه (پنل یا تلگرام) از سقف روزانه مستثناست و در شمارش آن هم نمی‌آید؛
   // سقف فقط تولید خودکار زمان‌بندی‌شده را محدود می‌کند و فقط پیش‌نویس‌های زمان‌بندی‌شده را می‌شمارد.
   const manualSelection = Boolean(line(options.radarItemId, 100));
-  const today = manualSelection ? null : await env.DB.prepare("SELECT COUNT(*) n FROM audit_logs WHERE action='ai_draft_created' AND created_at>=? AND (details_json IS NULL OR NOT json_valid(details_json) OR COALESCE(json_extract(details_json,'$.trigger'),'')<>'manual')").bind(dayStart).first();
+  // شکست تولید هم در سقف روزانه حساب می‌شود: ۸ دی ۱۴۰۵ شانزده شکست
+  // دروازه نگاه حقوقی، چون فقط موفقیت شمرده می‌شد، چرخه را به تولید
+  // پی‌درپی واداشت و در ۳۶ دقیقه ۱۸۷ فراخوان FableAI ساخت.
+  const today = manualSelection ? null : await env.DB.prepare("SELECT COUNT(*) n FROM audit_logs WHERE action IN ('ai_draft_created','ai_draft_failed') AND created_at>=? AND (details_json IS NULL OR NOT json_valid(details_json) OR COALESCE(json_extract(details_json,'$.trigger'),'')<>'manual')").bind(dayStart).first();
   const room = manualSelection ? perRun : dailyLimit - Number(today ? today.n : 0);
   // تکمیل پیش‌نویس‌های کوتاه موجود، تعمیر خط تولید است و به سقف روزانه
   // تولید تازه وابسته نیست؛ در هر چرخه زمان‌بندی‌شده پیش از تولید تازه
@@ -2121,7 +2124,7 @@ export async function runDrafts(env, options = {}) {
   for (const item of orderedItems) {
     let activeStage = 1;
     if (!(await workflowActive())) return { enabled:true, created, cancelled:true, daily_limit_reached:false };
-    if (created >= Math.min(perRun, room)) break;
+    if (created + failed >= Math.min(perRun, room)) break;
     if (isInformationalArticle(item)) {
       // صفحه ثابت، فراخوان و خبر صرفاً اطلاع‌رسانی وارد تولید خودکار نمی‌شود؛
       // پرونده با وضعیت روشن برای تدوین/بازبینی دستی می‌ماند.

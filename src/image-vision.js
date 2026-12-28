@@ -11,11 +11,11 @@
 
 import { runVisionJson } from "./ai-provider.js";
 
-export const VISUAL_IMAGE_DEFAULT_MAX_CHECKS = 6;
+export const VISUAL_IMAGE_DEFAULT_MAX_CHECKS = 3;
 export const VISUAL_IMAGE_TIMEOUT_MS = 8000;
 export const VISUAL_THUMBNAIL_TIMEOUT_MS = 3000;
-export const VISUAL_THUMBNAIL_WIDTH = 256;
-export const VISUAL_THUMBNAIL_MAX_BYTES = 96 * 1024;
+export const VISUAL_THUMBNAIL_WIDTH = 192;
+export const VISUAL_THUMBNAIL_MAX_BYTES = 32 * 1024;
 
 const clampInt = (value, fallback, min, max) => {
   const n = Number(value);
