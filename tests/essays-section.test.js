@@ -127,7 +127,7 @@ test("automatic essay generation from subject creates draft awaiting approval", 
     globalThis.fetch = async (url) => {
       const u = String(url);
       if (u.includes("api.fableaiapi.com")) {
-        const out = { title: "حق دادخواهی و دسترسی مردم به دادگاه صالح", lead: "به گزارش فصل سوم، دسترسی به دادگاه حق هر شهروند است.", body: BODY + "\n\nاصل سی‌وچهارم قانون اساسی دادخواهی را حق مسلم هر فرد می‌داند و دادگاه صالح باید در دسترس همه باشد؛ تکلیف دستگاه قضایی فراهم‌کردن این دسترسی است. شهروندان برای پیگیری حق خود چه مسیر روشنی در پیش دارند؟", seo_title: "حق دادخواهی", meta_description: "مقاله", image_queries: ["courthouse"], image_alt: "دادگاه", claims: [] };
+        const out = { title: "حق دادخواهی و دسترسی مردم به دادگاه صالح", lead: "به گزارش فصل سوم، دسترسی به دادگاه حق هر شهروند است.", body: BODY + "\n\nاصل ۳۴ قانون اساسی حق دادخواهی و حق دسترسی به دادگاه صالح را برای هر شهروند به رسمیت شناخته و قوه قضاییه مکلف است این دسترسی را بدون تبعیض فراهم کند. شهروند می‌تواند دادخواست خود را در دادگاه صالح ثبت کند و با رسید ثبت، مسیر رسیدگی را پیگیری کند؛ اگر دسترسی او به دادگاه بسته شود، چه نهادی پاسخ‌گوی نقض حق دادخواهی خواهد بود؟", seo_title: "حق دادخواهی", meta_description: "مقاله", image_queries: ["courthouse"], image_alt: "دادگاه", claims: [] };
         return new Response(JSON.stringify({ content: [{ type: "text", text: JSON.stringify(out) }] }), { status: 200, headers: { "content-type": "application/json" } });
       }
       return new Response("<html></html>", { status: 200, headers: { "content-type": "text/html" } });

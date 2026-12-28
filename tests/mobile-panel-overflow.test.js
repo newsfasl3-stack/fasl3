@@ -19,8 +19,9 @@ test("long URLs wrap and render left-to-right", () => {
   // بانک منابع: نشانی خام دیگر مستقیم در meta نمی‌نشیند
   assert.ok(panel.includes('x.url?h("a",{class:"url-text",dir:"ltr",href:x.url,target:"_blank",rel:"noopener"},[x.url]):"بدون نشانی"'));
   assert.ok(!panel.includes('[x.source_type,x.url||"بدون نشانی"]'));
-  // منابع رادار و ایمیل دعوت‌ها هم همان رفتار را دارند
-  assert.ok(panel.includes('h("span",{class:"url-text",dir:"ltr"},[s.feed_url||""])'));
+  // دستور شهرام (۷ دی ۱۴۰۵): مدیریت منابع از صفحه رادار برداشته شد؛
+  // نشانی منبع رادار دیگر در صفحه رادار رندر نمی‌شود و جای آن بانک منابع است.
+  assert.ok(!panel.includes("s.feed_url"));
   assert.ok(panel.includes('h("span",{class:"url-text",dir:"ltr"},[inv.email])'));
 });
 

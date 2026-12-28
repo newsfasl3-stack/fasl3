@@ -531,13 +531,14 @@ export function assessLegalAnalysisRelevance(body, options = {}) {
   // درز بود که تحلیل خبر کنسرت بدون هیچ استنادی عبور کرد.
   const namedLaw = /اصل\s+[۰-۹0-9]+\s+قانون اساسی/.test(plain)
     || /(?:ماده|بند|تبصره)\s+[۰-۹0-9]+\s+(?:قانون|آیین‌نامه|آیین نامه)/.test(plain)
+    || /(?:منشور سازمان ملل متحد|کنوانسیون|معاهده|سند ملی|برنامه هفتم توسعه)/.test(plain)
     || /(?:قانون|آیین‌نامه|آیین نامه|بخشنامه|مصوبه|مقرره)\s+(?!(?:دانست|می‌داند|است|بود|شد|می‌شود|می شود|را|و|حاکم)\s)[^\s،؛.]{2,}\s+(?!(?:دانست|می‌داند|است|بود|شد|می‌شود|را|و)\s)[^\s،؛.]{2,}/.test(plain);
   if (!namedLaw) issues.push("missing_named_law");
   const exactCitation = /اصل\s+[۰-۹0-9]+\s+قانون اساسی/.test(plain)
     || /(?:ماده|بند|تبصره)\s+[۰-۹0-9]+\s+(?:قانون|آیین‌نامه|آیین نامه)/.test(plain);
   if (!exactCitation && options.evidenceHasArticle !== false) issues.push("missing_exact_article");
-  if (!/حق(?:ی)?\s+(?:همگانی|برخورداری|سلامت|بهداشت|درمان|مالکیت|سکونت|تمدید|تخلیه|مکتسبه|آموزش|کار|امنیت|آزادی|دادخواهی|اعتراض|جبران|مصرف‌کننده|بیمه|تأمین اجتماعی|دسترسی|اطلاع|حریم|زندگی|معیشت|بازنشستگی|دستمزد|حیات|کرامت|انتخاب|رأی|تجمع|تشکل|مطبوعات|بیان|حضور|دفاع|وکیل|محاکمه|برائت|حریم خصوصی|محیط زیست|مسکن|اشتغال|برابری)/.test(plain)) issues.push("missing_specific_right");
-  if (!/(وزارت\s+[^\s،؛.]+|سازمان\s+[^\s،؛.]+|شورای عالی\s+[^\s،؛.]+|هیئت وزیران|دیوان عدالت اداری|دیوان عالی کشور|دادگاه\s+[^\s،؛.]+|شورای حل اختلاف|مجلس شورای اسلامی|بانک مرکزی|شهرداری\s+[^\s،؛.]+|نیروی انتظامی|اتاق اصناف|کمیسیون نظارت|قوه قضاییه|دادگستری\s+[^\s،؛.]+|شورای نگهبان|مجمع تشخیص مصلحت نظام|سازمان امور مالیاتی|سازمان تأمین اجتماعی|کانون وکلای دادگستری|اتحادیه سراسری کانون‌های وکلای دادگستری|شورای عالی کار|کمیسیون\s+[^\s،؛.]+|استانداری\s+[^\s،؛.]+|فرمانداری\s+[^\s،؛.]+)/.test(plain)) issues.push("missing_responsible_authority");
+  if (!/(?:حقوق ملت|حقوق شهروندی|حقوق بیماران|حقوق مردم)|حق(?:ی)?\s+(?:همگانی|مشارکت|تعیین سرنوشت|برخورداری|سلامت|بهداشت|درمان|مالکیت|سکونت|تمدید|تخلیه|مکتسبه|آموزش|کار|امنیت|آزادی|دادخواهی|اعتراض|جبران|مصرف‌کننده|بیمه|تأمین اجتماعی|دسترسی|اطلاع|حریم|زندگی|معیشت|بازنشستگی|دستمزد|حیات|کرامت|انتخاب|رأی|تجمع|تشکل|مطبوعات|بیان|حضور|دفاع|وکیل|محاکمه|برائت|حریم خصوصی|محیط زیست|مسکن|اشتغال|برابری)/.test(plain)) issues.push("missing_specific_right");
+  if (!/(وزارت\s+[^\s،؛.]+|سازمان\s+[^\s،؛.]+|شورای عالی\s+[^\s،؛.]+|هیئت وزیران|دیوان عدالت اداری|دیوان عالی کشور|دادگاه\s+[^\s،؛.]+|شورای حل اختلاف|مجلس شورای اسلامی|بانک مرکزی|شهرداری\s+[^\s،؛.]+|نیروی انتظامی|اتاق اصناف|کمیسیون نظارت|قوه قضاییه|سازمان ملل متحد|مجمع عمومی سازمان ملل|شورای امنیت|سازمان جهانی بهداشت|دادگستری\s+[^\s،؛.]+|شورای نگهبان|مجمع تشخیص مصلحت نظام|سازمان امور مالیاتی|سازمان تأمین اجتماعی|کانون وکلای دادگستری|اتحادیه سراسری کانون‌های وکلای دادگستری|شورای عالی کار|کمیسیون\s+[^\s،؛.]+|استانداری\s+[^\s،؛.]+|فرمانداری\s+[^\s،؛.]+)/.test(plain)) issues.push("missing_responsible_authority");
   const citizenAction = /(?:مراجعه (?:کند|کنند)|دادخواست[^.]{0,60}(?:ثبت|تقدیم) (?:کند|کنند)|درخواست[^.]{0,60}(?:ثبت|ارائه|تقدیم) (?:کند|کنند)|اعتراض[^.]{0,60}(?:ثبت|تقدیم) (?:کند|کنند)|شکایت[^.]{0,60}(?:ثبت|تقدیم) (?:کند|کنند)|پیگیری (?:کند|کنند|می‌شود)|شکایت کند|اعتراض کند|مطالبه (?:کند|کنند)|ارائه (?:کند|کنند)|ثبت‌نام (?:کند|کنند)|تجدیدنظرخواهی (?:کند|کنند)|قابل (?:شکایت|اعتراض|تجدیدنظرخواهی) است|می‌تواند[^.]{0,80}(?:شکایت|اعتراض|درخواست|مطالبه|مراجعه)|حق (?:شکایت|اعتراض|تجدیدنظرخواهی) دارد|بررسی کند[^.]{0,80}(?:مراجعه|ثبت|تقدیم|دادخواست)|پیش از (?:ثبت|تقدیم|مراجعه)[^.]{0,100}(?:بررسی|مشخص|کنترل) کند)/;
   const citizenDestination = /(?:دادگاه|شورای حل اختلاف|دیوان عدالت اداری|سامانه|درگاه|سازمان|وزارت|شهرداری|بانک|اداره|مرجع صالح|شعبه|اتاق اصناف|کمیسیون نظارت)/;
   if (!citizenAction.test(plain) || !citizenDestination.test(plain)) issues.push("missing_citizen_route");
@@ -546,6 +547,16 @@ export function assessLegalAnalysisRelevance(body, options = {}) {
   if (!/(موظف|مکلف|حق دارد|حق دارند|حق مالکیت|حق سکونت|حق تمدید|حق تخلیه|می‌تواند اعتراض|می‌توانند اعتراض|می‌تواند درخواست|دادخواست|مرجع رسیدگی|مرجع صالح|شورای حل اختلاف|دادگاه صلح|شکایت|جبران خسارت|دیوان عدالت اداری|ابطال آن تصمیم|استرداد|حق برخورداری|ارائه کند|اعتراض اداری)/.test(plain)) issues.push("missing_concrete_duty");
   if (FORBIDDEN_DRAFT_PATTERNS.some((re) => re.test(plain))) issues.push("forbidden_phrase");
   return { ok: issues.length === 0, issues };
+}
+// دستور شهرام (۷ دی ۱۴۰۵): «سیستم رو هم اصلاح کن که به همین شکل بنویسه»
+// و «این خبر اصلا نگاه حقوقی نداره». نگاه حقوقی فصل سوم جزء سازنده متن
+// است، نه یادداشت کیفیت: حق مشخص، قانون حاکم با نام کامل، نهاد مسئول و
+// تکلیف معین و مسیر عملی شهروند باید در متن یکپارچه باشد. پیش‌نویسی که
+// پس از بازنویسی‌ها هنوز این هسته را ندارد آماده ویرایش/انتشار نمی‌شود و
+// با علت دقیق نگه داشته می‌شود. اطلاع‌رسانی صرف و چندرسانه‌ای مستثنایند.
+export const LEGAL_ANGLE_CORE_ISSUES = ["missing_named_law", "missing_exact_article", "missing_specific_right", "missing_responsible_authority", "missing_citizen_route", "missing_concrete_duty", "generic_filler"];
+export function legalAngleCoreIssues(issues = []) {
+  return [...new Set((issues || []).filter((code) => LEGAL_ANGLE_CORE_ISSUES.includes(code)))];
 }
 // قاعده شهرام (۲۳ آذر ۱۴۰۵): «اسم منبع را در خبر کاملاً حذف کن» —
 // جایگزین قاعده قبلی «فقط یک بار» شد. نام منبع در هیچ جای تیتر، لید و
@@ -879,6 +890,12 @@ export async function generate(env, item, _model, corroboratingSources = [], edi
   }
   const quality = assessDraftQuality(out, qualityItem);
   const qualityIssues = quality.ok ? [] : quality.issues;
+  const legalCore = (multimedia || (!isReport && isInformationalNews(item.title, title, lead))) ? [] : legalAngleCoreIssues(qualityIssues);
+  if (legalCore.length) {
+    const error = new Error("نگاه حقوقی فصل سوم در متن ساخته نشد و پیش‌نویس آماده انتشار نیست: " + legalCore.map((code) => DRAFT_QUALITY_ISSUE_LABELS_FA[code] || code).join("؛ ") + ". متن باید حق مشخص، قانون حاکم با نام کامل، نهاد مسئول و تکلیف معین و مسیر عملی شهروند را در نثر یکپارچه داشته باشد؛ با تولید مجدد تلاش تازه انجام می‌شود.");
+    error.code = "LEGAL_ANGLE_MISSING";
+    throw error;
+  }
   // لید خبر (به‌جز یادداشت آموزشی دپارتمان ۳) با «به گزارش فصل سوم،» شروع می‌شود؛
   // اگر مدل آن را نیاورده باشد، اضافه می‌کنیم.
   if (!isReport && !multimedia && item.desk_id !== "desk-education-public" && !lead.startsWith("به گزارش فصل سوم")) lead = "به گزارش فصل سوم، " + lead;
@@ -1368,6 +1385,12 @@ async function draftManualIdeaWithoutSource(env, articleId, research) {
     const reason = "تولید خودکار سوژه دستی کامل نشد: خروجی مدل " + manualWords + " واژه داشت" + (manualMinimum ? " و حداقل لازم " + manualMinimum + " واژه بود" : "") + "؛ قدم بعدی تولید مجدد از همین پرونده یا تکمیل دستی متن است.";
     await markManualSubjectWaiting(env, articleId, reason);
     return { ok: false, error: reason };
+  }
+  const manualLegalCore = (multimedia || isInformationalNews(article.title, drafted.out?.title, drafted.out?.lead)) ? [] : legalAngleCoreIssues(assessDraftQuality(drafted.out || {}, manualQualityItem).issues);
+  if (manualLegalCore.length) {
+    const reason = "نگاه حقوقی فصل سوم در متن ساخته نشد و پیش‌نویس آماده انتشار نیست: " + manualLegalCore.map((code) => DRAFT_QUALITY_ISSUE_LABELS_FA[code] || code).join("؛ ") + "؛ قدم بعدی تولید مجدد از همین پرونده یا تکمیل دستی متن با حق مشخص، قانون حاکم، نهاد مسئول و مسیر عملی شهروند است.";
+    await markManualSubjectWaiting(env, articleId, reason);
+    return { ok: false, error: reason, code: "LEGAL_ANGLE_MISSING" };
   }
   await env.DB.prepare("UPDATE articles SET title=?,lead=?,body=?,kicker=?,status='editing',updated_at=? WHERE id=?")
     .bind(line(drafted.out?.title, 300) || article.title, line(drafted.out?.lead, 600) || article.lead, body, line(drafted.out?.kicker, 120) || null, stamp(), articleId).run();
