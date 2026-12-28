@@ -39,8 +39,10 @@ INVITE_EMAIL_SENDING_ENABLED = "true"
 # رادار، خبرنویسی، گزارش روزمره و بررسی تصویر با Sonnet 5.6؛ گزارش تحلیلی حقوقی با Opus 5.6 (مسیر FableAI).
 AI_PROVIDER = "fableai"
 AI_FALLBACK_PROVIDER = "cloudflare"
-# Gemini غیرفعال است و هیچ مسیری از کد آن را صدا نمی‌زند.
-AI_DISABLE_GEMINI = "true"
+# دستور شهرام (۸ دی ۱۴۰۵): Gemini روی 3.6 Flash باشد؛ رادار و کار سبک
+# با همین مدل و با سقف دسته و دوره خنک‌سازی سهمیه در کد اجرا می‌شود.
+GEMINI_RADAR_MODEL = "gemini-3.6-flash"
+GEMINI_MODEL = "gemini-3.6-flash"
 FABLEAI_BASE_URL = "https://api.fableaiapi.com"
 FABLEAI_DEFAULT_MODEL = "claude-sonnet-5-6"
 FABLEAI_WRITING_MODEL = "claude-sonnet-5-6"
