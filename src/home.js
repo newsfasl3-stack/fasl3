@@ -23,7 +23,7 @@ export function thumbImageUrl(value) {
 // عکس کامل ۳۳۵ کیلوبایتی ویکی‌مدیا برای قاب ۷۲ پیکسلی فرستاده نمی‌شود.
 export function smallThumbImageUrl(value) {
   const url = thumbImageUrl(value);
-  return url.startsWith("/img/") ? url + "?w=320" : url;
+  return url.startsWith("/img/") ? url + "?w=320&v=2" : url;
 }
 export function coverSrcset(value) {
   const full = proxiedImageUrl(value);

@@ -9,7 +9,7 @@ const home = readFileSync(new URL("../src/home.js", import.meta.url), "utf8");
 
 test("small thumbs use 320px wikimedia variant, covers use thumbs", () => {
   assert.equal(smallThumbImageUrl("/cover-x.jpg"), "/thumbs/cover-x.jpg");
-  assert.match(smallThumbImageUrl("https://upload.wikimedia.org/wikipedia/commons/a/ab/X.jpg"), /\?w=320$/);
+  assert.match(smallThumbImageUrl("https://upload.wikimedia.org/wikipedia/commons/a/ab/X.jpg"), /\?w=320&v=2$/);
   assert.equal(thumbImageUrl("/cover-x.jpg"), "/thumbs/cover-x.jpg");
   assert.match(wikimediaThumbUrl("https://upload.wikimedia.org/wikipedia/commons/a/ab/X.jpg", 320), /320px-X\.jpg$/);
 });
