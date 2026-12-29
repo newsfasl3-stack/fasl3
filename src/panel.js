@@ -220,21 +220,22 @@ input,select,textarea{border-color:#dfe8f3!important;border-radius:11px!importan
 .photo-outside .article-image-preview{min-height:0}
 .photo-outside .btn{min-height:38px;padding:7px 10px;font-size:13px}
 .media-compact{border:1px solid var(--line);border-radius:12px;background:var(--surface2);padding:0 10px}
-.media-compact>summary{cursor:pointer;list-style:none;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 2px;font-weight:800;font-size:14px}
+.media-compact>summary{cursor:pointer;list-style:none;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 2px;font-weight:800;font-size:13px;min-height:36px}
 .media-compact>summary::-webkit-details-marker{display:none}
 .media-compact>summary .media-hint{color:var(--mut);font-size:11px;font-weight:600}
 .media-compact[open]>summary{border-bottom:1px solid var(--line)}
 .media-compact>summary .media-chevron{color:var(--mut);font-size:13px;transition:transform .15s}
 .media-compact[open]>summary .media-chevron{transform:rotate(180deg)}
-.media-compact-body{display:grid;gap:8px;padding:10px 0}
+.media-compact-body{display:grid;gap:6px;padding:7px 0}
 .media-actions{display:flex;flex-wrap:wrap;gap:6px}
 .media-actions .btn{flex:1 1 44%;min-height:38px;padding:7px 8px;font-size:13px;text-align:center}
+.file-attachment-compact{display:grid;gap:5px}.file-attachment-compact .media-actions{align-items:center}.file-attachment-compact input[type=file]{flex:1 1 55%;min-width:0;font-size:12px}.file-attachment-compact .btn{flex:0 1 auto;min-height:36px}.file-attachment-compact .mut{margin:0;font-size:11px}
 /* پیوست زیر هر خبر/سوژه (دستور شهرام، ۸ دی ۱۴۰۵): سه دکمه همیشه
    دیده می‌شوند و داخل بخش جمع‌شونده پنهان نیستند؛ روی گوشی سه ستون
    هم‌اندازه با ارتفاع لمسی کافی. */
-.item-attachments{display:grid;gap:8px;margin-top:4px}
-.item-attachment-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
-.item-attachment-actions .btn{min-height:48px;padding:9px 6px;display:inline-flex;align-items:center;justify-content:center;text-align:center}
+.item-attachments{display:grid;gap:5px;margin-top:2px}
+.item-attachment-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.item-attachment-actions .btn{min-height:40px;padding:6px 4px;font-size:13px;display:inline-flex;align-items:center;justify-content:center;text-align:center}
 .item-attachment-status{margin:0;font-size:12px;font-weight:700;line-height:1.9}
 .item-attachment-status.bad{color:#b3261e}
 .item-attachment-progress{height:8px;border-radius:99px;background:var(--surface2);overflow:hidden;display:none}
@@ -706,7 +707,7 @@ function canAttachToArticle(item){
  if(item.status==="archived")return has(["admin","development_manager","media_manager","chief_editor","managing_director","desk_editor"]);
  return has(["admin","development_manager","media_manager","chief_editor","managing_director","desk_editor"])||dept||item.author_id===S.user.id;
 }
-function attachmentControls(opts){
+function itemAttachmentControls(opts){
  opts=opts||{};
  var articleId=opts.articleId||null;
  var status=h("p",{class:"item-attachment-status",role:"status","aria-live":"polite"},[]);
@@ -816,7 +817,7 @@ function attachmentControlsFor(item,onDone,showFeedback){
  var probe={desk_id:item.desk_id||item.article_desk_id||null,author_id:item.author_id||item.article_author_id||item.created_by||null,status:item.article_status||item.status||""};
  if(articleId&&!canAttachToArticle(probe))return null;
  if(!articleId&&!(has(["admin","development_manager","media_manager","chief_editor","managing_director","desk_editor"])||(S.user.departmentDeskIds||[]).includes(probe.desk_id)||probe.author_id===S.user.id||item.assigned_editor_id===S.user.id))return null;
- return attachmentControls({articleId:articleId,onDone:onDone,showFeedback:showFeedback});
+ return itemAttachmentControls({articleId:articleId,onDone:onDone,showFeedback:showFeedback});
 }
 function assignmentMenuLabel(roles){
  var list=roles||((S.user&&S.user.roles)||[]);
@@ -881,7 +882,7 @@ function serverEditorialMenu(){
 }
 
 function field(l,i){return h("label",{class:"f"},[h("span",{},[l]),i])}
-function mediaSection(children){return h("details",{class:"media-compact attachment-controls",open:true},[h("summary",{},[h("span",{},["ویدیو و فایل پیوست"]),h("span",{class:"media-hint"},["عکس، ویدیو و فایل پیوست همین‌جا افزوده می‌شود"]),h("span",{class:"media-chevron","aria-hidden":"true"},["▾"])]),h("div",{class:"media-compact-body"},children)])}
+function mediaSection(children){return h("details",{class:"media-compact attachment-controls"},[h("summary",{},[h("span",{},["پیوست ویدیو و فایل"]),h("span",{class:"media-hint"},["ویدیو تا ۳۰۰ مگابایت • فایل تا ۲۵ مگابایت"]),h("span",{class:"media-chevron","aria-hidden":"true"},["▾"])]),h("div",{class:"media-compact-body"},children)])}
 function photoOutside(children){return h("div",{class:"photo-outside"},children)}
 function imageAttachField(input,label){input.style.display="none";var btn=h("button",{class:"btn ghost",type:"button"},[label||"انتخاب عکس"]);btn.addEventListener("click",function(){input.click()});var name=h("span",{class:"mut"},[""]);input.addEventListener("change",function(){var f=input.files&&input.files[0];name.textContent=f?f.name:""});return h("div",{class:"media-actions"},[btn,input,name])}
 function videoAttachField(input){input.style.display="none";function pick(accept){input.accept=accept;input.click()}var gallery=h("button",{class:"btn",type:"button"},["انتخاب ویدیو از گالری"]);gallery.addEventListener("click",function(){pick("video/*")});var attach=h("button",{class:"btn ghost",type:"button"},["انتخاب فایل پیوست ویدیو"]);attach.addEventListener("click",function(){pick("video/*,video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm")});return h("div",{class:"f video-attach"},[h("div",{class:"media-actions"},[gallery,attach]),input,h("span",{class:"mut",style:"display:block;margin-top:4px"},["MP4 و MOV و WebM تا ۳۰۰ مگابایت؛ ویدیوی بزرگ تکه‌تکه و ادامه‌پذیر بارگذاری می‌شود."])])}
@@ -1124,13 +1125,13 @@ function uploadAttachment(articleId,file,onProgress){
  var fd=new FormData();fd.append("file",file);
  return uploadFormWithProgress("/api/articles/"+encodeURIComponent(articleId)+"/attachments",fd,onProgress,"بارگذاری فایل پیوست");
 }
-function attachmentControls(articleId){
+function fileAttachmentControls(articleId){
  var input=inp("file",""),status=h("p",{class:"mut","aria-live":"polite"},["در حال دریافت فایل‌های پیوست…"]),list=h("div",{});
  function load(){api("/api/articles/"+encodeURIComponent(articleId)+"/attachments").then(function(d){list.textContent="";var rows=d.attachments||[];status.textContent=rows.length?fa(rows.length)+" فایل پیوست ثبت شده است.":"فایل پیوستی برای این مطلب ثبت نشده است.";rows.forEach(function(att){var row=h("div",{class:"row"},[h("a",{href:att.download_url,target:"_blank",rel:"noopener"},[att.file_name+" ("+fa((att.byte_size/1048576).toFixed(2))+" مگابایت)"])]);var del=h("button",{class:"btn danger item-delete-action",type:"button"},["حذف فایل"]);del.addEventListener("click",function(){del.disabled=true;api("/api/articles/"+encodeURIComponent(articleId)+"/attachments/"+encodeURIComponent(att.id),"DELETE").then(function(){toast("فایل پیوست حذف شد.");load()}).catch(function(e){fail(e);del.disabled=false})});row.appendChild(del);list.appendChild(row)})}).catch(function(){status.textContent="فهرست فایل‌های پیوست دریافت نشد."})}
  var btn=h("button",{class:"btn ghost",type:"button"},["ثبت فایل پیوست"]);
  btn.addEventListener("click",function(){var file=input.files&&input.files[0];if(!file){toast("نخست فایل پیوست را انتخاب کنید.",true);return}btn.disabled=true;status.textContent="در حال بارگذاری فایل پیوست…";uploadAttachment(articleId,file).then(function(){toast("فایل پیوست ثبت شد.");try{input.value=""}catch(e){}load()}).catch(fail).finally(function(){btn.disabled=false})});
  load();
- return h("div",{class:"attachment-controls"},[h("h3",{},["فایل پیوست (اختیاری)"]),h("p",{class:"mut"},["سند یا فایل دیگری تا ۲۵ مگابایت پیوست کنید؛ پس از انتشار در «منابع و مستندات» دیده می‌شود."]),field("انتخاب فایل پیوست",input),btn,status,list]);
+ input.setAttribute("aria-label","انتخاب فایل پیوست تا ۲۵ مگابایت");return h("div",{class:"attachment-controls file-attachment-compact"},[h("div",{class:"media-actions"},[input,btn]),status,list]);
 }
 var VIDEO_MAX_BYTES=300*1024*1024;
 function videoFileError(file){
@@ -1876,7 +1877,7 @@ function essaysView(box){
   .finally(function(){mSave.disabled=false;mDraftSave.disabled=false})}
  mSave.addEventListener("click",function(){saveManualEssay(false)});
  mDraftSave.addEventListener("click",function(){saveManualEssay(true)});
- box.appendChild(h("div",{class:"card"},[h("strong",{},["ساخت دستی مقاله"]),field("عنوان",mTitle),field("لید",mLead),field("نام نویسنده (اختیاری)",mAuthor),field("سمت نویسنده (اختیاری)",mAuthorTitle),field("دپارتمان",mDesk),mFormat.node,bodyField("متن مقاله",mBody),field("منابع و مستندات (اختیاری)",mRefs),photoOutside([imageAttachField(mPhoto,"انتخاب عکس مقاله")]),mediaSection([videoAttachField(mVideo),mVideoImport.node,h("h3",{},["فایل پیوست (اختیاری)"]),h("p",{class:"mut"},["سند یا فایل دیگری تا ۲۵ مگابایت به مقاله پیوست کنید."]),field("انتخاب فایل پیوست",mAttachment)]),mDraftSave,mSave]));
+ box.appendChild(h("div",{class:"card"},[h("strong",{},["ساخت دستی مقاله"]),field("عنوان",mTitle),field("لید",mLead),field("نام نویسنده (اختیاری)",mAuthor),field("سمت نویسنده (اختیاری)",mAuthorTitle),field("دپارتمان",mDesk),mFormat.node,bodyField("متن مقاله",mBody),field("منابع و مستندات (اختیاری)",mRefs),photoOutside([imageAttachField(mPhoto,"انتخاب عکس مقاله")]),mediaSection([videoAttachField(mVideo),mVideoImport.node,h("p",{class:"mut"},["فایل پیوست تا ۲۵ مگابایت"]),field("انتخاب فایل پیوست",mAttachment)]),mDraftSave,mSave]));
  // ساخت خودکار
  var aSubject=inp("text","موضوع مقاله"),aLead=inp("text","لید یا زاویه مقاله (اختیاری)"),aAuthor=inp("text","نام نویسنده (اختیاری)"),aAuthorTitle=inp("text","سمت نویسنده (اختیاری)"),aDesk=deskOptions(h("select",{"aria-label":"دپارتمان مقاله خودکار"}));
  var aFormat=productionFormatField("news");
@@ -1924,7 +1925,7 @@ function essaysView(box){
    var vStatus=h("p",{class:"mut","aria-live":"polite"},[a.video_url?"ویدیوی مقاله ثبت شده است و همراه آن پخش می‌شود.":"ویدیویی برای این مقاله ثبت نشده است."]);
    var vBtn=h("button",{class:"btn ghost",type:"button"},["ثبت ویدیوی مقاله"]);
    vBtn.addEventListener("click",function(){var file=vFile.files&&vFile.files[0];var err=videoFileError(file);if(err){vStatus.textContent=err;toast(err,true);return}vBtn.disabled=true;vStatus.textContent="در حال بارگذاری ویدیو… ۰٪";uploadVideo("/api/articles/"+encodeURIComponent(a.id)+"/video",file,"",function(pct,detail){vStatus.textContent=detail||("در حال بارگذاری ویدیو… "+fa(pct)+"٪")}).then(function(d){vStatus.textContent=d.message||"ویدیوی مقاله ثبت شد.";toast("ویدیوی مقاله ثبت شد.");load()}).catch(function(e){vStatus.textContent=e.message||"بارگذاری ویدیو انجام نشد.";fail(e)}).finally(function(){vBtn.disabled=false})});
-   var cardVideoImport=videoImportField(function(){return a.id},function(){return ""},function(msg){vStatus.textContent=msg});card.appendChild(photoOutside([imageAttachField(photo,"انتخاب عکس مقاله"),photoBtn]),mediaSection([videoAttachField(vFile),cardVideoImport.node,vBtn,vStatus,attachmentControls(a.id)]));cardVideoImport.refresh();
+   var cardVideoImport=videoImportField(function(){return a.id},function(){return ""},function(msg){vStatus.textContent=msg});card.appendChild(photoOutside([imageAttachField(photo,"انتخاب عکس مقاله"),photoBtn]),mediaSection([videoAttachField(vFile),cardVideoImport.node,vBtn,vStatus,fileAttachmentControls(a.id)]));cardVideoImport.refresh();
    list.appendChild(card);
   });
  }).catch(function(e){list.textContent="";fail(e)})}
@@ -2264,7 +2265,7 @@ function articleEditorView(box,id){
  var formatField=productionFormatField("news");
  var originalText={kicker:"",title:"",lead:"",body:"",author_name:"",author_title:"",references_text:"",seo_title:"",meta_description:"",desk_id:"",production_format:"news"},deptIds=S.user.departmentDeskIds||[],deptOnly=deptIds.length>0&&!has(["admin","media_manager","chief_editor","desk_editor"]);
  if(deptOnly){desk.textContent="";desk.appendChild(h("option",{value:""},["انتخاب دپارتمان"]));S.desks.filter(function(d){return deptIds.includes(d.id)&&d.is_active}).forEach(function(d){desk.appendChild(h("option",{value:d.id},[d.title]))});if(deptIds.length===1)desk.value=deptIds[0]}
- var deptApproveBtn=h("button",{class:"btn ghost",type:"button"},["تأیید تحریریه دبیر دپارتمان"]),deptApprovalNote=h("p",{class:"mut"}),queueLinkBtn=h("button",{class:"btn ghost",type:"button"},["رفتن به صف مربوط"]),submit=h("button",{class:"btn",type:"submit"},[id?"ذخیره ویرایش":"ثبت خبر در گردش کار"]),publishBtn=h("button",{class:"btn article-publish-primary",type:"button"},["انتشار خبر"]),imageStatus=h("p",{class:"article-image-status mut"},["وضعیت تصویر پس از دریافت پرونده نمایش داده می‌شود."]),imagePreviewWrap=h("div",{class:"article-image-preview"},[]),publishHint=h("p",{class:"article-publish-hint","aria-live":"polite"},["ابتدا وضعیت متن، تصویر و مجوزهای انتشار بررسی می‌شود."]),articleDates=h("p",{class:"meta article-dates"},[]),imagePanel=h("section",{class:"article-image-panel","aria-label":"پیش‌نمایش و وضعیت تصویر خبر"},[imageStatus,imagePreviewWrap]),videoStatus=h("p",{"class":"article-image-status mut","aria-live":"polite"},["ویدیویی برای این خبر ثبت نشده است؛ از گوشی ویدیو انتخاب کنید تا همراه خبر منتشر و پخش شود."]),videoPreviewWrap=h("div",{"class":"article-image-preview"},[]),videoRemoveBtn=h("button",{"class":"btn ghost","type":"button"},["حذف ویدیوی خبر"]),videoPanel=h("section",{"class":"article-image-panel","aria-label":"ویدیوی خبر"},[videoStatus,videoPreviewWrap,videoRemoveBtn]),attachment=inp("file",""),attachmentStatus=h("p",{"class":"mut","aria-live":"polite"},["فایل پیوستی برای این مطلب ثبت نشده است."]),attachmentList=h("div",{}),draftSaveBtn=h("button",{"class":"btn ghost draft-save-action",type:"button"},["ذخیره پیش‌نویس"]),deletePublishedBtn=h("button",{"class":"btn danger published-delete-action",type:"button"},["حذف خبر منتشرشده"]),form=h("form",{class:"card article-editor-form"},[h("strong",{},[id?"ویرایش خبر":"ثبت دستی خبر"]),h("p",{class:"mut"},["قالب یکپارچه فصل سوم: تیتر دقیق و روشن؛ لید کوتاه با اصل خبر و منبع؛ شرح رویداد و زمینه در چند بند؛ توضیح اثر خبر بر مردم و ذی‌نفعان؛ تحلیل حقوقی مستند و محتاطانه در دل همان متن یکپارچه و بدون برچسب یا بخش جدا؛ تفکیک واقعیت از ادعا و مسئولیت؛ و پایان‌بندی با پرسش مشخص. متن پیوسته و بندبندی طبیعی باشد؛ از فهرست و میان‌تیترهای متعدد پرهیز کنید. هیچ عدد، نقل‌قول یا استناد قانونی بدون منبع اضافه نشود."]),articleDates,field("روتیتر",kicker),field("عنوان",title),field("لید",lead),field("نام نویسنده (اختیاری)",authorName),field("سمت نویسنده (اختیاری)",authorTitle),bodyField("متن کامل",body),field("منابع و مستندات (اختیاری)",referencesText),field("عنوان سئو",seoTitle),field("توضیحات متا",metaDescription),field("بخش خبری",desk),id?null:formatField.node,photoOutside([imageAttachField(image),imagePanel]),mediaSection([videoAttachField(video),field("توضیح ویدیو",videoCaption),videoPanel,h("h3",{},["فایل پیوست (اختیاری)"]),h("p",{"class":"mut"},["سند یا فایل دیگری تا ۲۵ مگابایت به خبر پیوست کنید؛ پس از انتشار در «منابع و مستندات» دیده می‌شود."]),field("انتخاب فایل پیوست",attachment),attachmentStatus,attachmentList]),draftSaveBtn,submit,deletePublishedBtn,deptApprovalNote,deptApproveBtn,queueLinkBtn,publishBtn,publishHint]);
+ var deptApproveBtn=h("button",{class:"btn ghost",type:"button"},["تأیید تحریریه دبیر دپارتمان"]),deptApprovalNote=h("p",{class:"mut"}),queueLinkBtn=h("button",{class:"btn ghost",type:"button"},["رفتن به صف مربوط"]),submit=h("button",{class:"btn",type:"submit"},[id?"ذخیره ویرایش":"ثبت خبر در گردش کار"]),publishBtn=h("button",{class:"btn article-publish-primary",type:"button"},["انتشار خبر"]),imageStatus=h("p",{class:"article-image-status mut"},["وضعیت تصویر پس از دریافت پرونده نمایش داده می‌شود."]),imagePreviewWrap=h("div",{class:"article-image-preview"},[]),publishHint=h("p",{class:"article-publish-hint","aria-live":"polite"},["ابتدا وضعیت متن، تصویر و مجوزهای انتشار بررسی می‌شود."]),articleDates=h("p",{class:"meta article-dates"},[]),imagePanel=h("section",{class:"article-image-panel","aria-label":"پیش‌نمایش و وضعیت تصویر خبر"},[imageStatus,imagePreviewWrap]),videoStatus=h("p",{"class":"article-image-status mut","aria-live":"polite"},["ویدیویی برای این خبر ثبت نشده است؛ از گوشی ویدیو انتخاب کنید تا همراه خبر منتشر و پخش شود."]),videoPreviewWrap=h("div",{"class":"article-image-preview"},[]),videoRemoveBtn=h("button",{"class":"btn ghost","type":"button"},["حذف ویدیوی خبر"]),videoPanel=h("section",{"class":"article-image-panel","aria-label":"ویدیوی خبر"},[videoStatus,videoPreviewWrap,videoRemoveBtn]),attachment=inp("file",""),attachmentStatus=h("p",{"class":"mut","aria-live":"polite"},["فایل پیوستی برای این مطلب ثبت نشده است."]),attachmentList=h("div",{}),draftSaveBtn=h("button",{"class":"btn ghost draft-save-action",type:"button"},["ذخیره پیش‌نویس"]),deletePublishedBtn=h("button",{"class":"btn danger published-delete-action",type:"button"},["حذف خبر منتشرشده"]),form=h("form",{class:"card article-editor-form"},[h("strong",{},[id?"ویرایش خبر":"ثبت دستی خبر"]),h("p",{class:"mut"},["قالب یکپارچه فصل سوم: تیتر دقیق و روشن؛ لید کوتاه با اصل خبر و منبع؛ شرح رویداد و زمینه در چند بند؛ توضیح اثر خبر بر مردم و ذی‌نفعان؛ تحلیل حقوقی مستند و محتاطانه در دل همان متن یکپارچه و بدون برچسب یا بخش جدا؛ تفکیک واقعیت از ادعا و مسئولیت؛ و پایان‌بندی با پرسش مشخص. متن پیوسته و بندبندی طبیعی باشد؛ از فهرست و میان‌تیترهای متعدد پرهیز کنید. هیچ عدد، نقل‌قول یا استناد قانونی بدون منبع اضافه نشود."]),articleDates,field("روتیتر",kicker),field("عنوان",title),field("لید",lead),field("نام نویسنده (اختیاری)",authorName),field("سمت نویسنده (اختیاری)",authorTitle),bodyField("متن کامل",body),field("منابع و مستندات (اختیاری)",referencesText),field("عنوان سئو",seoTitle),field("توضیحات متا",metaDescription),field("بخش خبری",desk),id?null:formatField.node,photoOutside([imageAttachField(image),imagePanel]),mediaSection([videoAttachField(video),field("توضیح ویدیو",videoCaption),videoPanel,h("p",{"class":"mut"},["فایل پیوست تا ۲۵ مگابایت؛ پس از انتشار در «منابع و مستندات»"]),field("انتخاب فایل پیوست",attachment),attachmentStatus,attachmentList]),draftSaveBtn,submit,deletePublishedBtn,deptApprovalNote,deptApproveBtn,queueLinkBtn,publishBtn,publishHint]);
  publishBtn.hidden=!id;publishBtn.disabled=true;deletePublishedBtn.hidden=true;deptApproveBtn.hidden=true;deptApprovalNote.hidden=true;queueLinkBtn.hidden=true;
  var saveDraftMode=false;
  draftSaveBtn.addEventListener("click",function(){saveDraftMode=true;draftSaveBtn.disabled=true;draftSaveBtn.textContent="در حال ذخیره پیش‌نویس…";if(form.requestSubmit)form.requestSubmit();else form.dispatchEvent(new Event("submit",{cancelable:true}))});

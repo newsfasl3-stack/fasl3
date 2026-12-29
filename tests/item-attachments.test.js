@@ -17,7 +17,7 @@ const panel = readFileSync(new URL("../src/panel.js", import.meta.url), "utf8");
 const index = readFileSync(new URL("../src/index.js", import.meta.url), "utf8");
 
 test("attachment controls exist under every covered surface", () => {
-  assert.match(panel, /function attachmentControls\(opts\)/);
+  assert.match(panel, /function itemAttachmentControls\(opts\)/);
   for (const label of ["پیوست عکس", "پیوست فایل", "پیوست ویدیو", "منشأ عکس", "ثبت عکس به‌عنوان جلد خبر"]) {
     assert.ok(panel.includes(label), label);
   }
