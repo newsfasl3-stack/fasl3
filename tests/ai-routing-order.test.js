@@ -23,7 +23,7 @@ test("Groq backup succeeds when Gemini quota is exhausted", async () => {
     ? Response.json({ model: "qwen/qwen3.8-27b", choices: [{ message: { content: '{"ok":true}' } }], usage: { prompt_tokens: 10, completion_tokens: 5 } })
     : new Response("quota", { status: 429 });
   try {
-    const result = await runEditorialJson({ GEMINI_API_KEY: "t", GROQ_API_KEY: "t", FABLEAI_API_KEY: "t" }, "s", "u", { task: "analysis" });
+    const result = await runEditorialJson({ GEMINI_API_KEY: "t", GROQ_API_KEY: "t", FABLEAI_API_KEY: "t" }, "s", "u", { task: "writing" });
     assert.equal(result.provider, "groq");
   } finally { globalThis.fetch = original; }
 });

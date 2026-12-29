@@ -23,6 +23,16 @@ const TASK_LABELS = {
   default: "رادار و کار سبک"
 };
 
+// محدودیت دقیقه‌ای (OTPM/ITPM/TPM/RPM) سهمیه روزانه نیست: چند ثانیه بعد
+// برمی‌گردد، پس خنک‌سازی کوتاه دارد و ایمیل هشدار نمی‌سازد؛ حادثه
+// ۸ دی Groq با OTPM هزار توکن و بازگشت ۱۴٫۵۸ ثانیه‌ای یک ساعت مسیر
+// را بست و ایمیل فرستاد.
+export function isPerMinuteRateLimit(error) {
+  const message = String(error?.message || error || "");
+  if (/per day|daily|tokens per day|requests per day|\bTPD\b|\bRPD\b/i.test(message)) return false;
+  return /per minute|\bOTPM\b|\bITPM\b|\bTPM\b|\bRPM\b|try again in [\d.]+\s*s\b/i.test(message);
+}
+
 export function classifyAiCapError(error) {
   const message = String(error?.message || error || "");
   if (/spend limit|spending limit|quota|rate.?limit|resource_exhausted|insufficient.*(credit|balance|quota)|billing/i.test(message)) return true;
@@ -105,7 +115,7 @@ async function claimAlertEmail(env, provider, kind, now) {
 // هشدار از صفر ثبت شود و حتی زیر فراخوان‌های هم‌زمان؛ خطاهای بعدی فقط
 // شمارنده و زمان آخرین خطا را تازه می‌کنند. هرگز خطا به مسیر تولید
 // پرتاب نمی‌شود.
-export async function recordAiCapAlert(env, { provider, kind = "cap", task, error, fallbackState, estimatedCostUsd = null, capUsd = null }, fetchImpl = fetch) {
+export async function recordAiCapAlert(env, { provider, kind = "cap", task, error, fallbackState, estimatedCostUsd = null, capUsd = null, suppressEmail = false }, fetchImpl = fetch) {
   if (!env?.DB?.prepare || !provider) return { recorded: false, emailed: false };
   try {
     const now = new Date().toISOString();
@@ -119,11 +129,15 @@ export async function recordAiCapAlert(env, { provider, kind = "cap", task, erro
     let emailed = false;
     let emailSentAt = null;
     let claim = null;
+    if (suppressEmail) emailStatus = "suppressed_rate_minute";
     try {
+      if (suppressEmail) throw Object.assign(new Error("suppressed"), { suppressed: true });
       claim = await claimAlertEmail(env, provider, kind, now);
     } catch (claimError) {
-      console.warn("AI cap alert email claim failed; email withheld.", clean(claimError?.message, 180));
-      emailStatus = "claim_failed";
+      if (!claimError?.suppressed) {
+        console.warn("AI cap alert email claim failed; email withheld.", clean(claimError?.message, 180));
+        emailStatus = "claim_failed";
+      }
     }
     if (claim?.claimed) {
       const message = buildAiCapAlertEmail({

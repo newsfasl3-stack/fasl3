@@ -1,4 +1,4 @@
-import { classifyAiCapError, recordAiCapAlert, clearAiCapAlert, checkAiSpendThreshold } from "./ai-alerts.js";
+import { classifyAiCapError, isPerMinuteRateLimit, recordAiCapAlert, clearAiCapAlert, checkAiSpendThreshold } from "./ai-alerts.js";
 // Shared AI provider for editorial text and radar JSON tasks.
 // دستور شهرام (۸ دی ۱۴۰۵): مسیر خودکار همیشه Gemini 3.6، سپس Groq،
 // سپس هر هوش رایگان دیگر (Workers AI) است. Claude/FableAI پولی از
@@ -11,6 +11,19 @@ export const GEMINI_DEFAULT_MODEL = "gemini-3.6-flash";
 export const GEMINI_QUOTA_COOLDOWN_MS = 60 * 60 * 1000;
 export const GROQ_DEFAULT_MODEL = "qwen/qwen3.8-27b";
 export const GROQ_QUOTA_COOLDOWN_MS = 60 * 60 * 1000;
+// محدودیت دقیقه‌ای Groq (OTPM سازمان این حساب ۱۰۰۰ توکن خروجی در دقیقه
+// است؛ حادثه ۸ دی: مصرف ۹۹۷ و درخواست ۲۴۶ و بازگشت ۱۴٫۵۸ ثانیه‌ای)
+// فقط حدود یک دقیقه خنک‌سازی می‌خواهد، نه یک ساعت و نه ایمیل هشدار.
+export const RATE_MINUTE_COOLDOWN_MS = 70 * 1000;
+// سقف خروجی هر فراخوان Groq زیر OTPM هزارتایی می‌ماند تا یک فراخوان
+// به‌تنهایی سقف دقیقه را نشکند؛ گزارش تحلیلی با خروجی بلند اصلاً به
+// Groq نمی‌رود و Workers AI آن را می‌سازد. مدل qwen3.8-27b تنها مدل
+// رایگان چندزبانه و چندوجهی Groq است و استدلال داخلی‌اش خاموش می‌شود
+// تا توکن خروجی صرف متن شود، نه فکرکردن.
+export function groqMaxOutputTokens(task, requested) {
+  const cap = task === "vision" ? 400 : task === "writing" ? 900 : 700;
+  return Math.max(64, Math.min(Number(requested) || cap, cap));
+}
 const clean = (value, max = 500) => String(value || "").replace(/\s+/g, " ").trim().slice(0, max);
 function parseJsonText(raw) {
   const value = String(raw || "").replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
@@ -171,6 +184,7 @@ async function runGroq(env, system, user, { temperature, maxOutputTokens, model,
   const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
     method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + apiKey },
     body: JSON.stringify({ model: candidate, temperature, max_tokens: maxOutputTokens, response_format: { type: "json_object" },
+      ...(/^qwen\//.test(candidate) ? { reasoning_effort: "none" } : /^openai\/gpt-oss/.test(candidate) ? { reasoning_effort: "low" } : {}),
       messages: [{ role: "system", content: String(system || "") }, { role: "user", content: userContent }] }),
     signal: AbortSignal.timeout(timeoutMs)
   });
@@ -185,9 +199,10 @@ async function runGroq(env, system, user, { temperature, maxOutputTokens, model,
 async function providerCapCoolingDown(env, provider, cooldownMs) {
   if (!env?.DB?.prepare) return false;
   try {
-    const row = await env.DB.prepare("SELECT last_seen_at FROM ai_provider_alerts WHERE provider=? AND kind='cap'").bind(provider).first();
+    const row = await env.DB.prepare("SELECT kind,last_seen_at FROM ai_provider_alerts WHERE provider=?").bind(provider).first();
     const last = row?.last_seen_at ? new Date(row.last_seen_at).getTime() : 0;
-    return Number.isFinite(last) && last > 0 && Date.now() - last < cooldownMs;
+    const effective = row?.kind === "rate_minute" ? RATE_MINUTE_COOLDOWN_MS : cooldownMs;
+    return Number.isFinite(last) && last > 0 && Date.now() - last < effective;
   } catch { return false; }
 }
 const geminiQuotaCoolingDown = (env) => providerCapCoolingDown(env, "gemini", GEMINI_QUOTA_COOLDOWN_MS);
@@ -371,6 +386,7 @@ export async function runEditorialJson(env, system, user, options = {}) {
   let candidates = manualClaude
     ? (settings.claude_enabled && Boolean(env?.FABLEAI_API_KEY) ? ["fableai"] : [])
     : await automaticCandidates(env, settings);
+  if (task === "analysis") candidates = candidates.filter((provider) => provider !== "groq");
   const guarded = await applyFableMoneyGuards(env, candidates, task);
   candidates = guarded.candidates;
   const errors = guarded.blockedReason ? ["fableai: " + guarded.blockedReason] : [];
@@ -384,13 +400,14 @@ export async function runEditorialJson(env, system, user, options = {}) {
           : provider === "gemini"
           ? runGemini(env, system, user, { temperature, maxOutputTokens, model, timeoutMs })
           : provider === "groq"
-          ? runGroq(env, system, user, { temperature, maxOutputTokens, model, timeoutMs })
+          ? runGroq(env, system, user, { temperature, maxOutputTokens: groqMaxOutputTokens(task, maxOutputTokens), model, timeoutMs })
           : runFableAI(env, system, user, { temperature, maxOutputTokens, model, timeoutMs }));
     } catch (error) {
       errors.push(provider + ": " + clean(error?.message, 400));
       if (error?.code !== "FABLEAI_HOURLY_GUARD" && classifyAiCapError(error)) {
         const rest = candidates.slice(candidates.indexOf(provider) + 1);
-        await recordAiCapAlert(env, { provider, task, error: error?.message,
+        const perMinute = isPerMinuteRateLimit(error);
+        await recordAiCapAlert(env, { provider, kind: perMinute ? "rate_minute" : "cap", suppressEmail: perMinute, task, error: error?.message,
           fallbackState: rest.length ? "تولید با مسیر جایگزین (" + rest.join("، ") + ") ادامه دارد." : "مسیر جایگزینی نمانده و تولید متوقف است." });
       }
     }
@@ -421,13 +438,14 @@ export async function runVisionJson(env, system, user, image, options = {}) {
         provider === "fableai"
           ? runFableAI(env, system, user, { temperature: 0, maxOutputTokens, model, timeoutMs, image })
           : provider === "groq"
-          ? runGroq(env, system, user, { temperature: 0, maxOutputTokens, model, timeoutMs, image })
+          ? runGroq(env, system, user, { temperature: 0, maxOutputTokens: groqMaxOutputTokens("vision", maxOutputTokens), model, timeoutMs, image })
           : runGemini(env, system, user, { temperature: 0, maxOutputTokens, model, timeoutMs, image }));
     } catch (error) {
       errors.push(provider + ": " + clean(error?.message, 180));
       if (error?.code !== "FABLEAI_HOURLY_GUARD" && classifyAiCapError(error)) {
         const rest = candidates.slice(candidates.indexOf(provider) + 1);
-        await recordAiCapAlert(env, { provider, task: "vision", error: error?.message,
+        const perMinute = isPerMinuteRateLimit(error);
+        await recordAiCapAlert(env, { provider, kind: perMinute ? "rate_minute" : "cap", suppressEmail: perMinute, task: "vision", error: error?.message,
           fallbackState: rest.length ? "بررسی تصویر با مسیر جایگزین (" + rest.join("، ") + ") ادامه دارد." : "بررسی تصویر مسیر جایگزین ندارد و متوقف است." });
       }
     }
