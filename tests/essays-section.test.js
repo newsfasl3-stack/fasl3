@@ -28,7 +28,7 @@ function makeEnv() {
     },
     async batch(statements) { const out = []; for (const s of statements) out.push(await s.run()); return out; }
   };
-  return { db, env: { DB, AUTH_SECRET: "test-auth-secret-at-least-32-chars-long", FABLEAI_API_KEY: "test-key" } };
+  return { db, env: { DB, AUTH_SECRET: "test-auth-secret-at-least-32-chars-long", GEMINI_API_KEY: "test-key", FABLEAI_API_KEY: "test-key" } };
 }
 async function tokenFor(env, sub) {
   const enc = new TextEncoder();
@@ -128,9 +128,9 @@ test("automatic essay generation from subject creates draft awaiting approval", 
              INSERT INTO user_roles (user_id,role_id) VALUES ('admin-1','role-admin');`);
     globalThis.fetch = async (url) => {
       const u = String(url);
-      if (u.includes("api.fableaiapi.com")) {
+      if (u.includes("generativelanguage.googleapis.com")) {
         const out = { title: "حق دادخواهی و دسترسی مردم به دادگاه صالح", lead: "به گزارش فصل سوم، دسترسی به دادگاه حق هر شهروند است.", body: BODY + "\n\nاصل ۳۴ قانون اساسی حق دادخواهی و حق دسترسی به دادگاه صالح را برای هر شهروند به رسمیت شناخته و قوه قضاییه مکلف است این دسترسی را بدون تبعیض فراهم کند. شهروند می‌تواند دادخواست خود را در دادگاه صالح ثبت کند و با رسید ثبت، مسیر رسیدگی را پیگیری کند؛ اگر دسترسی او به دادگاه بسته شود، چه نهادی پاسخ‌گوی نقض حق دادخواهی خواهد بود؟", seo_title: "حق دادخواهی", meta_description: "مقاله", image_queries: ["courthouse"], image_alt: "دادگاه", claims: [] };
-        return new Response(JSON.stringify({ content: [{ type: "text", text: JSON.stringify(out) }] }), { status: 200, headers: { "content-type": "application/json" } });
+        return new Response(JSON.stringify({ content: [{ type: "text", text: JSON.stringify(out) }], candidates: [{ content: { parts: [{ text: JSON.stringify(out) }] } }] }), { status: 200, headers: { "content-type": "application/json" } });
       }
       return new Response("<html></html>", { status: 200, headers: { "content-type": "text/html" } });
     };

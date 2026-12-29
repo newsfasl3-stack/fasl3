@@ -73,9 +73,9 @@ test("hourly guard blocks FableAI even when it is the only candidate", async () 
   globalThis.fetch = async () => { fetched++; return new Response("{}", { status: 200 }); };
   try {
     const env = { DB: providerDb({ cost: 3.5 }), FABLEAI_API_KEY: "test-only" };
-    await assert.rejects(runEditorialJson(env, "system", "user", { task: "writing" }), /نگهبان هزینه ساعتی/);
+    await assert.rejects(runEditorialJson(env, "system", "user", { task: "writing", provider: "claude", manual: true }), /نگهبان هزینه ساعتی/);
     await assert.rejects(
-      runVisionJson(env, "system", "user", { mime: "image/jpeg", data: "AAAA" }),
+      runVisionJson(env, "system", "user", { mime: "image/jpeg", data: "AAAA" }, { provider: "claude", manual: true }),
       /نگهبان هزینه ساعتی/
     );
     assert.equal(fetched, 0, "no paid request is sent while the guard is tripped");
@@ -91,7 +91,7 @@ test("FableAI cap error cools the paid route down and 429 is never retried", asy
     const db = providerDb();
     await assert.rejects(runEditorialJson(
       { DB: db, FABLEAI_API_KEY: "test-only", AI: { async run() { throw new Error("cf down"); } } },
-      "system", "user", { task: "writing" }
+      "system", "user", { task: "writing", provider: "claude", manual: true }
     ));
     assert.equal(urls.filter((url) => url.includes("fableaiapi.com")).length, 1);
     assert.equal(db.rows.filter((row) => row[1] === "ai_usage_failed").length, 1);
@@ -168,7 +168,7 @@ test("parallel vision batch cannot blow through the hourly guard", async () => {
     const env = { DB: db, FABLEAI_API_KEY: "test-only" };
     const image = { mime: "image/jpeg", data: "A".repeat(43692) };
     const results = await Promise.allSettled(
-      Array.from({ length: 20 }, () => runVisionJson(env, "system", "user", image))
+      Array.from({ length: 20 }, () => runVisionJson(env, "system", "user", image, { provider: "claude", manual: true }))
     );
     const admitted = results.filter((r) => r.status === "fulfilled").length;
     const perCall = estimateFableAiCostUsd({ system: "system", user: "user", image, maxOutputTokens: 500, model: "claude-sonnet-5-6" });

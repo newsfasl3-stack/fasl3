@@ -2,14 +2,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { runEditorialJson } from "../src/ai-provider.js";
 
-test("routes routine tasks to FableAI Haiku using Anthropic messages API", async () => {
+test("manual Claude selection routes to FableAI Haiku using Anthropic messages API", async () => {
   const originalFetch = globalThis.fetch; let request;
   globalThis.fetch = async (url, init) => {
     request = { url, init, body: JSON.parse(init.body) };
     return new Response(JSON.stringify({ model: "claude-haiku-5-5", content: [{ type: "text", text: '{"status":"OK"}' }], stop_reason: "end_turn" }), { status: 200, headers: { "content-type": "application/json" } });
   };
   try {
-    const result = await runEditorialJson({ AI_PROVIDER: "fableai", FABLEAI_API_KEY: "test-only", FABLEAI_DEFAULT_MODEL: "claude-haiku-5-5" }, "system prompt", "user prompt");
+    const result = await runEditorialJson({ FABLEAI_API_KEY: "test-only", FABLEAI_DEFAULT_MODEL: "claude-haiku-5-5" }, "system prompt", "user prompt", { provider: "claude", manual: true });
     assert.equal(request.url, "https://api.fableaiapi.com/v1/messages");
     assert.equal(request.init.headers["x-api-key"], "test-only");
     assert.equal(request.body.model, "claude-haiku-5-5");
@@ -18,7 +18,7 @@ test("routes routine tasks to FableAI Haiku using Anthropic messages API", async
   } finally { globalThis.fetch = originalFetch; }
 });
 
-test("routes writing tasks to Sonnet and analytical tasks to Opus", async () => {
+test("manual Claude writing uses Sonnet and analytical uses Opus", async () => {
   const originalFetch = globalThis.fetch, models = [];
   globalThis.fetch = async (_url, init) => {
     models.push(JSON.parse(init.body).model);
@@ -26,13 +26,13 @@ test("routes writing tasks to Sonnet and analytical tasks to Opus", async () => 
   };
   try {
     const env = { AI_PROVIDER: "fableai", FABLEAI_API_KEY: "test-only", FABLEAI_DEFAULT_MODEL: "claude-haiku-5-5", FABLEAI_WRITING_MODEL: "claude-sonnet-5-6", FABLEAI_ANALYSIS_MODEL: "claude-opus-5-6" };
-    await runEditorialJson(env, "system", "user", { task: "writing" });
-    await runEditorialJson(env, "system", "user", { task: "analysis" });
+    await runEditorialJson(env, "system", "user", { task: "writing", provider: "claude", manual: true });
+    await runEditorialJson(env, "system", "user", { task: "analysis", provider: "claude", manual: true });
     assert.deepEqual(models, ["claude-sonnet-5-6", "claude-opus-5-6"]);
   } finally { globalThis.fetch = originalFetch; }
 });
 
-test("falls back to Cloudflare when FableAI fails", async () => {
+test("automatic chain falls back to Cloudflare and never calls Claude", async () => {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async () => new Response("upstream unavailable", { status: 503 });
   try {
@@ -42,14 +42,15 @@ test("falls back to Cloudflare when FableAI fails", async () => {
   } finally { globalThis.fetch = originalFetch; }
 });
 
-test("default task tries Gemini, then FableAI, then Cloudflare fallback", async () => {
+test("default task tries Gemini, then Grok, then Cloudflare; never Claude", async () => {
   const originalFetch = globalThis.fetch;
   const urls = [];
   globalThis.fetch = async (url) => { urls.push(String(url)); return new Response("unavailable", { status: 503 }); };
   try {
-    await assert.rejects(runEditorialJson({ AI_PROVIDER: "fableai", AI_FALLBACK_PROVIDER: "gemini", FABLEAI_API_KEY: "test-only", GEMINI_API_KEY: "test-only", AI: { async run() { throw new Error("simulated Cloudflare outage"); } } }, "system", "user"));
-    assert.ok(urls.some((url) => url.includes("generativelanguage.googleapis.com")));
-    assert.ok(urls.some((url) => url.includes("fableaiapi.com")));
+    await assert.rejects(runEditorialJson({ FABLEAI_API_KEY: "test-only", GEMINI_API_KEY: "test-only", XAI_API_KEY: "test-only", AI: { async run() { throw new Error("simulated Cloudflare outage"); } } }, "system", "user"));
+    assert.ok(urls[0].includes("generativelanguage.googleapis.com"));
+    assert.ok(urls.some((url) => url.includes("api.x.ai")));
+    assert.ok(!urls.some((url) => url.includes("fableaiapi.com")));
   } finally { globalThis.fetch = originalFetch; }
 });
 

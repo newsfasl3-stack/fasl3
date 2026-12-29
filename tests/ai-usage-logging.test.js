@@ -23,7 +23,7 @@ test("records FableAI model, task, tokens and estimated token cost", async () =>
     usage: { input_tokens: 1000, output_tokens: 2000, cache_creation_input_tokens: 100, cache_read_input_tokens: 50 }
   }), { status: 200, headers: { "content-type": "application/json" } });
   try {
-    await runEditorialJson({ DB, AI_PROVIDER: "fableai", FABLEAI_API_KEY: "test-only" }, "system", "user", { task: "default" });
+    await runEditorialJson({ DB, FABLEAI_API_KEY: "test-only" }, "system", "user", { task: "default", provider: "claude", manual: true });
     const recorded = DB.rows.filter((row) => row[1] === "ai_usage_recorded");
     assert.equal(recorded.length, 1);
     assert.equal(DB.rows.filter((row) => row[1] === "ai_usage_reserved").length, 1, "spend is reserved before the paid call");
@@ -46,14 +46,13 @@ test("records successful fallback without inventing token counts or cost", async
   globalThis.fetch = async () => new Response("upstream unavailable", { status: 503 });
   try {
     await runEditorialJson({
-      DB, AI_PROVIDER: "fableai", AI_FALLBACK_PROVIDER: "cloudflare", FABLEAI_API_KEY: "test-only",
+      DB, GEMINI_API_KEY: "test-only", FABLEAI_API_KEY: "test-only",
       AI: { async run() { return { response: '{"ok":true}' }; } }
     }, "system", "user", { task: "writing" });
     const recorded = DB.rows.filter((row) => row[1] === "ai_usage_recorded");
     assert.equal(recorded.length, 1);
     const failed = DB.rows.filter((row) => row[1] === "ai_usage_failed");
-    assert.equal(failed.length, 1, "failed paid call is counted toward the hourly guard");
-    assert.ok(JSON.parse(failed[0][4]).estimated_cost_usd > 0);
+    assert.equal(failed.length, 0, "automatic chain never makes a paid call");
     const details = JSON.parse(recorded[0][4]);
     assert.equal(details.provider, "cloudflare");
     assert.equal(details.fallback_used, true);

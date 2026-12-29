@@ -89,7 +89,7 @@ function installFetch(t, { pages, verdicts = [], claudeStatus = 200, searchPages
   let verdictIndex = 0;
   globalThis.fetch = async (url, options = {}) => {
     const value = String(url);
-    if (value.includes("api.fableaiapi.com")) {
+    if (value.includes("generativelanguage.googleapis.com")) {
       const body = JSON.parse(options.body);
       calls.claude.push(body);
       if (claudeStatus !== 200) return { ok: false, status: claudeStatus, text: async () => "quota", json: async () => ({}) };
@@ -103,7 +103,7 @@ function installFetch(t, { pages, verdicts = [], claudeStatus = 200, searchPages
       return {
         ok: true,
         status: 200,
-        json: async () => ({ content: [{ type: "text", text: JSON.stringify(current) }] })
+        json: async () => ({ content: [{ type: "text", text: JSON.stringify(current) }], candidates: [{ content: { parts: [{ text: JSON.stringify(current) }] } }] })
       };
     }
     if (value.includes("commons.wikimedia.org/w/api.php")) {
@@ -130,7 +130,7 @@ function installFetch(t, { pages, verdicts = [], claudeStatus = 200, searchPages
 function envWithAi(db, extra = {}) {
   return {
     DB: db,
-    FABLEAI_API_KEY: "test-key",
+    GEMINI_API_KEY: "test-key", FABLEAI_API_KEY: "test-key",
     AI: { run: async () => ({ image: jpegBase64() }) },
     ...extra
   };
@@ -247,10 +247,10 @@ for (const scenario of failures) {
     assert.equal(calls.fullDownloads.length, 0, "rejected candidate is never downloaded as cover");
     assert.equal(auditDetails(db, "article_image_auto_attached"), null);
     assert.ok(auditDetails(db, "article_image_ai_generated"));
-    const prompt = calls.claude[0].messages[0].content[1].text;
+    const prompt = calls.claude[0].contents[0].parts[1].text;
     assert.ok(prompt.includes(scenario.article.title));
-    assert.equal(calls.claude[0].messages[0].content[0].source.media_type, "image/jpeg");
-    assert.ok(calls.claude[0].messages[0].content[0].source.data.length > 1000);
+    assert.equal(calls.claude[0].contents[0].parts[0].inlineData.mimeType, "image/jpeg");
+    assert.ok(calls.claude[0].contents[0].parts[0].inlineData.data.length > 1000);
   });
 }
 
@@ -328,7 +328,7 @@ test("conceptual tier is also visually verified", async (t) => {
   assert.equal(calls.claude.length, 2, "candidate + generated image check");
 });
 
-test("Claude quota or missing key never accepts an unverified candidate", async (t) => {
+test("vision quota or missing key never accepts an unverified candidate", async (t) => {
   const calls = installFetch(t, { pages: [concertCandidate()], claudeStatus: 429 });
   const quotaDb = fakeDb();
   const quota = await attachRelevantImageWithResult(
@@ -378,7 +378,7 @@ test("visual rejection without AI generation ends at branded generic", async (t)
     verdicts: [verdict({ relevant: false, recognizable_at_glance: false })]
   });
   const result = await attachRelevantImageWithResult(
-    { DB: fakeDb(), FABLEAI_API_KEY: "test-key" },
+    { DB: fakeDb(), GEMINI_API_KEY: "test-key", FABLEAI_API_KEY: "test-key" },
     CONCERT, ["empty concert hall interior stage seats"], ""
   );
   assert.equal(result.ok, false);

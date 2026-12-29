@@ -183,7 +183,7 @@ function visualPrompt(article, { domestic = false, stageKind = "", expectedPersi
 // unavailable یعنی نامزد پذیرفته نمی‌شود و زنجیره به جایگزین تولیدی می‌رود.
 export const VISUAL_IMAGE_MAX_BYTES = 1024 * 1024;
 export async function verifyImageVisually(env, article, file, options = {}) {
-  if (!env?.FABLEAI_API_KEY && !env?.GEMINI_API_KEY) {
+  if (!env?.GEMINI_API_KEY && !env?.XAI_API_KEY && !env?.GROK_API_KEY) {
     return { unavailable: true, code: "visual_unavailable", reason: "کلید بررسی بصری در دسترس نیست." };
   }
   if (!file?.bytes?.length || file.bytes.length > VISUAL_IMAGE_MAX_BYTES) {

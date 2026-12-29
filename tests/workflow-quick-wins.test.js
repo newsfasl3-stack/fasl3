@@ -249,12 +249,16 @@ test("smart batch classification maps results by index and drops invalid rows", 
           { index: 1, relevant: true, score: 80, geography: "domestic", reason: "مرتبط", matched_topic: "حقوق" },
           { index: 9, relevant: true, score: 99, geography: "domestic", reason: "نامعتبر", matched_topic: "" },
           { index: 0, relevant: false, score: 10, geography: "international", reason: "نامرتبط", matched_topic: "" },
-        ] }) }],
+        ] }) }], candidates: [{ content: { parts: [{ text: JSON.stringify({ items: [
+          { index: 1, relevant: true, score: 80, geography: "domestic", reason: "مرتبط", matched_topic: "حقوق" },
+          { index: 9, relevant: true, score: 99, geography: "domestic", reason: "نامعتبر", matched_topic: "" },
+          { index: 0, relevant: false, score: 10, geography: "international", reason: "نامرتبط", matched_topic: "" },
+        ] }) }] } }] 
       }),
     };
   };
   const policy = { topics_json: "[]", geographies_json: "[]", policy_text: "سیاست" };
-  const results = await classifyBatch({ FABLEAI_API_KEY: "test" }, policy, [
+  const results = await classifyBatch({ GEMINI_API_KEY: "test", FABLEAI_API_KEY: "test" }, policy, [
     { title: "a", summary: "", url: "https://example.com/a" },
     { title: "b", summary: "", url: "https://example.com/b" },
   ]);
