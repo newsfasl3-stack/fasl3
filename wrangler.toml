@@ -36,7 +36,7 @@ crons = ["0 * * * *", "*/15 * * * *", "* * * * *"]
 # فرستنده ایمیل‌های فصل سوم از مسیر Resend؛ کلید در سرّ RESEND_API_KEY است.
 EMAIL_FROM = "فصل سوم <no-reply@faslesevom.ir>"
 INVITE_EMAIL_SENDING_ENABLED = "true"
-# رادار، خبرنویسی، گزارش روزمره و بررسی تصویر با Sonnet 5.6؛ گزارش تحلیلی حقوقی با Opus 5.6 (مسیر FableAI).
+# رادار و طبقه‌بندی با Haiku 5.5؛ خبرنویسی با Sonnet 5.6؛ گزارش تحلیلی حقوقی با Opus 5.6.
 AI_PROVIDER = "fableai"
 AI_FALLBACK_PROVIDER = "cloudflare"
 # دستور شهرام (۸ دی ۱۴۰۵): Gemini روی 3.6 Flash باشد؛ رادار و کار سبک
@@ -44,7 +44,7 @@ AI_FALLBACK_PROVIDER = "cloudflare"
 GEMINI_RADAR_MODEL = "gemini-3.6-flash"
 GEMINI_MODEL = "gemini-3.6-flash"
 FABLEAI_BASE_URL = "https://api.fableaiapi.com"
-FABLEAI_DEFAULT_MODEL = "claude-sonnet-5-6"
+FABLEAI_DEFAULT_MODEL = "claude-haiku-5-5"
 FABLEAI_WRITING_MODEL = "claude-sonnet-5-6"
 FABLEAI_ANALYSIS_MODEL = "claude-opus-5-6"
 # سقف درگاه FableAI همان ۵۰ دلار شهرام است و بالا برده نمی‌شود؛ نگهبان
