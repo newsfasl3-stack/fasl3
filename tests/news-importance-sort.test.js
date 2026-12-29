@@ -55,3 +55,9 @@ test("radar dedupes before translation and caps fresh items per feed", () => {
   assert.ok(radar.indexOf("freshFeedItems(env,ordered,20)", runStart) < radar.indexOf("translateInternationalItems(env,toTranslate)", runStart));
   assert.doesNotMatch(radar, /dailyLimit|acceptedToday/);
 });
+
+test("importance badge thresholds are selective, not on nearly every card", () => {
+  assert.match(home, /score >= 92/);
+  assert.match(home, /score >= 85/);
+  assert.doesNotMatch(home, /score >= 80 \? `<span class="tag tag-hot">/);
+});
