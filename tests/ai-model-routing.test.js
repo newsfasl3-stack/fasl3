@@ -4,7 +4,7 @@ import fs from "node:fs";
 import { geminiJson, writingModel, analysisModel } from "../src/drafts.js";
 
 // مدل‌ها و اولویت موتور مستقیماً از تنظیم واقعی Worker خوانده می‌شوند.
-const vars = Object.fromEntries([...fs.readFileSync("wrangler.toml", "utf8").matchAll(/^(\\w+) = "([^"]*)"/gm)].map((m) => [m[1], m[2]]));
+const vars = Object.fromEntries([...fs.readFileSync("wrangler.toml", "utf8").matchAll(/^(\w+) = "([^"]*)"/gm)].map((m) => [m[1], m[2]]));
 
 test("FableAI routing: radar uses Haiku, news uses Sonnet, analytical reports use Opus", async (t) => {
   const original = globalThis.fetch;
