@@ -10,12 +10,12 @@ import { selectedStage, selectedProcessTotals } from "../src/selected-process.js
 
 const panel = readFileSync(new URL("../src/panel.js", import.meta.url), "utf8");
 
-test("attachment controls are visible by default on news and essay surfaces", () => {
-  assert.ok(panel.includes('class:"media-compact attachment-controls",open:true'));
+test("attachment summary visible, details collapsible on news and essay surfaces", () => {
+  assert.ok(panel.includes('class:"media-compact attachment-controls"}'));
   assert.ok(panel.includes('field("انتخاب فایل پیوست",attachment),attachmentStatus,attachmentList'));
   assert.ok(panel.includes('field("انتخاب فایل پیوست",mAttachment)'));
-  assert.ok(panel.includes("attachmentControls(a.id)"));
-  for (const label of ["انتخاب عکس", "انتخاب ویدیو از گالری", "انتخاب فایل پیوست ویدیو", "فایل پیوست (اختیاری)", "حذف فایل"]) {
+  assert.ok(panel.includes("fileAttachmentControls(a.id)"));
+  for (const label of ["انتخاب عکس", "انتخاب ویدیو از گالری", "انتخاب فایل پیوست ویدیو", "فایل پیوست تا ۲۵ مگابایت", "حذف فایل"]) {
     assert.ok(panel.includes(label), label);
   }
 });
