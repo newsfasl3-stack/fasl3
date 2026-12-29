@@ -36,9 +36,13 @@ crons = ["0 * * * *", "*/15 * * * *", "* * * * *"]
 # فرستنده ایمیل‌های فصل سوم از مسیر Resend؛ کلید در سرّ RESEND_API_KEY است.
 EMAIL_FROM = "فصل سوم <no-reply@faslesevom.ir>"
 INVITE_EMAIL_SENDING_ENABLED = "true"
-# رادار، خبرنویسی، گزارش روزمره و بررسی تصویر با Sonnet 5.6؛ گزارش تحلیلی حقوقی با Opus 5.6 (مسیر FableAI).
-AI_PROVIDER = "fableai"
-AI_FALLBACK_PROVIDER = "cloudflare"
+# دستور شهرام (۸ دی ۱۴۰۵): مسیر خودکار Gemini 3.6، سپس Grok، سپس
+# Workers AI. Claude/FableAI پولی فقط انتخاب دستی صریح همان مورد است
+# و هیچ کار خودکاری آن را صدا نمی‌زند. کلید Grok در سرّ XAI_API_KEY
+# Worker می‌نشیند؛ تا ثبت آن، پشتیبان خودکار Workers AI است.
+AI_PROVIDER = "gemini"
+AI_FALLBACK_PROVIDER = "grok"
+GROK_MODEL = "grok-4-fast-non-reasoning"
 # دستور شهرام (۸ دی ۱۴۰۵): Gemini روی 3.6 Flash باشد؛ رادار و کار سبک
 # با همین مدل و با سقف دسته و دوره خنک‌سازی سهمیه در کد اجرا می‌شود.
 GEMINI_RADAR_MODEL = "gemini-3.6-flash"
@@ -59,7 +63,7 @@ IMAGE_PER_RUN = "6"
 # سقف تولید تصویر هوش مصنوعی در روز (داخل سهمیه رایگان Workers AI).
 AI_IMAGE_PER_DAY = "20"
 
-# حداکثر نامزدی که برای هر خبر با Claude به‌صورت بصری دیده می‌شود.
+# حداکثر نامزدی که برای هر خبر به‌صورت بصری دیده می‌شود (Gemini/Grok).
 IMAGE_VISUAL_MAX_CHECKS = "3"
 
 [[rules]]

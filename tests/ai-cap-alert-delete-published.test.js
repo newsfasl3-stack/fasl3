@@ -93,12 +93,12 @@ test("provider cap failure in production records alert and still falls back", as
   };
   try {
     const env = {
-      DB, FABLEAI_API_KEY: "test-only", RESEND_API_KEY: "test-only", EMAIL_FROM: "news@faslesevom.ir",
+      DB, GEMINI_API_KEY: "test-only", FABLEAI_API_KEY: "test-only", RESEND_API_KEY: "test-only", EMAIL_FROM: "news@faslesevom.ir",
       AI: { async run() { return { response: '{"status":"CF"}' }; } }
     };
     const result = await runEditorialJson(env, "system", "user", { task: "writing" });
     assert.equal(result.provider, "cloudflare");
-    assert.equal(DB.rows.get("fableai")?.error_count, 1);
+    assert.equal(DB.rows.get("gemini")?.error_count, 1);
     assert.equal(emails.length, 1);
     assert.deepEqual(emails[0].to, ["mokhtari.sh@gmail.com"]);
   } finally { globalThis.fetch = originalFetch; }

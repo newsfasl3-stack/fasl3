@@ -16,9 +16,9 @@ function mockGemini(out) {
   const original = globalThis.fetch;
   globalThis.fetch = async (url) => {
     const u = String(url);
-    if (u.includes("api.fableaiapi.com")) {
+    if (u.includes("generativelanguage.googleapis.com")) {
       return new Response(JSON.stringify({
-        content: [{ type: "text", text: JSON.stringify(out) }]
+        content: [{ type: "text", text: JSON.stringify(out) }], candidates: [{ content: { parts: [{ text: JSON.stringify(out) }] } }]
       }), { status: 200, headers: { "content-type": "application/json" } });
     }
     return new Response("<html><body><article>" + "متن منبع خبر برای تدوین پیش‌نویس تحریریه فصل سوم. ".repeat(20) + "</article></body></html>", { status: 200 });
@@ -45,7 +45,7 @@ test("complete draft without legal angle is held with exact reason, never ready"
   assert.equal(assessDraftQuality(out, item).ok, false);
   const restore = mockGemini(out);
   try {
-    await assert.rejects(generate({ FABLEAI_API_KEY: "test-only" }, item), (error) => error.code === "LEGAL_ANGLE_MISSING" && /نگاه حقوقی/.test(error.message));
+    await assert.rejects(generate({ GEMINI_API_KEY: "test-only", FABLEAI_API_KEY: "test-only" }, item), (error) => error.code === "LEGAL_ANGLE_MISSING" && /نگاه حقوقی/.test(error.message));
   } finally { restore(); }
 });
 

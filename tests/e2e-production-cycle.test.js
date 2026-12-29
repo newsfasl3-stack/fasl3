@@ -39,7 +39,7 @@ function makeEnv() {
       return out;
     }
   };
-  return { db, env: { DB, FABLEAI_API_KEY: "test-key", GEMINI_MODEL: "gemini-3.5-flash-lite", AUTH_SECRET: "test-auth-secret-at-least-32-chars-long" } };
+  return { db, env: { DB, GEMINI_API_KEY: "test-key", FABLEAI_API_KEY: "test-key", GEMINI_MODEL: "gemini-3.5-flash-lite", AUTH_SECRET: "test-auth-secret-at-least-32-chars-long" } };
 }
 
 const BODY = Array.from({ length: 5 }, (_, p) =>
@@ -51,10 +51,10 @@ function mockFetch() {
   const original = globalThis.fetch;
   globalThis.fetch = async (url, init = {}) => {
     const u = String(url);
-    if (u.includes("api.fableaiapi.com")) {
+    if (u.includes("generativelanguage.googleapis.com")) {
       const payload = JSON.parse(init.body);
-      const userText = payload.messages[0].content;
-      const out = Array.isArray(userText)
+      const userText = payload.contents[0].parts.map((part) => part.text || "").join("\n");
+      const out = payload.contents[0].parts.some((part) => part.inlineData)
         ? { description_fa: "ساختمان بانک دیده می‌شود", reason_fa: "مرتبط و تشخیص‌پذیر است", visible_text_fa: "", relevant: true, recognizable_at_glance: true, persons_present: false, person_is_subject: false, child_face_present: false, unveiled_woman_present: false, watermark_or_logo_present: false, persian_phrase_exact: false, flags_present: false, prominent_text_present: false, screenshot_or_document: false, sensitive_content: false }
         : userText.includes("تطبیق خبر")
         ? { matches: [] }
@@ -68,7 +68,7 @@ function mockFetch() {
             image_alt: "ساختمان بانک",
             claims: ["مبالغ برداشت غیرمجاز به حساب شهروندان بندرترکمنی بازگشت."]
           };
-      return Response.json({ content: [{ type: "text", text: JSON.stringify(out) }] });
+      return Response.json({ content: [{ type: "text", text: JSON.stringify(out) }], candidates: [{ content: { parts: [{ text: JSON.stringify(out) }] } }] });
     }
     if (u.includes("commons.wikimedia.org")) {
       return Response.json({ query: { pages: [{

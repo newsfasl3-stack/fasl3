@@ -1,10 +1,16 @@
 import { classifyAiCapError, recordAiCapAlert, clearAiCapAlert, checkAiSpendThreshold } from "./ai-alerts.js";
 // Shared AI provider for editorial text and radar JSON tasks.
-// Gemini handles radar by default; Claude handles editorial writing and legal analysis.
+// دستور شهرام (۸ دی ۱۴۰۵): مسیر خودکار همیشه Gemini 3.6، سپس Grok،
+// سپس هر هوش رایگان دیگر (Workers AI) است. Claude/FableAI پولی از
+// زنجیره خودکار کاملاً بیرون است و فقط وقتی به کار می‌رود که شهرام
+// برای همان مورد در پنل صریحاً انتخابش کند (provider:"claude" با
+// manual:true)؛ هیچ کار خودکاری هرگز آن را صدا نمی‌زند.
 export const GEMINI_DEFAULT_MODEL = "gemini-3.6-flash";
 // پس از خطای سهمیه Gemini، یک ساعت هیچ فراخوان تازه‌ای به آن مسیر نمی‌رود
 // تا رادار با تلاش‌های پی‌درپی سهمیه را نسوزاند؛ جایگزین ادامه می‌دهد.
 export const GEMINI_QUOTA_COOLDOWN_MS = 60 * 60 * 1000;
+export const GROK_DEFAULT_MODEL = "grok-4-fast-non-reasoning";
+export const GROK_QUOTA_COOLDOWN_MS = 60 * 60 * 1000;
 const clean = (value, max = 500) => String(value || "").replace(/\s+/g, " ").trim().slice(0, max);
 function parseJsonText(raw) {
   const value = String(raw || "").replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
@@ -148,6 +154,32 @@ async function runGemini(env, system, user, { temperature, maxOutputTokens, mode
     finishReason: data.candidates?.[0]?.finishReason || null,
     usage: { input_tokens: data.usageMetadata?.promptTokenCount, output_tokens: data.usageMetadata?.candidatesTokenCount } };
 }
+
+// Grok (xAI) پشتیبان دوم مسیر خودکار است؛ کلید در سرّ XAI_API_KEY
+// (یا GROK_API_KEY) Worker می‌نشیند و تا ثبت آن، این مسیر در زنجیره
+// نمی‌آید و Workers AI جایگزین می‌ماند. قالب OpenAI-compatible است و
+// تصویر برای بررسی بصری با data URI فرستاده می‌شود.
+async function runGrok(env, system, user, { temperature, maxOutputTokens, model, timeoutMs, image }) {
+  const apiKey = env?.XAI_API_KEY || env?.GROK_API_KEY;
+  if (!apiKey) throw new Error("کلید Grok در Secrets تنظیمات Worker ثبت نشده است.");
+  const candidate = clean(model || env.GROK_MODEL, 100) || GROK_DEFAULT_MODEL;
+  const userContent = image?.data && image?.mime
+    ? [{ type: "image_url", image_url: { url: "data:" + image.mime + ";base64," + image.data } }, { type: "text", text: String(user || "") }]
+    : String(user || "");
+  const response = await fetch("https://api.x.ai/v1/chat/completions", {
+    method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + apiKey },
+    body: JSON.stringify({ model: candidate, temperature, max_tokens: maxOutputTokens, response_format: { type: "json_object" },
+      messages: [{ role: "system", content: String(system || "") }, { role: "user", content: userContent }] }),
+    signal: AbortSignal.timeout(timeoutMs)
+  });
+  if (!response.ok) throw new Error("Grok پاسخ " + response.status + " داد: " + clean(await response.text(), 350));
+  const data = await response.json();
+  const content = String(data.choices?.[0]?.message?.content || "").trim();
+  if (!content) throw new Error("پاسخ Grok فاقد متن قابل‌خواندن است.");
+  return { value: parseJsonText(content), model: "grok:" + (data.model || candidate), provider: "grok",
+    finishReason: data.choices?.[0]?.finish_reason || null,
+    usage: { input_tokens: data.usage?.prompt_tokens, output_tokens: data.usage?.completion_tokens } };
+}
 async function providerCapCoolingDown(env, provider, cooldownMs) {
   if (!env?.DB?.prepare) return false;
   try {
@@ -157,18 +189,34 @@ async function providerCapCoolingDown(env, provider, cooldownMs) {
   } catch { return false; }
 }
 const geminiQuotaCoolingDown = (env) => providerCapCoolingDown(env, "gemini", GEMINI_QUOTA_COOLDOWN_MS);
+const grokQuotaCoolingDown = (env) => providerCapCoolingDown(env, "grok", GROK_QUOTA_COOLDOWN_MS);
 // مسیر پولیِ به‌سقف‌خورده هم مانند Gemini یک ساعت کنار می‌رود؛ پیش‌تر هر
 // فراخوان بعدی دوباره FableAI را می‌زد و فقط بعد از آن به جایگزین می‌رسید.
 const fableAiCapCoolingDown = (env) => providerCapCoolingDown(env, "fableai", FABLEAI_CAP_COOLDOWN_MS);
 async function providerSettings(env) {
-  const defaults = { gemini_enabled: true, claude_enabled: true };
+  const defaults = { gemini_enabled: true, grok_enabled: true, claude_enabled: true };
   if (!env?.DB?.prepare) return defaults;
   try {
-    const row = await env.DB.prepare("SELECT gemini_enabled, claude_enabled FROM ai_provider_settings WHERE id=1").first();
+    let row = null;
+    try { row = await env.DB.prepare("SELECT gemini_enabled, claude_enabled, grok_enabled FROM ai_provider_settings WHERE id=1").first(); }
+    catch { row = await env.DB.prepare("SELECT gemini_enabled, claude_enabled FROM ai_provider_settings WHERE id=1").first(); }
     return row && ("gemini_enabled" in row || "claude_enabled" in row)
-      ? { gemini_enabled: Number(row.gemini_enabled) === 1, claude_enabled: Number(row.claude_enabled) === 1 }
+      ? { gemini_enabled: Number(row.gemini_enabled) === 1, claude_enabled: Number(row.claude_enabled) === 1,
+          grok_enabled: row.grok_enabled === undefined || row.grok_enabled === null ? true : Number(row.grok_enabled) === 1 }
       : defaults;
   } catch { return defaults; }
+}
+// انتخاب دستی Claude فقط با پرچم صریح manual معتبر است؛ هر فراخوان
+// دیگری، از جمله کرون و تولید خودکار، مسیر پولی را نمی‌بیند.
+function manualClaudeSelected(options = {}) {
+  return options.manual === true && ["claude", "fableai"].includes(String(options.provider || "").toLowerCase());
+}
+async function automaticCandidates(env, settings, { vision = false } = {}) {
+  const [geminiCooling, grokCooling] = await Promise.all([geminiQuotaCoolingDown(env), grokQuotaCoolingDown(env)]);
+  return ["gemini", "grok", ...(vision ? [] : ["cloudflare"])].filter((provider) =>
+    provider === "gemini" ? settings.gemini_enabled && Boolean(env?.GEMINI_API_KEY) && !geminiCooling
+    : provider === "grok" ? settings.grok_enabled && Boolean(env?.XAI_API_KEY || env?.GROK_API_KEY) && !grokCooling
+    : Boolean(env?.AI?.run));
 }
 
 // نگهبان هزینه ساعتی FableAI: ۸ دی ۱۴۰۵ در ۳۶ دقیقه ۱۸۷ فراخوان و
@@ -311,28 +359,30 @@ export async function runEditorialJson(env, system, user, options = {}) {
   const fableModel = clean(task === "analysis" ? env.FABLEAI_ANALYSIS_MODEL : task === "writing" ? env.FABLEAI_WRITING_MODEL : env.FABLEAI_DEFAULT_MODEL, 120) ||
     (task === "analysis" ? "claude-opus-5-6" : task === "writing" ? "claude-sonnet-5-6" : "claude-haiku-5-5");
   const cloudflareModel = clean(task === "default" ? env.AI_TEXT_MODEL : env.AI_WRITING_MODEL, 120) || "@cf/zai-org/glm-4.7-flash";
+  const geminiModel = GEMINI_DEFAULT_MODEL;
+  const grokModel = clean(env.GROK_MODEL, 100) || GROK_DEFAULT_MODEL;
   const settings = await providerSettings(env);
-  const geminiModel = clean(env.GEMINI_RADAR_MODEL, 100) || GEMINI_DEFAULT_MODEL;
-  const primary = task === "default" ? (settings.gemini_enabled ? "gemini" : "fableai") : (settings.claude_enabled ? "fableai" : "gemini");
-  // جایگزین پایانی Workers AI است: اگر سقف هزینه یا سهمیه هر دو مسیر
-  // بیرونی تمام شود، امتیازدهی رادار و تولید نباید کامل متوقف شود؛
-  // این جایگزین پیش‌تر در زنجیره بود و در بازنویسی مسیریابی حذف شده بود.
-  const geminiCooling = await geminiQuotaCoolingDown(env);
-  let candidates = [primary, primary === "gemini" ? "fableai" : "gemini", "cloudflare"]
-    .filter((provider) => provider === "gemini" ? settings.gemini_enabled && Boolean(env?.GEMINI_API_KEY) && !geminiCooling
-      : provider === "fableai" ? settings.claude_enabled && Boolean(env?.FABLEAI_API_KEY)
-      : Boolean(env?.AI?.run));
+  const manualClaude = manualClaudeSelected(options);
+  // مسیر خودکار: Gemini 3.6 ← Grok ← Workers AI. Claude فقط انتخاب
+  // دستی صریح همان مورد است و در آن حالت تنها نامزد است تا انتخاب
+  // شهرام بی‌صدا به مسیر دیگری نرود؛ نگهبان پول همچنان اعمال می‌شود.
+  let candidates = manualClaude
+    ? (settings.claude_enabled && Boolean(env?.FABLEAI_API_KEY) ? ["fableai"] : [])
+    : await automaticCandidates(env, settings);
   const guarded = await applyFableMoneyGuards(env, candidates, task);
   candidates = guarded.candidates;
   const errors = guarded.blockedReason ? ["fableai: " + guarded.blockedReason] : [];
+  if (manualClaude && !candidates.length && !errors.length) errors.push("fableai: Claude انتخابی در پنل خاموش است یا کلیدش ثبت نشده است.");
   for (const provider of candidates) {
     try {
-      const model = provider === "cloudflare" ? cloudflareModel : provider === "gemini" ? geminiModel : fableModel;
+      const model = provider === "cloudflare" ? cloudflareModel : provider === "gemini" ? geminiModel : provider === "grok" ? grokModel : fableModel;
       return await attemptProvider(env, { provider, task, primary: candidates[0], model, system, user, maxOutputTokens }, () =>
         provider === "cloudflare"
           ? runCloudflare(env, system, user, { temperature, maxOutputTokens, model, timeoutMs, task })
           : provider === "gemini"
           ? runGemini(env, system, user, { temperature, maxOutputTokens, model, timeoutMs })
+          : provider === "grok"
+          ? runGrok(env, system, user, { temperature, maxOutputTokens, model, timeoutMs })
           : runFableAI(env, system, user, { temperature, maxOutputTokens, model, timeoutMs }));
     } catch (error) {
       errors.push(provider + ": " + clean(error?.message, 400));
@@ -343,27 +393,33 @@ export async function runEditorialJson(env, system, user, options = {}) {
       }
     }
   }
-  if (!candidates.length) throw new Error(errors.length ? "همه مسیرهای هوش مصنوعی ناموفق بودند. " + errors.join("؛ ") : "هر دو موتور هوش مصنوعی در پنل غیرفعال هستند.");
   throw new Error("همه مسیرهای هوش مصنوعی ناموفق بودند. " + errors.join("؛ "));
 }
 
-// بررسی تصویر فقط با Claude؛ جایگزین متنی Workers AI تصویر را نمی‌بیند.
-export async function runVisionJson(env, system, user, image, { maxOutputTokens = 500, timeoutMs = 8000 } = {}) {
+// بررسی تصویر: Gemini 3.6 ← Grok؛ Workers AI متنی تصویر را نمی‌بیند.
+// Claude فقط با انتخاب دستی صریح همان مورد.
+export async function runVisionJson(env, system, user, image, options = {}) {
+  const { maxOutputTokens = 500, timeoutMs = 8000 } = options;
   const settings = await providerSettings(env);
-  const primary = settings.claude_enabled ? "fableai" : "gemini";
-  const geminiCooling = await geminiQuotaCoolingDown(env);
-  let candidates = [primary, primary === "fableai" ? "gemini" : "fableai"].filter((provider) => provider === "fableai" ? settings.claude_enabled && Boolean(env?.FABLEAI_API_KEY) : settings.gemini_enabled && Boolean(env?.GEMINI_API_KEY) && !geminiCooling);
+  const manualClaude = manualClaudeSelected(options);
+  let candidates = manualClaude
+    ? (settings.claude_enabled && Boolean(env?.FABLEAI_API_KEY) ? ["fableai"] : [])
+    : await automaticCandidates(env, settings, { vision: true });
   const guarded = await applyFableMoneyGuards(env, candidates, "vision");
   candidates = guarded.candidates;
   const errors = guarded.blockedReason ? ["fableai: " + guarded.blockedReason] : [];
+  if (manualClaude && !candidates.length && !errors.length) errors.push("fableai: Claude انتخابی در پنل خاموش است یا کلیدش ثبت نشده است.");
   for (const provider of candidates) {
     try {
       const model = provider === "fableai"
         ? clean(env.FABLEAI_WRITING_MODEL, 120) || "claude-sonnet-5-6"
-        : clean(env.GEMINI_RADAR_MODEL, 100) || GEMINI_DEFAULT_MODEL;
-      return await attemptProvider(env, { provider, task: "vision", primary, model, system, user, image, maxOutputTokens }, () =>
+        : provider === "grok" ? clean(env.GROK_MODEL, 100) || GROK_DEFAULT_MODEL
+        : GEMINI_DEFAULT_MODEL;
+      return await attemptProvider(env, { provider, task: "vision", primary: candidates[0], model, system, user, image, maxOutputTokens }, () =>
         provider === "fableai"
           ? runFableAI(env, system, user, { temperature: 0, maxOutputTokens, model, timeoutMs, image })
+          : provider === "grok"
+          ? runGrok(env, system, user, { temperature: 0, maxOutputTokens, model, timeoutMs, image })
           : runGemini(env, system, user, { temperature: 0, maxOutputTokens, model, timeoutMs, image }));
     } catch (error) {
       errors.push(provider + ": " + clean(error?.message, 180));

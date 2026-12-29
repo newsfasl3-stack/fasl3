@@ -11,6 +11,7 @@ export const AI_ALERT_RECIPIENT = "mokhtari.sh@gmail.com";
 const PROVIDER_LABELS = {
   fableai: "FableAI (مدل‌های Claude)",
   gemini: "Gemini",
+  grok: "Grok (xAI)",
   cloudflare: "Cloudflare Workers AI",
   manus: "Manus"
 };

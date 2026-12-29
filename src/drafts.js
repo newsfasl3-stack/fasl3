@@ -337,7 +337,9 @@ export async function geminiJson(env,system,user,{temperature=0.1,maxOutputToken
     maxOutputTokens,
     timeoutMs: task === "analysis" ? 120000 : 110000,
     task,
-    geminiModel: line(requestedModel, 80) || writingModel(env)
+    // Claude فقط وقتی شهرام برای همان مورد در پنل انتخاب کرده باشد؛
+    // پرچم فقط روی env همان درخواست دستی می‌نشیند و کرون آن را ندارد.
+    ...(env?.__manualClaude === true ? { provider: "claude", manual: true } : {})
   });
   return { out: result.value, model: result.model, provider: result.provider, finishReason: result.finishReason || null };
 }
@@ -2058,7 +2060,7 @@ export async function runDrafts(env, options = {}) {
   const skipBackground = options.skipBackground === true;
   const noBackground = skipBackground ? { checked: 0, verified: 0, held: 0, errors: 0, skipped: true } : null;
   const noAutoPublish = { published: 0, held: 0, errors: 0, skipped: true };
-  if (!env.AI?.run && !env.FABLEAI_API_KEY && !env.GEMINI_API_KEY) return { enabled: false, created: 0, autoPublish: noAutoPublish };
+  if (!env.AI?.run && !env.GEMINI_API_KEY && !env.XAI_API_KEY && !env.GROK_API_KEY) return { enabled: false, created: 0, autoPublish: noAutoPublish };
   const perRun = clamp(env.DRAFT_PER_RUN, 3, 1, 5);
   const dailyLimit = clamp(env.DRAFT_DAILY_LIMIT, 10, 1, 50);
   const model = writingModel(env);
@@ -2607,6 +2609,11 @@ export async function draftsFetch(request, env, ctx) {
   if (!DRAFT_ACTIONS.includes(draftAction)) return json({ error: "اقدام تدوین معتبر نیست.", code: "UNKNOWN_DRAFT_ACTION" }, 400);
   // تدوین فقط ۲۳ نقش تولیدی؛ بازرس و نقش‌های مالی/فنی/کارمند رد.
   if (!canRunDrafts(actor)) return json({ error: "اجازه تدوین خودکار ندارید." }, 403);
+  // Claude پولی فقط انتخاب دستی صریح مدیر سامانه/مدیر رسانه برای همین
+  // مورد است؛ پرچم روی env همین درخواست می‌نشیند و هیچ کرون یا تولید
+  // خودکاری آن را ندارد. انتخاب دیگران بی‌اثر و مسیر خودکار رایگان است.
+  const manualClaude = body.ai_provider === "claude" && (actor.roles || []).some((role) => ["admin", "media_manager"].includes(role));
+  const runEnv = manualClaude ? Object.assign(Object.create(env), { __manualClaude: true }) : env;
   let radarItemId = line(body.radar_item_id, 100) || null;
   const articleId = line(body.article_id,100) || null;
   let targetStoryIdeaId = null;
@@ -2640,23 +2647,23 @@ export async function draftsFetch(request, env, ctx) {
     const result=await task;
     return result?.image?json({ok:true,imageAttached:true,image:result.image,verification:result.verification}):json({ok:false,imageAttached:false,error:result?.reason||"تصویر مرتبط و دارای مجوز پیدا نشد."},409);
   }
-  if (!env.AI?.run && !env.FABLEAI_API_KEY && !env.GEMINI_API_KEY) return json({ error: "هیچ موتور هوش مصنوعی فعالی در تنظیمات Worker ثبت نشده است." }, 409);
+  if (!env.AI?.run && !env.GEMINI_API_KEY && !env.XAI_API_KEY && !env.GROK_API_KEY) return json({ error: "هیچ موتور هوش مصنوعی فعالی در تنظیمات Worker ثبت نشده است." }, 409);
   if(body.action==="complete_short_draft"&&articleId){
     const article=await env.DB.prepare("SELECT id,desk_id,author_id,story_idea_id,status,title,lead,kicker,slug,production_format,body,manual_draft,image_url,image_alt,image_source_url,image_credit FROM articles WHERE id=?").bind(articleId).first();
     if(!article)return json({error:"پرونده خبر پیدا نشد."},404);
     const ownArticle=ownArticleScope(actor,article);
     if(!manager&&!ownArticle)return json({error:"این پرونده خارج از دپارتمان یا دسترسی شماست."},403);
     if(!String(article.body||"").trim()){
-      const task=produceManualSubjectArticle(env,articleId).catch(async error=>{const reason="تولید خودکار سوژه دستی با خطا متوقف شد: "+line(error&&error.message,220)+"؛ قدم بعدی تولید مجدد یا تکمیل دستی متن است.";await markManualSubjectWaiting(env,articleId,reason);return {ok:false,error:reason}});
+      const task=produceManualSubjectArticle(runEnv,articleId).catch(async error=>{const reason="تولید خودکار سوژه دستی با خطا متوقف شد: "+line(error&&error.message,220)+"؛ قدم بعدی تولید مجدد یا تکمیل دستی متن است.";await markManualSubjectWaiting(env,articleId,reason);return {ok:false,error:reason}});
       if(ctx&&typeof ctx.waitUntil==="function"){ctx.waitUntil(task);return json({ok:true,queued:true,manual_subject:true,message:"تولید خودکار سوژه دستی آغاز شد."},202)}
       const result=await task;return json({ok:Boolean(result?.ok),queued:false,manual_subject:true,result,message:result?.message||result?.error},result?.ok?202:422);
     }
     if(article.manual_draft)return json({error:"این پیش‌نویس دستی است و تولید خودکار متن انسان را بازنویسی نمی‌کند؛ ویرایشگر باز است و متن را همان‌جا تکمیل کنید."},409);
     if(!needsProductionRegeneration(article)||!["draft","editing","fact_check","approved","seo_review"].includes(article.status))return json({error:"این پرونده پیش‌نویس ناقص تولیدشده نیست؛ تولید مجدد از این مسیر لازم نیست و ویرایشگر در دسترس است."},409);
     const model=writingModel(env);
-    const task=completeShortAutoDrafts(env,model,{articleId,explicit:true,limit:1})
+    const task=completeShortAutoDrafts(runEnv,model,{articleId,explicit:true,limit:1})
       .then(async(result)=>{
-        if(result.completed>0)await retryPendingVerifications(env,model,null,null,articleId).catch(error=>console.error("Short-draft completion verification failed",articleId,line(error&&error.message,200)));
+        if(result.completed>0)await retryPendingVerifications(runEnv,model,null,null,articleId).catch(error=>console.error("Short-draft completion verification failed",articleId,line(error&&error.message,200)));
         return result;
       })
       .catch(error=>console.error("Manual short-draft completion failed",articleId,line(error&&error.message,220)));
@@ -2717,12 +2724,12 @@ export async function draftsFetch(request, env, ctx) {
     const instructions=buildRegenerateInstructions(editorFeedback,previousDefects,previousVersion)+(convertingFormat?"\nتبدیل قالب: متن قبلی مبنای واقعیت‌ها، ارقام و انتساب‌هاست؛ همان‌ها را در قالب تازه بیاور و واقعیت تازه‌ای نساز.":"");
     const task=(async()=>{
       await updateRegenerateState(env,articleId,'running','sources');
-      const result=await completeShortAutoDrafts(env,model,{articleId,explicit:true,force:true,limit:1,allowPublishedConversion:wasPublished&&convertingFormat,productionFormat:regenerateFormat,editorialInstructions:instructions,editorFeedback,previousDefects,previousVersion,onStage:(name)=>updateRegenerateState(env,articleId,'running',name)})
+      const result=await completeShortAutoDrafts(runEnv,model,{articleId,explicit:true,force:true,limit:1,allowPublishedConversion:wasPublished&&convertingFormat,productionFormat:regenerateFormat,editorialInstructions:instructions,editorFeedback,previousDefects,previousVersion,onStage:(name)=>updateRegenerateState(env,articleId,'running',name)})
         .catch(error=>{console.error("Manual regenerate failed",articleId,line(error&&error.message,220));return {completed:0,errors:[line(error&&error.message,220)]}});
       if(result.completed>0){
         if(convertingFormat)await finalizeFormatConversion(env,articleId,regenerateFormat,previousDeskId).catch(error=>console.error("Format conversion desk move failed",articleId,line(error&&error.message,200)));
         await updateRegenerateState(env,articleId,'running','verification');
-        await retryPendingVerifications(env,model,null,null,articleId).catch(error=>console.error("Regenerate verification failed",articleId,line(error&&error.message,200)));
+        await retryPendingVerifications(runEnv,model,null,null,articleId).catch(error=>console.error("Regenerate verification failed",articleId,line(error&&error.message,200)));
         await updateRegenerateState(env,articleId,'done','ready');
       } else {
         await updateRegenerateState(env,articleId,'failed','failed',(result.errors||[])[0]||"تنظیم دوباره به نتیجه نرسید؛ متن قبلی دست‌نخورده ماند.");
@@ -2770,7 +2777,7 @@ export async function draftsFetch(request, env, ctx) {
     if(!article.story_idea_id)return json({error:"این پرونده به سوژه تحریریه متصل نیست؛ ابتدا آن را به یک سوژه پیوند دهید."},409);
     targetStoryIdeaId=article.story_idea_id;
     targetArticleOwnerId=article.author_id||null;
-    const task=produceManualSubjectArticle(env,articleId)
+    const task=produceManualSubjectArticle(runEnv,articleId)
       .catch(async error=>{
         const reason="تولید خودکار سوژه دستی با خطا متوقف شد: "+line(error&&error.message,220)+"؛ قدم بعدی تولید مجدد از همین پرونده یا تکمیل دستی متن است.";
         await markManualSubjectWaiting(env,articleId,reason);
