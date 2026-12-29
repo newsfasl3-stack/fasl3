@@ -2998,18 +2998,18 @@ function aiUsageView(box){
    wrap.appendChild(cards);
    var cfg=h("div",{class:"card",style:"margin-top:12px"});
    cfg.appendChild(h("strong",{},["تنظیمات فعال موتور هوش مصنوعی"]));
-   cfg.appendChild(h("p",{},["مسیر خودکار: Gemini 3.6 "+(c.gemini_enabled?"روشن":"خاموش")+" ← Grok "+(c.grok_enabled?"روشن":"خاموش")+(c.grok_configured?"":" (کلید Grok هنوز ثبت نشده)")+" ← Workers AI"]));
+   cfg.appendChild(h("p",{},["مسیر خودکار: Gemini 3.6 "+(c.gemini_enabled?"روشن":"خاموش")+" ← Groq "+(c.groq_enabled?"روشن":"خاموش")+(c.groq_configured?"":" (کلید Groq هنوز ثبت نشده)")+" ← Workers AI"]));
    cfg.appendChild(h("p",{},["Claude پولی فقط انتخابی دستی برای مورد مهم است ("+(c.claude_enabled?"در دسترس":"خاموش")+ ") و هیچ کار خودکاری آن را صدا نمی‌زند."]));
-   cfg.appendChild(h("p",{},["مدل اصلی: "+c.default_model+" · Grok: "+(c.grok_model||"")+" · Claude دستی خبر: "+c.writing_model+" · تحلیل: "+c.analysis_model]));
+   cfg.appendChild(h("p",{},["مدل اصلی: "+c.default_model+" · Groq: "+(c.groq_model||"")+" · Claude دستی خبر: "+c.writing_model+" · تحلیل: "+c.analysis_model]));
    var switches=h("div",{class:"bar",style:"display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"});
    var geminiToggle=h("button",{class:"btn "+(c.gemini_enabled?"":"ghost"),type:"button"},["Gemini: "+(c.gemini_enabled?"خاموش‌کردن":"روشن‌کردن")]);
-   var grokToggle=h("button",{class:"btn "+(c.grok_enabled?"":"ghost"),type:"button"},["Grok: "+(c.grok_enabled?"خاموش‌کردن":"روشن‌کردن")]);
+   var groqToggle=h("button",{class:"btn "+(c.groq_enabled?"":"ghost"),type:"button"},["Groq: "+(c.groq_enabled?"خاموش‌کردن":"روشن‌کردن")]);
    var claudeToggle=h("button",{class:"btn "+(c.claude_enabled?"":"ghost"),type:"button"},["Claude دستی: "+(c.claude_enabled?"خاموش‌کردن":"روشن‌کردن")]);
-   function saveProviderSettings(next){geminiToggle.disabled=true;grokToggle.disabled=true;claudeToggle.disabled=true;api("/api/admin/ai-provider-settings","POST",next).then(load).catch(function(e){alert(e.message||"ذخیره تنظیمات انجام نشد");load()})}
-   geminiToggle.addEventListener("click",function(){saveProviderSettings({gemini_enabled:!c.gemini_enabled,grok_enabled:!!c.grok_enabled,claude_enabled:c.claude_enabled})});
-   grokToggle.addEventListener("click",function(){saveProviderSettings({gemini_enabled:c.gemini_enabled,grok_enabled:!c.grok_enabled,claude_enabled:c.claude_enabled})});
-   claudeToggle.addEventListener("click",function(){saveProviderSettings({gemini_enabled:c.gemini_enabled,grok_enabled:!!c.grok_enabled,claude_enabled:!c.claude_enabled})});
-   switches.appendChild(geminiToggle);switches.appendChild(grokToggle);switches.appendChild(claudeToggle);cfg.appendChild(switches);
+   function saveProviderSettings(next){geminiToggle.disabled=true;groqToggle.disabled=true;claudeToggle.disabled=true;api("/api/admin/ai-provider-settings","POST",next).then(load).catch(function(e){alert(e.message||"ذخیره تنظیمات انجام نشد");load()})}
+   geminiToggle.addEventListener("click",function(){saveProviderSettings({gemini_enabled:!c.gemini_enabled,groq_enabled:!!c.groq_enabled,claude_enabled:c.claude_enabled})});
+   groqToggle.addEventListener("click",function(){saveProviderSettings({gemini_enabled:c.gemini_enabled,groq_enabled:!c.groq_enabled,claude_enabled:c.claude_enabled})});
+   claudeToggle.addEventListener("click",function(){saveProviderSettings({gemini_enabled:c.gemini_enabled,groq_enabled:!!c.groq_enabled,claude_enabled:!c.claude_enabled})});
+   switches.appendChild(geminiToggle);switches.appendChild(groqToggle);switches.appendChild(claudeToggle);cfg.appendChild(switches);
    cfg.appendChild(h("p",{class:"mut"},["توکن ورودی: "+fa(t.input_tokens||0)+" · خروجی: "+fa(t.output_tokens||0)+" · درخواست‌های بدون هزینه قابل محاسبه: "+fa(t.unpriced_calls||0)]));
    wrap.appendChild(cfg);
    var table=h("div",{class:"card",style:"margin-top:12px;overflow-x:auto"},[h("strong",{},["تفکیک مصرف بر اساس مدل و نوع کار"])]);

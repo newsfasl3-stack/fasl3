@@ -42,14 +42,14 @@ test("automatic chain falls back to Cloudflare and never calls Claude", async ()
   } finally { globalThis.fetch = originalFetch; }
 });
 
-test("default task tries Gemini, then Grok, then Cloudflare; never Claude", async () => {
+test("default task tries Gemini, then Groq, then Cloudflare; never Claude", async () => {
   const originalFetch = globalThis.fetch;
   const urls = [];
   globalThis.fetch = async (url) => { urls.push(String(url)); return new Response("unavailable", { status: 503 }); };
   try {
-    await assert.rejects(runEditorialJson({ FABLEAI_API_KEY: "test-only", GEMINI_API_KEY: "test-only", XAI_API_KEY: "test-only", AI: { async run() { throw new Error("simulated Cloudflare outage"); } } }, "system", "user"));
+    await assert.rejects(runEditorialJson({ FABLEAI_API_KEY: "test-only", GEMINI_API_KEY: "test-only", GROQ_API_KEY: "test-only", AI: { async run() { throw new Error("simulated Cloudflare outage"); } } }, "system", "user"));
     assert.ok(urls[0].includes("generativelanguage.googleapis.com"));
-    assert.ok(urls.some((url) => url.includes("api.x.ai")));
+    assert.ok(urls.some((url) => url.includes("api.groq.com")));
     assert.ok(!urls.some((url) => url.includes("fableaiapi.com")));
   } finally { globalThis.fetch = originalFetch; }
 });

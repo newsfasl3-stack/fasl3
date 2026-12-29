@@ -153,7 +153,7 @@ async function radarJson(env,system,user,{temperature=0.1,maxOutputTokens=4096}=
 }
 
 async function translateInternationalItems(env,items){
- if(!env.AI?.run&&!env.GEMINI_API_KEY&&!env.XAI_API_KEY&&!env.GROK_API_KEY)throw new Error("هیچ موتور هوش مصنوعی برای ترجمه رادار تنظیم نشده است.");
+ if(!env.AI?.run&&!env.GEMINI_API_KEY&&!env.GROQ_API_KEY)throw new Error("هیچ موتور هوش مصنوعی برای ترجمه رادار تنظیم نشده است.");
  const translated=[];
  for(let offset=0;offset<items.length;offset+=8){
   const batch=items.slice(offset,offset+8),payload=batch.map((x,i)=>({id:String(i+1),title:x.title,summary:String(x.summary||"").slice(0,2000)}));
@@ -217,7 +217,7 @@ export async function translatePendingInternationalItems(env,options={}){
 }
 
 async function scoreRadarBatch(env,options={}) {
- if(!env.AI?.run&&!env.GEMINI_API_KEY&&!env.XAI_API_KEY&&!env.GROK_API_KEY) return {enabled:false,scored:0};
+ if(!env.AI?.run&&!env.GEMINI_API_KEY&&!env.GROQ_API_KEY) return {enabled:false,scored:0};
  const sourceIds=Array.isArray(options.sourceIds)?options.sourceIds:null;
  if(sourceIds&&!sourceIds.length)return {enabled:true,scored:0};
  const sourceFilter=sourceIds?" AND i.source_id IN ("+sourceIds.map(()=>"?").join(",")+")":"";
@@ -474,8 +474,8 @@ async function runRadarUnlocked(env,metrics,options={}){
  }
  let translation={translated:0,pending:0,error:null};
  try{translation=await translatePendingInternationalItems(env,department?{sourceIds:sourceRows.map(x=>x.id)}:{});metrics.details.translated_pending=translation.translated||0}catch(e){translation.error=clean(e.message,240);metrics.errors++;console.error("International radar translation failed",translation.error)}
- let ai={enabled:Boolean(env.AI?.run||env.GEMINI_API_KEY||env.XAI_API_KEY||env.GROK_API_KEY),scored:0};
- if(env.AI?.run||env.GEMINI_API_KEY||env.XAI_API_KEY||env.GROK_API_KEY){try{ai=await scoreRadarItems(env,department?{sourceIds:sourceRows.map(x=>x.id)}:{});metrics.ai_scored=ai.scored||0}catch(e){metrics.errors++;ai={enabled:true,scored:0,error:clean(e.message,1200)};metrics.details.ai_error=ai.error}}
+ let ai={enabled:Boolean(env.AI?.run||env.GEMINI_API_KEY||env.GROQ_API_KEY),scored:0};
+ if(env.AI?.run||env.GEMINI_API_KEY||env.GROQ_API_KEY){try{ai=await scoreRadarItems(env,department?{sourceIds:sourceRows.map(x=>x.id)}:{});metrics.ai_scored=ai.scored||0}catch(e){metrics.errors++;ai={enabled:true,scored:0,error:clean(e.message,1200)};metrics.details.ai_error=ai.error}}
  let triage={checked:0,standard:0,managerReview:0,blocked:0,errors:0};
  try{triage=await triageRadarItems(env,department?{deskCode:department.ai}:{});metrics.triage_checked=triage.checked||0;metrics.errors+=triage.errors||0}catch(e){metrics.errors++;triage={checked:0,standard:0,managerReview:0,blocked:0,errors:1,error:clean(e.message,220)}}
  let reconciled={linked:0,storyIdeasPublished:0};
@@ -586,7 +586,7 @@ async function tgForwardSelectedItem(env,chatId,itemId,telegramUser,autoPublish=
 function tgStartAutomaticDrafting(env,chatId,itemId,ctx){
  const task=(async()=>{
   try{
-   if(!env.AI?.run&&!env.GEMINI_API_KEY&&!env.XAI_API_KEY&&!env.GROK_API_KEY){
+   if(!env.AI?.run&&!env.GEMINI_API_KEY&&!env.GROQ_API_KEY){
     await tgSend(env,chatId,"انتخاب سوژه ثبت شد، اما هیچ موتور هوش مصنوعی فعالی تنظیم نیست؛ گردش در مرحله انتخاب حفظ شد و تدوین آغاز نشد.");
     return;
    }
@@ -1389,7 +1389,7 @@ export async function radarFetch(request,env,ctx){
     );
     return json({ok:true,configured:true,provider:probe.provider,model:probe.model,candidateCount:0,elapsedMs:Date.now()-startedAt,probe:probe.value,error:null});
    }catch(e){
-    return json({ok:true,configured:Boolean(env.AI?.run||env.GEMINI_API_KEY||env.XAI_API_KEY||env.GROK_API_KEY),provider:"gemini",candidateCount:0,elapsedMs:Date.now()-startedAt,error:clean(e.message,500)});
+    return json({ok:true,configured:Boolean(env.AI?.run||env.GEMINI_API_KEY||env.GROQ_API_KEY),provider:"gemini",candidateCount:0,elapsedMs:Date.now()-startedAt,error:clean(e.message,500)});
    }
   }
  const promote=path.match(/^\/api\/radar\/items\/([^/]+)\/(?:promote|select)$/);
