@@ -293,7 +293,15 @@ export async function runEditorialJson(env, system, user, options = {}) {
   // بیرونی تمام شود، امتیازدهی رادار و تولید نباید کامل متوقف شود؛
   // این جایگزین پیش‌تر در زنجیره بود و در بازنویسی مسیریابی حذف شده بود.
   const geminiCooling = await geminiQuotaCoolingDown(env);
-  let candidates = [primary, primary === "gemini" ? "fableai" : "gemini", "cloudflare"]
+  const fallbackPreference = clean(env.AI_FALLBACK_PROVIDER, 40).toLowerCase();
+  const otherExternal = primary === "gemini" ? "fableai" : "gemini";
+  const fallbackOrder = fallbackPreference === "cloudflare"
+    ? ["cloudflare", otherExternal]
+    : fallbackPreference === "gemini"
+    ? ["gemini", "cloudflare"]
+    : [otherExternal, "cloudflare"];
+  let candidates = [primary, ...fallbackOrder]
+    .filter((provider, index, list) => list.indexOf(provider) === index)
     .filter((provider) => provider === "gemini" ? settings.gemini_enabled && Boolean(env?.GEMINI_API_KEY) && !geminiCooling
       : provider === "fableai" ? settings.claude_enabled && Boolean(env?.FABLEAI_API_KEY)
       : Boolean(env?.AI?.run));
