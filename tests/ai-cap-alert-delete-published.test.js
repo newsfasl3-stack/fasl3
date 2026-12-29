@@ -8,17 +8,31 @@ const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 
 function alertDb() {
   const rows = new Map();
+  const claims = new Map();
   return {
-    rows,
+    rows, claims,
     prepare(sql) {
       return {
         bind(...args) {
           return {
             async first() {
               if (/FROM ai_provider_alerts/.test(sql)) return rows.get(args[0]) || null;
+              if (/FROM ai_alert_email_claims/.test(sql)) return claims.get(args.join("|")) || null;
               return null;
             },
             async run() {
+              if (/INSERT INTO ai_alert_email_claims/.test(sql)) {
+                const k = args.slice(0, 3).join("|");
+                if (claims.has(k)) return { success: true, meta: { changes: 0 } };
+                claims.set(k, { claimed_at: args[3], email_sent_at: null, email_status: "pending" });
+                return { success: true, meta: { changes: 1 } };
+              }
+              if (/UPDATE ai_alert_email_claims SET email_sent_at/.test(sql)) {
+                const row = claims.get(args.slice(2).join("|"));
+                if (row) { row.email_sent_at = args[0]; row.email_status = args[1]; }
+                return { success: true, meta: { changes: row ? 1 : 0 } };
+              }
+              if (/UPDATE ai_alert_email_claims/.test(sql)) return { success: true, meta: { changes: 0 } };
               if (/INSERT INTO ai_provider_alerts/.test(sql)) {
                 const [provider, kind, first, last, count, task, error, fallback, emailAt, emailStatus] = args;
                 rows.set(provider, { provider, kind, first_seen_at: first, last_seen_at: last, error_count: count, last_task: task, last_error: error, fallback_state: fallback, email_sent_at: emailAt, email_status: emailStatus });
