@@ -203,19 +203,34 @@ export default {
         console.error("D1 image read failed", error);
         return new Response("فضای تصویر موقتاً در دسترس نیست.", {status:503});
       }
-      if (!stored && key.endsWith("-640.jpg")) {
-        // نسخه سبک ۶۴۰ برای عکس‌های قدیمی ساخته نشده است؛ اصل عکس
-        // برگردد تا کارت خالی نماند.
+      // نسخه سبک ۶۴۰ برای عکس‌های قدیمی ساخته نشده است؛ اصل عکس برگردد
+      // تا کارت خالی نماند. ممیزی ۸ دی ۱۴۰۵: هر ۲۱ عکس ‎-640 روی صفحه
+      // اصلی و صفحه بخش زنده ۴۰۴ می‌داد و اصلشان ۲۰۰ بود؛ fallback قبلی
+      // فقط وقتی ردیف نسخه سبک اصلاً نبود اجرا می‌شد و خطایش هم بی‌صدا
+      // بلعیده می‌شد. حالا با کلید دقیقِ هر پسوند اصل جست‌وجو می‌شود و
+      // ردیف خالی/بدون‌تکه نسخه سبک هم به اصل برمی‌گردد.
+      const notFound = () => new Response("تصویر پیدا نشد.", {status:404, headers:{"cache-control":"no-store"}});
+      let bytes = stored ? await loadStoredImageBytes(env.DB, key, stored) : null;
+      if (!bytes && key.endsWith("-640.jpg")) {
         const baseKey = key.slice(0, -"-640.jpg".length);
-        stored = await env.DB.prepare("SELECT ai.storage_key, ai.mime_type, ai.image_data, a.image_source_url FROM article_images ai LEFT JOIN articles a ON a.id = ai.article_id WHERE ai.storage_key LIKE ? AND ai.storage_key NOT LIKE '%-640.%' ORDER BY ai.created_at DESC LIMIT 1").bind(baseKey + ".%").first().catch(()=>null);
-        if (stored) key = stored.storage_key;
+        for (const ext of ["jpg", "jpeg", "png", "webp", "gif", "avif"]) {
+          const candidateKey = baseKey + "." + ext;
+          let candidate = null;
+          try {
+            candidate = await env.DB.prepare("SELECT ai.mime_type, ai.image_data, a.image_source_url FROM article_images ai LEFT JOIN articles a ON a.id = ai.article_id WHERE ai.storage_key = ?").bind(candidateKey).first();
+          } catch (error) {
+            console.error("D1 thumb fallback read failed", candidateKey, error);
+          }
+          if (!candidate) continue;
+          const candidateBytes = await loadStoredImageBytes(env.DB, candidateKey, candidate);
+          if (candidateBytes) { stored = candidate; key = candidateKey; bytes = candidateBytes; break; }
+        }
       }
-      if (!stored) return new Response("تصویر پیدا نشد.", {status:404});
-      let bytes = await loadStoredImageBytes(env.DB, key, stored);
+      if (!stored) return notFound();
       let mime = stored.mime_type;
       if (!bytes) {
         const healed = await healImageFromSource(env, key, stored);
-        if (!healed) return new Response("تصویر پیدا نشد.", {status:404});
+        if (!healed) return notFound();
         bytes = healed.bytes;
         mime = healed.mime;
       }
