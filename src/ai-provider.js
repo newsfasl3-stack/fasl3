@@ -1,6 +1,7 @@
 import { classifyAiCapError, recordAiCapAlert, clearAiCapAlert, checkAiSpendThreshold } from "./ai-alerts.js";
 // Shared AI provider for editorial text and radar JSON tasks.
-// Gemini handles radar by default; Claude handles editorial writing and legal analysis.
+// Respect AI_PROVIDER for routine radar tasks; FableAI uses Haiku for radar,
+// Sonnet for news writing and Opus for analytical reports.
 export const GEMINI_DEFAULT_MODEL = "gemini-3.6-flash";
 // پس از خطای سهمیه Gemini، یک ساعت هیچ فراخوان تازه‌ای به آن مسیر نمی‌رود
 // تا رادار با تلاش‌های پی‌درپی سهمیه را نسوزاند؛ جایگزین ادامه می‌دهد.
@@ -284,7 +285,10 @@ export async function runEditorialJson(env, system, user, options = {}) {
   const cloudflareModel = clean(task === "default" ? env.AI_TEXT_MODEL : env.AI_WRITING_MODEL, 120) || "@cf/zai-org/glm-4.7-flash";
   const settings = await providerSettings(env);
   const geminiModel = clean(env.GEMINI_RADAR_MODEL, 100) || GEMINI_DEFAULT_MODEL;
-  const primary = task === "default" ? (settings.gemini_enabled ? "gemini" : "fableai") : (settings.claude_enabled ? "fableai" : "gemini");
+  const configuredPrimary = clean(env.AI_PROVIDER, 40).toLowerCase() === "fableai" ? "fableai" : "gemini";
+  const primary = task === "default"
+    ? (configuredPrimary === "fableai" ? (settings.claude_enabled ? "fableai" : "gemini") : (settings.gemini_enabled ? "gemini" : "fableai"))
+    : (settings.claude_enabled ? "fableai" : "gemini");
   // جایگزین پایانی Workers AI است: اگر سقف هزینه یا سهمیه هر دو مسیر
   // بیرونی تمام شود، امتیازدهی رادار و تولید نباید کامل متوقف شود؛
   // این جایگزین پیش‌تر در زنجیره بود و در بازنویسی مسیریابی حذف شده بود.
