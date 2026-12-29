@@ -38,9 +38,50 @@ export function articleCoverHtml(article) {
   if (!article || !article.image_url || article.video_url) return "";
   return `<figure class="article-cover"><img src="${escUrl(thumbImageUrl(article.image_url))}"${coverSrcset(article.image_url)} sizes="(max-width: 700px) 50vw, 850px" alt="${esc(article.image_alt || article.title)}" width="1280" height="720" fetchpriority="high" decoding="async"></figure>`;
 }
+// لید خبر در تولید، پاراگراف نخست بدنه هم هست و قالب آن را بالای جلد
+// جدا نشان می‌دهد؛ نمایش دوباره‌اش زیر جلد (و در زیرنویس ویدیو) تکرار
+// است (شهرام، ۸ دی ۱۴۰۵: «دوبار لید تکرار میشه»). مقایسه روی متن
+// نرمال‌شده انجام می‌شود تا تفاوت نشانه‌گذاری و نیم‌فاصله مانع نشود.
+export function normalizeForCompare(value = "") {
+  return articlePlainText(value)
+    .replace(/[يى]/g, "ی").replace(/ك/g, "ک").replace(/ة/g, "ه")
+    .replace(/[۰-۹]/g, (d) => "۰۱۲۳۴۵۶۷۸۹".indexOf(d))
+    .replace(/[^\p{L}\p{N}]/gu, "");
+}
+export function isSameText(a = "", b = "") {
+  const na = normalizeForCompare(a), nb = normalizeForCompare(b);
+  if (!na || !nb) return false;
+  if (na === nb) return true;
+  const [short, long] = na.length <= nb.length ? [na, nb] : [nb, na];
+  if (long.startsWith(short) && short.length / long.length >= 0.55) return true;
+  let i = 0;
+  while (i < short.length && na[i] === nb[i]) i++;
+  return i >= 80 && i / short.length >= 0.8;
+}
+// پاراگراف‌های آغازین بدنه که همان لیدند حذف می‌شوند؛ لید یک بار،
+// بالای جلد، می‌ماند و بدنه از پاراگراف بعدی آغاز می‌شود.
+export function dedupeLeadFromBodyHtml(html = "", lead = "") {
+  let result = String(html || "");
+  if (!normalizeForCompare(lead)) return result;
+  for (let guard = 0; guard < 5; guard++) {
+    const match = result.match(/^\s*<p\b[^>]*>([\s\S]*?)<\/p>\s*/i);
+    if (!match || !isSameText(match[1], lead)) break;
+    result = result.slice(match[0].length);
+  }
+  return result;
+}
+// زیرنویس ویدیو اگر همان لید یا متن کامل خبر باشد نمایش داده نمی‌شود؛
+// توضیح کوتاه و متفاوت ویدیو سر جایش می‌ماند.
+export function isDuplicateVideoCaption(article) {
+  const caption = String(article?.video_caption || "").trim();
+  if (!caption) return false;
+  const lead = String(article?.lead || "");
+  const body = articlePlainText(article?.body || "");
+  return isSameText(caption, lead) || isSameText(caption, body) || isSameText(caption, lead + " " + body);
+}
 export function articleVideoHtml(article) {
   if (!article || !article.video_url) return "";
-  const caption = article.video_caption ? `<figcaption>${esc(article.video_caption)}</figcaption>` : "";
+  const caption = article.video_caption && !isDuplicateVideoCaption(article) ? `<figcaption>${esc(article.video_caption)}</figcaption>` : "";
   const embed = storedVideoEmbed(article.video_url, article.video_mime);
   if (embed) return `<figure class="article-video"><iframe src="${escUrl(embed.embedUrl)}" title="ویدیوی خبر" loading="lazy" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="no-referrer"></iframe>${caption}</figure>`;
   if (String(article.video_mime || "").startsWith("embed/")) return "";
@@ -542,7 +583,7 @@ export async function renderArticle(request, env, slug, contentType = "news", ct
   const sourcesHtml = sourceLinks.length
     ? `<div class="article-sources"><strong>منابع:</strong><ul>${sourceLinks.map((l) => `<li>${l}</li>`).join("")}</ul></div>`
     : "";
-  const cleanBody = cooperationFormIconHtml(cleanArticleHtml(article.body, article.production_format));
+  const cleanBody = dedupeLeadFromBodyHtml(cooperationFormIconHtml(cleanArticleHtml(article.body, article.production_format)), lead);
   const attRows = attResult?.results || [];
   const referencesHtml = renderReferencesHtml(article.references_text, attRows.map((a) => ({
     file_name: a.file_name,
