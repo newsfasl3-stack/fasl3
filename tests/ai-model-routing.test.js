@@ -26,3 +26,23 @@ test("FableAI routing: radar uses Haiku, news uses Sonnet, analytical reports us
   ]);
   assert.ok(sent.every((x) => x.url === "https://api.fableaiapi.com/v1/messages"));
 });
+
+
+test("FableAI falls back to configured Cloudflare before Gemini", async (t) => {
+  const original = globalThis.fetch;
+  t.after(() => { globalThis.fetch = original; });
+  const calls = [];
+  globalThis.fetch = async (url) => {
+    calls.push(String(url).includes("fableaiapi.com") ? "fableai" : "gemini");
+    return new Response("upstream unavailable", { status: 503 });
+  };
+  const env = {
+    ...vars,
+    FABLEAI_API_KEY: "test",
+    GEMINI_API_KEY: "test",
+    AI: { run: async () => { calls.push("cloudflare"); return { response: "{}" }; } }
+  };
+  const result = await geminiJson(env, "s", "u");
+  assert.equal(result.provider, "cloudflare");
+  assert.deepEqual(calls, ["fableai", "cloudflare"]);
+});
