@@ -70,9 +70,40 @@ export function buildAiCapAlertEmail({ provider, kind, task, error, fallbackStat
   return { subject, text, html };
 }
 
-// ثبت حادثه و ارسال ایمیل با حذف تکرار: برای هر مسیر در هر شبانه‌روز
-// حداکثر یک ایمیل؛ خطاهای بعدی فقط شمارنده و زمان آخرین خطا را تازه
-// می‌کنند. هرگز خطا به مسیر تولید پرتاب نمی‌شود.
+function tehranDay(date = new Date()) {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Tehran", year: "numeric", month: "2-digit", day: "2-digit"
+  }).format(date);
+}
+
+// تصاحب اتمیک ایمیل امروز این مسیر و نوع هشدار، جدا از ردیف بنر:
+// ردیف بنر با موفقیت مسیر پاک می‌شود، ولی حافظه ایمیل در
+// ai_alert_email_claims می‌ماند تا چرخه موفقیت و هشدار آستانه دوباره
+// ایمیل نسازد. فقط برنده تصاحب ایمیل می‌فرستد؛ فراخوان‌های هم‌زمان
+// بازنده‌اند. ایمیل ناموفق حداکثر ساعتی یک بار دوباره تصاحب می‌شود.
+// هر خطای تصاحب یعنی نفرستادن (بسته)، نه ارسال بدون حذف تکرار.
+async function claimAlertEmail(env, provider, kind, now) {
+  const day = tehranDay(new Date(now));
+  const insert = await env.DB.prepare(
+    "INSERT INTO ai_alert_email_claims (provider,kind,claim_day,claimed_at,email_status) VALUES (?,?,?,?,'pending') ON CONFLICT(provider,kind,claim_day) DO NOTHING"
+  ).bind(provider, kind, day, now).run();
+  if (Number(insert?.meta?.changes || 0) > 0) return { claimed: true, day, priorSentAt: null };
+  const retryAfter = new Date(new Date(now).getTime() - 3600 * 1000).toISOString();
+  const retry = await env.DB.prepare(
+    "UPDATE ai_alert_email_claims SET claimed_at=?,email_status='pending' WHERE provider=? AND kind=? AND claim_day=? AND email_sent_at IS NULL AND email_status NOT IN ('sent','pending') AND claimed_at<?"
+  ).bind(now, provider, kind, day, retryAfter).run();
+  if (Number(retry?.meta?.changes || 0) > 0) return { claimed: true, day, priorSentAt: null };
+  const prior = await env.DB.prepare(
+    "SELECT email_sent_at,email_status FROM ai_alert_email_claims WHERE provider=? AND kind=? AND claim_day=?"
+  ).bind(provider, kind, day).first();
+  return { claimed: false, day, priorSentAt: prior?.email_sent_at || null, priorStatus: prior?.email_status || "throttled" };
+}
+
+// ثبت حادثه و ارسال ایمیل با حذف تکرار: برای هر مسیر و نوع هشدار در هر
+// روز تهران حداکثر یک ایمیل، حتی اگر موفقیت مسیر بنر را پاک کند و
+// هشدار از صفر ثبت شود و حتی زیر فراخوان‌های هم‌زمان؛ خطاهای بعدی فقط
+// شمارنده و زمان آخرین خطا را تازه می‌کنند. هرگز خطا به مسیر تولید
+// پرتاب نمی‌شود.
 export async function recordAiCapAlert(env, { provider, kind = "cap", task, error, fallbackState, estimatedCostUsd = null, capUsd = null }, fetchImpl = fetch) {
   if (!env?.DB?.prepare || !provider) return { recorded: false, emailed: false };
   try {
@@ -83,19 +114,17 @@ export async function recordAiCapAlert(env, { provider, kind = "cap", task, erro
     const sameIncident = existing && existing.kind === kind;
     const firstSeenAt = sameIncident ? existing.first_seen_at : now;
     const errorCount = sameIncident ? Number(existing.error_count || 0) + 1 : 1;
-    const lastEmailAt = sameIncident ? existing.email_sent_at : null;
-    // ایمیل ناموفق در هر خطای بعدی دوباره فرستاده نمی‌شود؛ تلاش بعدی
-    // دست‌کم یک ساعت پس از آخرین خطای ثبت‌شده است تا مسیر ایمیل هم
-    // در حلقه خطا مصرف نشود. آیکون پنل در این فاصله سر جایش است.
-    const lastSeenMs = existing?.last_seen_at ? new Date(existing.last_seen_at).getTime() : 0;
-    const failedEmailRecently = sameIncident && !lastEmailAt && existing.email_status &&
-      !["sent", "throttled", "pending"].includes(existing.email_status) &&
-      Number.isFinite(lastSeenMs) && Date.now() - lastSeenMs < 3600 * 1000;
-    const emailDue = !failedEmailRecently &&
-      (!lastEmailAt || (Date.now() - new Date(lastEmailAt).getTime() > 24 * 3600 * 1000));
-    let emailStatus = sameIncident ? "throttled" : "pending";
+    let emailStatus = "throttled";
     let emailed = false;
-    if (emailDue) {
+    let emailSentAt = null;
+    let claim = null;
+    try {
+      claim = await claimAlertEmail(env, provider, kind, now);
+    } catch (claimError) {
+      console.warn("AI cap alert email claim failed; email withheld.", clean(claimError?.message, 180));
+      emailStatus = "claim_failed";
+    }
+    if (claim?.claimed) {
       const message = buildAiCapAlertEmail({
         provider, kind, task, error, fallbackState, firstSeenAt, errorCount, estimatedCostUsd, capUsd
       });
@@ -103,12 +132,19 @@ export async function recordAiCapAlert(env, { provider, kind = "cap", task, erro
       const result = await sendResendEmail(env, { to: [recipient], subject: message.subject, text: message.text, html: message.html }, fetchImpl);
       emailed = Boolean(result.sent);
       emailStatus = result.status || (emailed ? "sent" : "failed");
+      emailSentAt = emailed ? now : null;
+      await env.DB.prepare(
+        "UPDATE ai_alert_email_claims SET email_sent_at=?,email_status=? WHERE provider=? AND kind=? AND claim_day=?"
+      ).bind(emailSentAt, emailStatus, provider, kind, claim.day).run();
+    } else if (claim) {
+      emailSentAt = claim.priorSentAt;
+      emailStatus = claim.priorSentAt ? "sent" : (claim.priorStatus || "throttled");
     }
     await env.DB.prepare(
       "INSERT INTO ai_provider_alerts (provider,kind,first_seen_at,last_seen_at,error_count,last_task,last_error,fallback_state,email_sent_at,email_status) VALUES (?,?,?,?,?,?,?,?,?,?) " +
       "ON CONFLICT(provider) DO UPDATE SET kind=excluded.kind,first_seen_at=excluded.first_seen_at,last_seen_at=excluded.last_seen_at,error_count=excluded.error_count,last_task=excluded.last_task,last_error=excluded.last_error,fallback_state=excluded.fallback_state,email_sent_at=excluded.email_sent_at,email_status=excluded.email_status"
     ).bind(provider, kind, firstSeenAt, now, errorCount, clean(task, 60) || null, clean(error, 500),
-      clean(fallbackState, 300) || null, emailed ? now : lastEmailAt, emailStatus).run();
+      clean(fallbackState, 300) || null, emailSentAt, emailStatus).run();
     return { recorded: true, emailed, emailStatus, errorCount };
   } catch (alertError) {
     console.warn("AI cap alert recording failed; generation continues.", clean(alertError?.message, 180));
@@ -116,7 +152,8 @@ export async function recordAiCapAlert(env, { provider, kind = "cap", task, erro
   }
 }
 
-// موفقیت همان مسیر یعنی حادثه تمام شده؛ بنر هشدار برداشته می‌شود.
+// موفقیت همان مسیر یعنی حادثه تمام شده؛ آیکن هشدار برداشته می‌شود.
+// حافظه ایمیل امروز در ai_alert_email_claims عمداً پاک نمی‌شود.
 export async function clearAiCapAlert(env, provider) {
   if (!env?.DB?.prepare || !provider) return;
   try {
