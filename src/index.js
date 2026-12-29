@@ -12,6 +12,7 @@ import { acceptInvitation, createInvitation, listInvitations, markInviteEmailRes
 import { emailConfigured, inviteEmailSendingEnabled, sendInviteEmail } from "./email.js";
 import { listAiCapAlerts } from "./ai-alerts.js";
 import { listSelectedProcess, selectedProcessTotals } from "./selected-process.js";
+import { publishReadyAssessment } from "./publish-ready.js";
 import { applyRoleView, requestedActiveRole, DEPT_ROLE_DESK, EDITORIAL_MANAGER_ROLES, canReadEditorial, canUseWorkflows, canSelectSubject, isEditorialManager, isDepartmentEditor, isEditorialContributor, isInspector, isPersonalFinancePath, assignmentScopeOf, assignmentRecipientRoles, isAssignmentRecipient } from "./role-view.js";
 import { syncSourceBank, sourceDomain, homepageUrl, sourceCategory, SOURCE_CATEGORIES, SOURCE_CATEGORY_KEYS } from "./source-bank.js";
 import { ensureMeaningfulSlug } from "./slug.js";
@@ -926,7 +927,16 @@ async function api(req, env, ctx) {
     // است؛ محدودیت دپارتمان فقط روی شمارنده‌های کاری خود کاربر می‌ماند.
     const publishedByDeskSql="SELECT id,code,title,published_count FROM (SELECT d.id,d.code,d.title,COUNT(a.id) published_count,CASE d.code WHEN 'rights' THEN 1 WHEN 'society' THEN 2 WHEN 'education-public' THEN 3 WHEN 'economy' THEN 4 WHEN 'multimedia' THEN 5 WHEN 'world' THEN 6 WHEN 'daily-report' THEN 7 WHEN 'other' THEN 8 ELSE 9 END sort_order FROM desks d LEFT JOIN articles a ON a.desk_id=d.id AND a.status IN ('published','corrected') AND COALESCE(a.content_type,'news')='news' WHERE d.is_active=1 AND d.code IN ('rights','society','education-public','economy','multimedia','world','daily-report','other') GROUP BY d.id,d.code,d.title UNION ALL SELECT '__articles__','articles','مقالات',COUNT(*),9 FROM articles WHERE status IN ('published','corrected') AND content_type='article') ORDER BY sort_order,title";
     const radarActiveWhere="(i.status='new' OR (i.status='promoted' AND i.story_idea_id IS NOT NULL AND EXISTS (SELECT 1 FROM story_ideas six WHERE six.id=i.story_idea_id AND six.status IN ('new','reviewing')) AND NOT EXISTS (SELECT 1 FROM articles ax WHERE ax.story_idea_id=i.story_idea_id) AND NOT EXISTS (SELECT 1 FROM publication_workflows wx WHERE wx.radar_item_id=i.id AND wx.mode='automatic') AND NOT EXISTS (SELECT 1 FROM editorial_review_queue qx WHERE qx.radar_item_id=i.id AND qx.status IN ('published','rejected')))) AND COALESCE(NULLIF(i.published_at,''),i.discovered_at) >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-48 hours')";
-    if(ids.length&&!global){const q=ids.map(()=>"?").join(",");
+        // شمارنده «منتظر تأیید انتشار» فقط مطلب آماده انتشار است؛ مورد
+    // ناقص/صفر واژه/بدون پرونده در پروسه تولید می‌ماند و شمرده نمی‌شود.
+    const awaitingReadyCount=async(scopeSql,binds)=>{
+      const rows=(await env.DB.prepare("SELECT a.*,qq.reason AS queue_reason FROM articles a LEFT JOIN editorial_review_queue qq ON qq.article_id=a.id AND (qq.status='manager_review' OR (qq.status='awaiting_fact_check' AND qq.classification='standard')) WHERE a.status NOT IN ('published','corrected','archived') AND (a.status='approved' OR EXISTS (SELECT 1 FROM publication_workflows w WHERE w.article_id=a.id AND w.status IN ('waiting_user','waiting_manager','ready_to_publish')) OR qq.id IS NOT NULL)"+scopeSql).bind(...binds).all()).results||[];
+      const seen=new Set();let count=0;
+      for(const row of rows){if(seen.has(row.id))continue;seen.add(row.id);
+        if(publishReadyAssessment(row,{legalBlock:await legalAnglePublishBlock(row),queueReason:row.queue_reason}).ready)count++;}
+      return {count};
+    };
+if(ids.length&&!global){const q=ids.map(()=>"?").join(",");
       const aiMap={"rights":"citizenship","society":"society","education-public":"education","economy":"business","multimedia":"multimedia","world":"international","other":"other"},aiCodes=(actor.departmentDeskCodes||[]).map(x=>aiMap[x]).filter(Boolean),aiMarks=aiCodes.map(()=>"?").join(",");
       const radarSql="SELECT COUNT(*) count FROM radar_items i JOIN radar_sources s ON s.id=i.source_id WHERE "+radarActiveWhere+" AND (s.desk_id IN ("+q+")"+(aiMarks?" OR i.ai_desk_code IN ("+aiMarks+")":"")+")";
       const [p,d,r,i,ra,a,by,mr,ap]=await Promise.all([
@@ -940,7 +950,7 @@ async function api(req, env, ctx) {
         env.DB.prepare("SELECT COUNT(*) count FROM assignments WHERE desk_id IN ("+q+") AND status IN ('assigned','accepted','in_progress','submitted','revision_requested')").bind(...ids).first(),
         env.DB.prepare(publishedByDeskSql).all(),
         env.DB.prepare("SELECT COUNT(*) count FROM editorial_review_queue qq LEFT JOIN articles aa ON aa.id=qq.article_id LEFT JOIN radar_items ri ON ri.id=qq.radar_item_id LEFT JOIN radar_sources rs ON rs.id=ri.source_id WHERE qq.status='manager_review' AND (aa.id IS NULL OR aa.status NOT IN ('published','corrected','archived')) AND (aa.desk_id IN ("+q+") OR rs.desk_id IN ("+q+"))").bind(...ids,...ids).first(),
-        env.DB.prepare("SELECT COUNT(*) count FROM articles a WHERE a.status NOT IN ('published','corrected','archived') AND a.desk_id IN ("+q+") AND (a.status='approved' OR EXISTS (SELECT 1 FROM publication_workflows w WHERE w.article_id=a.id AND w.status IN ('waiting_user','waiting_manager','ready_to_publish')) OR EXISTS (SELECT 1 FROM editorial_review_queue qq WHERE qq.article_id=a.id AND (qq.status='manager_review' OR (qq.status='awaiting_fact_check' AND qq.classification='standard'))))").bind(...ids).first()
+        awaitingReadyCount(" AND a.desk_id IN ("+q+")",ids)
       ]);
       return json({summary:{published:+p.count||0,drafts:+d.count||0,in_review:+r.count||0,open_ideas:+i.count||0,radar_new:+ra.count||0,my_assignments:+a.count||0,manager_review:+mr.count||0,awaiting_publish:+ap.count||0,by_desk:by.results||[],department_only:true}});
     }
@@ -953,7 +963,7 @@ async function api(req, env, ctx) {
         env.DB.prepare("SELECT COUNT(*) count FROM radar_items i JOIN radar_sources s ON s.id=i.source_id WHERE "+radarActiveWhere).first(),
         env.DB.prepare("SELECT COUNT(*) count FROM assignments WHERE assigned_to=? AND status IN ('assigned','accepted','in_progress','submitted','revision_requested')").bind(actor.id).first(),
         env.DB.prepare(publishedByDeskSql).all(),
-        env.DB.prepare("SELECT COUNT(*) count FROM articles a WHERE a.status NOT IN ('published','corrected','archived') AND a.author_id=? AND (a.status='approved' OR EXISTS (SELECT 1 FROM publication_workflows w WHERE w.article_id=a.id AND w.status IN ('waiting_user','waiting_manager','ready_to_publish')))").bind(actor.id).first(),
+        awaitingReadyCount(" AND a.author_id=?",[actor.id]),
         env.DB.prepare("SELECT COUNT(*) count FROM editorial_review_queue qq JOIN articles aa ON aa.id=qq.article_id WHERE qq.status='manager_review' AND aa.author_id=? AND aa.status NOT IN ('published','corrected','archived')").bind(actor.id).first()
       ]);
       return json({summary:{published:+p.count||0,drafts:+d.count||0,in_review:+r.count||0,open_ideas:+i.count||0,radar_new:+ra.count||0,my_assignments:+a.count||0,manager_review:+mr.count||0,awaiting_publish:+ap.count||0,by_desk:by.results||[],own_only:true}});
@@ -967,7 +977,7 @@ async function api(req, env, ctx) {
       env.DB.prepare("SELECT COUNT(*) count FROM assignments WHERE assigned_to=? AND status IN ('assigned','accepted','in_progress','submitted','revision_requested')").bind(actor.id).first(),
       env.DB.prepare(publishedByDeskSql).all(),
       env.DB.prepare("SELECT COUNT(*) count FROM editorial_review_queue qq LEFT JOIN articles aa ON aa.id=qq.article_id WHERE qq.status='manager_review' AND (aa.id IS NULL OR aa.status NOT IN ('published','corrected','archived'))").first(),
-      env.DB.prepare("SELECT COUNT(*) count FROM articles a WHERE a.status NOT IN ('published','corrected','archived') AND (a.status='approved' OR EXISTS (SELECT 1 FROM publication_workflows w WHERE w.article_id=a.id AND w.status IN ('waiting_user','waiting_manager','ready_to_publish')) OR EXISTS (SELECT 1 FROM editorial_review_queue qq WHERE qq.article_id=a.id AND (qq.status='manager_review' OR (qq.status='awaiting_fact_check' AND qq.classification='standard'))))").first()
+      awaitingReadyCount("",[])
     ]);
     const aiAlerts=isEditorialManager(actor)?await listAiCapAlerts(env):[];
     return json({summary:{published:+published.count||0,drafts:+drafts.count||0,in_review:+review.count||0,open_ideas:+ideas.count||0,radar_new:+radar.count||0,my_assignments:+assignments.count||0,manager_review:+managerReview.count||0,awaiting_publish:+awaitingPublish.count||0,by_desk:deskCounts.results||[],ai_alerts:aiAlerts}});
@@ -1610,7 +1620,7 @@ async function api(req, env, ctx) {
     sql += whereSql;
     sql += " ORDER BY a.updated_at DESC LIMIT ? OFFSET ?"; values.push(limit,offset);
     const rows = await env.DB.prepare(sql).bind(...values).all();
-    const articles=(rows.results||[]).map((row)=>{const wordCount=countPublicationWords(row.body||"");const {body:_body,...rest}=row;const minimum=articleMinimumWords(row);return {...rest,word_count:wordCount,incomplete:!row.manual_draft&&wordCount<minimum&&!["published","corrected","archived"].includes(row.status)};});
+    const articles=await Promise.all((rows.results||[]).map(async(row)=>{const wordCount=countPublicationWords(row.body||"");const {body:_body,...rest}=row;const minimum=articleMinimumWords(row);const ready=publishReadyAssessment({...row,word_count:wordCount},{legalBlock:await legalAnglePublishBlock(row)});return {...rest,word_count:wordCount,publish_ready:ready.ready,publish_ready_reasons:ready.reasons,incomplete:!row.manual_draft&&wordCount<minimum&&!["published","corrected","archived"].includes(row.status)};}));
     return json({articles,total:Number(countRow&&countRow.total||0),limit,offset});
   }
 
