@@ -25,13 +25,19 @@ function cloudflareText(result) {
 const FABLEAI_PRICE_PER_MILLION = {"claude-haiku-5-5":13.33,"claude-sonnet-5-6":12.90,"claude-opus-5-6":12.50};
 export const FABLEAI_CAP_COOLDOWN_MS = 60 * 60 * 1000;
 // برآورد محافظه‌کارانه هزینه یک فراخوان FableAI پیش از ارسال: ورودی با
-// نصف نویسه‌ها (فارسی پرتوکن‌تر از انگلیسی است)، تصویر حداکثر ۲۰۰۰ توکن
-// و خروجی با سقف درخواستی. همین برآورد برای رزرو پیش از فراخوان و برای
-// شمردن شکست‌ها در نگهبان ساعتی به کار می‌رود؛ شکستِ پس از تولید ممکن
-// است در درگاه هزینه ساخته باشد و نباید برای نگهبان نامرئی بماند.
+// نصف نویسه‌ها (فارسی پرتوکن‌تر از انگلیسی است) و خروجی با سقف درخواستی.
+// تصویر دیگر سقف ۲۰۰۰ توکنی ندارد: در حادثه ۸ دی هر بررسی بصری حدود
+// ۱۴۰ تا ۲۵۹ هزار توکن ورودی ثبت کرد، چون درگاه داده base64 عکس را
+// عملاً مانند متن توکن‌شماری می‌کند. برای رزرو پیش از فراخوان، هر دو
+// نویسه base64 یک توکن شمرده می‌شود (کف ۲۰۰۰ توکن برای تصویر کوچک) تا
+// برآورد به مصرف واقعی نزدیک و محافظه‌کارانه باشد؛ بندانگشتی ۳۲
+// کیلوبایتی حدود ۲۲ هزار توکن و تصویر ۲۵۰ کیلوبایتی حدود ۱۷۰ هزار
+// توکن رزرو می‌گیرد. همین برآورد برای شمردن شکست‌ها در نگهبان ساعتی
+// هم به کار می‌رود؛ شکستِ پس از تولید ممکن است در درگاه هزینه ساخته
+// باشد و نباید برای نگهبان نامرئی بماند.
 export function estimateFableAiCostUsd({ system = "", user = "", image = null, maxOutputTokens = 0, model = "" } = {}) {
   const rate = FABLEAI_PRICE_PER_MILLION[String(model || "").replace(/^fableai:/, "")] ?? 13.33;
-  const imageTokens = image?.data ? Math.min(2000, Math.ceil(String(image.data).length / 700)) : 0;
+  const imageTokens = image?.data ? Math.max(2000, Math.ceil(String(image.data).length / 2)) : 0;
   const inputTokens = Math.ceil((String(system || "").length + String(user || "").length) / 2) + imageTokens;
   return (inputTokens + Math.max(0, Number(maxOutputTokens) || 0)) * rate / 1000000;
 }
@@ -54,13 +60,14 @@ async function recordAiFailure(env, provider, task, primary, model, estimatedCos
 // اگر اجرا وسط فراخوان بمیرد، رزرو تا یک ساعت محافظه‌کارانه شمرده می‌شود.
 async function reserveFableAiSpend(env, task, model, estimatedCostUsd) {
   if (!env?.DB?.prepare) return null;
-  const id = crypto.randomUUID();
+  const id = crypto.randomUUID(), reservedAtMs = Date.now();
   await env.DB.prepare("INSERT INTO audit_logs (id, actor_user_id, action, entity_type, entity_id, details_json) VALUES (?, NULL, ?, ?, ?, ?)")
     .bind(id, "ai_usage_reserved", "ai_request", id, JSON.stringify({
       provider: "fableai", model: String(model || "unknown").replace(/^fableai:/, ""), task,
-      estimated_cost_usd: estimatedCostUsd, cost_basis: "pre-call reservation for the hourly guard"
+      estimated_cost_usd: estimatedCostUsd, reserved_at_ms: reservedAtMs,
+      cost_basis: "pre-call reservation for the hourly guard"
     })).run();
-  return id;
+  return { id, reservedAtMs };
 }
 async function releaseFableAiReservation(env, id) {
   if (!id || !env?.DB?.prepare) return;
@@ -172,13 +179,32 @@ async function providerSettings(env) {
 export function fableAiHourlyCapUsd(env = {}) {
   return Number(env.FABLEAI_HOURLY_ESTIMATED_CAP_USD) > 0 ? Number(env.FABLEAI_HOURLY_ESTIMATED_CAP_USD) : 3;
 }
-export async function fableAiHourlyEstimatedCostUsd(env) {
+export async function fableAiHourlyEstimatedCostUsd(env, reservation = null) {
   if (!env?.DB?.prepare) return 0;
   const since = new Date(Date.now() - 60 * 60 * 1000).toISOString();
-  const row = await env.DB.prepare(
-    "SELECT COALESCE(SUM(CAST(json_extract(details_json,'$.estimated_cost_usd') AS REAL)),0) cost FROM audit_logs WHERE action IN ('ai_usage_recorded','ai_usage_failed','ai_usage_reserved') AND json_extract(details_json,'$.provider')='fableai' AND created_at>=?"
-  ).bind(since).first();
-  return Number(row?.cost || 0);
+  if (!reservation) {
+    const row = await env.DB.prepare(
+      "SELECT COALESCE(SUM(CAST(json_extract(details_json,'$.estimated_cost_usd') AS REAL)),0) cost FROM audit_logs WHERE action IN ('ai_usage_recorded','ai_usage_failed','ai_usage_reserved') AND json_extract(details_json,'$.provider')='fableai' AND created_at>=?"
+    ).bind(since).first();
+    return Number(row?.cost || 0);
+  }
+  // پذیرش دسته موازی ترتیبی است: هر رزرو فقط مصرف ثبت‌شده/شکست و
+  // رزروهای پیش از خودش (با شکست تساوی شناسه) را می‌بیند؛ پس فراخوان‌های
+  // داخل سقف پذیرفته و بقیه پیش از ارسال بسته می‌شوند، نه همه‌یا‌هیچ.
+  const statement = env.DB.prepare(
+    "SELECT id, action, CAST(json_extract(details_json,'$.estimated_cost_usd') AS REAL) cost, CAST(json_extract(details_json,'$.reserved_at_ms') AS INTEGER) reserved_at_ms FROM audit_logs WHERE action IN ('ai_usage_recorded','ai_usage_failed','ai_usage_reserved') AND json_extract(details_json,'$.provider')='fableai' AND created_at>=?"
+  ).bind(since);
+  if (typeof statement.all !== "function") return fableAiHourlyEstimatedCostUsd(env);
+  const rows = await statement.all();
+  let total = 0;
+  for (const row of rows?.results || []) {
+    if (row.action === "ai_usage_reserved") {
+      const at = Number(row.reserved_at_ms || 0);
+      if (at > reservation.reservedAtMs || (at === reservation.reservedAtMs && String(row.id) > reservation.id)) continue;
+    }
+    total += Number(row.cost || 0);
+  }
+  return total;
 }
 export async function fableAiHourlyBudgetExceeded(env) {
   if (!env?.DB?.prepare) return false;
@@ -246,15 +272,18 @@ async function applyFableMoneyGuards(env, candidates, task) {
 async function attemptProvider(env, { provider, task, primary, model, system, user, image = null, maxOutputTokens }, run) {
   const estimate = provider === "fableai"
     ? estimateFableAiCostUsd({ system, user, image, maxOutputTokens, model }) : null;
-  let reservationId = null;
+  let reservation = null;
   if (provider === "fableai" && env?.DB?.prepare) {
-    reservationId = await reserveFableAiSpend(env, task, model, estimate);
-    // بازبینی پس از رزرو: اگر رزروهای موازی سقف را پر کرده‌اند، این
-    // فراخوان پیش از ارسال کنار می‌رود و رزروش آزاد می‌شود.
+    reservation = await reserveFableAiSpend(env, task, model, estimate);
+    // بازبینی پس از رزرو: جمع رزروهای موازی و مصرف ثبت‌شده، با احتساب
+    // رزرو همین فراخوان، نباید از سقف ساعتی بگذرد؛ وگرنه این فراخوان
+    // پیش از ارسال کنار می‌رود و رزروش آزاد می‌شود. شرط قبلی
+    // (total - estimate) یک فراخوان اضافه از سقف رد می‌کرد و دسته
+    // موازی بررسی بصری می‌توانست نگهبان را بشکند.
     let total = null;
-    try { total = await fableAiHourlyEstimatedCostUsd(env); } catch { total = null; }
-    if (total === null || total - estimate >= fableAiHourlyCapUsd(env)) {
-      await releaseFableAiReservation(env, reservationId);
+    try { total = await fableAiHourlyEstimatedCostUsd(env, reservation); } catch { total = null; }
+    if (total === null || total > fableAiHourlyCapUsd(env)) {
+      await releaseFableAiReservation(env, reservation?.id);
       await recordHourlyGuardAlert(env, task);
       const error = new Error("نگهبان هزینه ساعتی FableAI فعال است و فراخوان پولی ارسال نشد.");
       error.code = "FABLEAI_HOURLY_GUARD";
@@ -264,13 +293,13 @@ async function attemptProvider(env, { provider, task, primary, model, system, us
   try {
     const result = await run();
     await recordAiUsage(env, result, task, primary, estimate);
-    await releaseFableAiReservation(env, reservationId);
+    await releaseFableAiReservation(env, reservation?.id);
     await clearAiCapAlert(env, provider);
     if (provider === "fableai") await checkAiSpendThreshold(env);
     return result;
   } catch (error) {
     await recordAiFailure(env, provider, task, primary, model, estimate, error);
-    await releaseFableAiReservation(env, reservationId);
+    await releaseFableAiReservation(env, reservation?.id);
     throw error;
   }
 }

@@ -107,6 +107,78 @@ test("FableAI cap error cools the paid route down and 429 is never retried", asy
   } finally { globalThis.fetch = originalFetch; }
 });
 
+test("vision estimate reserves realistic base64 token cost, not a 2000-token cap", () => {
+  // بندانگشتی ۳۲ کیلوبایتی: base64 حدود ۴۳٬۶۹۲ نویسه و رزرو باید
+  // ده‌ها هزار توکن باشد، نه سقف قدیمی ۲۰۰۰ توکن.
+  const thumb = estimateFableAiCostUsd({ system: "s", user: "u", image: { mime: "image/jpeg", data: "A".repeat(43692) }, maxOutputTokens: 500, model: "claude-sonnet-5-6" });
+  assert.ok(thumb > 0.25, "32KB thumbnail reserves over $0.25, got " + thumb);
+  // تصویر حدود ۲۵۰ کیلوبایتی به مصرف واقعی ثبت‌شده (~۱۶۳ هزار توکن،
+  // حدود ۲٫۱ دلار) نزدیک است و یک فراخوانش بخش بزرگی از سقف ساعتی است.
+  const large = estimateFableAiCostUsd({ system: "s", user: "u", image: { mime: "image/jpeg", data: "A".repeat(341334) }, maxOutputTokens: 500, model: "claude-sonnet-5-6" });
+  assert.ok(large > 2 && large < 3, "250KB image reserves about $2.2, got " + large);
+});
+
+test("parallel vision batch cannot blow through the hourly guard", async () => {
+  const originalFetch = globalThis.fetch;
+  let fetched = 0;
+  globalThis.fetch = async () => {
+    fetched++;
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    return new Response(JSON.stringify({
+      model: "claude-sonnet-5-6",
+      content: [{ type: "text", text: '{"ok":true}' }],
+      usage: { input_tokens: 22000, output_tokens: 100 }
+    }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  try {
+    // پایگاه داده‌ای که رزروها را واقعاً جمع می‌زند تا دسته موازی
+    // یکدیگر را در نگهبان ببینند.
+    const rows = new Map();
+    const db = {
+      prepare(sql) {
+        return {
+          bind(...args) {
+            return {
+              async first() {
+                if (sql.includes("ai_provider_settings")) return { gemini_enabled: 1, claude_enabled: 1 };
+                if (sql.includes("ai_provider_alerts")) return null;
+                if (sql.includes("SUM(")) {
+                  let cost = 0;
+                  for (const details of rows.values()) cost += Number(details.estimated_cost_usd || 0);
+                  return { cost };
+                }
+                return null;
+              },
+              async all() {
+                return { results: [...rows.entries()].map(([id, details]) => ({
+                  id, action: details.action, cost: details.estimated_cost_usd,
+                  reserved_at_ms: details.reserved_at_ms || 0
+                })) };
+              },
+              async run() {
+                if (sql.startsWith("INSERT INTO audit_logs")) rows.set(args[0], { ...JSON.parse(args[4]), action: args[1] });
+                if (sql.startsWith("DELETE FROM audit_logs")) rows.delete(args[0]);
+                return { meta: { changes: 1 } };
+              }
+            };
+          }
+        };
+      }
+    };
+    const env = { DB: db, FABLEAI_API_KEY: "test-only" };
+    const image = { mime: "image/jpeg", data: "A".repeat(43692) };
+    const results = await Promise.allSettled(
+      Array.from({ length: 20 }, () => runVisionJson(env, "system", "user", image))
+    );
+    const admitted = results.filter((r) => r.status === "fulfilled").length;
+    const perCall = estimateFableAiCostUsd({ system: "system", user: "user", image, maxOutputTokens: 500, model: "claude-sonnet-5-6" });
+    assert.equal(fetched, admitted, "only admitted calls reach the paid gateway");
+    assert.ok(admitted * perCall <= 3, "admitted reservations stay within the $3 hourly guard: " + admitted + " x " + perCall);
+    assert.ok(admitted >= 1, "calls inside the guard are admitted, not all-or-none");
+    assert.ok(admitted < 20, "the rest of the parallel batch is blocked before sending");
+  } finally { globalThis.fetch = originalFetch; }
+});
+
 test("draft failures count toward per-run and daily production limits", () => {
   assert.ok(drafts.includes("action IN ('ai_draft_created','ai_draft_failed')"));
   assert.ok(drafts.includes("if (created + failed >= Math.min(perRun, room)) break;"));
