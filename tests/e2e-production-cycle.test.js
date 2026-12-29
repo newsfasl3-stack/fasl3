@@ -25,10 +25,17 @@ function makeEnv() {
       return {
         _values: [],
         bind(...values) { this._values = values; return this; },
-        async all() { return { results: db.prepare(sql).all(...this._values) }; },
-        async first() { return db.prepare(sql).get(...this._values) || null; },
+        // Cloudflare D1 accepts ArrayBuffer for BLOB parameters. Node's
+        // built-in SQLite test adapter accepts Uint8Array/Buffer instead.
+        // Normalize only at this adapter boundary so the production code
+        // continues exercising the same D1-compatible ArrayBuffer path.
+        _params() {
+          return this._values.map((value) => value instanceof ArrayBuffer ? new Uint8Array(value) : value);
+        },
+        async all() { return { results: db.prepare(sql).all(...this._params()) }; },
+        async first() { return db.prepare(sql).get(...this._params()) || null; },
         async run() {
-          const info = db.prepare(sql).run(...this._values);
+          const info = db.prepare(sql).run(...this._params());
           return { meta: { changes: Number(info.changes) } };
         }
       };

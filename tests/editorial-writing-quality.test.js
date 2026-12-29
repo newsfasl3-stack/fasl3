@@ -12,7 +12,7 @@ test("writing uses the Claude writing model while light work stays separate", ()
   assert.match(wrangler, /AI_PROVIDER = "fableai"/);
   assert.match(wrangler, /FABLEAI_WRITING_MODEL = "claude-sonnet-5-6"/);
   assert.match(wrangler, /FABLEAI_ANALYSIS_MODEL = "claude-opus-5-6"/);
-  assert.match(wrangler, /FABLEAI_DEFAULT_MODEL = "claude-sonnet-5-6"/);
+  assert.match(wrangler, /FABLEAI_DEFAULT_MODEL = "claude-haiku-5-5"/);
   assert.match(drafts, /writingModel/);
 });
 
