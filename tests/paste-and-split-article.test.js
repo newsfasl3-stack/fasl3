@@ -57,7 +57,9 @@ test("خطای مدل تفکیک ساده را با یادداشت می‌دهد
 });
 
 test("کادر چسباندن و فراخوانی مسیر تفکیک در فرم ثبت دستی خبر هست", () => {
-  assert.match(PANEL_HTML, /چسباندن مطلب و تفکیک خودکار فیلدها/);
+  assert.match(PANEL_HTML, /راه اول — چسباندن مطلب و تفکیک خودکار فیلدها/);
+  assert.match(PANEL_HTML, /راه دوم — ثبت دستی فیلد به فیلد/);
+  assert.match(PANEL_HTML, /دو راه برای ثبت دستی خبر/);
   assert.match(PANEL_HTML, /\/api\/articles\/split-fields/);
   assert.match(PANEL_HTML, /action:"attach_image",article_id:articleId/);
 });

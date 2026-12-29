@@ -1844,6 +1844,7 @@ function articleEditorView(box,id){
   publishBtn.disabled=true;publishBtn.textContent="در حال بررسی انتشار…";
   api("/api/articles/"+encodeURIComponent(id),"PATCH",{status:"published",explicit_publish:true}).then(function(result){if(result.status==="waiting_manager"){toast("پرونده به صف تأیید نهایی مدیر ارشد منتقل شد.");openPage("editorialreview","view");return}toast("خبر با موفقیت منتشر شد.");openPage("articles","detail",id)}).catch(function(error){fail(error);publishBtn.textContent="انتشار خبر";api("/api/articles/"+encodeURIComponent(id)).then(function(latest){fillArticle(latest.article||currentArticle)}).catch(function(){publishBtn.disabled=true;publishHint.textContent="انتشار انجام نشد و وضعیت تازه پرونده دریافت نشد؛ برای جلوگیری از انتشار بدون کنترل، دکمه غیرفعال ماند. راه‌حل: اتصال را بررسی و صفحه را بازخوانی کنید."})});
  });
+ var introNodes=[];
  if(!id){
   // چسباندن مطلب: تیتر و متن کامل را بچسبانید تا روتیتر، تیتر، لید، متن، عنوان سئو، توضیحات متا،
   // نویسنده و منابع خودکار جدا شوند. چیزی ذخیره یا منتشر نمی‌شود؛ فقط فیلدهای فرم پر می‌شوند.
@@ -1863,9 +1864,13 @@ function articleEditorView(box,id){
     try{title.scrollIntoView({behavior:"smooth",block:"center"})}catch(e){}
    }).catch(function(e){splitNote.textContent="تفکیک انجام نشد: "+(e&&e.message?e.message:e)+" فیلدها را دستی وارد کنید.";fail(e)}).finally(function(){splitBtn.disabled=false;splitBtn.textContent="تفکیک خودکار فیلدها"});
   });
-  form.insertBefore(h("section",{class:"card paste-split-box"},[h("strong",{},["چسباندن مطلب و تفکیک خودکار فیلدها"]),h("p",{class:"mut"},["تیتر و متن کامل را بچسبانید؛ روتیتر، تیتر، لید، متن، عنوان سئو و توضیحات متا خودکار جدا می‌شوند. متن شما بازنویسی نمی‌شود."]),pasteBox,splitBtn,splitNote]),form.children[1]||null);
+  introNodes=[
+   h("section",{class:"card article-entry-intro"},[h("strong",{},["دو راه برای ثبت دستی خبر"]),h("p",{class:"mut"},["راه اول (سریع): تیتر و متن کامل را در کادر «راه اول» بچسبانید تا روتیتر، تیتر، لید، متن، عنوان سئو و توضیحات متا خودکار پر شوند. راه دوم: همین فیلدها را خودتان در فرم «راه دوم» وارد کنید. در هر دو راه، پیش از ثبت، فیلدها را بازبینی می‌کنید و انتشار فقط با کنترل‌های تحریریه انجام می‌شود."])]),
+   h("section",{class:"card paste-split-box",style:"border-inline-start:5px solid #174f72"},[h("strong",{},["راه اول — چسباندن مطلب و تفکیک خودکار فیلدها"]),h("p",{class:"mut"},["تیتر و متن کامل را بچسبانید؛ متن شما بازنویسی نمی‌شود و فقط به فیلدهای سایت تقسیم می‌شود."]),pasteBox,splitBtn,splitNote]),
+   h("div",{class:"entry-section-divider",role:"separator",style:"margin:22px 0 10px;padding-top:12px;border-top:2px dashed #b8c4d4;font-weight:800;color:#174f72"},["راه دوم — ثبت دستی فیلد به فیلد (فرم پایین)"])
+  ];
  }
- box.appendChild(editorBackButton());box.appendChild(form);box.appendChild(editorBackButton());
+ box.appendChild(editorBackButton());(introNodes||[]).forEach(function(node){box.appendChild(node)});box.appendChild(form);box.appendChild(editorBackButton());
 }
 function articleBodyPlainText(value){
  var raw=String(value||"").replace(/<\s*h[23]\b[^>]*>/gi,"\n\n## ").replace(/<\s*\/h[23]\s*>/gi,"\n\n").replace(/<\s*br\s*\/?\s*>/gi,"\n").replace(/<\s*\/p\s*>/gi,"\n\n").replace(/<\s*\/div\s*>/gi,"\n");
