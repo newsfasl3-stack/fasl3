@@ -24,7 +24,12 @@ function makeEnv() {
     prepare(sql) {
       return {
         _values: [],
-        bind(...values) { this._values = values; return this; },
+        // D1 ArrayBuffer را می‌پذیرد، ولی node:sqlite در Node 22 (محیط CI)
+        // فقط TypedArray می‌بندد؛ تبدیل در مرز شبیه‌سازی، معنای D1 را نگه می‌دارد.
+        bind(...values) {
+          this._values = values.map((value) => value instanceof ArrayBuffer ? new Uint8Array(value) : value);
+          return this;
+        },
         async all() { return { results: db.prepare(sql).all(...this._values) }; },
         async first() { return db.prepare(sql).get(...this._values) || null; },
         async run() {
