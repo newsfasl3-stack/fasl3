@@ -4,7 +4,7 @@
 export const PANEL_HEADER_CSS = `
 .panel-site-header{margin:0 0 18px}
 .site-masthead{background:#013765!important;color:#fff;border-bottom:3px solid #daa521;padding:0!important;display:block!important;overflow:hidden}
-.site-masthead-inner{width:min(1200px,calc(100% - 40px));margin:0 auto;padding:14px 0;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;box-sizing:border-box}
+.site-masthead-inner{width:min(1200px,calc(100% - 40px));margin:0 auto;padding:calc(14px + env(safe-area-inset-top,0px)) 0 14px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;box-sizing:border-box}
 .site-brand{display:flex;align-items:center;gap:6px;color:#fff;text-decoration:none;min-width:0}
 .site-brand img{width:52px;height:52px;flex:0 0 52px;object-fit:contain}
 .site-brand-text{display:flex;flex-direction:column;line-height:1.4;min-width:0}
@@ -30,11 +30,13 @@ export const PANEL_HEADER_CSS = `
 .panel-access-nav a[aria-current="page"]{background:#daa521;color:#013765;font-weight:800}
 @media(max-width:700px){
  .site-masthead-inner,.panel-access-nav-inner{width:calc(100% - 28px)}
- .site-masthead-inner{gap:10px}
- .site-brand img{width:48px;height:48px;flex-basis:48px}
+ .site-masthead-inner{gap:8px 10px;padding-top:calc(30px + env(safe-area-inset-top,0px))}
+ .site-brand{flex:0 0 auto}
+ .site-brand img{width:44px;height:44px;flex-basis:44px}
  .site-brand-text strong{font-size:14px}
- .panel-masthead-title{flex:1 1 calc(100% - 150px)}
- .panel-masthead-title h1{font-size:16px}
+ .panel-masthead-title{flex:1 1 0;min-width:0}
+ .panel-masthead-title h1{font-size:15px;line-height:1.5}
+ .panel-masthead-title p{font-size:11px;line-height:1.6}
  .site-masthead .header-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;width:100%}
  .site-masthead .header-actions:empty{display:none}
  .site-masthead #role-switch{grid-column:1/-1;width:100%}
