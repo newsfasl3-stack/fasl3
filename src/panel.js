@@ -2416,16 +2416,16 @@ function articleEditorView(box,id){
    if(["published","corrected","archived"].includes(a.status)){allowManual("این پرونده نهایی شده و تولید مجدد متن برای آن مجاز نیست.",a);return}
    // سوژه دستی از لحظه تأیید سمت سرور تولید می‌شود؛ اگر هنوز شناسه رادار
    // در گردش ثبت نشده، فقط وضعیت همان پرونده را پایش می‌کنیم و تولید موازی نمی‌سازیم.
+   if(a.workflow_status==="waiting_user"&&a.workflow_stop_code==="MANUAL_SUBJECT_PRODUCTION_FAILED"){
+    if(!retryRequested){allowManual(a.workflow_stop_reason||"تولید خودکار کامل نشد؛ می‌توانید دوباره تلاش کنید یا متن را دستی تکمیل کنید.",a);return}
+    generationStatus.textContent="تلاش دوباره برای تولید سوژه دستی آغاز شد…";
+    api("/api/drafts/run","POST",{action:"complete_short_draft",article_id:id}).then(function(result){
+     if(result.queued||result.ok){pollDraft(0);return}
+     allowManual(result.message||result.error||"تولید مجدد شروع نشد.",a);
+    }).catch(function(error){allowManual("تلاش دوباره ناموفق بود: "+(error.message||"خطای نامشخص"),a)});
+    return;
+   }
    if(!a.radar_item_id){
-    if(a.workflow_status==="waiting_user"&&a.workflow_stop_code==="MANUAL_SUBJECT_PRODUCTION_FAILED"){
-     if(!retryRequested){allowManual(a.workflow_stop_reason||"تولید خودکار کامل نشد؛ می‌توانید دوباره تلاش کنید یا متن را دستی تکمیل کنید.",a);return}
-     generationStatus.textContent="تلاش دوباره برای تولید سوژه دستی آغاز شد…";
-     api("/api/drafts/run","POST",{action:"complete_short_draft",article_id:id}).then(function(result){
-      if(result.queued||result.ok){pollDraft(0);return}
-      allowManual(result.message||result.error||"تولید مجدد شروع نشد.",a);
-     }).catch(function(error){allowManual("تلاش دوباره ناموفق بود: "+(error.message||"خطای نامشخص"),a)});
-     return;
-    }
     if(a.workflow_status==="waiting_user"){allowManual(a.workflow_stop_reason||"این پرونده در انتظار اقدام تحریریه است.",a);return}
     generationStatus.textContent="تولید سوژه دستی در پس‌زمینه در حال انجام است؛ وضعیت متن و تصویر همین‌جا به‌روزرسانی می‌شود.";
     pollDraft(0);return;
