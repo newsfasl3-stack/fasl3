@@ -2369,7 +2369,7 @@ function articleEditorView(box,id){
    generationStatus.textContent=message+" می‌توانید متن را دستی وارد کنید یا دوباره تلاش کنید.";
    var hasBody=!!String(a&&a.body||"").trim(),hasImage=!!(a&&a.image_url);
    var retry=h("button",{class:"btn ghost",type:"button"},[hasBody&&!hasImage?"تلاش دوباره برای پیوست تصویر":"تلاش دوباره برای تولید متن"]);
-   retry.addEventListener("click",function(){if(hasBody&&!hasImage){imageAttachAttempted=false;startImageAttach(currentArticle)}else startDraft(currentArticle)});
+   retry.addEventListener("click",function(){if(hasBody&&!hasImage){imageAttachAttempted=false;startImageAttach(currentArticle)}else startDraft(currentArticle,true)});
    generationStatus.appendChild(document.createTextNode(" "));
    generationStatus.appendChild(retry);
    submit.disabled=false;
@@ -2411,12 +2411,22 @@ function articleEditorView(box,id){
     allowManual(result.error||"تصویر مرتبط و دارای مجوز پیدا نشد؛ امکان تلاش دوباره وجود دارد.",a);
    }).catch(function(error){allowManual("پیوست خودکار تصویر ناموفق بود: "+(error.message||"خطای نامشخص"),a)});
   }
-  function startDraft(a){
+  function startDraft(a,retryRequested){
    if(!a||!a.story_idea_id){allowManual("این پرونده به سوژه تحریریه متصل نیست.",a);return}
    if(["published","corrected","archived"].includes(a.status)){allowManual("این پرونده نهایی شده و تولید مجدد متن برای آن مجاز نیست.",a);return}
    // سوژه دستی از لحظه تأیید سمت سرور تولید می‌شود؛ اگر هنوز شناسه رادار
    // در گردش ثبت نشده، فقط وضعیت همان پرونده را پایش می‌کنیم و تولید موازی نمی‌سازیم.
    if(!a.radar_item_id){
+    if(a.workflow_status==="waiting_user"&&a.workflow_stop_code==="MANUAL_SUBJECT_PRODUCTION_FAILED"){
+     if(!retryRequested){allowManual(a.workflow_stop_reason||"تولید خودکار کامل نشد؛ می‌توانید دوباره تلاش کنید یا متن را دستی تکمیل کنید.",a);return}
+     generationStatus.textContent="تلاش دوباره برای تولید سوژه دستی آغاز شد…";
+     api("/api/drafts/run","POST",{action:"complete_short_draft",article_id:id}).then(function(result){
+      if(result.queued||result.ok){pollDraft(0);return}
+      allowManual(result.message||result.error||"تولید مجدد شروع نشد.",a);
+     }).catch(function(error){allowManual("تلاش دوباره ناموفق بود: "+(error.message||"خطای نامشخص"),a)});
+     return;
+    }
+    if(a.workflow_status==="waiting_user"){allowManual(a.workflow_stop_reason||"این پرونده در انتظار اقدام تحریریه است.",a);return}
     generationStatus.textContent="تولید سوژه دستی در پس‌زمینه در حال انجام است؛ وضعیت متن و تصویر همین‌جا به‌روزرسانی می‌شود.";
     pollDraft(0);return;
    }
