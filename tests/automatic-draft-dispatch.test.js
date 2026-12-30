@@ -37,7 +37,7 @@ test("article detail exposes subject/workflow ids and recovery uses the matching
   const routeEnd = index.indexOf("if (artm && method === \"DELETE\")", routeStart);
   const articleDetail = index.slice(routeStart, routeEnd);
   assert.ok(articleDetail.includes("w.radar_item_id"));
-  const editor = panel.slice(panel.indexOf("function startDraft(a)"), panel.indexOf("function articleBodyPlainText"));
+  const editor = panel.slice(panel.indexOf("function startDraft(a,"), panel.indexOf("function articleBodyPlainText"));
   assert.ok(editor.includes("if(!a.radar_item_id)"));
   assert.ok(editor.includes("pollDraft(0)"));
   assert.ok(editor.includes("radar_item_id:a.radar_item_id"));
