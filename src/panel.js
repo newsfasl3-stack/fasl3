@@ -1377,6 +1377,13 @@ function ideaForm(done){
    .then(function(r){
     var articleId=r.production&&r.production.article_id;made.articleId=articleId||null;
     if(!articleId){toast("سوژه ثبت شد و تولید شروع شد. وضعیت آن در پرونده سوژه دیده می‌شود: سوژه‌ها ← همین سوژه.");done(true,r.id);return}
+    // سوژه دستی در PATCH سمت سرور با produceManualSubjectArticle وارد صف پس‌زمینه شده است؛
+    // فراخوان دوباره /api/drafts/run بدون radar_item_id برای نقش‌های غیرمدیر ۴۰۳ می‌دهد.
+    if(r.production&&r.production.manual){
+     status.textContent="سوژه دستی ثبت شد؛ تولید متن در پس‌زمینه همین پرونده آغاز شده است…";
+     toast("سوژه ثبت شد و تولید خبر در پس‌زمینه آغاز شده است. پرونده خبر در فهرست خبرها قابل پیگیری است.");
+     done(true,r.id,articleId);return;
+    }
     status.textContent="منابع در حال بررسی و خبر در حال تدوین است…";
     return api("/api/drafts/run","POST",{article_id:articleId}).then(function(){toast("سوژه ثبت شد و تدوین شروع شد. پیش‌نویس در «خبرها ← پیش‌نویس و در گردش کار» و پرونده سوژه در «سوژه‌ها» (فیلتر «همه وضعیت‌ها») دیده می‌شود.");done(true,r.id,articleId)});
    })
