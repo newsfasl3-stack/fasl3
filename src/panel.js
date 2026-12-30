@@ -2412,11 +2412,17 @@ function articleEditorView(box,id){
    }).catch(function(error){allowManual("پیوست خودکار تصویر ناموفق بود: "+(error.message||"خطای نامشخص"),a)});
   }
   function startDraft(a){
-   if(!a||!a.story_idea_id){allowManual("این پرونده به سوژه تأییدشده رادار متصل نیست.",a);return}
+   if(!a||!a.story_idea_id){allowManual("این پرونده به سوژه تحریریه متصل نیست.",a);return}
    if(["published","corrected","archived"].includes(a.status)){allowManual("این پرونده نهایی شده و تولید مجدد متن برای آن مجاز نیست.",a);return}
+   // سوژه دستی از لحظه تأیید سمت سرور تولید می‌شود؛ اگر هنوز شناسه رادار
+   // در گردش ثبت نشده، فقط وضعیت همان پرونده را پایش می‌کنیم و تولید موازی نمی‌سازیم.
+   if(!a.radar_item_id){
+    generationStatus.textContent="تولید سوژه دستی در پس‌زمینه در حال انجام است؛ وضعیت متن و تصویر همین‌جا به‌روزرسانی می‌شود.";
+    pollDraft(0);return;
+   }
    generationStatus.textContent="متن خبر خالی است؛ موتور تدوین خودکار برای همین پرونده اجرا می‌شود. ویرایشگر باز است و تکمیل دستی هم ممکن است.";
    submit.disabled=false;
-   api("/api/drafts/run","POST",{article_id:id}).then(function(result){
+   api("/api/drafts/run","POST",{article_id:id,radar_item_id:a.radar_item_id}).then(function(result){
     if(result.queued||Number(result.created||0)>0){pollDraft(0);return}
     var reason=result.daily_limit_reached?"سقف روزانه تولید خبر تکمیل شده است.":result.enabled===false?"موتور تولید خبر یا کلید دسترسی آن فعال نیست.":result.message||"موتور تدوین پیش‌نویس تازه‌ای نساخت.";
     allowManual(reason,a);
