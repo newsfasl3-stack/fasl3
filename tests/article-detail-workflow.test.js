@@ -78,12 +78,18 @@ test("radarView records selection through the shared starter and passes its work
 test("opening an empty linked article editor starts drafting and waits for persisted body text",()=>{
  const editor=panel.slice(panel.indexOf("function articleEditorView(box,id)"),panel.indexOf("function articleBodyPlainText(value)"));
  assert.ok(editor.includes('if(!String(a.body||"").trim()&&a.story_idea_id'));
- assert.ok(editor.includes('api("/api/drafts/run","POST",{article_id:id})'));
+ assert.ok(editor.includes('api("/api/drafts/run","POST",{article_id:id,radar_item_id:a.radar_item_id})'));
+ assert.ok(editor.includes("if(!a.radar_item_id)"));
+ assert.ok(editor.includes("pollDraft(0)"));
+ assert.ok(index.includes("a.story_idea_id,pw.radar_item_id,pw.status workflow_status"));
  assert.ok(editor.includes('if(result.queued||Number(result.created||0)>0){pollDraft(0);return}'));
  assert.ok(editor.includes('/\\/media\\//.test(a.image_url)'));
  assert.ok(editor.includes('setTimeout(function(){pollDraft(attempt+1)},5000)'));
  assert.ok(editor.includes("submit.disabled=true"));
  assert.ok(editor.includes("submit.disabled=false"));
+ assert.ok(editor.includes("workflow_stop_code===\"MANUAL_SUBJECT_PRODUCTION_FAILED\""));
+ assert.ok(editor.includes("startDraft(currentArticle,true)"));
+ assert.ok(editor.includes("canRetryImage||canRetryDraft"));
  assert.ok(editor.includes("تولید متن در مهلت انتظار تکمیل نشد"));
 });
 

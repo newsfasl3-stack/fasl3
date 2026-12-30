@@ -24,3 +24,12 @@ test("صفحه ایجاد سوژه راهنمای مراحل و فهرست آخ�
   assert.match(PANEL_HTML, /box\.appendChild\(recentIdeasBox\(\)\)/);
   assert.match(PANEL_HTML, /منتشر نمی‌شود، مگر پس از تأیید نهایی شما/);
 });
+
+ 
+test("سوژه دستی پس از شروع تولید سمت سرور، درخواست تکراری فاقد شناسه رادار نمی‌فرستد", () => {
+  const manualBranch = form.slice(form.indexOf("if(r.production&&r.production.manual)"), form.indexOf('status.textContent="منابع در حال بررسی'));
+  assert.match(manualBranch, /r\.production&&r\.production\.manual/);
+  assert.match(manualBranch, /done\(true,r\.id,articleId\);return/);
+  assert.doesNotMatch(manualBranch, /\/api\/drafts\/run/);
+  assert.match(form, /api\("\/api\/drafts\/run","POST",\{article_id:articleId\}\)/);
+});

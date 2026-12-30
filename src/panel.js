@@ -1377,6 +1377,13 @@ function ideaForm(done){
    .then(function(r){
     var articleId=r.production&&r.production.article_id;made.articleId=articleId||null;
     if(!articleId){toast("سوژه ثبت شد و تولید شروع شد. وضعیت آن در پرونده سوژه دیده می‌شود: سوژه‌ها ← همین سوژه.");done(true,r.id);return}
+    // سوژه دستی در PATCH سمت سرور با produceManualSubjectArticle وارد صف پس‌زمینه شده است؛
+    // فراخوان دوم بدون شناسه رادار برای نقش‌های غیرمدیر ۴۰۳ می‌دهد.
+    if(r.production&&r.production.manual){
+     status.textContent="سوژه دستی ثبت شد؛ تولید متن در پس‌زمینه همین پرونده آغاز شده است…";
+     toast("سوژه ثبت شد و تولید خبر در پس‌زمینه آغاز شده است. پرونده خبر در فهرست خبرها قابل پیگیری است.");
+     done(true,r.id,articleId);return;
+    }
     status.textContent="منابع در حال بررسی و خبر در حال تدوین است…";
     return api("/api/drafts/run","POST",{article_id:articleId}).then(function(){toast("سوژه ثبت شد و تدوین شروع شد. پیش‌نویس در «خبرها ← پیش‌نویس و در گردش کار» و پرونده سوژه در «سوژه‌ها» (فیلتر «همه وضعیت‌ها») دیده می‌شود.");done(true,r.id,articleId)});
    })
@@ -2361,10 +2368,13 @@ function articleEditorView(box,id){
    if(a)fillArticle(a);
    generationStatus.textContent=message+" می‌توانید متن را دستی وارد کنید یا دوباره تلاش کنید.";
    var hasBody=!!String(a&&a.body||"").trim(),hasImage=!!(a&&a.image_url);
-   var retry=h("button",{class:"btn ghost",type:"button"},[hasBody&&!hasImage?"تلاش دوباره برای پیوست تصویر":"تلاش دوباره برای تولید متن"]);
-   retry.addEventListener("click",function(){if(hasBody&&!hasImage){imageAttachAttempted=false;startImageAttach(currentArticle)}else startDraft(currentArticle)});
-   generationStatus.appendChild(document.createTextNode(" "));
-   generationStatus.appendChild(retry);
+   var canRetryImage=hasBody&&!hasImage,canRetryDraft=!a||a.workflow_status!=="waiting_user"||a.workflow_stop_code==="MANUAL_SUBJECT_PRODUCTION_FAILED";
+   if(canRetryImage||canRetryDraft){
+    var retry=h("button",{class:"btn ghost",type:"button"},[canRetryImage?"تلاش دوباره برای پیوست تصویر":"تلاش دوباره برای تولید متن"]);
+    retry.addEventListener("click",function(){if(canRetryImage){imageAttachAttempted=false;startImageAttach(currentArticle)}else startDraft(currentArticle,true)});
+    generationStatus.appendChild(document.createTextNode(" "));
+    generationStatus.appendChild(retry);
+   }else{generationStatus.appendChild(document.createTextNode(" برای ادامه، متن را دستی تکمیل کنید یا از مدیر تحریریه بخواهید وضعیت پرونده را بررسی کند."));}
    submit.disabled=false;
   }
   function pollDraft(attempt){
@@ -2404,12 +2414,28 @@ function articleEditorView(box,id){
     allowManual(result.error||"تصویر مرتبط و دارای مجوز پیدا نشد؛ امکان تلاش دوباره وجود دارد.",a);
    }).catch(function(error){allowManual("پیوست خودکار تصویر ناموفق بود: "+(error.message||"خطای نامشخص"),a)});
   }
-  function startDraft(a){
-   if(!a||!a.story_idea_id){allowManual("این پرونده به سوژه تأییدشده رادار متصل نیست.",a);return}
+  function startDraft(a,retryRequested){
+   if(!a||!a.story_idea_id){allowManual("این پرونده به سوژه تحریریه متصل نیست.",a);return}
    if(["published","corrected","archived"].includes(a.status)){allowManual("این پرونده نهایی شده و تولید مجدد متن برای آن مجاز نیست.",a);return}
+   // سوژه دستی از لحظه تأیید سمت سرور تولید می‌شود؛ اگر هنوز شناسه رادار
+   // در گردش ثبت نشده، فقط وضعیت همان پرونده را پایش می‌کنیم و تولید موازی نمی‌سازیم.
+   if(a.workflow_status==="waiting_user"&&a.workflow_stop_code==="MANUAL_SUBJECT_PRODUCTION_FAILED"){
+    if(!retryRequested){allowManual(a.workflow_stop_reason||"تولید خودکار کامل نشد؛ می‌توانید دوباره تلاش کنید یا متن را دستی تکمیل کنید.",a);return}
+    generationStatus.textContent="تلاش دوباره برای تولید سوژه دستی آغاز شد…";
+    api("/api/drafts/run","POST",{action:"complete_short_draft",article_id:id}).then(function(result){
+     if(result.queued||result.ok){pollDraft(0);return}
+     allowManual(result.message||result.error||"تولید مجدد شروع نشد.",a);
+    }).catch(function(error){allowManual("تلاش دوباره ناموفق بود: "+(error.message||"خطای نامشخص"),a)});
+    return;
+   }
+   if(!a.radar_item_id){
+    if(a.workflow_status==="waiting_user"){allowManual(a.workflow_stop_reason||"این پرونده در انتظار اقدام تحریریه است.",a);return}
+    generationStatus.textContent="تولید سوژه دستی در پس‌زمینه در حال انجام است؛ وضعیت متن و تصویر همین‌جا به‌روزرسانی می‌شود.";
+    pollDraft(0);return;
+   }
    generationStatus.textContent="متن خبر خالی است؛ موتور تدوین خودکار برای همین پرونده اجرا می‌شود. ویرایشگر باز است و تکمیل دستی هم ممکن است.";
    submit.disabled=false;
-   api("/api/drafts/run","POST",{article_id:id}).then(function(result){
+   api("/api/drafts/run","POST",{article_id:id,radar_item_id:a.radar_item_id}).then(function(result){
     if(result.queued||Number(result.created||0)>0){pollDraft(0);return}
     var reason=result.daily_limit_reached?"سقف روزانه تولید خبر تکمیل شده است.":result.enabled===false?"موتور تولید خبر یا کلید دسترسی آن فعال نیست.":result.message||"موتور تدوین پیش‌نویس تازه‌ای نساخت.";
     allowManual(reason,a);
