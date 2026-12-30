@@ -6,14 +6,14 @@ import { assessDraftQuality, assessWritingQuality, systemPromptForFormat, writin
 const drafts = readFileSync(new URL("../src/drafts.js", import.meta.url), "utf8");
 const wrangler = readFileSync(new URL("../wrangler.toml", import.meta.url), "utf8");
 
-test("automatic provider is Gemini; Claude models remain for manual selection", () => {
+test("automatic provider is FableAI; Haiku/Sonnet/Opus are selected by task", () => {
   assert.equal(writingModel({}), "claude-sonnet-5-6");
   assert.equal(writingModel({ FABLEAI_WRITING_MODEL: "x-model" }), "x-model");
-  assert.match(wrangler, /AI_PROVIDER = "gemini"/);
-  assert.match(wrangler, /AI_FALLBACK_PROVIDER = "groq"/);
+  assert.match(wrangler, /AI_PROVIDER = "fableai"/);
+  assert.match(wrangler, /AI_FALLBACK_PROVIDER = "cloudflare"/);
   assert.match(wrangler, /FABLEAI_WRITING_MODEL = "claude-sonnet-5-6"/);
   assert.match(wrangler, /FABLEAI_ANALYSIS_MODEL = "claude-opus-5-6"/);
-  assert.match(wrangler, /FABLEAI_DEFAULT_MODEL = "claude-sonnet-5-6"/);
+  assert.match(wrangler, /FABLEAI_DEFAULT_MODEL = "claude-haiku-5-5"/);
   assert.match(drafts, /writingModel/);
 });
 
