@@ -33,7 +33,9 @@ test("the radar selection UI does not overwrite background workflow state after 
 
 test("article detail exposes subject/workflow ids and recovery uses the matching radar item", () => {
   const index = readFileSync(new URL("../src/index.js", import.meta.url), "utf8");
-  const articleDetail = index.slice(index.indexOf("a.story_idea_id"), index.indexOf("if (artm && method === \"DELETE\")"));
+  const routeStart = index.indexOf("const artm = path.match");
+  const routeEnd = index.indexOf("if (artm && method === \"DELETE\")", routeStart);
+  const articleDetail = index.slice(routeStart, routeEnd);
   assert.ok(articleDetail.includes("w.radar_item_id"));
   const editor = panel.slice(panel.indexOf("function startDraft(a)"), panel.indexOf("function articleBodyPlainText"));
   assert.ok(editor.includes("if(!a.radar_item_id)"));
