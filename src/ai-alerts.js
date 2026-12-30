@@ -15,6 +15,22 @@ const PROVIDER_LABELS = {
   cloudflare: "Cloudflare Workers AI",
   manus: "Manus"
 };
+// پنجره «جاری» هر حادثه: خطای دقیقه‌ای اصلاً هشدار سقف نیست و فقط
+// برای خنک‌سازی کوتاه در جدول می‌ماند. FableAI فقط انتخاب دستی است،
+// پس حادثه‌اش فقط در همان ساعت خنک‌سازی هشدار جاری است و بعد از آن
+// نباید روزهای بعد روی پیشخوان بماند. سهمیه مسیرهای خودکار تا ۲۴
+// ساعت جاری شمرده می‌شود؛ حادثه کهنه‌تر از پنجره، حادثه تازه است و
+// شمارنده‌اش از یک شروع می‌شود، نه ادامه شمار قدیمی.
+const ALERT_CURRENT_WINDOW_MS = { rate_minute: 0, fableai: 3600 * 1000, default: 24 * 3600 * 1000 };
+function alertCurrentWindowMs(provider, kind) {
+  if (kind === "rate_minute") return ALERT_CURRENT_WINDOW_MS.rate_minute;
+  return ALERT_CURRENT_WINDOW_MS[provider] || ALERT_CURRENT_WINDOW_MS.default;
+}
+export function isCurrentAiAlert(row, nowMs = Date.now()) {
+  if (!row || row.kind === "rate_minute" || row.email_status === "suppressed_rate_minute") return false;
+  const last = new Date(row.last_seen_at || "").getTime();
+  return Number.isFinite(last) && last > 0 && nowMs - last <= alertCurrentWindowMs(row.provider, row.kind);
+}
 const TASK_LABELS = {
   writing: "خبرنویسی",
   analysis: "گزارش تحلیلی",
@@ -122,7 +138,9 @@ export async function recordAiCapAlert(env, { provider, kind = "cap", task, erro
     const existing = await env.DB.prepare(
       "SELECT provider,kind,first_seen_at,last_seen_at,error_count,email_sent_at,email_status FROM ai_provider_alerts WHERE provider=?"
     ).bind(provider).first();
-    const sameIncident = existing && existing.kind === kind;
+    const existingLast = existing ? new Date(existing.last_seen_at || "").getTime() : 0;
+    const sameIncident = existing && existing.kind === kind && Number.isFinite(existingLast)
+      && Date.now() - existingLast <= Math.max(alertCurrentWindowMs(provider, kind), kind === "rate_minute" ? 70 * 1000 : 0);
     const firstSeenAt = sameIncident ? existing.first_seen_at : now;
     const errorCount = sameIncident ? Number(existing.error_count || 0) + 1 : 1;
     let emailStatus = "throttled";
@@ -176,13 +194,14 @@ export async function clearAiCapAlert(env, provider) {
   } catch { /* جدول هشدار در همه محیط‌ها نیست */ }
 }
 
-export async function listAiCapAlerts(env) {
+export async function listAiCapAlerts(env, nowMs = Date.now()) {
   if (!env?.DB?.prepare) return [];
   try {
     const rows = await env.DB.prepare(
       "SELECT provider,kind,first_seen_at,last_seen_at,error_count,last_task,last_error,fallback_state,email_sent_at,email_status FROM ai_provider_alerts ORDER BY last_seen_at DESC"
     ).all();
-    return (rows.results || []).map((row) => ({ ...row, provider_label: PROVIDER_LABELS[row.provider] || row.provider }));
+    return (rows.results || []).filter((row) => isCurrentAiAlert(row, nowMs))
+      .map((row) => ({ ...row, provider_label: PROVIDER_LABELS[row.provider] || row.provider }));
   } catch { return []; }
 }
 
