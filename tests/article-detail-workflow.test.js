@@ -87,6 +87,9 @@ test("opening an empty linked article editor starts drafting and waits for persi
  assert.ok(editor.includes('setTimeout(function(){pollDraft(attempt+1)},5000)'));
  assert.ok(editor.includes("submit.disabled=true"));
  assert.ok(editor.includes("submit.disabled=false"));
+ assert.ok(editor.includes("workflow_stop_code===\"MANUAL_SUBJECT_PRODUCTION_FAILED\""));
+ assert.ok(editor.includes("startDraft(currentArticle,true)"));
+ assert.ok(editor.includes("canRetryImage||canRetryDraft"));
  assert.ok(editor.includes("تولید متن در مهلت انتظار تکمیل نشد"));
 });
 
