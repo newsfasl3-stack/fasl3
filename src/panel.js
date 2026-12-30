@@ -2368,10 +2368,13 @@ function articleEditorView(box,id){
    if(a)fillArticle(a);
    generationStatus.textContent=message+" می‌توانید متن را دستی وارد کنید یا دوباره تلاش کنید.";
    var hasBody=!!String(a&&a.body||"").trim(),hasImage=!!(a&&a.image_url);
-   var retry=h("button",{class:"btn ghost",type:"button"},[hasBody&&!hasImage?"تلاش دوباره برای پیوست تصویر":"تلاش دوباره برای تولید متن"]);
-   retry.addEventListener("click",function(){if(hasBody&&!hasImage){imageAttachAttempted=false;startImageAttach(currentArticle)}else startDraft(currentArticle,true)});
-   generationStatus.appendChild(document.createTextNode(" "));
-   generationStatus.appendChild(retry);
+   var canRetryImage=hasBody&&!hasImage,canRetryDraft=!a||a.workflow_status!=="waiting_user"||a.workflow_stop_code==="MANUAL_SUBJECT_PRODUCTION_FAILED";
+   if(canRetryImage||canRetryDraft){
+    var retry=h("button",{class:"btn ghost",type:"button"},[canRetryImage?"تلاش دوباره برای پیوست تصویر":"تلاش دوباره برای تولید متن"]);
+    retry.addEventListener("click",function(){if(canRetryImage){imageAttachAttempted=false;startImageAttach(currentArticle)}else startDraft(currentArticle,true)});
+    generationStatus.appendChild(document.createTextNode(" "));
+    generationStatus.appendChild(retry);
+   }else{generationStatus.appendChild(document.createTextNode(" برای ادامه، متن را دستی تکمیل کنید یا از مدیر تحریریه بخواهید وضعیت پرونده را بررسی کند."));}
    submit.disabled=false;
   }
   function pollDraft(attempt){
