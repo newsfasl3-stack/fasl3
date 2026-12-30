@@ -45,6 +45,7 @@ test("article detail exposes subject/workflow ids and recovery uses the matching
 
 
 test("manual subject production failure can be retried from the editor using the supported action", () => {
+  const index = readFileSync(new URL("../src/index.js", import.meta.url), "utf8");
   assert.ok(index.includes("workflow_stop_code"));
   assert.ok(index.includes("workflow_stop_reason"));
   assert.ok(panel.includes("startDraft(currentArticle,true)"));
