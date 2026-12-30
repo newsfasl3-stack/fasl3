@@ -228,3 +228,50 @@ export async function checkAiSpendThreshold(env, fetchImpl = fetch) {
     return { checked: true, cost, capUsd, alerted: result.recorded, emailed: result.emailed };
   } catch { return { checked: false }; }
 }
+
+// وضعیت جاری دسترس‌پذیری هر مسیر برای پنل: موفقیت‌های ۲۴ ساعت گذشته
+// به معنی در دسترس بودن الان نیست. مبنا آخرین خطای سقف/سهمیه، پایان
+// خنک‌سازی و آخرین موفقیت ثبت‌شده است، نه شمار خطای حادثه کهنه.
+export async function listAiProviderStatus(env, nowMs = Date.now()) {
+  const providers = ["gemini", "groq", "cloudflare", "fableai"];
+  if (!env?.DB?.prepare) return [];
+  try {
+    const alerts = (await env.DB.prepare(
+      "SELECT provider,kind,first_seen_at,last_seen_at,error_count,last_task,last_error,fallback_state,email_sent_at,email_status FROM ai_provider_alerts"
+    ).all()).results || [];
+    const successes = (await env.DB.prepare(
+      "SELECT json_extract(details_json,'$.provider') provider,MAX(created_at) last_success_at FROM audit_logs WHERE action='ai_usage_recorded' GROUP BY provider"
+    ).all()).results || [];
+    const alertBy = new Map(alerts.map((r) => [r.provider, r]));
+    const successBy = new Map(successes.map((r) => [r.provider, r.last_success_at]));
+    return providers.map((provider) => {
+      const alert = alertBy.get(provider) || null;
+      const lastSuccessAt = successBy.get(provider) || null;
+      const lastErrorAt = alert?.last_seen_at || null;
+      const errorMs = lastErrorAt ? Date.parse(lastErrorAt) : 0;
+      const successMs = lastSuccessAt ? Date.parse(lastSuccessAt) : 0;
+      let state = "unknown", stateLabel = "نامعلوم", cooldownUntil = null;
+      if (provider === "fableai" && alert?.kind === "cap") {
+        state = "manual_cap_full"; stateLabel = "سقف دستی پر است";
+      } else if (alert?.kind === "rate_minute" && nowMs - errorMs < 70 * 1000 && errorMs > successMs) {
+        state = "minute_cooldown"; stateLabel = "محدودیت دقیقه‌ای";
+        cooldownUntil = new Date(errorMs + 70 * 1000).toISOString();
+      } else if (alert?.kind === "cap" && errorMs > successMs && nowMs - errorMs < 24 * 3600 * 1000) {
+        const until = errorMs + 3600 * 1000;
+        if (nowMs < until) { state = "quota_cooldown"; stateLabel = "سهمیه تمام؛ در خنک‌سازی"; cooldownUntil = new Date(until).toISOString(); }
+        else { state = "quota_retry_ready"; stateLabel = "سهمیه نامعلوم؛ آماده تلاش دوباره"; cooldownUntil = new Date(until).toISOString(); }
+      } else if (successMs && nowMs - successMs <= 3600 * 1000) {
+        state = "available"; stateLabel = "فعال";
+      } else if (successMs) {
+        state = "idle"; stateLabel = "آخرین موفقیت قدیمی‌تر از یک ساعت";
+      }
+      return {
+        provider, provider_label: PROVIDER_LABELS[provider] || provider,
+        state, state_label: stateLabel, cooldown_until: cooldownUntil,
+        last_success_at: lastSuccessAt, last_error_at: lastErrorAt,
+        kind: alert?.kind || null, last_task: alert?.last_task || null,
+        fallback_state: alert?.fallback_state || null, last_error: alert?.last_error || null
+      };
+    });
+  } catch { return []; }
+}

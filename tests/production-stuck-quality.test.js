@@ -26,7 +26,7 @@ function mockGemini(out) {
   return () => { globalThis.fetch = original; };
 }
 
-test("complete draft without legal angle is held with exact reason, never ready", async () => {
+test("complete draft without legal angle is saved for legal fix, never ready and never discarded", async () => {
   const out = {
     title: "مهلت اعتراض به کالابرگ الکترونیکی تمدید نمی‌شود",
     lead: "به گزارش فصل سوم، سازمان هدفمندی یارانه‌ها اعلام کرد مهلت اعتراض به کالابرگ الکترونیکی تمدید نمی‌شود.",
@@ -45,7 +45,9 @@ test("complete draft without legal angle is held with exact reason, never ready"
   assert.equal(assessDraftQuality(out, item).ok, false);
   const restore = mockGemini(out);
   try {
-    await assert.rejects(generate({ GEMINI_API_KEY: "test-only", FABLEAI_API_KEY: "test-only" }, item), (error) => error.code === "LEGAL_ANGLE_MISSING" && /نگاه حقوقی/.test(error.message));
+    const draft = await generate({ GEMINI_API_KEY: "test-only", FABLEAI_API_KEY: "test-only" }, item);
+    assert.ok(draft.body.length > 0);
+    assert.ok(draft.legal_core_issues.length > 0);
   } finally { restore(); }
 });
 

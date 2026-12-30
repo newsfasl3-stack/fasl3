@@ -125,9 +125,9 @@ test("panel: delete button in editor, list and detail; small alert icons on dash
   // دستور شهرام ۸ دی: بنر بزرگ صفحه را به‌هم می‌ریزد؛ دو آیکن کوچک با نشان شمار
   assert.doesNotMatch(panel, /ai-cap-alert/);
   assert.match(panel, /class:"ai-alert-icon"/);
-  assert.match(panel, /ai-alert-badge/);
+  assert.match(panel, /ai_provider_status/);
   assert.match(panel, /actions\.appendChild\(alertIcons\)/);
-  assert.match(panel, /هشدار سقف هوش مصنوعی/);
+  assert.match(panel, /پایان خنک‌سازی/);
   assert.match(panel, /متن خطای ارائه‌دهنده/);
   assert.match(panel, /aiTaskLabels/);
   assert.match(panel, /canDeleteArticle\(a\)\{return \["published","corrected"\]\.includes\(a\.status\)\?has\(\["admin","development_manager","chief_editor","media_manager"\]\)/);

@@ -20,6 +20,12 @@ export const RATE_MINUTE_COOLDOWN_MS = 70 * 1000;
 // Groq نمی‌رود و Workers AI آن را می‌سازد. مدل qwen3.8-27b تنها مدل
 // رایگان چندزبانه و چندوجهی Groq است و استدلال داخلی‌اش خاموش می‌شود
 // تا توکن خروجی صرف متن شود، نه فکرکردن.
+// سقف ورودی دقیقه‌ای Groq این حساب ۷۰۰۰ توکن است؛ پرامپت خبرنویسی
+// بزرگ‌تر از آن با ۴۱۳ رد می‌شود و خنک‌سازی بیهوده می‌سازد. چنین
+// فراخوانی اصلاً به Groq نمی‌رود و مستقیم به Workers AI می‌رسد.
+export function groqInputFits(system = "", user = "") {
+  return Math.ceil((String(system || "").length + String(user || "").length) / 2) <= 6500;
+}
 export function groqMaxOutputTokens(task, requested) {
   const cap = task === "vision" ? 400 : task === "writing" ? 900 : 700;
   return Math.max(64, Math.min(Number(requested) || cap, cap));
@@ -386,7 +392,7 @@ export async function runEditorialJson(env, system, user, options = {}) {
   let candidates = manualClaude
     ? (settings.claude_enabled && Boolean(env?.FABLEAI_API_KEY) ? ["fableai"] : [])
     : await automaticCandidates(env, settings);
-  if (task === "analysis") candidates = candidates.filter((provider) => provider !== "groq");
+  if (task === "analysis" || !groqInputFits(system, user)) candidates = candidates.filter((provider) => provider !== "groq");
   const guarded = await applyFableMoneyGuards(env, candidates, task);
   candidates = guarded.candidates;
   const errors = guarded.blockedReason ? ["fableai: " + guarded.blockedReason] : [];

@@ -10,7 +10,7 @@ import { startRadarSubjectSelection, beginRadarSubjectDrafting } from "./subject
 import { closeAwaitingApprovalItem } from "./workflow-watchdog.js";
 import { acceptInvitation, createInvitation, listInvitations, markInviteEmailResult, previewInvitation, resendInvitation, revokeInvitation } from "./invitations.js";
 import { emailConfigured, inviteEmailSendingEnabled, sendInviteEmail } from "./email.js";
-import { listAiCapAlerts } from "./ai-alerts.js";
+import { listAiCapAlerts, listAiProviderStatus } from "./ai-alerts.js";
 import { listSelectedProcess, selectedProcessTotals } from "./selected-process.js";
 import { publishReadyAssessment } from "./publish-ready.js";
 import { applyRoleView, requestedActiveRole, DEPT_ROLE_DESK, EDITORIAL_MANAGER_ROLES, canReadEditorial, canUseWorkflows, canSelectSubject, isEditorialManager, isDepartmentEditor, isEditorialContributor, isInspector, isPersonalFinancePath, assignmentScopeOf, assignmentRecipientRoles, isAssignmentRecipient } from "./role-view.js";
@@ -980,7 +980,8 @@ if(ids.length&&!global){const q=ids.map(()=>"?").join(",");
       awaitingReadyCount("",[])
     ]);
     const aiAlerts=isEditorialManager(actor)?await listAiCapAlerts(env):[];
-    return json({summary:{published:+published.count||0,drafts:+drafts.count||0,in_review:+review.count||0,open_ideas:+ideas.count||0,radar_new:+radar.count||0,my_assignments:+assignments.count||0,manager_review:+managerReview.count||0,awaiting_publish:+awaitingPublish.count||0,by_desk:deskCounts.results||[],ai_alerts:aiAlerts}});
+    const aiProviderStatus=isEditorialManager(actor)?await listAiProviderStatus(env):[];
+    return json({summary:{published:+published.count||0,drafts:+drafts.count||0,in_review:+review.count||0,open_ideas:+ideas.count||0,radar_new:+radar.count||0,my_assignments:+assignments.count||0,manager_review:+managerReview.count||0,awaiting_publish:+awaitingPublish.count||0,by_desk:deskCounts.results||[],ai_alerts:aiAlerts,ai_provider_status:aiProviderStatus}});
   }
     if (path === "/api/auth/change-password" && method === "POST") {
     const b = await bodyOf(req), current = typeof b.current_password === "string" ? b.current_password : "", next = typeof b.new_password === "string" ? b.new_password : "";
@@ -1261,7 +1262,7 @@ if(ids.length&&!global){const q=ids.map(()=>"?").join(",");
     const where=[],values=[],ids=actor.departmentDeskIds||[];
     // status=open یعنی پرونده‌های در انتظار تصمیم (تازه و در حال بررسی)؛
     // همان تعریف کارت نمای کلی تحریریه.
-    if(status==="open")where.push("s.status IN ('new','reviewing')");else if(status){where.push("s.status=?");values.push(status)}if(desk==="__articles__")where.push("s.target_type='article'");else if(desk){where.push("s.desk_id=?");values.push(desk)}
+    if(status==="open")where.push("s.status IN ('new','reviewing')");else if(status){where.push("s.status=?");values.push(status)}else where.push("s.status NOT IN ('rejected','archived')");if(desk==="__articles__")where.push("s.target_type='article'");else if(desk){where.push("s.desk_id=?");values.push(desk)}
     if(ids.length&&!isEditorialManager(actor)&&!hasRole(actor,["desk_editor","auditor"])){where.push("s.desk_id IN ("+ids.map(()=>"?").join(",")+")");values.push(...ids)}
     else if(isEditorialContributor(actor)&&!hasRole(actor,["desk_editor"])){where.push("(s.created_by=? OR s.assigned_editor_id=?)");values.push(actor.id,actor.id)}
     const whereSql=where.length?" WHERE "+where.join(" AND "):"";const countRow=await env.DB.prepare("SELECT COUNT(*) total FROM story_ideas s"+whereSql).bind(...values).first();sql+=whereSql+" ORDER BY s.created_at DESC LIMIT ? OFFSET ?";values.push(limit,offset);
@@ -1311,9 +1312,10 @@ if(ids.length&&!global){const q=ids.map(()=>"?").join(",");
     await env.DB.prepare("UPDATE publication_workflows SET status='cancelled',current_step='حذف سوژه',input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason',?,'$.stop_code','SUBJECT_DELETED'),updated_at=? WHERE story_idea_id=? AND status NOT IN ('completed','cancelled')").bind(reason,nowIso,storyId).run();
     await env.DB.prepare("UPDATE editorial_review_queue SET status='rejected',reason=?,decision_at=?,decision_note=?,updated_at=? WHERE radar_item_id IN (SELECT id FROM radar_items WHERE story_idea_id=?) AND status IN ('awaiting_fact_check','manager_review','approved','blocked')").bind(reason,nowIso,reason,nowIso,storyId).run();
     await env.DB.prepare("UPDATE radar_items SET status='dismissed' WHERE story_idea_id=? AND status IN ('new','reviewing','promoted')").bind(storyId).run();
-    await env.DB.prepare("UPDATE story_ideas SET status='rejected',updated_at=? WHERE id=? AND status NOT IN ('published','archived','rejected')").bind(nowIso,storyId).run();
+    const closedIdea=await env.DB.prepare("UPDATE story_ideas SET status='archived',updated_at=? WHERE id=? AND status<>'published'").bind(nowIso,storyId).run();
+    if(Number(closedIdea.meta?.changes||0)===0&&old.status!=="archived")return json({error:"حذف سوژه در سرور ثبت نشد؛ دوباره تلاش کنید."},409);
     await audit(env.DB,actor,"story_idea_deleted","story_idea",storyId,{title:old.title,previous_status:old.status,desk_id:old.desk_id,article_id:linked?.id||null});
-    return json({ok:true,deleted:true,id:storyId});
+    return json({ok:true,deleted:true,id:storyId,status:"archived"});
   }
   if (sm && method === "PATCH") {
     const ids=actor.departmentDeskIds||[],global=isEditorialManager(actor)||hasRole(actor,["desk_editor"]);
