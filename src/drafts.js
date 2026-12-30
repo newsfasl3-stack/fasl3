@@ -893,11 +893,10 @@ export async function generate(env, item, _model, corroboratingSources = [], edi
   const quality = assessDraftQuality(out, qualityItem);
   const qualityIssues = quality.ok ? [] : quality.issues;
   const legalCore = (multimedia || (!isReport && isInformationalNews(item.title, title, lead))) ? [] : legalAngleCoreIssues(qualityIssues);
-  if (legalCore.length) {
-    const error = new Error("نگاه حقوقی فصل سوم در متن ساخته نشد و پیش‌نویس آماده انتشار نیست: " + legalCore.map((code) => DRAFT_QUALITY_ISSUE_LABELS_FA[code] || code).join("؛ ") + ". متن باید حق مشخص، قانون حاکم با نام کامل، نهاد مسئول و تکلیف معین و مسیر عملی شهروند را در نثر یکپارچه داشته باشد؛ با تولید مجدد تلاش تازه انجام می‌شود.");
-    error.code = "LEGAL_ANGLE_MISSING";
-    throw error;
-  }
+  // متن کامل به‌علت نگاه حقوقی دور ریخته نمی‌شود: پیش‌نویس ذخیره و با
+  // علت دقیق در مرحله «تکمیل نگاه حقوقی» به ویرایشگر می‌رسد؛ دروازه
+  // انتشار (publish-ready و ذخیره انتشار) تا تکمیل آن بسته می‌ماند.
+  // دور ریختن متن، سوژه را پس از سه شکست برای همیشه متوقف می‌کرد.
   // لید خبر (به‌جز یادداشت آموزشی دپارتمان ۳) با «به گزارش فصل سوم،» شروع می‌شود؛
   // اگر مدل آن را نیاورده باشد، اضافه می‌کنیم.
   if (!isReport && !multimedia && item.desk_id !== "desk-education-public" && !lead.startsWith("به گزارش فصل سوم")) lead = "به گزارش فصل سوم، " + lead;
@@ -905,7 +904,7 @@ export async function generate(env, item, _model, corroboratingSources = [], edi
   if (!claims.length) claims = [lead.replace(/^به گزارش فصل سوم،\s*/, "").slice(0, 300)];
   const image_queries = (Array.isArray(out.image_queries) ? out.image_queries : []).map((q) => line(q, 120)).filter(Boolean).slice(0, 3);
   const image_alt = line(out.image_alt, 240);
-  return { title, lead, kicker: kicker || null, production_format: productionFormat, body: draftBodyToHtml(body), seo_title: line(out.seo_title, 120) || null, meta_description: line(out.meta_description, 200) || null, claims, image_queries, image_alt, quality_issues: qualityIssues, legal_documentation: quality.legal_documentation, regenerate_similarity: similarity };
+  return { title, lead, kicker: kicker || null, production_format: productionFormat, body: draftBodyToHtml(body), seo_title: line(out.seo_title, 120) || null, meta_description: line(out.meta_description, 200) || null, claims, image_queries, image_alt, quality_issues: qualityIssues, legal_core_issues: legalCore, legal_documentation: quality.legal_documentation, regenerate_similarity: similarity };
 }
 
 // بدنه پیش‌نویس متن ساده است؛ آن را به پاراگراف‌های HTML تبدیل می‌کنیم تا در صفحه
@@ -1395,17 +1394,15 @@ async function draftManualIdeaWithoutSource(env, articleId, research) {
     return { ok: false, error: reason };
   }
   const manualLegalCore = (multimedia || isInformationalNews(article.title, drafted.out?.title, drafted.out?.lead)) ? [] : legalAngleCoreIssues(assessDraftQuality(drafted.out || {}, manualQualityItem).issues);
-  if (manualLegalCore.length) {
-    const reason = "نگاه حقوقی فصل سوم در متن ساخته نشد و پیش‌نویس آماده انتشار نیست: " + manualLegalCore.map((code) => DRAFT_QUALITY_ISSUE_LABELS_FA[code] || code).join("؛ ") + "؛ قدم بعدی تولید مجدد از همین پرونده یا تکمیل دستی متن با حق مشخص، قانون حاکم، نهاد مسئول و مسیر عملی شهروند است.";
-    await markManualSubjectWaiting(env, articleId, reason);
-    return { ok: false, error: reason, code: "LEGAL_ANGLE_MISSING" };
-  }
+  const manualLegalNote = manualLegalCore.length
+    ? " نگاه حقوقی متن کامل نیست (" + manualLegalCore.map((code) => DRAFT_QUALITY_ISSUE_LABELS_FA[code] || code).join("؛ ") + ")؛ متن ذخیره شد و انتشار تا تکمیل حق مشخص، قانون حاکم، نهاد مسئول و مسیر عملی شهروند بسته است."
+    : "";
   await env.DB.prepare("UPDATE articles SET title=?,lead=?,body=?,kicker=?,status='editing',updated_at=? WHERE id=?")
     .bind(line(drafted.out?.title, 300) || article.title, line(drafted.out?.lead, 600) || article.lead, body, line(drafted.out?.kicker, 120) || null, stamp(), articleId).run();
   const manualQualityNote = manualQuality && !manualQuality.ok
     ? " نیازمند بازبینی کیفیت مطلب: " + manualQuality.issues.map((code) => DRAFT_QUALITY_ISSUE_LABELS_FA[code] || code).join("؛ ")
     : "";
-  const queueReason = "نیازمند منبع: جست‌وجوی اینترنتی منبع مرتبطی نیافت؛ پیش‌نویس از ایده دبیر ساخته شد و با تأیید تحریریه دبیر/سردبیر/مدیر قابل انتشار است؛ شرط دو منبع فقط انتشار خودکار است." + manualQualityNote;
+  const queueReason = "نیازمند منبع: جست‌وجوی اینترنتی منبع مرتبطی نیافت؛ پیش‌نویس از ایده دبیر ساخته شد و با تأیید تحریریه دبیر/سردبیر/مدیر قابل انتشار است؛ شرط دو منبع فقط انتشار خودکار است." + manualQualityNote + manualLegalNote;
   const existingQueue = await env.DB.prepare("SELECT id FROM editorial_review_queue WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(articleId).first();
   const manualClassification = postRisk.formerBanned ? "manager_review" : "standard";
   const manualQueueStatus = postRisk.formerBanned ? "manager_review" : "awaiting_fact_check";
@@ -1426,10 +1423,15 @@ async function draftManualIdeaWithoutSource(env, articleId, research) {
     : "متن سوژه دستی ساخته شد و آماده بررسی و انتشار است؛ تأیید نهایی مدیر ارشد برای خبر دیگران سر جایش است.";
   const readyWorkflow = await env.DB.prepare("SELECT id FROM publication_workflows WHERE article_id=? AND status NOT IN ('completed','cancelled') ORDER BY updated_at DESC LIMIT 1").bind(articleId).first().catch(() => null);
   if (readyWorkflow) {
-    await env.DB.prepare("UPDATE publication_workflows SET status='waiting_user',current_step=?,progress=85,input_json=json_set(json_remove(COALESCE(input_json,'{}'),'$.stop_reason','$.stop_code'),'$.waiting_for',?,'$.waiting_since',?),updated_at=? WHERE id=?")
-      .bind(multimedia ? "متن کلیپ آماده ویرایش؛ در انتظار بارگذاری کلیپ" : "متن آماده بررسی و انتشار", multimedia ? "بارگذاری کلیپ و انتشار" : "بررسی و تأیید انتشار", stamp(), stamp(), readyWorkflow.id).run().catch(() => {});
+    if (manualLegalCore.length && manualClassification !== "manager_review") {
+      await env.DB.prepare("UPDATE publication_workflows SET status='waiting_user',current_step='تکمیل نگاه حقوقی',progress=71,input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason',?,'$.stop_code','LEGAL_ANGLE_MISSING','$.waiting_for','تکمیل نگاه حقوقی در ویرایشگر','$.waiting_since',?),updated_at=? WHERE id=?")
+        .bind(manualLegalNote.trim(), stamp(), stamp(), readyWorkflow.id).run().catch(() => {});
+    } else {
+      await env.DB.prepare("UPDATE publication_workflows SET status='waiting_user',current_step=?,progress=85,input_json=json_set(json_remove(COALESCE(input_json,'{}'),'$.stop_reason','$.stop_code'),'$.waiting_for',?,'$.waiting_since',?),updated_at=? WHERE id=?")
+        .bind(multimedia ? "متن کلیپ آماده ویرایش؛ در انتظار بارگذاری کلیپ" : "متن آماده بررسی و انتشار", multimedia ? "بارگذاری کلیپ و انتشار" : "بررسی و تأیید انتشار", stamp(), stamp(), readyWorkflow.id).run().catch(() => {});
+    }
   }
-  return { ok: true, needsSource: true, imageAttached: Boolean(image?.ok), words: manualWords, message: readyReason };
+  return { ok: true, needsSource: true, imageAttached: Boolean(image?.ok), words: manualWords, legalCoreIssues: manualLegalCore, message: manualLegalCore.length ? "متن ساخته و ذخیره شد؛ قدم بعدی تکمیل نگاه حقوقی در ویرایشگر است و انتشار تا آن زمان بسته است." : readyReason };
 }
 
 // تولید خودکار سوژه دستی از لحظه ثبت: پژوهش منبع مرتبط؛ هر شکست پژوهش
@@ -2272,20 +2274,24 @@ export async function runDrafts(env, options = {}) {
       const undocumentedNote = draft.legal_documentation === "undocumented"
         ? " تحلیل حقوقی بدون هیچ ماده یا سند حقوقی در ورودی نوشته شده و مستند یا تأییدشده شمرده نمی‌شود؛ پیش از انتشار متن سند حقوقی مرتبط را بررسی کنید."
         : "";
-      const queueReason = (finalClassification === "manager_review" ? (item.review_reason || finalRisk.reason) : "پیش‌نویس خودکار ساخته شد؛ ادعاها باید راستی‌آزمایی شوند و پس از تکمیل، تأیید نهایی دبیر دپارتمان لازم است.") + qualityNote + undocumentedNote;
+      const legalNote = (draft.legal_core_issues || []).length
+        ? " نگاه حقوقی متن کامل نیست (" + draft.legal_core_issues.map((code) => DRAFT_QUALITY_ISSUE_LABELS_FA[code] || code).join("؛ ") + ")؛ متن در ویرایشگر است و انتشار تا تکمیل حق مشخص، قانون حاکم، نهاد مسئول و مسیر عملی شهروند بسته است."
+        : "";
+      const queueReason = (finalClassification === "manager_review" ? (item.review_reason || finalRisk.reason) : "پیش‌نویس خودکار ساخته شد؛ ادعاها باید راستی‌آزمایی شوند و پس از تکمیل، تأیید نهایی دبیر دپارتمان لازم است.") + qualityNote + legalNote + undocumentedNote;
       await env.DB.prepare("INSERT INTO editorial_review_queue (id,radar_item_id,article_id,classification,status,reason) VALUES (?,?,?,?,?,?) ON CONFLICT(radar_item_id) DO UPDATE SET article_id=excluded.article_id,classification=excluded.classification,status=excluded.status,decision_by=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.decision_by END,decision_at=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.decision_at END,decision_note=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.decision_note END,chief_decision_by=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.chief_decision_by END,chief_decision_at=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.chief_decision_at END,site_manager_decision_by=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.site_manager_decision_by END,site_manager_decision_at=CASE WHEN excluded.classification='manager_review' AND editorial_review_queue.classification<>'manager_review' THEN NULL ELSE editorial_review_queue.site_manager_decision_at END,dept_editor_approved_by=CASE WHEN excluded.classification='manager_review' THEN editorial_review_queue.dept_editor_approved_by ELSE NULL END,dept_editor_approved_at=CASE WHEN excluded.classification='manager_review' THEN editorial_review_queue.dept_editor_approved_at ELSE NULL END,dept_editor_approval_note=CASE WHEN excluded.classification='manager_review' THEN editorial_review_queue.dept_editor_approval_note ELSE NULL END,reason=excluded.reason,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')")
         .bind(uid(), item.item_id, articleId, finalClassification, queueStatus, queueReason).run();
       if (!(await workflowActive())) return { enabled:true, created, cancelled:true, daily_limit_reached:false };
       const workflowSteps=automaticWorkflowStepRows(4).map((step,index)=>({...step,status:index<4?"completed":index===4?(finalClassification==="manager_review"?"waiting_manager":"in_progress"):"pending"}));
-      await env.DB.prepare("UPDATE publication_workflows SET status=?,current_step=?,progress=?,steps_json=?,article_id=?,updated_at=? WHERE radar_item_id=? AND mode='automatic' AND status='in_progress' AND (? IS NULL OR id=?)")
-        .bind(finalClassification==="manager_review"?"waiting_manager":"in_progress",finalClassification==="manager_review"?"راستی‌آزمایی ادعاها":"راستی‌آزمایی ادعاها",automaticWorkflowProgress(4),JSON.stringify(workflowSteps),articleId,stamp(),item.item_id,workflowId,workflowId).run();
+      const legalFix = (draft.legal_core_issues || []).length > 0 && finalClassification !== "manager_review";
+      await env.DB.prepare("UPDATE publication_workflows SET status=?,current_step=?,progress=?,steps_json=?,article_id=?,input_json=CASE WHEN ? THEN json_set(COALESCE(input_json,'{}'),'$.stop_reason',?,'$.stop_code','LEGAL_ANGLE_MISSING','$.waiting_for','تکمیل نگاه حقوقی در ویرایشگر','$.waiting_since',?) ELSE input_json END,updated_at=? WHERE radar_item_id=? AND mode='automatic' AND status='in_progress' AND (? IS NULL OR id=?)")
+        .bind(finalClassification==="manager_review"?"waiting_manager":legalFix?"waiting_user":"in_progress",legalFix?"تکمیل نگاه حقوقی":"راستی‌آزمایی ادعاها",automaticWorkflowProgress(4),JSON.stringify(workflowSteps),articleId,legalFix?1:0,legalNote.trim(),stamp(),stamp(),item.item_id,workflowId,workflowId).run();
       created++;
     } catch (e) {
       failed++;
       const message = line(e && e.message, 900);
       try {
         await env.DB.prepare("UPDATE publication_workflows SET status='failed',current_step=?,progress=?,steps_json=?,input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason',?,'$.stop_code',?),updated_at=? WHERE radar_item_id=? AND mode='automatic' AND status='in_progress' AND (? IS NULL OR id=?)")
-          .bind(AUTOMATIC_WORKFLOW_STEPS[activeStage],automaticWorkflowProgress(activeStage),JSON.stringify(automaticWorkflowStepRows(activeStage,"failed")),message,e && e.code === "SHORT_DRAFT" ? "SHORT_DRAFT" : "AI_DRAFT_FAILED",stamp(),item.item_id,workflowId,workflowId).run();
+          .bind(AUTOMATIC_WORKFLOW_STEPS[activeStage],automaticWorkflowProgress(activeStage),JSON.stringify(automaticWorkflowStepRows(activeStage,"failed")),message,e && e.code === "SHORT_DRAFT" ? "SHORT_DRAFT" : e && e.code === "LEGAL_ANGLE_MISSING" ? "LEGAL_ANGLE_MISSING" : "AI_DRAFT_FAILED",stamp(),item.item_id,workflowId,workflowId).run();
       } catch (stateError) { console.error("ثبت وضعیت خطای تدوین ناموفق:",item.item_id,line(stateError&&stateError.message,180)); }
       console.error("پیش‌نویس خودکار ناموفق:", item.story_idea_id, message);
       try {
@@ -2403,12 +2409,15 @@ export async function resumeStoppedAutomaticWorkflows(env, options = {}) {
     // سوژه‌اش هست و تولید دستی از سر گرفته می‌شود. بقیه توقف‌های قطعی نه.
     const manualSubject = !row.radar_item_id && row.article_id && input.manual_subject_research;
     if (NON_RESUMABLE_STOP_CODES.includes(input.stop_code) && !(manualSubject && input.stop_code === "STALE_NO_TARGET")) { skipped++; continue; }
-    if (Number(input.auto_resume_attempts || 0) >= 3) { skipped++; continue; }
+    const lastResumeAt = Date.parse(input.auto_resume_last_at || "");
+    const resumeWindowExpired = Number.isFinite(lastResumeAt) && now - lastResumeAt >= 6 * 3600 * 1000;
+    if (Number(input.auto_resume_attempts || 0) >= 3 && !resumeWindowExpired) { skipped++; continue; }
+    const resumeAttempts = resumeWindowExpired ? 0 : Number(input.auto_resume_attempts || 0);
     checked++;
     const claimedAt = stamp();
     const claim = await env.DB.prepare(
       "UPDATE publication_workflows SET status='in_progress',current_step='بررسی منابع مکمل',progress=?,steps_json=?,input_json=json_set(json_remove(COALESCE(input_json,'{}'),'$.stop_reason','$.stop_code'),'$.auto_resume_attempts',?,'$.auto_resume_last_at',?),updated_at=? WHERE id=? AND status IN ('blocked','failed','waiting_user') AND updated_at=?"
-    ).bind(automaticWorkflowProgress(1), JSON.stringify(automaticWorkflowStepRows(1)), Number(input.auto_resume_attempts || 0) + 1, claimedAt, claimedAt, row.id, row.updated_at).run();
+    ).bind(automaticWorkflowProgress(1), JSON.stringify(automaticWorkflowStepRows(1)), resumeAttempts + 1, claimedAt, claimedAt, row.id, row.updated_at).run();
     if (Number(claim.meta?.changes || 0) === 0) { skipped++; continue; }
     try {
       if (manualSubject) {
