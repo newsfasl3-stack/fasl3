@@ -29,3 +29,14 @@ test("the radar selection UI does not overwrite background workflow state after 
   assert.ok(panel.includes("if(result&&(result.queued||Number(result.created||0)>0))toast(\"مرحله اول ثبت شد؛ پردازش تدوین طبق گردش موجود ادامه می‌یابد."));
   assert.ok(!panel.includes('current_step:"در انتظار تکمیل تدوین"'));
 });
+
+
+test("article detail exposes subject/workflow ids and recovery uses the matching radar item", () => {
+  const index = readFileSync(new URL("../src/index.js", import.meta.url), "utf8");
+  const articleDetail = index.slice(index.indexOf("a.story_idea_id"), index.indexOf("if (artm && method === \"DELETE\")"));
+  assert.ok(articleDetail.includes("w.radar_item_id"));
+  const editor = panel.slice(panel.indexOf("function startDraft(a)"), panel.indexOf("function articleBodyPlainText"));
+  assert.ok(editor.includes("if(!a.radar_item_id)"));
+  assert.ok(editor.includes("pollDraft(0)"));
+  assert.ok(editor.includes("radar_item_id:a.radar_item_id"));
+});
