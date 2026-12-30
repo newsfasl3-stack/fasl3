@@ -386,11 +386,25 @@ export async function runEditorialJson(env, system, user, options = {}) {
   const groqModel = clean(env.GROQ_MODEL, 100) || GROQ_DEFAULT_MODEL;
   const settings = await providerSettings(env);
   const manualClaude = manualClaudeSelected(options);
-  // مسیر خودکار: Gemini 3.6 ← Groq ← Workers AI. Claude فقط انتخاب
-  // دستی صریح همان مورد است و در آن حالت تنها نامزد است تا انتخاب
-  // شهرام بی‌صدا به مسیر دیگری نرود؛ نگهبان پول همچنان اعمال می‌شود.
+  // مسیر اصلی از AI_PROVIDER خوانده می‌شود. وقتی FableAI صریحاً
+  // پیکربندی شده، Haiku/Sonnet/Opus به‌ترتیب برای کار سبک/خبر/تحلیل
+  // استفاده می‌شود و پس از خطا، ترتیب جایگزین تنظیم‌شده رعایت می‌شود.
+  // انتخاب دستی Claude همچنان فقط همان مسیر را اجرا می‌کند.
+  const configuredPrimary = clean(env.AI_PROVIDER, 40).toLowerCase();
+  const configuredFallback = clean(env.AI_FALLBACK_PROVIDER, 40).toLowerCase();
+  const fableFallbackOrder = configuredFallback === "groq"
+    ? ["groq", "cloudflare", "gemini"]
+    : configuredFallback === "gemini"
+    ? ["gemini", "cloudflare", "groq"]
+    : ["cloudflare", "gemini", "groq"];
   let candidates = manualClaude
     ? (settings.claude_enabled && Boolean(env?.FABLEAI_API_KEY) ? ["fableai"] : [])
+    : configuredPrimary === "fableai" && settings.claude_enabled && Boolean(env?.FABLEAI_API_KEY)
+    ? ["fableai", ...fableFallbackOrder].filter((provider) =>
+        provider === "fableai" ||
+        provider === "cloudflare" ? provider === "fableai" || Boolean(env?.AI?.run) :
+        provider === "gemini" ? settings.gemini_enabled && Boolean(env?.GEMINI_API_KEY) :
+        provider === "groq" ? settings.groq_enabled && Boolean(env?.GROQ_API_KEY) : false)
     : await automaticCandidates(env, settings);
   if (task === "analysis" || !groqInputFits(system, user)) candidates = candidates.filter((provider) => provider !== "groq");
   const guarded = await applyFableMoneyGuards(env, candidates, task);
