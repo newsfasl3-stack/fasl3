@@ -450,6 +450,19 @@ header h1{color:#fff}header .brand-text .mut{color:#cfe0ef}header .brand-mark{ba
 @media(max-width:760px){.stats-charts{grid-template-columns:1fr}.pie-chart{width:min(215px,70vw)}.column-chart{grid-auto-columns:60px;min-height:238px}.column-label{font-size:10.5px}}
 @media(max-width:850px){.workspace{grid-template-columns:minmax(0,1fr)}.sidebar{position:static}.sidebar nav{display:grid;grid-template-columns:1fr}}
 @media(max-width:560px){.sidebar{padding:12px;border-radius:15px}.sidebar nav>button,.sidebar .nav-group summary,.sidebar .nav-group-items button{font-size:13px;min-height:50px}}
+
+/* Mobile dashboard: keep provider-status chips on their own wrapping row.
+   The action bar must never shrink the chip labels into vertical letters. */
+.ai-alert-icons{display:flex;flex:1 1 100%;width:100%;min-width:0;max-width:100%;flex-wrap:wrap;align-items:center;justify-content:flex-start;gap:8px;margin:0}
+.ai-alert-icons .ai-alert-popover{position:relative;flex:0 0 auto}
+.ai-alert-icon{flex:0 0 auto;min-width:max-content;max-width:100%;white-space:nowrap;word-break:keep-all;overflow-wrap:normal}
+.ai-alert-icon>span{white-space:nowrap;word-break:keep-all;overflow-wrap:normal}
+@media(max-width:560px){
+ .bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+ .bar>.btn{flex:1 1 calc(50% - 8px);min-width:0}
+ .ai-alert-icons{flex-basis:100%;width:100%;margin-inline-start:0}
+ .ai-alert-icon{height:32px;padding-inline:8px;font-size:10.5px}
+}
 ${PANEL_HEADER_CSS}
 @media(max-width:650px){input,select,textarea{font-size:16px}}
 #app{padding:0 0 36px}.workspace,.welcome-wrap{padding-inline:14px}
