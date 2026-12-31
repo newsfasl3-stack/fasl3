@@ -142,9 +142,24 @@ function needsPersianTranslation(title,summary=""){
  const parts=[String(title||""),String(summary||"")].filter(Boolean);
  return parts.some(value=>{
   const latin=(value.match(/[A-Za-z]/g)||[]).length;
-  const persian=(value.match(/[\u0600-\u06FF]/g)||[]).length;
+  const persian=(value.match(/[\\u0600-\\u06FF]/g)||[]).length;
   return latin>=5&&latin>persian;
  });
+}
+
+// پالایش ارزان پیش از ترجمه و امتیازدهی هوشمند؛ فقط موارد آشکارا نامرتبط
+// حذف می‌شوند و هر موردی که نشانه حقوقی یا سیاست عمومی دارد حفظ می‌شود.
+function passesRadarPreFilter(item){
+ const text=(String(item?.title||"")+" "+String(item?.summary||"")).toLowerCase();
+ if(!text.trim())return false;
+ const legalSignal=/(حقوق|قانون|قضای|دادگاه|دیوان|دادرسی|شکایت|وکیل|وکالت|مصوبه|آیین.?نامه|مقرره|بخشنامه|عدالت|شهروند|حریم خصوصی|داده.?شخصی|کارگر|کارفرما|تامین اجتماعی|بیمه|مالیات|مصرف.?کننده|کودک|خانواده|محیط زیست|پاسخگویی|شفافیت|human rights|law|legal|court|judg(e)?ment|justice|privacy|regulation|legislation|labor|worker|consumer|child rights|data protection|election|constitution|policy)/i.test(text);
+ const sports=/(فوتبال|فوتسال|والیبال|بسکتبال|تنیس|مسابقه ورزشی|نتیجه بازی|لیگ برتر|جام قهرمانان|تیم ملی|football|soccer|basketball|volleyball|tennis|match result|league table|sports scores)/i.test(text);
+ if(sports&&!legalSignal)return false;
+ const routine=/(افتتاح|بازدید|مراسم|انتصاب|تودیع|نشست خبری|همایش|جلسه|ceremony|courtesy visit|routine appointment|inauguration|official visit)/i.test(text);
+ if(routine&&!legalSignal)return false;
+ const promo=/(تبلیغ|تخفیف ویژه|خرید آنلاین|فروش ویژه|معرفی محصول|تبلیغات|sponsored content|special offer|buy now|product launch)/i.test(text);
+ if(promo&&!legalSignal)return false;
+ return true;
 }
 // Shared approved-provider JSON generation for radar classification and translation.
 async function radarJson(env,system,user,{temperature=0.1,maxOutputTokens=4096}={}) {
@@ -256,14 +271,11 @@ async function scoreRadarBatch(env,options={}) {
 // هجده دسته امتیازدهی با تکرار خطای سهمیه تا ده‌ها فراخوان در ساعت می‌ساخت.
 // سوژه امتیازگرفته با نسخه جاری و ترجمه‌شده دوباره فراخوان نمی‌گیرد.
 export async function scoreRadarItems(env,options={}) {
- let scored=0,batches=0;
- for(let batch=0;batch<4;batch++){
-  const result=await scoreRadarBatch(env,options);
-  if(!result.enabled)return result;
-  batches++;scored+=result.scored||0;
-  if((result.candidates||0)<5||!(result.scored>0))break;
- }
- return {enabled:true,scored,batches};
+ // هر چرخه فقط یک دسته پنج‌تایی را به مدل می‌فرستد؛ باقی سوژه‌ها
+ // در نوبت بعدی پردازش می‌شوند و دوباره برای موارد امتیازگرفته هزینه نمی‌شود.
+ const result=await scoreRadarBatch(env,options);
+ if(!result.enabled)return result;
+ return {enabled:true,scored:result.scored||0,batches:result.candidates?1:0,candidates:result.candidates||0};
 }
 
 // دستور شهرام (۲۷ آذر ۱۴۰۵): خلاصه تحریریه و سوژه‌ها هرگز خودکار به کانال
@@ -432,7 +444,7 @@ async function runRadarUnlocked(env,metrics,options={}){
  // منابع با هم؛ پیش‌تر هر منبع تا بیست مورد و در مجموع تا شصت فراخوان
  // ترجمه در یک اجرای رادار ممکن بود. مورد اضافه درج نمی‌شود و در اجرای
  // بعدی دوباره دیده می‌شود؛ خبر انگلیسی هم وارد رادار نمی‌شود.
- const ingestionTranslationBudget={remaining:16};
+ const ingestionTranslationBudget={remaining:8};
  const processSource=async(source)=>{
   checked++;metrics.sources_checked++;
   try{
@@ -443,16 +455,18 @@ async function runRadarUnlocked(env,metrics,options={}){
    // تکراری‌ها پیش از ترجمه حذف می‌شوند و از هر خوراک حداکثر حدود ۲۰ مطلب
    // تازه وارد ترجمه و درج می‌شود؛ این بزرگ‌ترین صرفه‌جویی موتور هوش مصنوعی/D1 است.
    const selected=await freshFeedItems(env,ordered,20);
+   const prefiltered=selected.filter(item=>passesRadarPreFilter(item));
+   metrics.details.prefiltered_items=(Number(metrics.details.prefiltered_items)||0)+(selected.length-prefiltered.length);
    if(selected.length<20)metrics.duplicate_items+=Math.max(0,ordered.length-selected.length);
    const international=source.desk_id==="desk-world"||source.desk_code==="world";
    // هیچ سوژه انگلیسی پیش از ترجمه فارسی وارد فهرست قابل مشاهده رادار نمی‌شود.
-   const needsTranslation=selected.filter(item=>international||needsPersianTranslation(item.title,item.summary));
+   const needsTranslation=prefiltered.filter(item=>international||needsPersianTranslation(item.title,item.summary));
    const toTranslate=needsTranslation.slice(0,Math.max(0,ingestionTranslationBudget.remaining));
    ingestionTranslationBudget.remaining-=toTranslate.length;
    const deferredUrls=new Set(needsTranslation.slice(toTranslate.length).map(item=>item.url));
    const translatedItems=toTranslate.length?await translateInternationalItems(env,toTranslate):[];
    const translatedByUrl=new Map(translatedItems.map(item=>[item.url,item]));
-   const readyItems=selected.filter(item=>!deferredUrls.has(item.url)).map(item=>translatedByUrl.get(item.url)||{...item,source_language:"fa",translated_at:stamp()});
+   const readyItems=prefiltered.filter(item=>!deferredUrls.has(item.url)).map(item=>translatedByUrl.get(item.url)||{...item,source_language:"fa",translated_at:stamp()});
    const statements=readyItems.map(item=>env.DB.prepare("INSERT OR IGNORE INTO radar_items (id,source_id,title,summary,item_url,published_at,original_title,original_summary,source_language,translated_at) VALUES (?,?,?,?,?,?,?,?,?,?)")
     .bind(uid(),source.id,item.title,item.summary||null,item.url,item.date&&Number.isFinite(Date.parse(item.date))?new Date(item.date).toISOString():null,item.original_title||null,item.original_summary||null,item.source_language||null,item.translated_at||null));
    metrics.insert_attempts+=statements.length;
