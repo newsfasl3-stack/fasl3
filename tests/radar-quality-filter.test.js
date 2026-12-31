@@ -16,7 +16,8 @@ test("active Radar shows fresh news with importance; user decides conversion",()
 
 test("English items are translated before they enter the visible Radar",()=>{
  assert.ok(radar.includes('function needsPersianTranslation(title,summary="")'));
- assert.ok(radar.includes("const needsTranslation=selected.filter(item=>international||needsPersianTranslation(item.title,item.summary))"));
+ assert.ok(radar.includes("const needsTranslation=prefiltered.filter(item=>international||needsPersianTranslation(item.title,item.summary))"));
+ assert.ok(radar.includes("const toTranslate=needsTranslation.slice(0,Math.max(0,ingestionTranslationBudget.remaining))"));
  assert.ok(radar.includes("translatePendingInternationalItems(env,department?{sourceIds:sourceRows.map(x=>x.id)}:{})"));
  assert.ok(radar.includes("source_language='fa',translated_at=?"));
 });
