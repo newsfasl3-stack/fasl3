@@ -3074,12 +3074,12 @@ function aiUsageView(box){
 
 
 function technicalRestoreView(box){
- var wrap=h("div",{}),date=h("input",{type:"date",class:"input",style:"max-width:240px"}),refresh=h("button",{class:"btn ghost",type:"button"},["بررسی تاریخ"]),preview=h("div",{class:"card",style:"margin-top:12px"}),history=h("div",{class:"card",style:"margin-top:12px"});
- var today=new Date();date.value=today.getFullYear()+"-"+String(today.getMonth()+1).padStart(2,"0")+"-"+String(today.getDate()).padStart(2,"0");
+ var wrap=h("div",{}),datePicker=jalaliDateTimePicker({withTime:false,placeholder:"انتخاب تاریخ شمسی"}),refresh=h("button",{class:"btn ghost",type:"button"},["بررسی تاریخ"]),preview=h("div",{class:"card",style:"margin-top:12px"}),history=h("div",{class:"card",style:"margin-top:12px"});
+ datePicker.setIso(new Date().toISOString());
  function stateLabel(v){return v?"روشن":"خاموش"}
  function load(){
   preview.textContent="در حال بررسی نسخه‌های ثبت‌شده…";history.textContent="";
-  api("/api/admin/technical-restore?date="+encodeURIComponent(date.value)).then(function(d){
+  api("/api/admin/technical-restore?date="+encodeURIComponent(datePicker.valueDate())).then(function(d){
    preview.textContent="";
    preview.appendChild(h("strong",{},["وضعیت قابل بازگردانی در تاریخ انتخاب‌شده"]));
    preview.appendChild(h("p",{class:"mut"},[d.selected?"آخرین نسخه ثبت‌شده تا پایان این روز: "+fdate(d.selected.created_at):"برای این تاریخ سابقه‌ای ثبت نشده است."]));
@@ -3105,7 +3105,7 @@ function technicalRestoreView(box){
   h("p",{},["تاریخ موردنظر را انتخاب کنید. سامانه آخرین نسخه ثبت‌شده تا پایان همان روز را نمایش می‌دهد؛ اجرای بازگردانی فقط با تأیید صریح شما انجام می‌شود."]),
   h("p",{class:"mut"},["این قابلیت فعلاً وضعیت روشن/خاموش موتورهای هوش مصنوعی را نسخه‌بندی و بازگردانی می‌کند. اخبار، گزارش‌ها، کاربران، تصاویر، کلیدهای محرمانه، نسخه کد Worker و ساختار پایگاه داده دست‌نخورده می‌مانند."]),
   h("label",{},["تاریخ بازگردانی"]),
-  date,
+  datePicker.node,
   refresh
  ]));
  refresh.addEventListener("click",load);box.appendChild(preview);box.appendChild(history);load();
