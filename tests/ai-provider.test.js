@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { runEditorialJson, runVisionJson } from "../src/ai-provider.js";
+import { runEditorialJson, runVisionJson, GEMINI_QUOTA_COOLDOWN_MS } from "../src/ai-provider.js";
 
 test("manual Claude selection routes to FableAI Haiku using Anthropic messages API", async () => {
   const originalFetch = globalThis.fetch; let request;
@@ -152,4 +152,100 @@ test("Workers AI vision retries once when its first JSON response is malformed",
   assert.equal(seen[1].image, "/9j/test-base64");
   assert.equal(seen[1].max_tokens, 875);
   assert.deepEqual(result.value, { relevant: true, recognizable_at_glance: true });
+});
+
+
+test("Gemini daily quota cooldown lasts a day while minute limits stay separate", () => {
+  assert.equal(GEMINI_QUOTA_COOLDOWN_MS, 24 * 60 * 60 * 1000);
+});
+
+test("radar uses its configured Gemini model and bypasses Groq OTPM", async () => {
+  const originalFetch = globalThis.fetch;
+  const urls = [];
+  globalThis.fetch = async (url) => {
+    urls.push(String(url));
+    return new Response(JSON.stringify({
+      candidates: [{ content: { parts: [{ text: '{"items":[]}' }] } }],
+      usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5 }
+    }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  const DB = { prepare(sql) { return {
+    bind() { return this; },
+    async first() {
+      if (sql.includes("ai_provider_settings")) return { gemini_enabled: 1, groq_enabled: 1, claude_enabled: 1 };
+      return null;
+    },
+    async run() { return { meta: { changes: 1 } }; }
+  }; } };
+  try {
+    const result = await runEditorialJson({
+      DB, GEMINI_API_KEY: "test-only", GEMINI_RADAR_MODEL: "gemini-radar-test",
+      GROQ_API_KEY: "test-only", AI: { async run() { throw new Error("Cloudflare should not be used"); } }
+    }, "system", "user", { task: "radar" });
+    assert.equal(result.provider, "gemini");
+    assert.ok(urls[0].includes("/models/gemini-radar-test:generateContent"));
+    assert.equal(urls.some((url) => url.includes("api.groq.com")), false);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("Cloudflare writing fallback does not force legal analysis onto every news item", async () => {
+  let systemPrompt = "";
+  const result = await runEditorialJson({
+    AI: { async run(_model, input) {
+      systemPrompt = input.messages[0].content;
+      return { response: '{"status":"ok"}' };
+    } }
+  }, "editorial system", "short informational item", { task: "writing" });
+  assert.equal(result.provider, "cloudflare");
+  assert.match(systemPrompt, /اگر خبر صرفاً اطلاع‌رسانی است، تحلیل حقوقی یا استناد قانونی اضافه نکنید/);
+  assert.doesNotMatch(systemPrompt, /متن پزشکی\/سازمانی\/خدماتیِ بدون این هسته رد می‌شود/);
+});
+
+
+test("Gemini daily call budget routes to fallback before the provider quota is exhausted", async () => {
+  let geminiFetch = false;
+  let cloudflareUsed = false;
+  const DB = { prepare(sql) { return {
+    bind() { return this; },
+    async first() {
+      if (sql.includes("COUNT(*) AS calls")) return { calls: 5 };
+      if (sql.includes("ai_provider_settings")) return { gemini_enabled: 1, groq_enabled: 1, claude_enabled: 1 };
+      return null;
+    },
+    async run() { return { meta: { changes: 1 } }; }
+  }; } };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => { geminiFetch = true; throw new Error("Gemini must be skipped at daily cap"); };
+  try {
+    const result = await runEditorialJson({
+      DB, GEMINI_API_KEY: "test-only", GROQ_API_KEY: "test-only",
+      AI: { async run() { cloudflareUsed = true; return { response: '{"items":[]}' }; } }
+    }, "system", "user", { task: "radar" });
+    assert.equal(result.provider, "cloudflare");
+    assert.equal(geminiFetch, false);
+    assert.equal(cloudflareUsed, true);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+
+test("radar translation prefers Workers AI before consuming Gemini quota", async () => {
+  let cloudflareUsed = false;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => { throw new Error("Gemini should not be the first translation provider"); };
+  const DB = { prepare(sql) { return {
+    bind() { return this; },
+    async first() {
+      if (sql.includes("ai_provider_settings")) return { gemini_enabled: 1, groq_enabled: 1, claude_enabled: 1 };
+      return null;
+    },
+    async run() { return { meta: { changes: 1 } }; }
+  }; } };
+  try {
+    const result = await runEditorialJson({
+      DB, GEMINI_API_KEY: "test-only", GROQ_API_KEY: "test-only",
+      AI: { async run() { cloudflareUsed = true; return { response: '{"items":[]}' }; } }
+    }, "system", "user", { task: "translation" });
+    assert.equal(result.provider, "cloudflare");
+    assert.equal(cloudflareUsed, true);
+  } finally { globalThis.fetch = originalFetch; }
 });
