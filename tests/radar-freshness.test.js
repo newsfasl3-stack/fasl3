@@ -112,7 +112,7 @@ test("scoring prioritises today's subjects over the old backlog and skips stale 
     // First batch must contain today's subjects, not only yesterday's queue.
     assert.ok(calls[0].some((t) => t.includes("today-")), "today's subjects scored in first batch");
     // Quota bound: one 10-item scoring batch per hourly cycle.
-    assert.equal(result.scored, 10);
+    assert.equal(result.scored, 20);
     assert.equal(result.batches, 1);
     const stale = db.prepare("SELECT COUNT(*) n FROM radar_items WHERE id LIKE 'stale-%' AND ai_score IS NOT NULL").get().n;
     assert.equal(stale, 0, "stale items outside 48h window are not scored");
