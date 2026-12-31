@@ -1897,7 +1897,7 @@ function legalContinueButton(articleId,showFeedback,load){
  btn.addEventListener("click",function(){
   if(btn.disabled)return;btn.disabled=true;btn.textContent="در حال تکمیل نگاه حقوقی…";
   if(showFeedback)showFeedback("تکمیل خودکار نگاه حقوقی آغاز شد؛ انتشار تا عبور از کنترل بسته می‌ماند.");
-  api("/api/drafts/run","POST",{action:"complete_short_draft",article_id:articleId}).then(function(){toast("تکمیل نگاه حقوقی آغاز شد.");if(load)load()}).catch(function(e){btn.disabled=false;btn.textContent="ادامه پردازش و تکمیل نگاه حقوقی";if(showFeedback)showFeedback("تکمیل نگاه حقوقی آغاز نشد: "+((e&&e.message)||"خطای ناشناخته"),true);fail(e)});
+  api("/api/drafts/run","POST",{action:"complete_short_draft",article_id:articleId}).then(function(result){btn.textContent="درخواست ثبت شد؛ پردازش در پس‌زمینه ادامه دارد";if(showFeedback)showFeedback((result&&result.message)||"درخواست تکمیل ثبت شد؛ وضعیت پرونده را پس از پردازش بررسی کنید.");toast("درخواست تکمیل نگاه حقوقی ثبت شد.");if(load)load()}).catch(function(e){btn.disabled=false;btn.textContent="ادامه پردازش و تکمیل نگاه حقوقی";if(showFeedback)showFeedback("تکمیل نگاه حقوقی آغاز نشد: "+((e&&e.message)||"خطای ناشناخته"),true);fail(e)});
  });
  return btn;
 }
