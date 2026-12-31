@@ -3756,7 +3756,7 @@ function editorialReviewView(box){
 }
 
 function editorialDeskView(box){
- var allowedIds=new Set();editorialMenuForClient(S.user).forEach(function(g){(g.items||[]).forEach(function(item){var m=String(item.href||"").match(/^\\/panel\\/([^/?#]+)/);if(m)allowedIds.add(decodeURIComponent(m[1]))})});
+ var allowedIds=new Set();editorialMenuForClient(S.user).forEach(function(g){(g.items||[]).forEach(function(item){var m=String(item.href||"").match(/^\/panel\/([^/?#]+)/);if(m)allowedIds.add(decodeURIComponent(m[1]))})});
  var options=[{id:"publication",label:"شروع و تولید خبر",render:publicationWorkspaceView}];
  [{id:"radar",label:"رادار خبری",render:radarView},{id:"ideas",label:"سوژه‌ها",render:ideasView},{id:"articles",label:"فهرست خبرها",render:articlesView},{id:"factcheck",label:"راستی‌آزمایی",render:factCheckView},{id:"finalapproval",label:"تأیید انتشار",render:finalApprovalView},{id:"editorialreview",label:"صف مدیر",render:editorialReviewView}].forEach(function(x){if(allowedIds.has(x.id))options.push(x)});
  var active="publication",tabs=h("div",{class:"bar editorial-desk-tabs","aria-label":"بخش‌های میز کار تحریریه",style:"display:flex;flex-wrap:nowrap;overflow-x:auto;gap:8px;padding:8px 0;scrollbar-width:thin"}),panel=h("section",{class:"editorial-desk-panel"});
@@ -3878,7 +3878,7 @@ function appView(){
  }
  // صف‌های پراکنده در یک میز کار جمع می‌شوند؛ دسترسی‌های واقعی نقش حفظ می‌شود.
  var editorialQueueIds=["articles","ideas","radar","factcheck","finalapproval","editorialreview"];
- var deskAllowed=new Set();editorialMenu.forEach(function(g){(g.items||[]).forEach(function(item){var m=String(item.href||"").match(/^\\/panel\\/([^/?#]+)/);if(m)deskAllowed.add(decodeURIComponent(m[1]))})});
+ var deskAllowed=new Set();editorialMenu.forEach(function(g){(g.items||[]).forEach(function(item){var m=String(item.href||"").match(/^\/panel\/([^/?#]+)/);if(m)deskAllowed.add(decodeURIComponent(m[1]))})});
  navGroups.forEach(function(g){
   if(g.label==="تولید خبر")g.items=g.items.filter(function(t){return t.id!=="publication"});
   if(g.label==="صف‌های تحریریه"){
