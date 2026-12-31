@@ -23,16 +23,20 @@ function fakeDb({ aiToday = 0, aiMine = 0 } = {}) {
   const runs = [];
   let today = aiToday;
   let mine = aiMine;
+  let textToday = 0;
   const stmt = (sql) => ({
     bind: (...args) => ({
       sql, args,
       all: async () => ({ results: [] }),
       first: async () => (sql.includes("article_image_ai_generation_attempt")
-        ? { n: today, mine }
+        ? { n: today, mine, text_n: textToday }
         : { n: 1 }),
       run: async () => {
         runs.push({ sql, args });
-        if (sql.includes("article_image_ai_generation_attempt")) { today++; mine++; }
+        if (sql.includes("article_image_ai_generation_attempt")) {
+          today++; mine++;
+          if (String(args.at(-1) || "").includes('"model_strategy":"text_accurate"')) textToday++;
+        }
         return { meta: { changes: 1 } };
       }
     }),
@@ -167,4 +171,5 @@ test("AI failure or exhausted daily budget falls back to branded generic, never 
 test("Workers AI binding is declared without any API key", () => {
   assert.match(wrangler, /\[ai\]\s*\nbinding = "AI"/);
   assert.match(wrangler, /AI_IMAGE_PER_DAY/);
+  assert.match(wrangler, /AI_IMAGE_TEXT_PER_DAY/);
 });
