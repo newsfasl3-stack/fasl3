@@ -149,7 +149,7 @@ function needsPersianTranslation(title,summary=""){
 // Shared approved-provider JSON generation for radar classification and translation.
 async function radarJson(env,system,user,{temperature=0.1,maxOutputTokens=4096}={}) {
  const result=await runEditorialJson(env,system,user,{
-  temperature,maxOutputTokens,timeoutMs:90000,task:"radar",
+  temperature,maxOutputTokens,timeoutMs:120000,task:"radar",
  });
  return {value:result.value,model:result.model,provider:result.provider,finishReason:result.finishReason||null};
 }
