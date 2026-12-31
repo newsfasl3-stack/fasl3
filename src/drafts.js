@@ -2684,10 +2684,10 @@ export async function draftsFetch(request, env, ctx) {
       const result=await task;return json({ok:Boolean(result?.ok),queued:false,manual_subject:true,result,message:result?.message||result?.error},result?.ok?202:422);
     }
     if(article.manual_draft)return json({error:"این پیش‌نویس دستی است و تولید خودکار متن انسان را بازنویسی نمی‌کند؛ ویرایشگر باز است و متن را همان‌جا تکمیل کنید."},409);
-    if(!needsProductionRegeneration(article)||!["draft","editing","fact_check","approved","seo_review"].includes(article.status))return json({error:"این پرونده پیش‌نویس ناقص تولیدشده نیست؛ تولید مجدد از این مسیر لازم نیست و ویرایشگر در دسترس است."},409);
     const legalWorkflow=await env.DB.prepare("SELECT json_extract(input_json,'$.stop_code') AS stop_code FROM publication_workflows WHERE article_id=? AND mode='automatic' ORDER BY updated_at DESC LIMIT 1").bind(articleId).first().catch(()=>null);
     const legalQueue=await env.DB.prepare("SELECT reason FROM editorial_review_queue WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(articleId).first().catch(()=>null);
     const explicitLegalRepair=legalWorkflow?.stop_code==="LEGAL_ANGLE_MISSING"||/نگاه حقوقی متن کامل نیست/.test(String(legalQueue?.reason||""));
+    if(!explicitLegalRepair&&(!needsProductionRegeneration(article)||!["draft","editing","fact_check","approved","seo_review"].includes(article.status)))return json({error:"این پرونده پیش‌نویس ناقص تولیدشده نیست؛ تولید مجدد از این مسیر لازم نیست و ویرایشگر در دسترس است."},409);
     if(explicitLegalRepair){
       if(article.manual_draft)return json({error:"این پیش‌نویس دستی است؛ متن نویسنده را بازنویسی نمی‌کنیم. نگاه حقوقی را در ویرایشگر تکمیل کنید."},409);
       if(!["draft","editing","fact_check","approved","seo_review"].includes(article.status))return json({error:"وضعیت فعلی پرونده اجازه اصلاح خودکار نگاه حقوقی را نمی‌دهد."},409);
