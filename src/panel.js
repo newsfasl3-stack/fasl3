@@ -466,6 +466,32 @@ header h1{color:#fff}header .brand-text .mut{color:#cfe0ef}header .brand-mark{ba
 ${PANEL_HEADER_CSS}
 @media(max-width:650px){input,select,textarea{font-size:16px}}
 #app{padding:0 0 36px}.workspace,.welcome-wrap{padding-inline:14px}
+
+/* بازآرایی یکپارچه فضای تحریریه: سرمه‌ای و طلایی، با تراکم بصری کمتر */
+:root{--bg:#f4f6fa;--surface:#fff;--surface2:#f1f4f8;--ink:#17263d;--mut:#68778c;--line:#dce3ec;--accent:#173a5e;--accent-soft:#f3e4bc;--accent-ink:#fff;--danger:#a83232;--shadow:0 3px 12px rgba(20,42,68,.045);--radius:14px}
+:root[data-theme="navy"]{--bg:#f4f6fa;--surface:#fff;--surface2:#f1f4f8;--ink:#17263d;--mut:#68778c;--line:#dce3ec;--accent:#173a5e;--accent-soft:#f3e4bc;--accent-ink:#fff}
+#app{max-width:1480px;padding-inline:clamp(10px,2vw,24px)}
+main{max-width:1220px}
+header{margin-bottom:16px;padding-block:14px}
+.workspace{grid-template-columns:210px minmax(0,1fr);gap:16px}
+.sidebar{padding:9px;border-radius:14px;box-shadow:none}
+.sidebar .nav-group{border-radius:9px}
+.sidebar .nav-group summary{padding:9px 10px}
+.sidebar .nav-group-items{padding:2px 5px 5px}
+.sidebar .nav-group-items button{padding:7px 9px;min-height:40px}
+.card{padding:15px;margin-bottom:10px;gap:8px;box-shadow:0 2px 8px rgba(20,42,68,.035)}
+.content-head{margin-bottom:12px}
+.content-head h2{font-size:18px}
+.workflow-stop-reason{border-radius:9px;padding:8px 10px;font-size:12px;line-height:1.8}
+.legal-block-note{margin-top:5px}
+.workflow-progress-caption{font-size:11px;color:var(--mut)}
+.workflow-progress{gap:5px}
+.workflow-progress-step{border-radius:8px;padding:7px 5px;font-size:11px}
+.workflow-primary-action{min-height:44px;padding:9px 15px}
+.draft-action-feedback{border-radius:9px}
+button:focus-visible,a:focus-visible{outline:3px solid #c69b3b;outline-offset:2px}
+@media(max-width:850px){.workspace{grid-template-columns:minmax(0,1fr);gap:12px}.sidebar{position:static}.sidebar nav{gap:5px}}
+@media(max-width:560px){#app{padding-inline:10px}.card{padding:12px}.sidebar{padding:7px}.sidebar .nav-group summary{font-size:12px}.sidebar .nav-group-items button{font-size:11.5px}.workflow-progress-step{font-size:10px}}
 </style>
 </head>
 <body>
@@ -1893,7 +1919,7 @@ function unifiedEditorialProgress(article,workflow,source){
  else if(flow==="blocked"||flow==="failed")wrap.appendChild(h("p",{class:"mut"},[workflow.stop_reason||"گردش کار به دلیل کنترل سیستمی متوقف شده است."]));
  else if(complete)wrap.appendChild(h("p",{class:"mut"},["خبر منتشر شده است."]));
  else if(stage===3)wrap.appendChild(h("p",{class:"mut"},["تدوین و بررسی انجام شده؛ انتشار فقط با دستور صریح کاربر انجام می‌شود."]));
- else if(legalBlock)wrap.appendChild(h("p",{class:"workflow-stop-reason legal-block-note"},["مرحله فعلی: تکمیل نگاه حقوقی. "+blockers.find(function(r){return r.indexOf("نگاه حقوقی")>=0})+" گام بعد: «ادامه پردازش و تکمیل نگاه حقوقی» یا تکمیل در ویرایشگر؛ انتشار تا عبور از این کنترل بسته است و خبر آماده تأیید نیست."]));
+ else if(legalBlock)wrap.appendChild(h("p",{class:"mut"},["تکمیل نگاه حقوقی پیش‌نیاز تأیید نهایی است."]));
  else if(flow==="waiting_user"&&articleIsPublishReady(article,workflow,null))wrap.appendChild(h("p",{class:"mut"},["مراحل سیستمی کامل شده؛ خبر برای ویرایش و تأیید شما آماده است. دکمه «انتشار خبر» در انتهای صفحه ویرایش قرار دارد."]));
  else if(flow==="waiting_user")wrap.appendChild(h("p",{class:"workflow-stop-reason"},["مرحله فعلی: "+(workflow.current_step||"تکمیل کنترل‌ها")+". خبر هنوز آماده تأیید و انتشار نیست"+(blockers.length?": "+blockers.join("؛ "):"")+". گام بعد: ادامه پردازش یا تکمیل در ویرایشگر."]));
  else if(stage===2)wrap.appendChild(h("p",{class:"mut"},["سوژه انتخاب شده؛ سامانه مراحل داخلی را انجام می‌دهد و خبر برای ویرایش آماده خواهد شد."]));
@@ -2362,7 +2388,7 @@ function articleEditorView(box,id){
    else{showVideoPreview("","ویدیویی برای این خبر ثبت نشده است؛ از گوشی ویدیو انتخاب کنید تا همراه خبر منتشر و پخش شود.");videoRemoveBtn.hidden=true}
    videoImport.refresh();
    if(a.manual_draft){generationStatus.textContent="پیش‌نویس شما باز شد؛ هنوز منتشر نشده است و می‌توانید بعداً عکس، ویدیو یا فایل پیوست به آن اضافه کنید."}
-   else if(articleLegalIncomplete(a,{input_json:JSON.stringify({stop_code:a.workflow_stop_code||"",stop_reason:a.workflow_stop_reason||""})},null)){generationStatus.textContent="مرحله فعلی: تکمیل نگاه حقوقی. "+articlePublishBlockers(a,{input_json:JSON.stringify({stop_code:a.workflow_stop_code||"",stop_reason:a.workflow_stop_reason||""})},null).find(function(r){return r.indexOf("نگاه حقوقی")>=0})+" انتشار تا تکمیل بسته است. ";generationStatus.appendChild(legalContinueButton(a.id,function(m,bad){toast(m,bad)},function(){pollDraft(0)}))}
+   else if(articleLegalIncomplete(a,{input_json:JSON.stringify({stop_code:a.workflow_stop_code||"",stop_reason:a.workflow_stop_reason||""})},null)){generationStatus.textContent="این پرونده برای تکمیل نگاه حقوقی متوقف شده است؛ اقدام اصلاحی در بخش کنترل انتشار قرار دارد."}
    else if(isBelowMinimum(a)){generationStatus.textContent=belowMinimumText(a)+incompleteReasonText(a,null,null)+" متن را همین‌جا دستی تکمیل کنید یا تولید مجدد را بزنید؛ پس از تکمیل همه کنترل‌ها دکمه انتشار فعال می‌شود. ";var regenBtn=h("button",{class:"btn ghost regenerate-incomplete-action",type:"button"},["تولید مجدد"]);regenBtn.addEventListener("click",function(){regenBtn.disabled=true;regenBtn.textContent="در حال تولید مجدد…";api("/api/drafts/run","POST",{action:"complete_short_draft",article_id:a.id}).then(function(){toast("تولید مجدد در گردش کار آغاز شد.");pollDraft(0)}).catch(function(e){fail(e);regenBtn.disabled=false;regenBtn.textContent="تولید مجدد"})});generationStatus.appendChild(regenBtn)}
    var isPublished=["published","corrected"].includes(a.status);
    convertWrap.textContent="";
