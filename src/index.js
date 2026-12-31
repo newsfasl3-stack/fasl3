@@ -910,7 +910,9 @@ async function api(req, env, ctx) {
     if (!target) return json({ error: "نسخه انتخاب‌شده پیدا نشد." }, 404);
     let config;
     try { config=JSON.parse(target.config_json); } catch { return json({ error: "اطلاعات نسخه انتخاب‌شده سالم نیست." }, 422); }
-    if (![config?.gemini_enabled,config?.claude_enabled,config?.groq_enabled].every(v=>typeof v==="boolean")) return json({ error: "ساختار نسخه انتخاب‌شده معتبر نیست." }, 422);
+    const validFlag = value => value===true || value===false || value===0 || value===1 || value==="0" || value==="1";
+    if (![config?.gemini_enabled,config?.claude_enabled,config?.groq_enabled].every(validFlag)) return json({ error: "ساختار نسخه انتخاب‌شده معتبر نیست." }, 422);
+    config = {gemini_enabled:config.gemini_enabled===true || Number(config.gemini_enabled)===1,claude_enabled:config.claude_enabled===true || Number(config.claude_enabled)===1,groq_enabled:config.groq_enabled===true || Number(config.groq_enabled)===1};
     const current = await env.DB.prepare("SELECT gemini_enabled, claude_enabled, groq_enabled FROM ai_provider_settings WHERE id=1").first();
     if (!current) return json({ error: "تنظیمات فعلی پیدا نشد." }, 404);
     const now = new Date().toISOString();
