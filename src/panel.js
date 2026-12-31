@@ -514,7 +514,7 @@ function broadcastSession(kind){try{localStorage.setItem("fasl3-session-event",J
 window.addEventListener("storage",function(e){if(e.key==="fasl3-active-role"){var next=e.newValue||null;if(next!==S.activeRole){S.activeRole=next;mem("active-role",next);if(S.user)api("/api/auth/me").then(function(d){if(d.user)S.user=d.user;render()}).catch(function(){render()})}}if(e.key==="fasl3-session-event"&&e.newValue){try{var ev=JSON.parse(e.newValue);if(ev.kind==="logout"&&S.user){S.activeRole=null;mem("active-role",null);S.token=null;S.user=null;mem("t",null);render()}else if(ev.kind==="login"&&!S.user)window.location.reload()}catch(err){}}});
 function themePref(v){try{if(v===undefined){var t=localStorage.getItem("fasl3-panel-theme")||mem("theme");return t==="graphite"?"graphite":"navy"}localStorage.setItem("fasl3-panel-theme",v);mem("theme",null)}catch(e){}return v}
 function applyTheme(){document.documentElement.setAttribute("data-theme",themePref())}
-var PANEL_TABS=["dashboard","publication","editorial-desk","essays","ideas","radar","articles","factcheck","finalapproval","editorialreview","smart","telegram","instagram","assignments","sources","desks","account","users","analytics","ai-usage","organization","chat"];
+var PANEL_TABS=["dashboard","publication","essays","editorial-desk","ideas","radar","articles","factcheck","finalapproval","editorialreview","smart","telegram","instagram","assignments","sources","desks","account","users","analytics","ai-usage","organization","chat"];
 function pageFromPath(){
  var w=window.location.pathname.match(/^\/panel\/workflow\/(automatic|manual|radar|smart)\/?$/);if(w)return {type:"workflow",mode:w[1],action:"view"};
  var m=window.location.pathname.match(/^\/panel\/(articles|ideas)(?:\/([^/]+))?(?:\/(edit))?\/?$/);
