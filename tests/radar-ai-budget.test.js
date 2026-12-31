@@ -9,5 +9,5 @@ test("radar scoring uses one larger AI batch per scheduled cycle", () => {
   assert.match(source, /RADAR_NEWEST_FIRST\+" LIMIT 30"/);
   assert.match(source, /const result=await scoreRadarBatch\(env,options\)/);
   assert.match(source, /batches:result.candidates\?1:0/);
-  assert.match(source, /offset\+=16/);
+  assert.match(source, /offset\+=8/);
 });
