@@ -155,7 +155,8 @@ async function runCloudflare(env, system, user, { temperature, maxOutputTokens, 
 async function runCloudflareVision(env, system, user, { maxOutputTokens, model, timeoutMs, image }) {
   if (!env?.AI?.run) throw new Error("اتصال Workers AI از طریق binding با نام AI در دسترس نیست.");
   if (!image?.data || !image?.mime) throw new Error("تصویر برای بررسی بصری ناقص است.");
-  const imageDataUrl = "data:" + image.mime + ";base64," + image.data;
+  // Workers AI model schema expects raw base64 bytes in the image field.
+  const imageBase64 = image.data;
   let timer, result;
   try {
     result = await Promise.race([
@@ -164,7 +165,7 @@ async function runCloudflareVision(env, system, user, { maxOutputTokens, model, 
           { role: "system", content: String(system || "") },
           { role: "user", content: String(user || "") }
         ],
-        image: imageDataUrl,
+        image: imageBase64,
         temperature: 0,
         max_tokens: maxOutputTokens,
         response_format: { type: "json_object" },
