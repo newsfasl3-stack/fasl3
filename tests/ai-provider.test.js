@@ -200,3 +200,29 @@ test("Cloudflare writing fallback does not force legal analysis onto every news 
   assert.match(systemPrompt, /اگر خبر صرفاً اطلاع‌رسانی است، تحلیل حقوقی یا استناد قانونی اضافه نکنید/);
   assert.doesNotMatch(systemPrompt, /متن پزشکی\/سازمانی\/خدماتیِ بدون این هسته رد می‌شود/);
 });
+
+
+test("Gemini daily call budget routes to fallback before the provider quota is exhausted", async () => {
+  let geminiFetch = false;
+  let cloudflareUsed = false;
+  const DB = { prepare(sql) { return {
+    bind() { return this; },
+    async first() {
+      if (sql.includes("COUNT(*) AS calls")) return { calls: 5 };
+      if (sql.includes("ai_provider_settings")) return { gemini_enabled: 1, groq_enabled: 1, claude_enabled: 1 };
+      return null;
+    },
+    async run() { return { meta: { changes: 1 } }; }
+  }; } };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => { geminiFetch = true; throw new Error("Gemini must be skipped at daily cap"); };
+  try {
+    const result = await runEditorialJson({
+      DB, GEMINI_API_KEY: "test-only", GROQ_API_KEY: "test-only",
+      AI: { async run() { cloudflareUsed = true; return { response: '{"items":[]}' }; } }
+    }, "system", "user", { task: "radar" });
+    assert.equal(result.provider, "cloudflare");
+    assert.equal(geminiFetch, false);
+    assert.equal(cloudflareUsed, true);
+  } finally { globalThis.fetch = originalFetch; }
+});
