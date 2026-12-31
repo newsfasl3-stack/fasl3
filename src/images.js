@@ -664,14 +664,24 @@ const AI_IMAGE_TIMEOUT_MS = 18000;
 // نوشته غلط، ناقص یا نامرتبط ممنوع است و هر عکس پیش از پذیرش بصری
 // بررسی می‌شود. نمونه شهرام: خبر اساسنامه شرکت‌ها با نوشته «اساسنامه
 // شرکت‌ها» یا «سامانه کاتب» روی مانیتور.
-const COVER_PHRASE_STOP = new Set(["در", "به", "از", "با", "را", "و", "که", "شد", "می‌شود", "است", "بود", "برای", "تا", "بر", "نیز", "هم", "این", "آن", "پس", "پیش", "بدون", "علیه", "درباره", "میان", "هنگام", "چند", "هنوز"]);
+const COVER_PHRASE_STOP = new Set([
+  "در", "به", "از", "با", "را", "و", "که", "شد", "می‌شود", "است", "بود",
+  "برای", "تا", "بر", "نیز", "هم", "این", "آن", "پس", "پیش", "بدون",
+  "علیه", "درباره", "میان", "هنگام", "چند", "هنوز", "خبر", "داد", "اعلام",
+  "کرد", "کردند", "گفت", "گفتند", "افزود", "اظهار", "نمود", "شده", "شدند",
+  "راه‌اندازی", "راه", "اندازی", "می‌کند", "می‌کنند"
+]);
 export function coverKeywordPhrase(title = "") {
   const words = strip(title).replace(/[؟?!.:؛«»"()]/g, " ").split(/\s+/).filter(Boolean);
+  // تیترهای خبری اغلب با نام مقام/گوینده شروع می‌شوند و در انتها موضوع
+  // واقعی خبر را می‌آورند. انتخاب از انتهای تیتر، به‌جای نام شخص، عبارت
+  // موضوعی کوتاه‌تری برای نوشته روی جلد می‌سازد.
   const picked = [];
-  for (const word of words) {
-    if (picked.length >= 4 || (picked.length >= 2 && COVER_PHRASE_STOP.has(word))) break;
-    if (!picked.length && COVER_PHRASE_STOP.has(word)) continue;
-    picked.push(word);
+  for (let i = words.length - 1; i >= 0; i--) {
+    const word = words[i];
+    if (COVER_PHRASE_STOP.has(word)) continue;
+    picked.unshift(word);
+    if (picked.length >= 2) break;
   }
   return picked.length >= 2 ? picked.join(" ") : "";
 }
