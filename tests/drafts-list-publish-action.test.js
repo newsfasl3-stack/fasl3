@@ -33,7 +33,7 @@ test("ready/awaiting cards publish in place with feedback, desk select and dual-
   assert.ok(articles.includes('class:"draft-action-feedback"'));
   // آماده‌بودن مشروط به حداقل قالب است (خبر ۲۵۰، گزارش ۸۰۰)؛ ناقص دکمه
   // انتشار نمی‌گیرد و دکمه فقط برای مدیر ارشد است، دیگران وضعیت انتظار را می‌بینند.
-  assert.ok(articles.includes('var awaiting=!terminal&&!isBelowMinimum(a)&&articleWordCount(a)>=minimumWords(a)'));
+  assert.ok(articles.includes('var awaiting=!terminal&&publishReady&&!isBelowMinimum(a)&&articleWordCount(a)>=minimumWords(a)'));
   assert.ok(articles.includes('if(awaiting&&canFinalPublish(a))'));
   assert.ok(articles.includes('if(awaiting&&!canFinalPublish(a))'));
 });

@@ -29,7 +29,7 @@ test("format conversion does not flip before production succeeds", () => {
 });
 
 test("generic image alone does not regenerate complete text", () => {
-  const body = Array.from({ length: 300 }, () => "واژه").join(" ");
+  const body = ("حق دسترسی شهروند به خدمت در اصل ۲۹ قانون اساسی و قانون ساختار نظام جامع رفاه و تأمین اجتماعی آمده است؛ وزارت تعاون، کار و رفاه اجتماعی مکلف است مسیر ثبت درخواست و اعتراض را اعلام کند و شهروند می‌تواند از سامانه مربوط پیگیری کند. ").repeat(12);
   assert.equal(needsProductionRegeneration({ title: "خبر", lead: "لید", body, production_format: "news", image_url: "https://faslesevom.ir/og-image.jpg", image_alt: "تصویر عمومی", image_source_url: "https://faslesevom.ir/og-image.jpg" }), false);
 });
 

@@ -1873,6 +1873,9 @@ export function needsProductionRegeneration(row = {}) {
   if (!String(row.body || "").trim() && productionFormatSpec(row.production_format || row.article_production_format).minWords > 0) return true;
   if (isShortAutoDraftBody(row.body, row.production_format || row.article_production_format)) return true;
   if (hasGenericLegalFiller(row.body)) return true;
+  // نگاه حقوقی ناقص هم در همان چرخه تولید خودکار تکمیل می‌شود؛
+  // پرونده کامل نباید فقط برای ویرایش دستی متوقف بماند.
+  if (!isMultimediaArticle(row) && legalAngleCoreIssues(assessLegalAnalysisRelevance(row.body || "", { evidenceHasArticle: false }).issues).length) return true;
   // عکس نامرتبط/عمومی فقط مرحله تصویر را دوباره می‌خواهد؛ بازتولید متن
   // کامل به‌خاطر عکس، حلقه ساعتی و جایگزینی عکس مرتبط با عمومی می‌ساخت.
   return false;
@@ -1963,7 +1966,8 @@ export async function completeShortAutoDrafts(env, model, options = {}) {
       const versionNumber = Number((await env.DB.prepare("SELECT COALESCE(MAX(version_number),0)+1 n FROM article_versions WHERE article_id=?").bind(row.article_id).first())?.n || 1);
       const classification = finalRisk.classification === "manager_review" || row.review_classification === "manager_review" ? "manager_review" : "standard";
       const regenDefects = (Array.isArray(draft.quality_issues) ? draft.quality_issues : []).filter((code) => ANALYSIS_ISSUE_LABELS_FA[code]);
-      const regenReason = (options.force === true ? "مطلب با درخواست دبیر دوباره تنظیم شد؛ تأییدهای متن قبلی باطل است و متن تازه باید بازبینی شود." + (text(options.editorFeedback, 2000) ? " ایراد اعلام‌شده دبیر در تنظیم دوباره لحاظ شد." : "") : "پیش‌نویس کوتاه در خط تولید تکمیل شد؛ ادعاها باید راستی‌آزمایی شوند و تأییدهای متن قبلی باطل است.") + (regenDefects.length ? " نیازمند ویرایش تحلیل: " + regenDefects.map((code) => ANALYSIS_ISSUE_LABELS_FA[code]).join("؛ ") + "." : "");
+      const regenLegalNote = (draft.legal_core_issues || []).length ? " نگاه حقوقی متن کامل نیست (" + draft.legal_core_issues.map((code) => DRAFT_QUALITY_ISSUE_LABELS_FA[code] || code).join("؛ ") + ")؛ انتشار تا تکمیل حق مشخص، قانون حاکم، نهاد مسئول و مسیر عملی شهروند بسته است و تکمیل خودکار در چرخه بعد ادامه می‌یابد." : "";
+      const regenReason = (options.force === true ? "مطلب با درخواست دبیر دوباره تنظیم شد؛ تأییدهای متن قبلی باطل است و متن تازه باید بازبینی شود." + (text(options.editorFeedback, 2000) ? " ایراد اعلام‌شده دبیر در تنظیم دوباره لحاظ شد." : "") : "پیش‌نویس در خط تولید تکمیل شد؛ ادعاها باید راستی‌آزمایی شوند و تأییدهای متن قبلی باطل است.") + (regenDefects.length ? " نیازمند ویرایش تحلیل: " + regenDefects.map((code) => ANALYSIS_ISSUE_LABELS_FA[code]).join("؛ ") + "." : "") + regenLegalNote;
       const queueStatus = classification === "manager_review" ? "manager_review" : "awaiting_fact_check";
       const queueStatements = row.item_id ? [
         env.DB.prepare("INSERT INTO editorial_review_queue (id,radar_item_id,article_id,classification,status,reason) VALUES (?,?,?,?,?,?) ON CONFLICT(radar_item_id) DO UPDATE SET article_id=excluded.article_id,classification=excluded.classification,status=excluded.status,decision_by=NULL,decision_at=NULL,decision_note=NULL,chief_decision_by=NULL,chief_decision_at=NULL,site_manager_decision_by=NULL,site_manager_decision_at=NULL,dept_editor_approved_by=CASE WHEN excluded.classification='manager_review' THEN editorial_review_queue.dept_editor_approved_by ELSE NULL END,dept_editor_approved_at=CASE WHEN excluded.classification='manager_review' THEN editorial_review_queue.dept_editor_approved_at ELSE NULL END,dept_editor_approval_note=CASE WHEN excluded.classification='manager_review' THEN editorial_review_queue.dept_editor_approval_note ELSE NULL END,reason=excluded.reason,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')")
@@ -2003,8 +2007,9 @@ export async function completeShortAutoDrafts(env, model, options = {}) {
       }
       if (imageOk) {
         await env.DB.prepare("UPDATE articles SET status='editing',updated_at=? WHERE id=? AND status='draft'").bind(stamp(), row.article_id).run();
-        await env.DB.prepare("UPDATE publication_workflows SET status=?,current_step='راستی‌آزمایی ادعاها',progress=?,steps_json=?,article_id=?,input_json=json_remove(COALESCE(input_json,'{}'),'$.stop_reason','$.stop_code'),updated_at=? WHERE (radar_item_id=? OR article_id=?) AND mode='automatic' AND status NOT IN ('completed','cancelled')")
-          .bind(classification === "manager_review" ? "waiting_manager" : "in_progress", automaticWorkflowProgress(4), JSON.stringify(automaticWorkflowStepRows(4)), row.article_id, stamp(), row.item_id, row.article_id).run();
+        const legalStillMissing = (draft.legal_core_issues || []).length > 0 && classification !== "manager_review";
+        await env.DB.prepare("UPDATE publication_workflows SET status=?,current_step=?,progress=?,steps_json=?,article_id=?,input_json=CASE WHEN ? THEN json_set(COALESCE(input_json,'{}'),'$.stop_reason',?,'$.stop_code','LEGAL_ANGLE_MISSING','$.waiting_for','تکمیل خودکار نگاه حقوقی','$.waiting_since',?) ELSE json_remove(COALESCE(input_json,'{}'),'$.stop_reason','$.stop_code') END,updated_at=? WHERE (radar_item_id=? OR article_id=?) AND mode='automatic' AND status NOT IN ('completed','cancelled')")
+          .bind(classification === "manager_review" ? "waiting_manager" : legalStillMissing ? "waiting_user" : "in_progress", legalStillMissing ? "تکمیل نگاه حقوقی" : "راستی‌آزمایی ادعاها", legalStillMissing ? 71 : automaticWorkflowProgress(4), JSON.stringify(automaticWorkflowStepRows(4)), row.article_id, legalStillMissing ? 1 : 0, regenLegalNote.trim(), stamp(), stamp(), row.item_id, row.article_id).run();
       }
       completed++;
     } catch (error) {

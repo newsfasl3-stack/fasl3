@@ -2417,6 +2417,9 @@ if(ids.length&&!global){const q=ids.map(()=>"?").join(",");
     const globalArticleEditor=isEditorialManager(actor)||hasRole(actor,["desk_editor","seo_editor","fact_checker","auditor"]);
     const departmentDeskIds=actor.departmentDeskIds||[];
     if (!globalArticleEditor && !departmentDeskIds.includes(article.desk_id) && article.author_id!==actor.id) return json({error:"اجازه مشاهده این مطلب را ندارید."},403);
+    article.word_count=countPublicationWords(article.body||"");
+    const ready=publishReadyAssessment(article,{legalBlock:await legalAnglePublishBlock(article),queueReason:article.editorial_reason});
+    article.publish_ready=ready.ready;article.publish_ready_reasons=ready.reasons;
     return json({article});
   }
   if (artm && method === "DELETE") {

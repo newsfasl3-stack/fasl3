@@ -19,7 +19,7 @@ function walk(node, visit) {
   for (const child of node.children || []) if (child && typeof child === "object") walk(child, visit);
 }
 const progressSource = panel.slice(
-  panel.indexOf("function unifiedEditorialProgress"),
+  panel.indexOf("function workflowInputOf"),
   panel.indexOf("function articleThreeStageProgressView")
 );
 const unifiedEditorialProgress = new Function("h", `${progressSource}; return unifiedEditorialProgress;`)(makeNode);
@@ -44,7 +44,7 @@ test("progress bar matches the real file state at every step from subject select
     { name: "text ready, image missing", article: { ...textReady, status: "editing" }, workflow: { status: "waiting_user" } },
     { name: "text and image ready, final checks pending", article: { ...textReady, ...validImage, status: "editing" }, workflow: { status: "waiting_user" } },
     { name: "sensitive news waiting for manager", article: { ...textReady, ...validImage, status: "editing" }, workflow: { status: "waiting_manager" }, managerReview: { classification: "manager_review", status: "manager_review" }, readiness: { ok: true } },
-    { name: "manager decision recorded, all checks pass", article: { ...textReady, ...validImage, status: "approved" }, workflow: { status: "waiting_user" }, readiness: { ok: true } },
+    { name: "manager decision recorded, all checks pass", article: { ...textReady, ...validImage, status: "approved", publish_ready: true }, workflow: { status: "waiting_user" }, readiness: { ok: true } },
     { name: "published", article: { ...textReady, ...validImage, status: "published", published_at: "2026-12-12T00:00:00Z" }, workflow: { status: "completed" } }
   ];
   for (const s of scenarios) {
@@ -59,7 +59,7 @@ test("a file that only waits for the user's edit never shows the publish step as
   for (const workflow of [{ status: "waiting_user" }, { status: "waiting_manager" }]) {
     assert.equal(panelStage({ id: "a1", status: "editing" }, workflow), 2);
   }
-  assert.equal(panelStage({ id: "a1", status: "approved" }, { status: "waiting_user" }), 3);
+  assert.equal(panelStage({ id: "a1", status: "approved", publish_ready: true }, { status: "waiting_user" }), 3);
 });
 
 /* ---------- ورود به پرونده و دکمه انتشار ---------- */
