@@ -796,7 +796,12 @@ export async function generate(env, item, _model, corroboratingSources = [], edi
     corroborating_sources: corroborating,
     production_format: productionFormat,
     recent_report_structures: recentReportStructures,
-    do_not_repeat_previous_version: options.previousVersion ? previousVersionContext(options.previousVersion) : null
+    do_not_repeat_previous_version: options.previousVersion ? previousVersionContext(options.previousVersion) : null,
+    existing_article_context: options.existingArticleContext ? {
+      title: line(options.existingArticleContext.title, 200),
+      lead: line(options.existingArticleContext.lead, 600),
+      body: text(options.existingArticleContext.body, 4500)
+    } : null
   };
   const evidenceHasArticle = evidenceHasArticleReference(payload.summary, payload.source_full_text, corroborating.map((src) => [src.summary, src.full_text]));
   qualityItem = { ...qualityItem, evidence_has_article: evidenceHasArticle };
@@ -1955,7 +1960,7 @@ export async function completeShortAutoDrafts(env, model, options = {}) {
         : null;
       await stage('drafting');
       const rowFormat = normalizeProductionFormat(options.productionFormat || row.production_format || row.article_production_format);
-      const draft = await generate(env, { ...row, production_format: rowFormat }, model, corroboratingSources, options.editorialInstructions || "", { previousVersion, productionFormat: rowFormat, forceLegalAnalysis: options.legalRepair === true });
+      const draft = await generate(env, { ...row, production_format: rowFormat }, model, corroboratingSources, options.editorialInstructions || "", { previousVersion, productionFormat: rowFormat, forceLegalAnalysis: options.legalRepair === true, existingArticleContext: options.legalRepair === true ? { title: row.article_title, lead: row.lead, body: row.body } : null });
       const finalRisk = classifyEditorialRisk({ title: draft.title, lead: draft.lead, body: draft.body, deskTitle: row.desk_title, geography: row.ai_geography || null });
       if (finalRisk.classification === "blocked") {
         await markEditorialBlocked(env, { radarItemId: row.item_id, articleId: row.article_id, reason: finalRisk.reason, stage: 2 });
@@ -2694,7 +2699,7 @@ export async function draftsFetch(request, env, ctx) {
       if(!["draft","editing","fact_check","approved","seo_review"].includes(article.status))return json({error:"وضعیت فعلی پرونده اجازه اصلاح خودکار نگاه حقوقی را نمی‌دهد."},409);
       await env.DB.prepare("UPDATE publication_workflows SET status='in_progress',current_step='تکمیل نگاه حقوقی',progress=71,input_json=json_set(COALESCE(input_json,'{}'),'$.legal_repair_status','queued','$.legal_repair_requested_at',?),updated_at=? WHERE id=(SELECT id FROM publication_workflows WHERE article_id=? AND mode='automatic' ORDER BY updated_at DESC LIMIT 1)").bind(stamp(),stamp(),articleId).run();
       const model=writingModel(env);
-      const legalInstructions="درخواست صریح دبیر برای ترمیم نگاه حقوقی همین پرونده است. موضوع، حق یا تکلیف شهروند و اثر واقعی آن را از تیتر و متن کامل منبع و منابع مکمل همین پرونده استخراج کن؛ به دلیل توقف ثبت‌شده با کد LEGAL_ANGLE_MISSING، معافیت کلی خبرهای اطلاع‌رسانی را برای این نوبت اعمال نکن. اگر موضوع واقعاً بر حقوق شهروند اثر دارد، در نثر یکپارچه و بدون میان‌تیتر، حق مشخص، قانون حاکم فقط در حدی که از منابع ورودی قابل احراز است، نهاد مسئول و مسیر عملی شهروند را توضیح بده. شماره ماده، مهلت، ضمانت اجرا یا اختیار قانونی را حدس نزن؛ اگر منبع برای تعیین دقیق قانون یا جزئیات کافی نیست، صریح و محدود بیان کن و از ادعای قطعی بی‌سند بپرهیز. متن قبلی، ارقام، انتساب‌ها و جزئیات مستند را حفظ کن و فقط به اندازه لازم اصلاح کن.";
+      const legalInstructions="درخواست صریح دبیر برای ترمیم نگاه حقوقی همین پرونده است. موضوع، حق یا تکلیف شهروند و اثر واقعی آن را از تیتر و متن کامل منبع و منابع مکمل همین پرونده استخراج کن؛ به دلیل توقف ثبت‌شده با کد LEGAL_ANGLE_MISSING، معافیت کلی خبرهای اطلاع‌رسانی را برای این نوبت اعمال نکن. اگر موضوع واقعاً بر حقوق شهروند اثر دارد، در نثر یکپارچه و بدون میان‌تیتر، حق مشخص، قانون حاکم فقط در حدی که از منابع ورودی قابل احراز است، نهاد مسئول و مسیر عملی شهروند را توضیح بده. شماره ماده، مهلت، ضمانت اجرا یا اختیار قانونی را حدس نزن؛ اگر منبع برای تعیین دقیق قانون یا جزئیات کافی نیست، صریح و محدود بیان کن و از ادعای قطعی بی‌سند بپرهیز. متن قبلی را در existing_article_context بخوان؛ بندهای تکراری را حذف کن، ارقام، انتساب‌ها و جزئیات مستند را حفظ کن و فقط به اندازه لازم اصلاح کن.";
       const task=completeShortAutoDrafts(runEnv,model,{articleId,explicit:true,force:true,legalRepair:true,limit:1,editorialInstructions:legalInstructions})
         .then(async(result)=>{
           if(result.completed>0)await retryPendingVerifications(runEnv,model,null,null,articleId).catch(error=>console.error("Legal-angle repair verification failed",articleId,line(error&&error.message,200)));
