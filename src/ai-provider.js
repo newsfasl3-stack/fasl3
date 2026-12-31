@@ -330,8 +330,10 @@ async function automaticCandidates(env, settings, { vision = false, task = "defa
   ]);
   // سهمیه محدود Groq برای امتیازدهی رادار مناسب نیست؛ رادار پس از Gemini
   // مستقیماً به Workers AI می‌رود تا 429های OTPM زنجیره را متوقف نکند.
-  const groqCooling = task === "radar" ? true : await groqQuotaCoolingDown(env);
-  const order = task === "radar" ? ["gemini", "cloudflare"] : ["gemini", "groq", "cloudflare"];
+  const groqCooling = task === "radar" || task === "translation" ? true : await groqQuotaCoolingDown(env);
+  const order = task === "radar" ? ["gemini", "cloudflare"]
+    : task === "translation" ? ["cloudflare", "gemini"]
+    : ["gemini", "groq", "cloudflare"];
   return order.filter((provider) =>
     provider === "gemini" ? settings.gemini_enabled && Boolean(env?.GEMINI_API_KEY) && !geminiCooling && !geminiBudgetReached
     : provider === "groq" ? settings.groq_enabled && Boolean(env?.GROQ_API_KEY) && !groqCooling
@@ -474,7 +476,7 @@ export async function runEditorialJson(env, system, user, options = {}) {
   const temperature = Number.isFinite(Number(options.temperature)) ? Number(options.temperature) : 0.1;
   const maxOutputTokens = Math.max(128, Math.min(Number(options.maxOutputTokens) || 4096, 16384));
   const timeoutMs = Math.max(5000, Math.min(Number(options.timeoutMs) || (options.task === "analysis" ? 110000 : 45000), 120000));
-  const task = ["writing", "analysis", "radar"].includes(options.task) ? options.task : "default";
+  const task = ["writing", "analysis", "radar", "translation"].includes(options.task) ? options.task : "default";
   const fableModel = clean(task === "analysis" ? env.FABLEAI_ANALYSIS_MODEL : task === "writing" ? env.FABLEAI_WRITING_MODEL : env.FABLEAI_DEFAULT_MODEL, 120) ||
     (task === "analysis" ? "claude-opus-5-6" : task === "writing" ? "claude-sonnet-5-6" : "claude-haiku-5-5");
   const cloudflareModel = clean(task === "default" ? env.AI_TEXT_MODEL : env.AI_WRITING_MODEL, 120) || "@cf/zai-org/glm-4.7-flash";
