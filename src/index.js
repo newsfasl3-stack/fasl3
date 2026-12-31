@@ -2903,7 +2903,7 @@ export default {
     // Daily recovery point for technical AI routing settings.
     try {
       const day = new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Tehran",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date(controller.scheduledTime || Date.now()));
-      const exists = await env.DB.prepare("SELECT id FROM technical_config_snapshots WHERE category='ai_provider_settings' AND source='daily-snapshot' AND substr(created_at,1,10)=? LIMIT 1").bind(day).first();
+      const exists = await env.DB.prepare("SELECT id FROM technical_config_snapshots WHERE category='ai_provider_settings' AND source='daily-snapshot' AND substr(datetime(created_at,'+3 hours','+30 minutes'),1,10)=? LIMIT 1").bind(day).first();
       if (!exists) {
         const current = await env.DB.prepare("SELECT gemini_enabled,claude_enabled,groq_enabled FROM ai_provider_settings WHERE id=1").first();
         if (current) await env.DB.prepare("INSERT INTO technical_config_snapshots (id,category,config_json,source,created_at,created_by) VALUES (?,?,?,?,?,?)")
