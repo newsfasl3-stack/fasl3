@@ -151,6 +151,34 @@ async function runCloudflare(env, system, user, { temperature, maxOutputTokens, 
   return { value: parseJsonText(content), model: "cloudflare:" + model, provider: "cloudflare", usage: result?.usage || null };
 }
 
+// بررسی بصری مستقل از سهمیه Gemini و Groq با مدل چندوجهی Workers AI.
+async function runCloudflareVision(env, system, user, { maxOutputTokens, model, timeoutMs, image }) {
+  if (!env?.AI?.run) throw new Error("اتصال Workers AI از طریق binding با نام AI در دسترس نیست.");
+  if (!image?.data || !image?.mime) throw new Error("تصویر برای بررسی بصری ناقص است.");
+  const imageDataUrl = "data:" + image.mime + ";base64," + image.data;
+  let timer, result;
+  try {
+    result = await Promise.race([
+      env.AI.run(model, {
+        messages: [
+          { role: "system", content: String(system || "") },
+          { role: "user", content: String(user || "") }
+        ],
+        image: imageDataUrl,
+        temperature: 0,
+        max_tokens: maxOutputTokens,
+        response_format: { type: "json_object" },
+        reasoning_effort: "low",
+        chat_template_kwargs: { enable_thinking: false }
+      }),
+      new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("مهلت بررسی تصویر با Workers AI به پایان رسید.")), timeoutMs); })
+    ]);
+  } finally { if (timer) clearTimeout(timer); }
+  const content = cloudflareText(result);
+  if (!content) throw new Error("پاسخ بررسی تصویر Workers AI فاقد متن قابل‌خواندن است.");
+  return { value: parseJsonText(content), model: "cloudflare:" + model, provider: "cloudflare", usage: result?.usage || null };
+}
+
 async function runGemini(env, system, user, { temperature, maxOutputTokens, model, timeoutMs, image }) {
   const apiKey = env?.GEMINI_API_KEY;
   if (!apiKey) throw new Error("کلید Gemini در Secrets تنظیمات Worker ثبت نشده است.");
@@ -236,7 +264,9 @@ function manualClaudeSelected(options = {}) {
 }
 async function automaticCandidates(env, settings, { vision = false } = {}) {
   const [geminiCooling, groqCooling] = await Promise.all([geminiQuotaCoolingDown(env), groqQuotaCoolingDown(env)]);
-  return ["gemini", "groq", ...(vision ? [] : ["cloudflare"])].filter((provider) =>
+  // Workers AI Qwen 3.8 is multimodal and is the independent vision fallback.
+  // Keep it last so the existing Gemini → Groq preference is unchanged.
+  return ["gemini", "groq", "cloudflare"].filter((provider) =>
     provider === "gemini" ? settings.gemini_enabled && Boolean(env?.GEMINI_API_KEY) && !geminiCooling
     : provider === "groq" ? settings.groq_enabled && Boolean(env?.GROQ_API_KEY) && !groqCooling
     : Boolean(env?.AI?.run));
@@ -421,7 +451,7 @@ export async function runEditorialJson(env, system, user, options = {}) {
   throw new Error("همه مسیرهای هوش مصنوعی ناموفق بودند. " + errors.join("؛ "));
 }
 
-// بررسی تصویر: Gemini 3.6 ← Groq؛ Workers AI متنی تصویر را نمی‌بیند.
+// بررسی تصویر: Gemini 3.6 ← Groq ← Workers AI Qwen 3.8؛
 // Claude فقط با انتخاب دستی صریح همان مورد.
 export async function runVisionJson(env, system, user, image, options = {}) {
   const { maxOutputTokens = 500, timeoutMs = 8000 } = options;
@@ -439,12 +469,15 @@ export async function runVisionJson(env, system, user, image, options = {}) {
       const model = provider === "fableai"
         ? clean(env.FABLEAI_WRITING_MODEL, 120) || "claude-sonnet-5-6"
         : provider === "groq" ? clean(env.GROQ_MODEL, 100) || GROQ_DEFAULT_MODEL
+        : provider === "cloudflare" ? clean(env.AI_VISION_MODEL, 120) || "@cf/qwen/qwen3.8-27b"
         : GEMINI_DEFAULT_MODEL;
       return await attemptProvider(env, { provider, task: "vision", primary: candidates[0], model, system, user, image, maxOutputTokens }, () =>
         provider === "fableai"
           ? runFableAI(env, system, user, { temperature: 0, maxOutputTokens, model, timeoutMs, image })
           : provider === "groq"
           ? runGroq(env, system, user, { temperature: 0, maxOutputTokens: groqMaxOutputTokens("vision", maxOutputTokens), model, timeoutMs, image })
+          : provider === "cloudflare"
+          ? runCloudflareVision(env, system, user, { maxOutputTokens, model, timeoutMs, image })
           : runGemini(env, system, user, { temperature: 0, maxOutputTokens, model, timeoutMs, image }));
     } catch (error) {
       errors.push(provider + ": " + clean(error?.message, 180));
