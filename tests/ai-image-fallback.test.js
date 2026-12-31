@@ -131,7 +131,7 @@ test("text-accurate retry is accepted only when the exact Persian phrase passes 
     ""
   );
   assert.equal(result.ok, true);
-  assert.equal(result.fallbackKind, "ai_generated");
+  assert.equal(result.image?.fallbackKind, "ai_generated");
   assert.equal(visionCount, 2);
   const generationCalls = calls.filter((call) => [AI_IMAGE_MODEL, AI_IMAGE_TEXT_MODEL].includes(call.model));
   assert.deepEqual(generationCalls.map((call) => call.model), [AI_IMAGE_MODEL, AI_IMAGE_TEXT_MODEL]);
