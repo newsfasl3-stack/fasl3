@@ -2702,10 +2702,19 @@ export async function draftsFetch(request, env, ctx) {
       const legalInstructions="درخواست صریح دبیر برای ترمیم نگاه حقوقی همین پرونده است. موضوع، حق یا تکلیف شهروند و اثر واقعی آن را از تیتر و متن کامل منبع و منابع مکمل همین پرونده استخراج کن؛ چون کنترل حقوقی همین پرونده نقص نگاه حقوقی را تشخیص داده و دبیر صریحاً ترمیم آن را خواسته است، معافیت کلی خبرهای اطلاع‌رسانی را برای این نوبت اعمال نکن. اگر موضوع واقعاً بر حقوق شهروند اثر دارد، در نثر یکپارچه و بدون میان‌تیتر، حق مشخص، قانون حاکم فقط در حدی که از منابع ورودی قابل احراز است، نهاد مسئول و مسیر عملی شهروند را توضیح بده. شماره ماده، مهلت، ضمانت اجرا یا اختیار قانونی را حدس نزن؛ اگر منبع برای تعیین دقیق قانون یا جزئیات کافی نیست، صریح و محدود بیان کن و از ادعای قطعی بی‌سند بپرهیز. متن قبلی را در existing_article_context بخوان؛ بندهای تکراری را حذف کن، ارقام، انتساب‌ها و جزئیات مستند را حفظ کن و فقط به اندازه لازم اصلاح کن.";
       const task=completeShortAutoDrafts(runEnv,model,{articleId,explicit:true,force:true,legalRepair:true,limit:1,editorialInstructions:legalInstructions})
         .then(async(result)=>{
-          if(result.completed>0)await retryPendingVerifications(runEnv,model,null,null,articleId).catch(error=>console.error("Legal-angle repair verification failed",articleId,line(error&&error.message,200)));
+          if(result.completed>0){
+            await retryPendingVerifications(runEnv,model,null,null,articleId).catch(error=>console.error("Legal-angle repair verification failed",articleId,line(error&&error.message,200)));
+          }else{
+            const reason=line((result.errors||[])[0]||"پرونده واجد شرایط ترمیم خودکار پیدا نشد؛ متن در ویرایشگر باقی می‌ماند.",300);
+            await env.DB.prepare("UPDATE publication_workflows SET status='waiting_user',current_step='تکمیل نگاه حقوقی',input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason',?,'$.stop_code','LEGAL_REPAIR_FAILED','$.legal_repair_status','failed','$.legal_repair_error',?),updated_at=? WHERE article_id=? AND mode='automatic' AND status='in_progress'").bind(reason,reason,stamp(),articleId).run();
+          }
           return result;
         })
-        .catch(error=>({completed:0,errors:[line(error&&error.message,220)]}));
+        .catch(async error=>{
+          const reason=line(error&&error.message,300)||"خطای نامشخص در ترمیم نگاه حقوقی";
+          await env.DB.prepare("UPDATE publication_workflows SET status='waiting_user',current_step='تکمیل نگاه حقوقی',input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason',?,'$.stop_code','LEGAL_REPAIR_FAILED','$.legal_repair_status','failed','$.legal_repair_error',?),updated_at=? WHERE article_id=? AND mode='automatic' AND status='in_progress'").bind(reason,reason,stamp(),articleId).run().catch(()=>{});
+          return {completed:0,errors:[reason]};
+        });
       if(ctx&&typeof ctx.waitUntil==="function"){ctx.waitUntil(task);return json({ok:true,queued:true,legal_repair:true,message:"ترمیم هدفمند نگاه حقوقی آغاز شد؛ متن مستند حفظ می‌شود و پرونده پس از کنترل دوباره برای بازبینی آماده خواهد شد."},202)}
       const result=await task;
       return json({ok:result.completed>0,queued:false,legal_repair:true,result,message:result.completed>0?"نگاه حقوقی بازنویسی شد و پرونده برای کنترل دوباره آماده است.":"ترمیم نگاه حقوقی انجام نشد؛ علت در گردش پرونده ثبت شده است."},result.completed>0?200:422);
