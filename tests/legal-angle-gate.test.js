@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { assessDraftQuality, legalAngleCoreIssues } from "../src/drafts.js";
+import { assessDraftQuality, assessLegalAnalysisRelevance, legalAngleCoreIssues } from "../src/drafts.js";
 
 const para = (s) => Array(6).fill(s).join(" ");
 test("pure medical/organisational copy without legal angle fails core gate", () => {
@@ -26,4 +26,15 @@ test("legal-angle text passes core gate", () => {
   ].join("\n\n");
   const q = assessDraftQuality({ title: "سند ملی بیماری‌های نادر تصویب شد و حق درمان بیماران هنوز در انتظار اجراست", lead: "به گزارش فصل سوم، وزارت بهداشت از تصویب سند ملی بیماری‌های نادر خبر داد.", body }, { title: "سند ملی بیماری‌های نادر", production_format: "news", evidence_has_article: false });
   assert.deepEqual(legalAngleCoreIssues(q.issues), [], q.issues.join(","));
+});
+
+
+test("digital police-service analysis recognises FARAJA and online complaint routes", () => {
+  const body = [
+    "اصل ۲۵ قانون اساسی از حریم خصوصی و محرمانگی ارتباطات شهروندان حمایت می‌کند.",
+    "فرماندهی انتظامی جمهوری اسلامی ایران (فراجا) موظف است اطلاعات ثبت‌شده در سامانه‌های خدمات انتظامی را فقط در حدود ضرورت و مطابق قانون نگهداری کند.",
+    "شهروندان می‌توانند از طریق سامانه رسمی شکایت خود را ثبت و روند رسیدگی را پیگیری کنند و در صورت اختلال یا عدم پذیرش درخواست، از مسیر حضوری نیز مراجعه کنند."
+  ].join(" ");
+  const result = assessLegalAnalysisRelevance(body, { evidenceHasArticle: false });
+  assert.deepEqual(legalAngleCoreIssues(result.issues), [], result.issues.join(","));
 });
