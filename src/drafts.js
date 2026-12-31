@@ -810,6 +810,8 @@ export async function generate(env, item, _model, corroboratingSources = [], edi
   // حدود ۳۳۰ واژه بازنویسی می‌شود؛ فقط بر پایه همان منابع ورودی و بدون
   // ساختن واقعیت تازه. حداکثر دو بازنویسی، سپس توقف روشن برای دبیر.
   let bestOut = out;
+  let bestProvider = generated.provider || null;
+  let bestModel = generated.model || null;
   let bestScore = null;
   const candidateScore = (candidate) => {
     const assessed = assessDraftQuality(candidate, qualityItem);
@@ -838,7 +840,7 @@ export async function generate(env, item, _model, corroboratingSources = [], edi
     generated = await geminiJson(env,systemPrompt,basePrompt+"\n\n"+problems.join("؛ ")+(isReport ? ". همان گزارش تحلیلی را با ساختاری متناسب با سوژه، تیتر و میان‌تیترهای اختصاصی و تازه، و تحلیل مستند بازنویسی و کامل کن؛ مثال فرضی و راه عملی شهروند را فقط در صورت تناسب و وجود اطلاعات کافی بیاور؛ فقط از داده‌های همان منابع استفاده کن." : ". همان خبر را یکپارچه و پیوسته بازنویسی کن: زمینه، ترتیب رویداد، اثر بر مردم و ذی‌نفعان، پل حقوقی در دل همان نثر و پرسش پایانی را فقط با داده‌های همان منابع ورودی کامل کن. هیچ واقعیت، عدد، نقل‌قول، تاریخ یا استناد قانونی تازه نساز و هیچ برچسب یا بخش جدایی نیاور.")+"\nخروجی قبلی:\n"+JSON.stringify(out),{temperature:options.previousVersion?0.6:0.3,maxOutputTokens:isReport?9000:4000,model});
     out = generated.out;
     const score = candidateScore(out);
-    if (score < bestScore) { bestOut = out; bestScore = score; }
+    if (score < bestScore) { bestOut = out; bestScore = score; bestProvider = generated.provider || bestProvider; bestModel = generated.model || bestModel; }
   }
   out = bestOut;
   // بازنویسی هدفمند فقط تحلیل: اگر متن کامل است اما تحلیل کلیشه‌ای،
@@ -861,6 +863,8 @@ export async function generate(env, item, _model, corroboratingSources = [], edi
         && !(options.previousVersion && assessRegenerateSimilarity(candidate, options.previousVersion).nearDuplicate)
         && candidateIssues.length < analysisIssues.length) {
         out = candidate;
+        bestProvider = retry.provider || bestProvider;
+        bestModel = retry.model || bestModel;
         analysisIssues = candidateIssues;
       }
     } catch { /* بازنویسی تحلیل ناموفق، پیش‌نویس کامل را نمی‌کشد */ }
@@ -904,7 +908,7 @@ export async function generate(env, item, _model, corroboratingSources = [], edi
   if (!claims.length) claims = [lead.replace(/^به گزارش فصل سوم،\s*/, "").slice(0, 300)];
   const image_queries = (Array.isArray(out.image_queries) ? out.image_queries : []).map((q) => line(q, 120)).filter(Boolean).slice(0, 3);
   const image_alt = line(out.image_alt, 240);
-  return { title, lead, kicker: kicker || null, production_format: productionFormat, body: draftBodyToHtml(body), seo_title: line(out.seo_title, 120) || null, meta_description: line(out.meta_description, 200) || null, claims, image_queries, image_alt, quality_issues: qualityIssues, legal_core_issues: legalCore, legal_documentation: quality.legal_documentation, regenerate_similarity: similarity };
+  return { title, lead, kicker: kicker || null, production_format: productionFormat, body: draftBodyToHtml(body), seo_title: line(out.seo_title, 120) || null, meta_description: line(out.meta_description, 200) || null, claims, image_queries, image_alt, quality_issues: qualityIssues, legal_core_issues: legalCore, legal_documentation: quality.legal_documentation, regenerate_similarity: similarity, actual_provider: bestProvider, actual_model: bestModel };
 }
 
 // بدنه پیش‌نویس متن ساده است؛ آن را به پاراگراف‌های HTML تبدیل می‌کنیم تا در صفحه
@@ -938,6 +942,8 @@ async function persist(env, item, draft, model, trigger = "scheduled") {
     error.code = "SHORT_DRAFT";
     throw error;
   }
+  const recordedModel = line(draft.actual_model, 160) || line(model, 160);
+  const recordedProvider = line(draft.actual_provider, 80) || null;
   const articleId = item.target_article_id || uid();
   const slug = item.target_slug && !isDraftSlug(item.target_slug) ? item.target_slug : meaningfulSlug(draft.title); // اسلاگ معنادار از تیتر؛ پیش‌نویس‌مانند ساخته نمی‌شود.
   // نشانی منبع را یک بار دنبال می‌کنیم تا نشانی نهایی ناشر ثبت شود (پیوند
@@ -973,12 +979,12 @@ async function persist(env, item, draft, model, trigger = "scheduled") {
   }
   const snapshot = JSON.stringify({ title: draft.title, slug, lead: draft.lead, body: stripInternalDraftNotice(draft.body), status: "draft", seo_title: draft.seo_title, meta_description: draft.meta_description });
   const versionNumber = Number((await env.DB.prepare("SELECT COALESCE(MAX(version_number),0)+1 n FROM article_versions WHERE article_id=?").bind(articleId).first())?.n || 1);
-  statements.push(env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,?,?,NULL,?)").bind(uid(), articleId, versionNumber, snapshot, NOTE_PREFIX + (item.target_article_id ? " تکمیل پرونده خالی (مدل " : " (مدل ") + model + ")"));
+  statements.push(env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,?,?,NULL,?)").bind(uid(), articleId, versionNumber, snapshot, NOTE_PREFIX + (item.target_article_id ? " تکمیل پرونده خالی (مدل " : " (مدل ") + recordedModel + ")"));
   statements.push(
     env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,NULL,'ai_draft_created','article',?,?)")
       // عبارت‌های جست‌وجوی عکس پیش‌نویس را هم ذخیره می‌کنیم تا کرون تصویر بتواند
       // برای پیش‌نویس تازه، به‌جای فقط تصویر عمومی، عکس موضوعی پیدا کند.
-      .bind(uid(), articleId, JSON.stringify({ trigger, radar_item_id: item.item_id, story_idea_id: item.story_idea_id, model, claims: draft.claims.length, image_queries: draft.image_queries || [], image_alt: draft.image_alt || null }))
+      .bind(uid(), articleId, JSON.stringify({ trigger, radar_item_id: item.item_id, story_idea_id: item.story_idea_id, model: recordedModel, provider: recordedProvider, claims: draft.claims.length, image_queries: draft.image_queries || [], image_alt: draft.image_alt || null }))
   );
   await env.DB.batch(statements);
   return articleId;
