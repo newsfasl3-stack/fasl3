@@ -655,6 +655,7 @@ export async function attachGenericBrandedImage(env, article) {
 // در صورت اتمام سهمیه، زنجیره به تصویر عمومی اختصاصی می‌رسد و خبر نمی‌ماند.
 export const AI_IMAGE_MODEL = "@cf/black-forest-labs/flux-2-klein-4b";
 export const AI_IMAGE_FALLBACK_MODEL = "@cf/black-forest-labs/flux-1-schnell";
+export const AI_IMAGE_TEXT_MODEL = "@cf/leonardo/lucid-origin";
 const AI_IMAGE_MAX_BYTES = 1024 * 1024;
 const AI_IMAGE_TIMEOUT_MS = 18000;
 
@@ -714,9 +715,19 @@ const withTimeout = (promise, ms) => {
   ]).finally(() => clearTimeout(timer));
 };
 
-export async function generateAiImageFile(env, prompt, timeoutMs = AI_IMAGE_TIMEOUT_MS) {
+export async function generateAiImageFile(env, prompt, timeoutMs = AI_IMAGE_TIMEOUT_MS, options = {}) {
   if (!env || !env.AI || typeof env.AI.run !== "function") return null;
   let lastError = null;
+  // در تلاش دوم، مدل تخصصی‌ترِ رندر متن فارسی را پیش از FLUX امتحان کن.
+  // اگر مدل در حساب فعال نباشد یا خطا بدهد، زنجیره قدیمی بدون توقف ادامه می‌یابد.
+  if (options.textAccurate) {
+    try {
+      const result = await withTimeout(env.AI.run(AI_IMAGE_TEXT_MODEL, {
+        prompt, width: 1024, height: 768, num_steps: 20, guidance: 7.5
+      }), timeoutMs || AI_IMAGE_TIMEOUT_MS);
+      return { ...decodeGeneratedImage(result), model: AI_IMAGE_TEXT_MODEL };
+    } catch (error) { lastError = error; }
+  }
   // تلاش نخست: FLUX.2 [klein] 4B با ابعاد افقی (ورودی multipart).
   try {
     const form = new FormData();
@@ -763,18 +774,22 @@ export async function attachGeneratedImage(env, article, file, prompt) {
 // خبر در شبانه‌روز. تلاش ردشده/ناموفق هم شمرده می‌شود؛ پیش‌تر فقط
 // تولید موفقِ پیوست‌شده در سقف بود و رد بصری مکرر سهمیه را بی‌حساب
 // می‌خورد. خطای بررسی سقف، تولید را متوقف می‌کند.
-export async function aiImageBudgetAvailable(env, article) {
+async function aiImageAttemptStats(env, article) {
   const perDay = clamp(env.AI_IMAGE_PER_DAY, 20, 1, 60);
   const row = await env.DB.prepare(
     "SELECT COUNT(*) n, SUM(CASE WHEN entity_id=? THEN 1 ELSE 0 END) mine FROM audit_logs WHERE action='article_image_ai_generation_attempt' AND created_at >= datetime('now','-1 day')"
   ).bind(article.id).first();
-  if (Number(row?.mine || 0) >= 3) return false;
-  return Number(row?.n || 0) < perDay;
+  const total = Number(row?.n || 0);
+  const mine = Number(row?.mine || 0);
+  return { total, mine, available: mine < 3 && total < perDay };
+}
+
+export async function aiImageBudgetAvailable(env, article) {
+  return (await aiImageAttemptStats(env, article)).available;
 }
 
 export async function tryAttachAiGeneratedImage(env, article, queries, timeoutMs = AI_IMAGE_TIMEOUT_MS) {
   if (!env || !env.AI || typeof env.AI.run !== "function") return null;
-  if (!(await aiImageBudgetAvailable(env, article))) return null;
   const phrase = coverKeywordPhrase(article.title || "");
   if (!phrase) return null;
   const prompt = buildAiImagePrompt(article, queries);
@@ -782,11 +797,13 @@ export async function tryAttachAiGeneratedImage(env, article, queries, timeoutMs
   // یک تولید دوباره با همان موضوع، و فقط پس از آن زنجیره به عمومی می‌رسد.
   let lastError = null;
   for (let attempt = 0; attempt < 2; attempt++) {
-    if (!(await aiImageBudgetAvailable(env, article))) return null;
+    const attemptStats = await aiImageAttemptStats(env, article);
+    if (!attemptStats.available) return null;
+    const textAccurate = attemptStats.mine > 0;
     await env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,NULL,'article_image_ai_generation_attempt','article',?,?)")
-      .bind(uid(), article.id, JSON.stringify({ attempt: attempt + 1, prompt })).run();
+      .bind(uid(), article.id, JSON.stringify({ attempt: attemptStats.mine + 1, model_strategy: textAccurate ? "text_accurate" : "standard", requested_model: textAccurate ? AI_IMAGE_TEXT_MODEL : AI_IMAGE_MODEL, prompt })).run();
     let file;
-    try { file = await generateAiImageFile(env, prompt, timeoutMs); }
+    try { file = await generateAiImageFile(env, prompt, timeoutMs, { textAccurate }); }
     catch (error) {
       if (classifyAiCapError(error)) {
         await recordAiCapAlert(env, { provider: "cloudflare", task: "image", error: error?.message,
