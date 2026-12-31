@@ -47,6 +47,7 @@ GROQ_MODEL = "qwen/qwen3.8-27b"
 # با همین مدل و با سقف دسته و دوره خنک‌سازی سهمیه در کد اجرا می‌شود.
 GEMINI_RADAR_MODEL = "gemini-3.6-flash"
 GEMINI_MODEL = "gemini-3.6-flash"
+GEMINI_DAILY_CALL_CAP = "5"
 FABLEAI_BASE_URL = "https://api.fableaiapi.com"
 FABLEAI_DEFAULT_MODEL = "claude-sonnet-5-6"
 FABLEAI_WRITING_MODEL = "claude-sonnet-5-6"
