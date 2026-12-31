@@ -890,6 +890,12 @@ async function api(req, env, ctx) {
     const current = await env.DB.prepare("SELECT gemini_enabled, claude_enabled, groq_enabled FROM ai_provider_settings WHERE id=1").first()
       .catch(() => null);
     if (!current) return json({ error: "تنظیمات موتورهای هوش مصنوعی هنوز در پایگاه داده ثبت نشده است." }, 404);
+    // Fallback checkpoint: opening the recovery center also guarantees one
+    // technical snapshot for the current Tehran day if cron delivery is delayed.
+    const todayTehran = new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Tehran",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+    const todaySnapshot = await env.DB.prepare("SELECT id FROM technical_config_snapshots WHERE category='ai_provider_settings' AND source='daily-snapshot' AND substr(datetime(created_at,'+3 hours','+30 minutes'),1,10)=? LIMIT 1").bind(todayTehran).first();
+    if (!todaySnapshot) await env.DB.prepare("INSERT INTO technical_config_snapshots (id,category,config_json,source,created_at,created_by) VALUES (?,?,?,?,?,?)")
+      .bind(crypto.randomUUID(),"ai_provider_settings",JSON.stringify({gemini_enabled:Number(current.gemini_enabled)===1,claude_enabled:Number(current.claude_enabled)===1,groq_enabled:Number(current.groq_enabled)===1}),"daily-snapshot",new Date().toISOString(),actor.id).run();
     const existing = await env.DB.prepare("SELECT id FROM technical_config_snapshots WHERE category='ai_provider_settings' LIMIT 1").first().catch(() => null);
     if (!existing) {
       await env.DB.prepare("INSERT INTO technical_config_snapshots (id,category,config_json,source,created_at,created_by) VALUES (?,?,?,?,?,?)")
