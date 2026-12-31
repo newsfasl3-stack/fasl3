@@ -796,7 +796,12 @@ export async function generate(env, item, _model, corroboratingSources = [], edi
     corroborating_sources: corroborating,
     production_format: productionFormat,
     recent_report_structures: recentReportStructures,
-    do_not_repeat_previous_version: options.previousVersion ? previousVersionContext(options.previousVersion) : null
+    do_not_repeat_previous_version: options.previousVersion ? previousVersionContext(options.previousVersion) : null,
+    existing_article_context: options.existingArticleContext ? {
+      title: line(options.existingArticleContext.title, 200),
+      lead: line(options.existingArticleContext.lead, 600),
+      body: text(options.existingArticleContext.body, 4500)
+    } : null
   };
   const evidenceHasArticle = evidenceHasArticleReference(payload.summary, payload.source_full_text, corroborating.map((src) => [src.summary, src.full_text]));
   qualityItem = { ...qualityItem, evidence_has_article: evidenceHasArticle };
@@ -850,12 +855,12 @@ export async function generate(env, item, _model, corroboratingSources = [], edi
   // تازه فقط وقتی پذیرفته می‌شود که نقص‌های تحلیل کمتر و متن همچنان
   // کامل باشد؛ وگرنه پیش‌نویس با نشان «نیازمند ویرایش تحلیل» و نقص‌های
   // دقیق به فهرست تأیید نهایی می‌رود، نه بی‌صدا به‌عنوان آماده.
-  const draftDefects = (candidate) => [...new Set([...assessLegalAnalysisRelevance(text(candidate.body, bodyCap), { evidenceHasArticle, informational: !isReport && (multimedia || isInformationalNews(item.title, candidate.title, candidate.lead)) }).issues, ...assessSourceNameInText(candidate, item), ...assessLiteralTranslation(candidate), ...assessHeadlineFluency(candidate), ...assessWritingQuality(candidate, productionFormat, { multimedia })])];
+  const draftDefects = (candidate) => [...new Set([...assessLegalAnalysisRelevance(text(candidate.body, bodyCap), { evidenceHasArticle, informational: !options.forceLegalAnalysis && !isReport && (multimedia || isInformationalNews(item.title, candidate.title, candidate.lead)) }).issues, ...assessSourceNameInText(candidate, item), ...assessLiteralTranslation(candidate), ...assessHeadlineFluency(candidate), ...assessWritingQuality(candidate, productionFormat, { multimedia })])];
   let analysisIssues = draftDefects(out);
   if (!isReport && analysisIssues.length && countPublicationWords(draftBodyToHtml(text(out.body, bodyCap))) >= effectiveMinWords) {
     try {
       const defects = analysisIssues.map((code) => ANALYSIS_ISSUE_LABELS_FA[code] || code).join("؛ ");
-      const legalRepairInstruction = isReport || (!multimedia && !isInformationalNews(item.title, title, lead))
+      const legalRepairInstruction = options.forceLegalAnalysis === true || isReport || (!multimedia && !isInformationalNews(item.title, title, lead))
         ? "در خبر دارای اثر واقعی بر حقوق مردم، تحلیل متناسب را در متن پیوسته و بدون میان‌تیتر با چهار جزء صریح کامل کن: (۱) حق مشخص شهروند را با عبارت روشنِ «حق ...» نام ببر؛ (۲) نام کامل قانون یا اصل شماره‌دار قانون اساسیِ واقعاً مرتبط را ذکر کن؛ (۳) نهاد مسئول را با نام روشن بیاور و تکلیفش را با «موظف است» یا «مکلف است» مشخص کن؛ (۴) مسیر عملی بنویس تا شهروند بتواند از طریق سامانه، درگاه یا مرجع معین شکایت، درخواست یا اعتراض را ثبت و پیگیری کند. شماره ماده را فقط اگر در ورودی یا منبع معتبر آمده ذکر کن؛ اگر مطمئن نیستی شماره ماده نساز و به اصل یا نام قانون قطعی بسنده کن. هیچ استناد تازه‌ای نساز."
         : "این خبر اطلاع‌رسانی است؛ تحلیل حقوقی یا استناد قانونی تحمیلی اضافه نکن و فقط نقص‌های مشخص را رفع کن؛ هیچ قانون یا ماده‌ای نساز.";
       const retry = await geminiJson(env, systemPrompt, basePrompt + "\\n\\nبندهای تحلیلی خبر زیر را اصلاح کن و اگر نقص «ترجمه لفظی» هست، تیتر و لید و ساختار متن را هم مفهومی بازنویسی کن تا برای خواننده فارسی در یک نگاه معنا داشته باشد؛ نقص‌ها: " + defects + ". واقعیت‌ها، ارقام و انتساب‌ها را تغییر نده و هیچ واقعیت تازه‌ای نساز: " + legalRepairInstruction + " جمله‌های پرکننده و قالب «پرسش اصلی این است که…» را حذف، نام منبع را از همه جای متن حذف کن و انتساب را با «وی/او/این مقام» یا نام گوینده نگه دار و پایان‌بندی را با پرسشی مشخص و تازه تمام کن.\\nخروجی قبلی:\\n" + JSON.stringify(out), { temperature: 0.3, maxOutputTokens: isReport ? 9000 : 4000, model });
@@ -1950,12 +1955,12 @@ export async function completeShortAutoDrafts(env, model, options = {}) {
       try { corroboratingSources = await findCorroboratingSources(env, row, model); }
       catch (sourceError) { console.error("Short-draft completion corroborating sources failed", row.item_id, line(sourceError.message, 180)); }
       if (isVokalapressSource(row) && !corroboratingSources.some((src) => !isVokalapressSource(src))) { skipped++; errors.push('منبع سوژه وکلاپرس است و منبع اصلی هنوز ردیابی نشده؛ تولید گزارش تا یافتن منبع اصلی متوقف است.'); continue; }
-      const previousVersion = options.force === true
+      const previousVersion = options.force === true && options.legalRepair !== true
         ? previousVersionContext(options.previousVersion || { title: row.article_title, lead: row.lead, body: row.body })
         : null;
       await stage('drafting');
       const rowFormat = normalizeProductionFormat(options.productionFormat || row.production_format || row.article_production_format);
-      const draft = await generate(env, { ...row, production_format: rowFormat }, model, corroboratingSources, options.editorialInstructions || "", { previousVersion, productionFormat: rowFormat });
+      const draft = await generate(env, { ...row, production_format: rowFormat }, model, corroboratingSources, options.editorialInstructions || "", { previousVersion, productionFormat: rowFormat, forceLegalAnalysis: options.legalRepair === true, existingArticleContext: options.legalRepair === true ? { title: row.article_title, lead: row.lead, body: row.body } : null });
       const finalRisk = classifyEditorialRisk({ title: draft.title, lead: draft.lead, body: draft.body, deskTitle: row.desk_title, geography: row.ai_geography || null });
       if (finalRisk.classification === "blocked") {
         await markEditorialBlocked(env, { radarItemId: row.item_id, articleId: row.article_id, reason: finalRisk.reason, stage: 2 });
@@ -2684,7 +2689,36 @@ export async function draftsFetch(request, env, ctx) {
       const result=await task;return json({ok:Boolean(result?.ok),queued:false,manual_subject:true,result,message:result?.message||result?.error},result?.ok?202:422);
     }
     if(article.manual_draft)return json({error:"این پیش‌نویس دستی است و تولید خودکار متن انسان را بازنویسی نمی‌کند؛ ویرایشگر باز است و متن را همان‌جا تکمیل کنید."},409);
-    if(!needsProductionRegeneration(article)||!["draft","editing","fact_check","approved","seo_review"].includes(article.status))return json({error:"این پرونده پیش‌نویس ناقص تولیدشده نیست؛ تولید مجدد از این مسیر لازم نیست و ویرایشگر در دسترس است."},409);
+    const legalWorkflow=await env.DB.prepare("SELECT json_extract(input_json,'$.stop_code') AS stop_code FROM publication_workflows WHERE article_id=? AND mode='automatic' ORDER BY updated_at DESC LIMIT 1").bind(articleId).first().catch(()=>null);
+    const legalQueue=await env.DB.prepare("SELECT reason FROM editorial_review_queue WHERE article_id=? ORDER BY updated_at DESC LIMIT 1").bind(articleId).first().catch(()=>null);
+    const articleLegalIssues=legalAngleCoreIssues(assessLegalAnalysisRelevance(article.body||"",{evidenceHasArticle:false,informational:false}).issues);
+    const explicitLegalRepair=legalWorkflow?.stop_code==="LEGAL_ANGLE_MISSING"||/نگاه حقوقی متن کامل نیست/.test(String(legalQueue?.reason||""))||articleLegalIssues.length>0;
+    if(!explicitLegalRepair&&(!needsProductionRegeneration(article)||!["draft","editing","fact_check","approved","seo_review"].includes(article.status)))return json({error:"این پرونده پیش‌نویس ناقص تولیدشده نیست؛ تولید مجدد از این مسیر لازم نیست و ویرایشگر در دسترس است."},409);
+    if(explicitLegalRepair){
+      if(article.manual_draft)return json({error:"این پیش‌نویس دستی است؛ متن نویسنده را بازنویسی نمی‌کنیم. نگاه حقوقی را در ویرایشگر تکمیل کنید."},409);
+      if(!["draft","editing","fact_check","approved","seo_review"].includes(article.status))return json({error:"وضعیت فعلی پرونده اجازه اصلاح خودکار نگاه حقوقی را نمی‌دهد."},409);
+      await env.DB.prepare("UPDATE publication_workflows SET status='in_progress',current_step='تکمیل نگاه حقوقی',progress=71,input_json=json_set(COALESCE(input_json,'{}'),'$.legal_repair_status','queued','$.legal_repair_requested_at',?),updated_at=? WHERE id=(SELECT id FROM publication_workflows WHERE article_id=? AND mode='automatic' ORDER BY updated_at DESC LIMIT 1)").bind(stamp(),stamp(),articleId).run();
+      const model=writingModel(env);
+      const legalInstructions="درخواست صریح دبیر برای ترمیم نگاه حقوقی همین پرونده است. موضوع، حق یا تکلیف شهروند و اثر واقعی آن را از تیتر و متن کامل منبع و منابع مکمل همین پرونده استخراج کن؛ چون کنترل حقوقی همین پرونده نقص نگاه حقوقی را تشخیص داده و دبیر صریحاً ترمیم آن را خواسته است، معافیت کلی خبرهای اطلاع‌رسانی را برای این نوبت اعمال نکن. اگر موضوع واقعاً بر حقوق شهروند اثر دارد، در نثر یکپارچه و بدون میان‌تیتر، حق مشخص، قانون حاکم فقط در حدی که از منابع ورودی قابل احراز است، نهاد مسئول و مسیر عملی شهروند را توضیح بده. شماره ماده، مهلت، ضمانت اجرا یا اختیار قانونی را حدس نزن؛ اگر منبع برای تعیین دقیق قانون یا جزئیات کافی نیست، صریح و محدود بیان کن و از ادعای قطعی بی‌سند بپرهیز. متن قبلی را در existing_article_context بخوان؛ بندهای تکراری را حذف کن، ارقام، انتساب‌ها و جزئیات مستند را حفظ کن و فقط به اندازه لازم اصلاح کن.";
+      const task=completeShortAutoDrafts(runEnv,model,{articleId,explicit:true,force:true,legalRepair:true,limit:1,editorialInstructions:legalInstructions})
+        .then(async(result)=>{
+          if(result.completed>0){
+            await retryPendingVerifications(runEnv,model,null,null,articleId).catch(error=>console.error("Legal-angle repair verification failed",articleId,line(error&&error.message,200)));
+          }else{
+            const reason=line((result.errors||[])[0]||"پرونده واجد شرایط ترمیم خودکار پیدا نشد؛ متن در ویرایشگر باقی می‌ماند.",300);
+            await env.DB.prepare("UPDATE publication_workflows SET status='waiting_user',current_step='تکمیل نگاه حقوقی',input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason',?,'$.stop_code','LEGAL_REPAIR_FAILED','$.legal_repair_status','failed','$.legal_repair_error',?),updated_at=? WHERE article_id=? AND mode='automatic' AND status='in_progress'").bind(reason,reason,stamp(),articleId).run();
+          }
+          return result;
+        })
+        .catch(async error=>{
+          const reason=line(error&&error.message,300)||"خطای نامشخص در ترمیم نگاه حقوقی";
+          await env.DB.prepare("UPDATE publication_workflows SET status='waiting_user',current_step='تکمیل نگاه حقوقی',input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason',?,'$.stop_code','LEGAL_REPAIR_FAILED','$.legal_repair_status','failed','$.legal_repair_error',?),updated_at=? WHERE article_id=? AND mode='automatic' AND status='in_progress'").bind(reason,reason,stamp(),articleId).run().catch(()=>{});
+          return {completed:0,errors:[reason]};
+        });
+      if(ctx&&typeof ctx.waitUntil==="function"){ctx.waitUntil(task);return json({ok:true,queued:true,legal_repair:true,message:"ترمیم هدفمند نگاه حقوقی آغاز شد؛ متن مستند حفظ می‌شود و پرونده پس از کنترل دوباره برای بازبینی آماده خواهد شد."},202)}
+      const result=await task;
+      return json({ok:result.completed>0,queued:false,legal_repair:true,result,message:result.completed>0?"نگاه حقوقی بازنویسی شد و پرونده برای کنترل دوباره آماده است.":"ترمیم نگاه حقوقی انجام نشد؛ علت در گردش پرونده ثبت شده است."},result.completed>0?200:422);
+    }
     const model=writingModel(env);
     const task=completeShortAutoDrafts(runEnv,model,{articleId,explicit:true,limit:1})
       .then(async(result)=>{
