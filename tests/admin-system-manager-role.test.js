@@ -45,3 +45,8 @@ test("AI usage sits under مدیریت و تحلیل for admin and media manager
   assert.match(panel, /\{label:"مدیریت و تحلیل",items:\["analytics","ai-usage","organization","smart"\]\}/);
   assert.doesNotMatch(panel, /fa\(navNo\)\+"\. هوش مصنوعی و هزینه‌ها"/);
 });
+
+test("technical restore selects the end of the requested Tehran calendar day", () => {
+  const index = read("src/index.js");
+  assert.match(index, /const endOfDay = new Date\(Date\.parse\(requestedDate \+ "T00:00:00Z"\) \+ 20\*60\*60\*1000 \+ 29\*60\*1000 \+ 59999\)\.toISOString\(\)/);
+});

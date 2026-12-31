@@ -888,7 +888,8 @@ async function api(req, env, ctx) {
       await env.DB.prepare("INSERT INTO technical_config_snapshots (id,category,config_json,source,created_at,created_by) VALUES (?,?,?,?,?,?)")
         .bind(crypto.randomUUID(),"ai_provider_settings",JSON.stringify({gemini_enabled:Number(current.gemini_enabled)===1,claude_enabled:Number(current.claude_enabled)===1,groq_enabled:Number(current.groq_enabled)===1}),"initial-baseline",new Date().toISOString(),actor.id).run();
     }
-    const endOfDay = requestedDate + "T23:59:59.999Z";
+    // تاریخ انتخابی در تقویم پنل، روز تهران است؛ پایان روز تهران برابر 20:29:59.999 UTC است.
+    const endOfDay = new Date(Date.parse(requestedDate + "T00:00:00Z") + 20*60*60*1000 + 29*60*1000 + 59999).toISOString();
     const history = await env.DB.prepare("SELECT id,source,created_at,created_by FROM technical_config_snapshots WHERE category='ai_provider_settings' AND created_at<=? ORDER BY created_at DESC LIMIT 100")
       .bind(endOfDay).all();
     const selected = history.results?.[0] || null;
