@@ -928,8 +928,14 @@ async function api(req, env, ctx) {
     const groqEnabled = typeof body.groq_enabled === "boolean" ? body.groq_enabled : true;
     // Claude انتخابی دستی است و خاموش‌کردن Gemini/Groq هرگز آن را
     // خودکار نمی‌کند؛ جایگزین خودکار پایانی Workers AI می‌ماند.
+    const settingsNow = new Date().toISOString();
+    const previousSettings = await env.DB.prepare("SELECT gemini_enabled, claude_enabled, groq_enabled FROM ai_provider_settings WHERE id=1").first().catch(() => null);
+    if (previousSettings) await env.DB.prepare("INSERT INTO technical_config_snapshots (id,category,config_json,source,created_at,created_by) VALUES (?,?,?,?,?,?)")
+      .bind(crypto.randomUUID(),"ai_provider_settings",JSON.stringify({gemini_enabled:Number(previousSettings.gemini_enabled)===1,claude_enabled:Number(previousSettings.claude_enabled)===1,groq_enabled:Number(previousSettings.groq_enabled)===1}),"settings-change-before",settingsNow,actor.id).run();
     await env.DB.prepare("INSERT INTO ai_provider_settings (id, gemini_enabled, claude_enabled, groq_enabled, updated_at, updated_by) VALUES (1, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET gemini_enabled=excluded.gemini_enabled, claude_enabled=excluded.claude_enabled, groq_enabled=excluded.groq_enabled, updated_at=excluded.updated_at, updated_by=excluded.updated_by")
-      .bind(body.gemini_enabled ? 1 : 0, body.claude_enabled ? 1 : 0, groqEnabled ? 1 : 0, new Date().toISOString(), actor.id).run();
+      .bind(body.gemini_enabled ? 1 : 0, body.claude_enabled ? 1 : 0, groqEnabled ? 1 : 0, settingsNow, actor.id).run();
+    await env.DB.prepare("INSERT INTO technical_config_snapshots (id,category,config_json,source,created_at,created_by) VALUES (?,?,?,?,?,?)")
+      .bind(crypto.randomUUID(),"ai_provider_settings",JSON.stringify({gemini_enabled:body.gemini_enabled,claude_enabled:body.claude_enabled,groq_enabled:groqEnabled}),"settings-change-after",settingsNow,actor.id).run();
     return json({ ok: true, settings: { gemini_enabled: body.gemini_enabled, groq_enabled: groqEnabled, claude_enabled: body.claude_enabled, claude_manual_only: true, routing_order: ["gemini", "groq", "cloudflare"] } });
   }
   if (path === "/api/analytics/summary" && method === "GET") {
