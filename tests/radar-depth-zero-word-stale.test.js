@@ -63,7 +63,7 @@ test("48-hour cleanup runs before telegram and source bank in scheduled handler"
   assert.ok(main.includes("subject_cleanup_48h_failed"), "cleanup failure is auditable, not console-only");
 });
 
-test("Workers AI fallback gets enough time for a 20-item scoring batch", () => {
+test("Workers AI fallback gets enough time for a 30-item scoring batch", () => {
   assert.ok(radar.includes("timeoutMs:120000"), "Cloudflare AI fallback needs the full Worker request budget");
   assert.ok(radar.includes("LIMIT 30"), "scoring batch keeps up with hourly feed volume");
   assert.ok(radar.includes("maxOutputTokens:6000"));
