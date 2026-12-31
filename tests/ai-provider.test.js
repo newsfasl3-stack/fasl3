@@ -115,7 +115,7 @@ test("vision verification falls back to Workers AI Qwen after Gemini and Groq ra
     assert.equal(result.model, "cloudflare:@cf/qwen/qwen3.8-27b");
     assert.deepEqual(result.value, { ok: true, description_fa: "تصویر مرتبط" });
     assert.equal(seen.model, "@cf/qwen/qwen3.8-27b");
-    assert.equal(seen.options.image, "data:image/jpeg;base64,/9j/test-base64");
+    assert.equal(seen.options.image, "/9j/test-base64");
     assert.equal(urls.filter((url) => url.includes("generativelanguage.googleapis.com")).length, 1);
     assert.equal(urls.filter((url) => url.includes("api.groq.com")).length, 1);
   } finally { globalThis.fetch = originalFetch; }
