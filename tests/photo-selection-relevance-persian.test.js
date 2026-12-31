@@ -29,7 +29,7 @@ test("generated cover phrase favors the news subject over a quoted official's na
   );
   assert.equal(
     coverKeywordPhrase("راه‌اندازی سامانه خدمات غیرحضوری قضایی آغاز شد"),
-    "خدمات غیرحضوری"
+    "سامانه خدمات غیرحضوری"
   );
 });
 
