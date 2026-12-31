@@ -68,11 +68,11 @@ test("subject detail leads straight to the editor and the editor ends with a gat
   const editor = panel.slice(panel.indexOf("function articleEditorView(box,id)"), panel.indexOf("function articleBodyPlainText(value)"));
   // دکمه انتشار آخرین کنترل فرم است و پیش‌فرض غیرفعال است.
   assert.ok(editor.includes("photoOutside([imageAttachField(image),imagePanel]),mediaSection([videoAttachField(video)"));
-  assert.ok(editor.includes("draftSaveBtn,submit,deletePublishedBtn,deptApprovalNote,deptApproveBtn,queueLinkBtn,publishBtn,publishHint]"));
+  assert.ok(editor.includes("draftSaveBtn,submit,deletePublishedBtn,deptApprovalNote,deptApproveBtn,queueLinkBtn,legalStageBox,publishBtn,publishHint]"));
   assert.ok(editor.includes("publishBtn.hidden=!id;publishBtn.disabled=true;"));
   // فقط در یک شاخه فعال می‌شود: کنترل نهایی کامل، نقش مجاز، لید و متن موجود.
   const enables = editor.match(/publishBtn\.disabled=false/g) || [];
-  assert.equal(enables.length, 3, "readiness branch, dirty-gate restore, and visible re-enable after a failed publish attempt");
+  assert.equal(enables.length, 2, "readiness branch and dirty-gate restore only; failed publish hides the button");
   assert.ok(editor.includes("انتشار انجام نشد و وضعیت تازه پرونده دریافت نشد"));
   const branch = editor.slice(editor.lastIndexOf("else if(!state.ready)"), editor.indexOf("readinessReady=true") + 30);
   assert.ok(branch.includes("else if(!publishRole)"));

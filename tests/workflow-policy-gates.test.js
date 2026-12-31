@@ -138,6 +138,8 @@ function fakeReadinessDb({ sources, claims, evidence }) {
 
 test("readiness: department approval relaxes only manual verification, contradiction always blocks", async () => {
   const article = {
+    title:"پوشش بیمه درمانی",lead:"حق درمان بیماران باید تأمین شود.",
+    body:"حق برخورداری از خدمات بهداشتی و درمانی در اصل ۲۹ قانون اساسی آمده است. ماده ۱۰ قانون بیمه همگانی خدمات درمانی کشور تعیین حداقل شمول خدمات پزشکی و دارو را به پیشنهاد وزارت بهداشت، درمان و آموزش پزشکی، تأیید شورای عالی بیمه سلامت کشور و تصویب هیئت وزیران سپرده و ماده ۱۱ همان قانون خدمات بهداشتی شبکه وزارت بهداشت را رایگان دانسته است. بیمه‌شده تأمین اجتماعی نیز بر پایه ماده ۵۴ قانون تأمین اجتماعی از خدمات پزشکی و تحویل داروهای لازم بهره‌مند است؛ پس شهروند برای پوشش واکسن گروه پرخطر باید درخواست کتبی خود را به سازمان بیمه‌گر ارائه کند و پاسخ منفی را از مسیر اعتراض اداری پیگیری کند.",
     image_url: "https://faslesevom.ir/media/a.jpg",
     image_source_url: "https://commons.wikimedia.org/wiki/File:A.jpg",
     image_license: "CC BY"

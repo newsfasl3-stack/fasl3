@@ -13,7 +13,7 @@ test("legal-incomplete article is not awaiting/ready and has continue action", (
   assert.match(panel, /ادامه پردازش و تکمیل نگاه حقوقی/);
   assert.match(panel, /else if\(legalBlock\)wrap\.appendChild/);
   assert.doesNotMatch(panel, /flow==="waiting_user"\)wrap\.appendChild\(h\("p",\{class:"mut"\},\["مراحل سیستمی کامل شده/);
-  assert.match(panel, /max-width:min\(92vw,430px\)/);
+  assert.match(panel, /max-width:min\(88vw,360px\)/);
 });
 
 test("production auto-completes legal angle instead of dead stop", () => {

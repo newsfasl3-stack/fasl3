@@ -40,7 +40,7 @@ test("panel renders article HTML as readable text and keeps image blocker explan
  assert.ok(panel.includes('if(workflow.status==="image_blocked")'));assert.ok(panel.includes("input.stop_reason"));
 });
 test("toast notices are deduplicated and moved away from navigation controls",()=>{
- assert.ok(panel.includes("tz.dataset.message===message"));assert.ok(panel.includes("bottom:calc(18px + env(safe-area-inset-bottom))"));assert.ok(panel.includes("pointer-events:none"));
+ assert.ok(panel.includes("tz.dataset.message===message"));assert.ok(panel.includes("top:calc(10px + env(safe-area-inset-top))"));assert.ok(panel.includes("pointer-events:none"));
 });
 test("rejected candidates fall through the staged chain to the generic fallback",()=>{
  assert.ok(images.includes('stage("documentary-broad"'));assert.ok(images.includes('stage("conceptual"'));
