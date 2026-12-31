@@ -3759,14 +3759,14 @@ function editorialDeskView(box){
  var allowedIds=new Set();editorialMenuForClient(S.user).forEach(function(g){(g.items||[]).forEach(function(item){var m=String(item.href||"").match(/^\\/panel\\/([^/?#]+)/);if(m)allowedIds.add(decodeURIComponent(m[1]))})});
  var options=[{id:"publication",label:"شروع و تولید خبر",render:publicationWorkspaceView}];
  [{id:"radar",label:"رادار خبری",render:radarView},{id:"ideas",label:"سوژه‌ها",render:ideasView},{id:"articles",label:"فهرست خبرها",render:articlesView},{id:"factcheck",label:"راستی‌آزمایی",render:factCheckView},{id:"finalapproval",label:"تأیید انتشار",render:finalApprovalView},{id:"editorialreview",label:"صف مدیر",render:editorialReviewView}].forEach(function(x){if(allowedIds.has(x.id))options.push(x)});
- var active="publication",tabs=h("div",{class:"bar editorial-desk-tabs","aria-label":"بخش‌های میز کار تحریریه"}),panel=h("section",{class:"editorial-desk-panel"});
+ var active="publication",tabs=h("div",{class:"bar editorial-desk-tabs","aria-label":"بخش‌های میز کار تحریریه",style:"display:flex;flex-wrap:nowrap;overflow-x:auto;gap:8px;padding:8px 0;scrollbar-width:thin"}),panel=h("section",{class:"editorial-desk-panel"});
  var hint=h("p",{class:"mut"},["همه کارهای انتشار در یک محل جمع شده‌اند. از راست به چپ مرحله موردنظر را انتخاب کنید؛ برای ادامه کار لازم نیست به منوی اصلی برگردید."]);
  function show(id){
   var option=options.find(function(x){return x.id===id})||options[0];active=option.id;
   Array.from(tabs.children).forEach(function(b){var on=b.dataset.view===active;b.classList.toggle("active",on);b.setAttribute("aria-pressed",on?"true":"false")});
   panel.textContent="";option.render(panel);
  }
- options.forEach(function(option){var b=h("button",{class:"btn "+(option.id==="publication"?"":"ghost"),type:"button","data-view":option.id,"aria-pressed":option.id==="publication"?"true":"false"},[option.label]);b.addEventListener("click",function(){show(option.id)});tabs.appendChild(b)});
+ options.forEach(function(option){var b=h("button",{class:"btn "+(option.id==="publication"?"":"ghost"),type:"button",style:"flex:0 0 auto;white-space:nowrap","data-view":option.id,"aria-pressed":option.id==="publication"?"true":"false"},[option.label]);b.addEventListener("click",function(){show(option.id)});tabs.appendChild(b)});
  box.appendChild(h("div",{class:"card editorial-desk-intro"},[h("strong",{},["میز کار تحریریه"]),hint]));
  box.appendChild(tabs);box.appendChild(panel);show(active);
 }
@@ -3879,10 +3879,13 @@ function appView(){
  // صف‌های پراکنده در یک میز کار جمع می‌شوند؛ دسترسی‌های واقعی نقش حفظ می‌شود.
  var editorialQueueIds=["articles","ideas","radar","factcheck","finalapproval","editorialreview"];
  var deskAllowed=new Set();editorialMenu.forEach(function(g){(g.items||[]).forEach(function(item){var m=String(item.href||"").match(/^\\/panel\\/([^/?#]+)/);if(m)deskAllowed.add(decodeURIComponent(m[1]))})});
- navGroups.forEach(function(g){if(g.label==="صف‌های تحریریه"){
-  var visible=g.items.filter(function(t){return editorialQueueIds.includes(t.id)&&deskAllowed.has(t.id)});
-  if(visible.length){g.items=g.items.filter(function(t){return !editorialQueueIds.includes(t.id)});g.items.unshift({id:"editorial-desk",label:"میز کار تحریریه"})}
- }});
+ navGroups.forEach(function(g){
+  if(g.label==="تولید خبر")g.items=g.items.filter(function(t){return t.id!=="publication"});
+  if(g.label==="صف‌های تحریریه"){
+   var visible=g.items.filter(function(t){return editorialQueueIds.includes(t.id)&&deskAllowed.has(t.id)});
+   if(visible.length){g.items=g.items.filter(function(t){return !editorialQueueIds.includes(t.id)});g.items.unshift({id:"editorial-desk",label:"میز کار تحریریه"})}
+  }
+ });
  if(!navGroups.some(function(g){return g.items.some(function(t){return t.id==="editorial-desk"})})&&deskAllowed.size){navGroups.unshift({id:"queues",label:"صف‌های تحریریه",items:[{id:"editorial-desk",label:"میز کار تحریریه"}]})}
  var tabs=[];
  navGroups.forEach(function(g){g.items.forEach(function(t){if(t.id!=="finance"&&!tabs.some(function(x){return x[0]===t.id}))tabs.push([t.id,t.label])})});
