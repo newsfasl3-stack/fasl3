@@ -113,7 +113,7 @@ test("text-accurate retry is accepted only when the exact Persian phrase passes 
           relevant: true, recognizable_at_glance: true, persons_present: false,
           person_is_subject: false, child_face_present: false, unveiled_woman_present: false,
           watermark_or_logo_present: false, persian_phrase_exact: exact,
-          visible_text_fa: exact ? "قیمت سکه" : "", flags_present: false,
+          visible_text_fa: exact ? "قیمت سکه چقدر" : "", flags_present: false,
           prominent_text_present: exact, screenshot_or_document: false, sensitive_content: false
         }) };
       }
