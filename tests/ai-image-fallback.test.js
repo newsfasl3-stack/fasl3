@@ -73,9 +73,11 @@ test("no relevant licensed image falls through to AI generation before generic",
   // بدون بررسی بصری موفق و عبارت فارسی دقیق، تولید پذیرفته نمی‌شود.
   assert.equal(result.ok, false);
   assert.equal(result.code, "IMAGE_HELD_NEEDS_PHOTO");
-  assert.equal(calls.length, 2, "two generation attempts, both held unverified");
-  assert.equal(calls[0].model, AI_IMAGE_MODEL);
-  assert.ok(calls[0].input.multipart, "klein uses multipart input");
+  const generationCalls = calls.filter((call) => call.model === AI_IMAGE_MODEL);
+  const visionCalls = calls.filter((call) => call.model === "@cf/qwen/qwen3.8-27b");
+  assert.equal(generationCalls.length, 2, "two generation attempts, both held unverified");
+  assert.equal(visionCalls.length, 2, "each generated image receives an independent visual check");
+  assert.ok(generationCalls.every((call) => call.input.multipart), "klein uses multipart input");
   const audit = db.batches.flat().find((s) => s.sql.includes("article_image_ai_generation_attempt"));
   assert.equal(audit, undefined, "unverified generation is not attached or audited as cover");
 });
