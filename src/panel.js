@@ -470,6 +470,7 @@ ${PANEL_HEADER_CSS}
 /* بازآرایی یکپارچه فضای تحریریه: سرمه‌ای و طلایی، با تراکم بصری کمتر */
 :root{--bg:#f4f6fa;--surface:#fff;--surface2:#f1f4f8;--ink:#17263d;--mut:#68778c;--line:#dce3ec;--accent:#173a5e;--accent-soft:#f3e4bc;--accent-ink:#fff;--danger:#a83232;--shadow:0 3px 12px rgba(20,42,68,.045);--radius:14px}
 :root[data-theme="navy"]{--bg:#f4f6fa;--surface:#fff;--surface2:#f1f4f8;--ink:#17263d;--mut:#68778c;--line:#dce3ec;--accent:#173a5e;--accent-soft:#f3e4bc;--accent-ink:#fff}
+:root[data-theme="graphite"]{--bg:#f4f6fa;--surface:#fff;--surface2:#f1f4f8;--ink:#17263d;--mut:#68778c;--line:#dce3ec;--accent:#173a5e;--accent-soft:#f3e4bc;--accent-ink:#fff}
 #app{max-width:1480px;padding-inline:clamp(10px,2vw,24px)}
 main{max-width:1220px}
 header{margin-bottom:16px;padding-block:14px}
