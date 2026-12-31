@@ -146,9 +146,39 @@ async function runCloudflare(env, system, user, { temperature, maxOutputTokens, 
       new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error("مهلت پاسخ Cloudflare AI به پایان رسید.")), timeoutMs); })
     ]);
   } finally { if (timeout) clearTimeout(timeout); }
-  const content = cloudflareText(result);
+  let content = cloudflareText(result);
   if (!content) throw new Error("پاسخ Workers AI فاقد متن قابل‌خواندن است.");
-  return { value: parseJsonText(content), model: "cloudflare:" + model, provider: "cloudflare", usage: result?.usage || null };
+  let value;
+  try {
+    value = parseJsonText(content);
+  } catch (firstError) {
+    // مدل جایگزین گاهی با وجود JSON mode یک پاسخ متنی/ناقص می‌دهد.
+    // یک بار با همان مدل و همان ورودی، دستور قالب سخت‌گیرانه‌تر می‌فرستیم؛
+    // خطای سهمیه/شبکه را دوباره اجرا نمی‌کنیم و هرگز متن نامعتبر را نمی‌پذیریم.
+    const retryMaxTokens = Math.min(16384, Math.max(maxOutputTokens, Math.ceil(maxOutputTokens * 1.25)));
+    let retryTimer, retryResult;
+    try {
+      retryResult = await Promise.race([
+        env.AI.run(model, {
+          messages: [
+            { role: "system", content: String(system || "") + "\n\nقالب خروجی اجباری: فقط یک شیء JSON کامل و معتبر با همان کلیدهای درخواستی برگردانید؛ هیچ مقدمه، توضیح، Markdown یا کدبلاک اضافه نکنید." },
+            { role: "user", content: String(user || "") + "\n\nپاسخ قبلی قابل‌پردازش نبود. همین درخواست را دوباره انجام دهید و فقط شیء JSON معتبر برگردانید." }
+          ],
+          temperature: 0,
+          max_tokens: retryMaxTokens,
+          response_format: { type: "json_object" },
+          reasoning_effort: "low",
+          chat_template_kwargs: { enable_thinking: false }
+        }),
+        new Promise((_, reject) => { retryTimer = setTimeout(() => reject(new Error("مهلت تلاش دوم Workers AI برای تولید JSON به پایان رسید.")), timeoutMs); })
+      ]);
+    } finally { if (retryTimer) clearTimeout(retryTimer); }
+    content = cloudflareText(retryResult);
+    if (!content) throw new Error("پاسخ دوم Workers AI فاقد متن قابل‌خواندن است؛ پاسخ اول: " + clean(firstError?.message, 120));
+    value = parseJsonText(content);
+    result = retryResult;
+  }
+  return { value, model: "cloudflare:" + model, provider: "cloudflare", usage: result?.usage || null };
 }
 
 // بررسی بصری مستقل از سهمیه Gemini و Groq با مدل چندوجهی Workers AI.

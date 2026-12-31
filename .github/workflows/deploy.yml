@@ -48,7 +48,7 @@ jobs:
           node --input-type=module --check < src/editorial-policy.js
           node --input-type=module --check < src/email.js
           node --input-type=module --check < src/invitations.js
-          node --experimental-default-type=module --test --test-name-pattern="vision verification falls back to Workers AI Qwen" tests/ai-provider.test.js
+          node --experimental-default-type=module --test --test-name-pattern="vision verification falls back to Workers AI Qwen|Cloudflare retries once when first response is not valid JSON" tests/ai-provider.test.js
 
       - name: Apply D1 migrations
         env:
