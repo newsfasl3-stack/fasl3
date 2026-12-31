@@ -134,3 +134,22 @@ test("Cloudflare retries once when first response is not valid JSON", async () =
   assert.equal(result.provider, "cloudflare");
   assert.deepEqual(result.value, { status: "RECOVERED" });
 });
+
+
+test("Workers AI vision retries once when its first JSON response is malformed", async () => {
+  let calls = 0, seen = [];
+  const result = await runVisionJson({
+    AI: { async run(model, options) {
+      calls++;
+      seen.push({ model, image: options.image, max_tokens: options.max_tokens });
+      return { response: calls === 1 ? "پاسخ متنی نامعتبر" : '{"relevant":true,"recognizable_at_glance":true}' };
+    } }
+  }, "فقط JSON", "این تصویر را بررسی کن", { mime: "image/jpeg", data: "/9j/test-base64" });
+  assert.equal(calls, 2);
+  assert.equal(result.provider, "cloudflare");
+  assert.equal(seen[0].model, "@cf/qwen/qwen3.8-27b");
+  assert.equal(seen[0].max_tokens, 700);
+  assert.equal(seen[1].image, "/9j/test-base64");
+  assert.equal(seen[1].max_tokens, 875);
+  assert.deepEqual(result.value, { relevant: true, recognizable_at_glance: true });
+});
