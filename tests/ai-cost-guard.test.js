@@ -204,7 +204,8 @@ test("vision checks are cost-bounded", () => {
 });
 
 test("radar and smart loops have numeric AI budgets", () => {
-  assert.ok(radar.includes("ingestionTranslationBudget={remaining:16}"));
+  assert.ok(radar.includes('LIMIT 16'), "international translation is capped at one 16-item request");
+  assert.ok(radar.includes("offset+=16"), "international translations are sent in one batch");
   assert.ok(radar.includes("for(let batch=0;batch<1;batch++)"));
   assert.ok(radar.includes('"+RADAR_NEWEST_FIRST+" LIMIT 30"'));
   assert.ok(smart.includes("smart_verify_attempt"));
