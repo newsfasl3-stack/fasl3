@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 
 const panel = readFileSync(new URL("../src/panel.js", import.meta.url), "utf8");
 const worker = readFileSync(new URL("../src/index.js", import.meta.url), "utf8");
+const main = readFileSync(new URL("../src/main.js", import.meta.url), "utf8");
 
 test("technical recovery center exports a portable non-secret backup", () => {
   assert.ok(worker.includes('/api/admin/technical-restore/export'));
