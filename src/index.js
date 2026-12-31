@@ -879,7 +879,7 @@ async function api(req, env, ctx) {
   if (path === "/api/admin/technical-restore" && method === "GET") {
     if (!hasRole(actor, ["admin"])) return json({ error: "بازگردانی تنظیمات فنی فقط در اختیار مدیر سامانه است." }, 403);
     const requestedDate = String(url.searchParams.get("date") || new Date().toISOString().slice(0,10));
-    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(requestedDate) || Number.isNaN(Date.parse(requestedDate + "T00:00:00Z"))) return json({ error: "تاریخ انتخاب‌شده معتبر نیست." }, 400);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(requestedDate) || Number.isNaN(Date.parse(requestedDate + "T00:00:00Z"))) return json({ error: "تاریخ انتخاب‌شده معتبر نیست." }, 400);
     const current = await env.DB.prepare("SELECT gemini_enabled, claude_enabled, groq_enabled FROM ai_provider_settings WHERE id=1").first()
       .catch(() => null);
     if (!current) return json({ error: "تنظیمات موتورهای هوش مصنوعی هنوز در پایگاه داده ثبت نشده است." }, 404);
