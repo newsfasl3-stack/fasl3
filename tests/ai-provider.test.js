@@ -120,3 +120,17 @@ test("vision verification falls back to Workers AI Qwen after Gemini and Groq ra
     assert.equal(urls.filter((url) => url.includes("api.groq.com")).length, 1);
   } finally { globalThis.fetch = originalFetch; }
 });
+
+
+test("Cloudflare retries once when first response is not valid JSON", async () => {
+  let calls = 0;
+  const result = await runEditorialJson({
+    AI: { async run() {
+      calls++;
+      return { response: calls === 1 ? "پاسخ متنی نامعتبر" : '{"status":"RECOVERED"}' };
+    } }
+  }, "فقط JSON", "یک پیش‌نویس آزمایشی تولید کن");
+  assert.equal(calls, 2);
+  assert.equal(result.provider, "cloudflare");
+  assert.deepEqual(result.value, { status: "RECOVERED" });
+});
