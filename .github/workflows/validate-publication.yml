@@ -27,4 +27,4 @@ jobs:
           node --input-type=module --check < src/image-vision.js
       - name: Test multimodal vision fallback
         run: |
-          node --experimental-default-type=module --test --test-name-pattern="vision verification falls back to Workers AI Qwen|Cloudflare retries once when first response is not valid JSON" tests/ai-provider.test.js
+          node --experimental-default-type=module --test --test-name-pattern="vision verification falls back to Workers AI Qwen|Cloudflare retries once when first response is not valid JSON|Workers AI vision retries once when its first JSON response is malformed" tests/ai-provider.test.js
