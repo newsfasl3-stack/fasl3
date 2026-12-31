@@ -3072,6 +3072,45 @@ function aiUsageView(box){
  box.appendChild(h("div",{class:"bar"},[refresh]));box.appendChild(wrap);load();
 }
 
+
+function technicalRestoreView(box){
+ var wrap=h("div",{}),datePicker=jalaliDateTimePicker({withTime:false,placeholder:"انتخاب تاریخ شمسی"}),refresh=h("button",{class:"btn ghost",type:"button"},["بررسی تاریخ"]),preview=h("div",{class:"card",style:"margin-top:12px"}),history=h("div",{class:"card",style:"margin-top:12px"});
+ datePicker.setIso(new Date().toISOString());
+ function stateLabel(v){return v?"روشن":"خاموش"}
+ function load(){
+  preview.textContent="در حال بررسی نسخه‌های ثبت‌شده…";history.textContent="";
+  api("/api/admin/technical-restore?date="+encodeURIComponent(datePicker.valueDate())).then(function(d){
+   preview.textContent="";
+   preview.appendChild(h("strong",{},["وضعیت قابل بازگردانی در تاریخ انتخاب‌شده"]));
+   preview.appendChild(h("p",{class:"mut"},[d.selected?"آخرین نسخه ثبت‌شده تا پایان این روز: "+fdate(d.selected.created_at):"برای این تاریخ سابقه‌ای ثبت نشده است."]));
+   if(d.selected&&d.selected.config){
+    var cfg=d.selected.config;
+    [["Gemini",cfg.gemini_enabled],["Groq",cfg.groq_enabled],["Claude دستی",cfg.claude_enabled]].forEach(function(x){preview.appendChild(h("p",{},[x[0]+" : "+stateLabel(x[1])]));});
+    var restore=h("button",{class:"btn danger",type:"button"},["بازگردانی این نسخه"]);
+    restore.addEventListener("click",function(){
+     if(!confirm("تنظیمات فعلی موتورهای هوش مصنوعی با نسخه ثبت‌شده در "+fdate(d.selected.created_at)+" جایگزین شود؟ پیش از اجرا یک نسخه پشتیبان از وضعیت فعلی ذخیره خواهد شد."))return;
+     restore.disabled=true;
+     api("/api/admin/technical-restore","POST",{snapshot_id:d.selected.id,confirm:"بازگردانی تنظیمات فنی"}).then(function(result){toast(result.message||"بازگردانی انجام شد.");load()}).catch(function(e){restore.disabled=false;alert(e.message||"بازگردانی انجام نشد.")});
+    });
+    preview.appendChild(restore);
+   }
+   history.textContent="";
+   history.appendChild(h("strong",{},["سوابق ثبت‌شده پیش از این تاریخ"]));
+   if(!d.history||!d.history.length)history.appendChild(h("p",{class:"mut"},["هنوز نسخه‌ای برای این تاریخ ثبت نشده است."]));
+   else d.history.slice(0,12).forEach(function(x){history.appendChild(h("p",{class:"mut"},[fdate(x.created_at)+" · "+({"initial-baseline":"نسخه اولیه","settings-change-before":"پیش از تغییر","settings-change-after":"پس از تغییر","pre-restore-safety":"پشتیبان پیش از بازگردانی"}[x.source]||"نسخه تنظیمات") ]))});
+  }).catch(function(e){preview.textContent=e.message||"دریافت سوابق انجام نشد."});
+ }
+ box.appendChild(h("div",{class:"card"},[
+  h("strong",{},["بازگردانی تنظیمات فنی سایت"]),
+  h("p",{},["تاریخ موردنظر را انتخاب کنید. سامانه آخرین نسخه ثبت‌شده تا پایان همان روز را نمایش می‌دهد؛ اجرای بازگردانی فقط با تأیید صریح شما انجام می‌شود."]),
+  h("p",{class:"mut"},["این قابلیت فعلاً وضعیت روشن/خاموش موتورهای هوش مصنوعی را نسخه‌بندی و بازگردانی می‌کند. اخبار، گزارش‌ها، کاربران، تصاویر، کلیدهای محرمانه، نسخه کد Worker و ساختار پایگاه داده دست‌نخورده می‌مانند."]),
+  h("label",{},["تاریخ بازگردانی"]),
+  datePicker.node,
+  refresh
+ ]));
+ refresh.addEventListener("click",load);box.appendChild(preview);box.appendChild(history);load();
+}
+
 function analyticsView(box){
  var wrap=h("div",{}),range=h("select",{},[h("option",{value:"7"},["۷ روز اخیر"]),h("option",{value:"30"},["۳۰ روز اخیر"]),h("option",{value:"90"},["۹۰ روز اخیر"])]),refresh=h("button",{class:"btn ghost",type:"button"},["به‌روزرسانی آمار"]);
  function table(title,rows,labels){
@@ -3720,13 +3759,18 @@ function appView(){
    navGroups.push({id:"management",label:"مدیریت و تحلیل",items:[{id:"ai-usage",label:"هوش مصنوعی و هزینه‌ها"}]});
   }
  }
+ if(has(["admin"])){
+  var restoreGroup=navGroups.find(function(g){return g.label==="مدیریت و تحلیل"});
+  if(restoreGroup&&!restoreGroup.items.some(function(t){return t.id==="technical-restore"}))restoreGroup.items.push({id:"technical-restore",label:"بازگردانی تنظیمات فنی"});
+  else if(!restoreGroup)navGroups.push({id:"management",label:"مدیریت و تحلیل",items:[{id:"technical-restore",label:"بازگردانی تنظیمات فنی"}]});
+ }
  var tabs=[];
  navGroups.forEach(function(g){g.items.forEach(function(t){if(t.id!=="finance"&&!tabs.some(function(x){return x[0]===t.id}))tabs.push([t.id,t.label])})});
  if(financeOnly)tabs=[["finance","بخش مالی"],["account","حساب کاربری"]];
  else if(!tabs.length){tabs=[["account","حساب کاربری"]];navGroups=[{id:"account",label:"حساب و تنظیمات",items:[{id:"account",label:"حساب کاربری"}]}]}
  if(!page&&S.menuHome!==true&&!tabs.some(function(t){return t[0]===S.tab})){S.tab=financeOnly?"finance":tabs[0][0];if(S.tab==="account")S.accountExplicit=true}
  if(!page&&S.menuHome!==true&&S.tab!=="finance"&&window.location.pathname!=="/panel/"+S.tab)window.history.replaceState({panelTab:S.tab},"","/panel/"+S.tab);
- var main=h("main",{}),titleMap={essays:"مقالات",publication:"تولید خبر",smart:"تنظیمات انتشار هوشمند",analytics:"مدیریت تحلیل سایت و اخبار","ai-usage":"هوش مصنوعی و هزینه‌ها",dashboard:deptUser?"پیشخوان دپارتمان":"نمای کلی تحریریه",ideas:"مدیریت سوژه‌ها",radar:"رادار خبری هوشمند",articles:deptUser?"اخبار دپارتمان":"مدیریت مطالب",factcheck:"راستی‌آزمایی",finalapproval:"منتظر تأیید انتشار",editorialreview:"صف مدیر",telegram:"اتصال تلگرام",instagram:"اینستاگرام",assignments:assignmentMenuLabel(),sources:"بانک منابع",desks:"بخش‌های خبری",finance:"بخش مالی",account:"حساب کاربری",users:"مدیریت کاربران",organization:"ساختار سازمانی",chat:"گفت‌وگوی داخلی"};
+ var main=h("main",{}),titleMap={essays:"مقالات",publication:"تولید خبر",smart:"تنظیمات انتشار هوشمند",analytics:"مدیریت تحلیل سایت و اخبار","ai-usage":"هوش مصنوعی و هزینه‌ها","technical-restore":"بازگردانی تنظیمات فنی",dashboard:deptUser?"پیشخوان دپارتمان":"نمای کلی تحریریه",ideas:"مدیریت سوژه‌ها",radar:"رادار خبری هوشمند",articles:deptUser?"اخبار دپارتمان":"مدیریت مطالب",factcheck:"راستی‌آزمایی",finalapproval:"منتظر تأیید انتشار",editorialreview:"صف مدیر",telegram:"اتصال تلگرام",instagram:"اینستاگرام",assignments:assignmentMenuLabel(),sources:"بانک منابع",desks:"بخش‌های خبری",finance:"بخش مالی",account:"حساب کاربری",users:"مدیریت کاربران",organization:"ساختار سازمانی",chat:"گفت‌وگوی داخلی"};
  var financeNavGroups=[
   {id:"management",label:"مدیریت مالی",items:[["summary","نمای کلی مالی"],["royalties","حق‌التحریر"],["payments","پرداخت‌ها"],["staff","خبرنگاران و کارکنان"],["records","بودجه و اسناد"]]},
   {id:"analytics",label:"تنظیمات و گزارش مالی",items:[["rates","نرخ‌نامه"],["disputes","اعتراض‌ها"],["admin","پروفایل و اسناد مالی"],["reports","گزارش محرمانه مالی"],["permissions","مجوزهای مالی"]]}
@@ -3778,7 +3822,7 @@ function appView(){
  }
  applyTheme();
  if(S.awaitingPublishCount===null&&!S.managerCountLoading&&tabs.some(function(t){return t[0]==="dashboard"||t[0]==="finalapproval"||t[0]==="editorialreview"})){S.managerCountLoading=true;api("/api/dashboard/summary").then(function(d){var summary=d.summary||{};if(summary.manager_review!==undefined)S.managerReviewCount=Number(summary.manager_review||0);if(summary.awaiting_publish!==undefined){S.awaitingPublishCount=Number(summary.awaiting_publish||0);S.awaitingPublishFromServer=true}}).catch(function(){}).finally(function(){S.managerCountLoading=false;render()})}
- loadDesks().then(function(){if(menuHome)return;var sub=root.querySelector("header .masthead-subtitle");if(sub&&(S.user.departmentDeskIds||[]).length){var d=S.desks.find(function(x){return S.user.departmentDeskIds.includes(x.id)});sub.textContent=d?d.title:"فضای اختصاصی دپارتمان"}if(page){if(page.type==="workflow")workflowModeView(main,page.mode);else if(page.type==="articles"&&page.action==="list")articlesView(main);else if(page.type==="articles"&&page.action==="new")articleEditorView(main,null);else if(page.type==="articles"&&page.action==="edit")articleEditorView(main,page.id);else if(page.type==="articles"&&page.action==="detail")articleDetailView(main,page.id);else if(page.type==="ideas"&&page.action==="list")ideasView(main);else if(page.type==="ideas"&&page.action==="new")ideaCreateView(main);else if(page.type==="ideas"&&page.action==="detail")ideaDetailView(main,page.id);else if(page.type==="radar")radarView(main);else if(page.type==="factcheck")factCheckView(main);else if(page.type==="finalapproval")finalApprovalView(main);else if(page.type==="editorialreview")editorialReviewView(main);else publicationWorkspaceView(main)}else if(S.tab==="publication")publicationWorkspaceView(main);else if(S.tab==="analytics")analyticsView(main);else if(S.tab==="ai-usage")aiUsageView(main);else if(S.tab==="dashboard")dashboardView(main);else if(S.tab==="ideas")ideasView(main);else if(S.tab==="radar")radarView(main);else if(S.tab==="essays")essaysView(main);else if(S.tab==="articles")articlesView(main);else if(S.tab==="factcheck")factCheckView(main);else if(S.tab==="finalapproval")finalApprovalView(main);else if(S.tab==="editorialreview")editorialReviewView(main);else if(S.tab==="telegram")telegramView(main);else if(S.tab==="instagram")instagramView(main);else if(S.tab==="assignments")assignmentsView(main,true,S.assignmentScope);else if(S.tab==="sources")sourcesView(main);else if(S.tab==="desks")desksView(main);else if(S.tab==="finance")financeHomeView(main);else if(S.tab==="account")accountView(main);else if(S.tab==="organization")organizationView(main);else if(S.tab==="chat")chatView(main);else usersView(main)}).catch(fail)
+ loadDesks().then(function(){if(menuHome)return;var sub=root.querySelector("header .masthead-subtitle");if(sub&&(S.user.departmentDeskIds||[]).length){var d=S.desks.find(function(x){return S.user.departmentDeskIds.includes(x.id)});sub.textContent=d?d.title:"فضای اختصاصی دپارتمان"}if(page){if(page.type==="workflow")workflowModeView(main,page.mode);else if(page.type==="articles"&&page.action==="list")articlesView(main);else if(page.type==="articles"&&page.action==="new")articleEditorView(main,null);else if(page.type==="articles"&&page.action==="edit")articleEditorView(main,page.id);else if(page.type==="articles"&&page.action==="detail")articleDetailView(main,page.id);else if(page.type==="ideas"&&page.action==="list")ideasView(main);else if(page.type==="ideas"&&page.action==="new")ideaCreateView(main);else if(page.type==="ideas"&&page.action==="detail")ideaDetailView(main,page.id);else if(page.type==="radar")radarView(main);else if(page.type==="factcheck")factCheckView(main);else if(page.type==="finalapproval")finalApprovalView(main);else if(page.type==="editorialreview")editorialReviewView(main);else publicationWorkspaceView(main)}else if(S.tab==="publication")publicationWorkspaceView(main);else if(S.tab==="analytics")analyticsView(main);else if(S.tab==="ai-usage")aiUsageView(main);else if(S.tab==="technical-restore")technicalRestoreView(main);else if(S.tab==="dashboard")dashboardView(main);else if(S.tab==="ideas")ideasView(main);else if(S.tab==="radar")radarView(main);else if(S.tab==="essays")essaysView(main);else if(S.tab==="articles")articlesView(main);else if(S.tab==="factcheck")factCheckView(main);else if(S.tab==="finalapproval")finalApprovalView(main);else if(S.tab==="editorialreview")editorialReviewView(main);else if(S.tab==="telegram")telegramView(main);else if(S.tab==="instagram")instagramView(main);else if(S.tab==="assignments")assignmentsView(main,true,S.assignmentScope);else if(S.tab==="sources")sourcesView(main);else if(S.tab==="desks")desksView(main);else if(S.tab==="finance")financeHomeView(main);else if(S.tab==="account")accountView(main);else if(S.tab==="organization")organizationView(main);else if(S.tab==="chat")chatView(main);else usersView(main)}).catch(fail)
 }
 
 function workflowRunCard(w){

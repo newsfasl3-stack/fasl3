@@ -876,6 +876,51 @@ async function api(req, env, ctx) {
       analysis_model:text(env.FABLEAI_ANALYSIS_MODEL,100)||"claude-opus-5-6",spend_limit_usd:Number(env.FABLEAI_SPEND_CAP_USD)>0?Number(env.FABLEAI_SPEND_CAP_USD):50,hourly_guard_usd:Number(env.FABLEAI_HOURLY_ESTIMATED_CAP_USD)>0?Number(env.FABLEAI_HOURLY_ESTIMATED_CAP_USD):3
     },totals,breakdown:rows});
   }
+  if (path === "/api/admin/technical-restore" && method === "GET") {
+    if (!hasRole(actor, ["admin"])) return json({ error: "بازگردانی تنظیمات فنی فقط در اختیار مدیر سامانه است." }, 403);
+    const requestedDate = String(url.searchParams.get("date") || new Date().toISOString().slice(0,10));
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(requestedDate) || Number.isNaN(Date.parse(requestedDate + "T00:00:00Z"))) return json({ error: "تاریخ انتخاب‌شده معتبر نیست." }, 400);
+    const current = await env.DB.prepare("SELECT gemini_enabled, claude_enabled, groq_enabled FROM ai_provider_settings WHERE id=1").first()
+      .catch(() => null);
+    if (!current) return json({ error: "تنظیمات موتورهای هوش مصنوعی هنوز در پایگاه داده ثبت نشده است." }, 404);
+    const existing = await env.DB.prepare("SELECT id FROM technical_config_snapshots WHERE category='ai_provider_settings' LIMIT 1").first().catch(() => null);
+    if (!existing) {
+      await env.DB.prepare("INSERT INTO technical_config_snapshots (id,category,config_json,source,created_at,created_by) VALUES (?,?,?,?,?,?)")
+        .bind(crypto.randomUUID(),"ai_provider_settings",JSON.stringify({gemini_enabled:Number(current.gemini_enabled)===1,claude_enabled:Number(current.claude_enabled)===1,groq_enabled:Number(current.groq_enabled)===1}),"initial-baseline",new Date().toISOString(),actor.id).run();
+    }
+    const endOfDay = requestedDate + "T23:59:59.999Z";
+    const history = await env.DB.prepare("SELECT id,source,created_at,created_by FROM technical_config_snapshots WHERE category='ai_provider_settings' AND created_at<=? ORDER BY created_at DESC LIMIT 100")
+      .bind(endOfDay).all();
+    const selected = history.results?.[0] || null;
+    let selectedConfig = null;
+    if (selected) {
+      const row = await env.DB.prepare("SELECT config_json FROM technical_config_snapshots WHERE id=?").bind(selected.id).first();
+      try { selectedConfig = JSON.parse(row?.config_json || "null"); } catch {}
+    }
+    return json({ ok:true, date:requestedDate, scope:"ai_provider_settings", history:history.results||[], selected:selected?{...selected,config:selectedConfig}:null,
+      current:{gemini_enabled:Number(current.gemini_enabled)===1,claude_enabled:Number(current.claude_enabled)===1,groq_enabled:Number(current.groq_enabled)===1},
+      limitations:["فقط وضعیت روشن/خاموش موتورهای هوش مصنوعی قابل بازگردانی است.","کلیدهای محرمانه، نسخه کد Worker، طرح پایگاه داده و محتوای خبری تغییر نمی‌کنند.","برای تاریخ‌های پیش از فعال‌شدن ثبت نسخه‌ها، سابقه قابل بازیابی وجود ندارد."] });
+  }
+  if (path === "/api/admin/technical-restore" && method === "POST") {
+    if (!hasRole(actor, ["admin"])) return json({ error: "بازگردانی تنظیمات فنی فقط در اختیار مدیر سامانه است." }, 403);
+    const body = await req.json().catch(() => ({}));
+    if (!body.snapshot_id || body.confirm !== "بازگردانی تنظیمات فنی") return json({ error: "برای اجرای بازگردانی، نسخه و عبارت تأیید باید ارسال شود." }, 400);
+    const target = await env.DB.prepare("SELECT config_json,created_at FROM technical_config_snapshots WHERE id=? AND category='ai_provider_settings'").bind(String(body.snapshot_id)).first();
+    if (!target) return json({ error: "نسخه انتخاب‌شده پیدا نشد." }, 404);
+    let config;
+    try { config=JSON.parse(target.config_json); } catch { return json({ error: "اطلاعات نسخه انتخاب‌شده سالم نیست." }, 422); }
+    if (![config?.gemini_enabled,config?.claude_enabled,config?.groq_enabled].every(v=>typeof v==="boolean")) return json({ error: "ساختار نسخه انتخاب‌شده معتبر نیست." }, 422);
+    const current = await env.DB.prepare("SELECT gemini_enabled, claude_enabled, groq_enabled FROM ai_provider_settings WHERE id=1").first();
+    if (!current) return json({ error: "تنظیمات فعلی پیدا نشد." }, 404);
+    const now = new Date().toISOString();
+    await env.DB.prepare("INSERT INTO technical_config_snapshots (id,category,config_json,source,created_at,created_by) VALUES (?,?,?,?,?,?)")
+      .bind(crypto.randomUUID(),"ai_provider_settings",JSON.stringify({gemini_enabled:Number(current.gemini_enabled)===1,claude_enabled:Number(current.claude_enabled)===1,groq_enabled:Number(current.groq_enabled)===1}),"pre-restore-safety",now,actor.id).run();
+    await env.DB.prepare("UPDATE ai_provider_settings SET gemini_enabled=?,claude_enabled=?,groq_enabled=?,updated_at=?,updated_by=? WHERE id=1")
+      .bind(config.gemini_enabled?1:0,config.claude_enabled?1:0,config.groq_enabled?1:0,now,actor.id).run();
+    await env.DB.prepare("INSERT INTO technical_config_snapshots (id,category,config_json,source,created_at,created_by) VALUES (?,?,?,?,?,?)")
+      .bind(crypto.randomUUID(),"ai_provider_settings",JSON.stringify(config),"restored-from:"+String(body.snapshot_id),now,actor.id).run();
+    return json({ok:true,message:"تنظیمات فنی انتخاب‌شده بازگردانی شد. نسخه قبلی نیز برای بازگشت اضطراری نگهداری شد.",restored_at:target.created_at,settings:config});
+  }
   if (path === "/api/admin/ai-provider-settings" && method === "POST") {
     if (!hasRole(actor, ["admin"])) return json({ error: "تغییر موتورهای هوش مصنوعی فقط در اختیار مدیر سامانه است." }, 403);
     const body = await req.json().catch(() => ({}));
@@ -883,8 +928,14 @@ async function api(req, env, ctx) {
     const groqEnabled = typeof body.groq_enabled === "boolean" ? body.groq_enabled : true;
     // Claude انتخابی دستی است و خاموش‌کردن Gemini/Groq هرگز آن را
     // خودکار نمی‌کند؛ جایگزین خودکار پایانی Workers AI می‌ماند.
+    const settingsNow = new Date().toISOString();
+    const previousSettings = await env.DB.prepare("SELECT gemini_enabled, claude_enabled, groq_enabled FROM ai_provider_settings WHERE id=1").first().catch(() => null);
+    if (previousSettings) await env.DB.prepare("INSERT INTO technical_config_snapshots (id,category,config_json,source,created_at,created_by) VALUES (?,?,?,?,?,?)")
+      .bind(crypto.randomUUID(),"ai_provider_settings",JSON.stringify({gemini_enabled:Number(previousSettings.gemini_enabled)===1,claude_enabled:Number(previousSettings.claude_enabled)===1,groq_enabled:Number(previousSettings.groq_enabled)===1}),"settings-change-before",settingsNow,actor.id).run();
     await env.DB.prepare("INSERT INTO ai_provider_settings (id, gemini_enabled, claude_enabled, groq_enabled, updated_at, updated_by) VALUES (1, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET gemini_enabled=excluded.gemini_enabled, claude_enabled=excluded.claude_enabled, groq_enabled=excluded.groq_enabled, updated_at=excluded.updated_at, updated_by=excluded.updated_by")
-      .bind(body.gemini_enabled ? 1 : 0, body.claude_enabled ? 1 : 0, groqEnabled ? 1 : 0, new Date().toISOString(), actor.id).run();
+      .bind(body.gemini_enabled ? 1 : 0, body.claude_enabled ? 1 : 0, groqEnabled ? 1 : 0, settingsNow, actor.id).run();
+    await env.DB.prepare("INSERT INTO technical_config_snapshots (id,category,config_json,source,created_at,created_by) VALUES (?,?,?,?,?,?)")
+      .bind(crypto.randomUUID(),"ai_provider_settings",JSON.stringify({gemini_enabled:body.gemini_enabled,claude_enabled:body.claude_enabled,groq_enabled:groqEnabled}),"settings-change-after",settingsNow,actor.id).run();
     return json({ ok: true, settings: { gemini_enabled: body.gemini_enabled, groq_enabled: groqEnabled, claude_enabled: body.claude_enabled, claude_manual_only: true, routing_order: ["gemini", "groq", "cloudflare"] } });
   }
   if (path === "/api/analytics/summary" && method === "GET") {
