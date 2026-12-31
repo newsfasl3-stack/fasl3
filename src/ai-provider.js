@@ -161,8 +161,8 @@ async function runCloudflare(env, system, user, { temperature, maxOutputTokens, 
       retryResult = await Promise.race([
         env.AI.run(model, {
           messages: [
-            { role: "system", content: String(system || "") + "\\n\\nقالب خروجی اجباری: فقط یک شیء JSON کامل و معتبر با همان کلیدهای درخواستی برگردانید؛ هیچ مقدمه، توضیح، Markdown یا کدبلاک اضافه نکنید." },
-            { role: "user", content: String(user || "") + "\\n\\nپاسخ قبلی قابل‌پردازش نبود. همین درخواست را دوباره انجام دهید و فقط شیء JSON معتبر برگردانید." }
+            { role: "system", content: String(system || "") + "\n\nقالب خروجی اجباری: فقط یک شیء JSON کامل و معتبر با همان کلیدهای درخواستی برگردانید؛ هیچ مقدمه، توضیح، Markdown یا کدبلاک اضافه نکنید." },
+            { role: "user", content: String(user || "") + "\n\nپاسخ قبلی قابل‌پردازش نبود. همین درخواست را دوباره انجام دهید و فقط شیء JSON معتبر برگردانید." }
           ],
           temperature: 0,
           max_tokens: retryMaxTokens,
