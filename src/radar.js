@@ -142,7 +142,7 @@ function needsPersianTranslation(title,summary=""){
  const parts=[String(title||""),String(summary||"")].filter(Boolean);
  return parts.some(value=>{
   const latin=(value.match(/[A-Za-z]/g)||[]).length;
-  const persian=(value.match(/[\\u0600-\\u06FF]/g)||[]).length;
+  const persian=(value.match(/[\u0600-\u06FF]/g)||[]).length;
   return latin>=5&&latin>persian;
  });
 }
@@ -155,7 +155,7 @@ function passesRadarPreFilter(item){
  const legalSignal=/(حقوق|قانون|قضای|دادگاه|دیوان|دادرسی|شکایت|وکیل|وکالت|مصوبه|آیین.?نامه|مقرره|بخشنامه|عدالت|شهروند|حریم خصوصی|داده.?شخصی|کارگر|کارفرما|تامین اجتماعی|بیمه|مالیات|مصرف.?کننده|کودک|خانواده|محیط زیست|پاسخگویی|شفافیت|human rights|law|legal|court|judg(e)?ment|justice|privacy|regulation|legislation|labor|worker|consumer|child rights|data protection|election|constitution|policy)/i.test(text);
  const sports=/(فوتبال|فوتسال|والیبال|بسکتبال|تنیس|مسابقه ورزشی|نتیجه بازی|لیگ برتر|جام قهرمانان|تیم ملی|football|soccer|basketball|volleyball|tennis|match result|league table|sports scores)/i.test(text);
  if(sports&&!legalSignal)return false;
- const routine=/(افتتاح|بازدید|مراسم|انتصاب|تودیع|نشست خبری|همایش|جلسه|ceremony|courtesy visit|routine appointment|inauguration|official visit)/i.test(text);
+ const routine=/(افتتاح|بازدید|مراسم|انتصاب|تودیع|دیدار تشریفاتی|ceremony|courtesy visit|routine appointment|inauguration|official visit)/i.test(text);
  if(routine&&!legalSignal)return false;
  const promo=/(تبلیغ|تخفیف ویژه|خرید آنلاین|فروش ویژه|معرفی محصول|تبلیغات|sponsored content|special offer|buy now|product launch)/i.test(text);
  if(promo&&!legalSignal)return false;
@@ -210,7 +210,7 @@ export async function translatePendingInternationalItems(env,options={}){
  const sourceIds=Array.isArray(options.sourceIds)?options.sourceIds:null;
  if(sourceIds&&!sourceIds.length)return {translated:0,pending:0};
  const sourceFilter=sourceIds?" AND i.source_id IN ("+sourceIds.map(()=>"?").join(",")+")":"";
- const pending=await env.DB.prepare("SELECT i.id,i.title,i.summary FROM radar_items i WHERE i.status IN ('new','promoted') AND i.story_idea_id IS NULL AND i.translated_at IS NULL AND "+RADAR_FRESH_WINDOW+sourceFilter+" AND NOT EXISTS (SELECT 1 FROM editorial_review_queue q WHERE q.radar_item_id=i.id) AND NOT EXISTS (SELECT 1 FROM publication_workflows w WHERE w.radar_item_id=i.id) "+RADAR_NEWEST_FIRST+" LIMIT 16").bind(...(sourceIds||[])).all();
+ const pending=await env.DB.prepare("SELECT i.id,i.title,i.summary FROM radar_items i WHERE i.status IN ('new','promoted') AND i.story_idea_id IS NULL AND i.translated_at IS NULL AND "+RADAR_FRESH_WINDOW+sourceFilter+" AND NOT EXISTS (SELECT 1 FROM editorial_review_queue q WHERE q.radar_item_id=i.id) AND NOT EXISTS (SELECT 1 FROM publication_workflows w WHERE w.radar_item_id=i.id) "+RADAR_NEWEST_FIRST+" LIMIT 8").bind(...(sourceIds||[])).all();
  const rows=pending.results||[];if(!rows.length)return {translated:0,pending:0};
  const foreign=rows.filter(item=>needsPersianTranslation(item.title,item.summary));
  let translated=[];
@@ -230,7 +230,7 @@ export async function translatePendingInternationalItems(env,options={}){
   }
  }
  if(updates.length)await env.DB.batch(updates);
- return {translated:translated.length,marked_persian:marked,pending:Math.max(0,rows.length-16)};
+ return {translated:translated.length,marked_persian:marked,pending:Math.max(0,rows.length-8)};
 }
 
 async function scoreRadarBatch(env,options={}) {
@@ -266,10 +266,9 @@ async function scoreRadarBatch(env,options={}) {
  if(updates.length){const saved=await env.DB.batch(updates);for(const result of saved||[])if(Number(result.meta?.changes||0)>0)scored++;}
  return {enabled:true,scored,candidates:items.length};
 }
-// سقف مصرف رادار (۸ دی ۱۴۰۵): هر چرخه ساعتی حداکثر چهار دسته ۵تایی
-// امتیازدهی (۲۰ سوژه، چهار فراخوان) و شانزده ترجمه در دو دسته؛ پیش‌تر
-// هجده دسته امتیازدهی با تکرار خطای سهمیه تا ده‌ها فراخوان در ساعت می‌ساخت.
-// سوژه امتیازگرفته با نسخه جاری و ترجمه‌شده دوباره فراخوان نمی‌گیرد.
+// سقف مصرف رادار: در هر چرخه حداکثر یک دسته پنج‌تایی برای امتیازدهی؛
+// ترجمه ورودی و ترجمه معوق نیز هر کدام سقف مستقل ۸ مورد دارند. سوژه
+// امتیازگرفته با نسخه جاری و ترجمه‌شده دوباره فراخوان نمی‌گیرد.
 export async function scoreRadarItems(env,options={}) {
  // هر چرخه فقط یک دسته پنج‌تایی را به مدل می‌فرستد؛ باقی سوژه‌ها
  // در نوبت بعدی پردازش می‌شوند و دوباره برای موارد امتیازگرفته هزینه نمی‌شود.
