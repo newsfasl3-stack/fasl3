@@ -183,8 +183,8 @@ function visualPrompt(article, { domestic = false, stageKind = "", expectedPersi
 // unavailable یعنی نامزد پذیرفته نمی‌شود و زنجیره به جایگزین تولیدی می‌رود.
 export const VISUAL_IMAGE_MAX_BYTES = 1024 * 1024;
 export async function verifyImageVisually(env, article, file, options = {}) {
-  if (!env?.GEMINI_API_KEY && !env?.GROQ_API_KEY) {
-    return { unavailable: true, code: "visual_unavailable", reason: "کلید بررسی بصری در دسترس نیست." };
+  if (!env?.GEMINI_API_KEY && !env?.GROQ_API_KEY && !env?.AI?.run) {
+    return { unavailable: true, code: "visual_unavailable", reason: "هیچ مسیر بررسی بصری فعالی در دسترس نیست." };
   }
   if (!file?.bytes?.length || file.bytes.length > VISUAL_IMAGE_MAX_BYTES) {
     return { unavailable: true, code: "visual_oversized", reason: "حجم تصویر برای بررسی بصری بیش از سقف یک مگابایت است و فراخوانی انجام نشد." };

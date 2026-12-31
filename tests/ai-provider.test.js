@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { runEditorialJson } from "../src/ai-provider.js";
+import { runEditorialJson, runVisionJson } from "../src/ai-provider.js";
 
 test("manual Claude selection routes to FableAI Haiku using Anthropic messages API", async () => {
   const originalFetch = globalThis.fetch; let request;
@@ -90,5 +90,33 @@ test("Gemini quota cooldown skips Gemini and uses fallback", async () => {
     const result = await runEditorialJson({ DB, GEMINI_API_KEY: "test-only", AI: { async run() { return { response: '{"status":"CF"}' }; } } }, "system", "user");
     assert.equal(result.provider, "cloudflare");
     assert.equal(urls.filter((url) => url.includes("generativelanguage.googleapis.com")).length, 0);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+
+test("vision verification falls back to Workers AI Qwen after Gemini and Groq rate limits", async () => {
+  const originalFetch = globalThis.fetch;
+  const urls = [];
+  globalThis.fetch = async (url) => {
+    urls.push(String(url));
+    return new Response("rate limit", { status: 429 });
+  };
+  let seen;
+  try {
+    const result = await runVisionJson({
+      GEMINI_API_KEY: "test-only",
+      GROQ_API_KEY: "test-only",
+      AI: { async run(model, options) {
+        seen = { model, options };
+        return { response: '{"ok":true,"description_fa":"تصویر مرتبط"}' };
+      } }
+    }, "فقط JSON", "این تصویر را بررسی کن", { mime: "image/jpeg", data: "/9j/test-base64" });
+    assert.equal(result.provider, "cloudflare");
+    assert.equal(result.model, "cloudflare:@cf/qwen/qwen3.8-27b");
+    assert.deepEqual(result.value, { ok: true, description_fa: "تصویر مرتبط" });
+    assert.equal(seen.model, "@cf/qwen/qwen3.8-27b");
+    assert.equal(seen.options.image, "/9j/test-base64");
+    assert.equal(urls.filter((url) => url.includes("generativelanguage.googleapis.com")).length, 1);
+    assert.equal(urls.filter((url) => url.includes("api.groq.com")).length, 1);
   } finally { globalThis.fetch = originalFetch; }
 });

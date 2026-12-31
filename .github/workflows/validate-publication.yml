@@ -1,0 +1,30 @@
+name: Validate publication pipeline
+
+on:
+  push:
+    branches:
+      - "fix/publication-vision-fallback-*"
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate changed Worker modules
+        run: |
+          node --input-type=module --check < src/ai-provider.js
+          node --input-type=module --check < src/image-vision.js
+      - name: Test multimodal vision fallback
+        run: |
+          node --experimental-default-type=module --test --test-name-pattern="vision verification falls back to Workers AI Qwen" tests/ai-provider.test.js
