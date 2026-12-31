@@ -25,6 +25,23 @@ async function sendFreshPublishedToTelegram(env) {
   }
 }
 
+async function recordDailyTechnicalRecoverySnapshot(env, scheduledTime) {
+  try {
+    const instant = new Date(scheduledTime || Date.now());
+    const day = new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Tehran",year:"numeric",month:"2-digit",day:"2-digit"}).format(instant);
+    const exists = await env.DB.prepare("SELECT id FROM technical_config_snapshots WHERE category='ai_provider_settings' AND source='daily-snapshot' AND substr(datetime(created_at,'+3 hours','+30 minutes'),1,10)=? LIMIT 1").bind(day).first();
+    if (exists) return {created:false,day};
+    const current = await env.DB.prepare("SELECT gemini_enabled,claude_enabled,groq_enabled FROM ai_provider_settings WHERE id=1").first();
+    if (!current) return {created:false,day,reason:"settings-not-initialized"};
+    await env.DB.prepare("INSERT INTO technical_config_snapshots (id,category,config_json,source,created_at,created_by) VALUES (?,?,?,?,?,?)")
+      .bind(crypto.randomUUID(),"ai_provider_settings",JSON.stringify({gemini_enabled:Number(current.gemini_enabled)===1,claude_enabled:Number(current.claude_enabled)===1,groq_enabled:Number(current.groq_enabled)===1}),"daily-snapshot",instant.toISOString(),"system").run();
+    return {created:true,day};
+  } catch (error) {
+    console.error("Daily technical recovery snapshot failed",String(error?.message || error).slice(0,200));
+    return {created:false,error:String(error?.message || error).slice(0,200)};
+  }
+}
+
 export default {
   async fetch(request, env, ctx) {
     const redirect = httpsRedirect(request);
@@ -37,6 +54,7 @@ export default {
     return withSecurityHeaders(await base.fetch(request, env, ctx), request);
   },
   async scheduled(controller, env, ctx) {
+    await recordDailyTechnicalRecoverySnapshot(env, controller.scheduledTime);
     // نگهبان دقیقه‌ای تولید: اجرای پس‌زمینه پنل (waitUntil) ممکن است پیش از
     // پایان تدوین قطع شود؛ گردش قطع‌شده حداکثر ظرف حدود سه دقیقه یا کامل
     // می‌شود یا با علت روشن روی کارت می‌نشیند، نه اینکه «در حال ساخت» بماند.
