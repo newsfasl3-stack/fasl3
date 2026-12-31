@@ -187,29 +187,45 @@ async function runCloudflareVision(env, system, user, { maxOutputTokens, model, 
   if (!image?.data || !image?.mime) throw new Error("تصویر برای بررسی بصری ناقص است.");
   // Workers AI model schema expects raw base64 bytes in the image field.
   const imageBase64 = image.data;
-  let timer, result;
-  try {
-    result = await Promise.race([
-      env.AI.run(model, {
-        messages: [
-          { role: "system", content: String(system || "") },
-          { role: "user", content: String(user || "") }
-        ],
-        image: imageBase64,
-        temperature: 0,
-        max_tokens: maxOutputTokens,
-        response_format: { type: "json_object" },
-        reasoning_effort: "low",
-        chat_template_kwargs: { enable_thinking: false }
-      }),
-      new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("مهلت بررسی تصویر با Workers AI به پایان رسید.")), timeoutMs); })
-    ]);
-  } finally { if (timer) clearTimeout(timer); }
-  const content = cloudflareText(result);
+  const visionMaxTokens = Math.min(1200, Math.max(700, Number(maxOutputTokens) || 500));
+  const call = async (systemPrompt, userPrompt, maxTokens) => {
+    let timer, result;
+    try {
+      result = await Promise.race([
+        env.AI.run(model, {
+          messages: [
+            { role: "system", content: String(systemPrompt || "") },
+            { role: "user", content: String(userPrompt || "") }
+          ],
+          image: imageBase64,
+          temperature: 0,
+          max_tokens: maxTokens,
+          response_format: { type: "json_object" },
+          reasoning_effort: "low",
+          chat_template_kwargs: { enable_thinking: false }
+        }),
+        new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("مهلت بررسی تصویر با Workers AI به پایان رسید.")), timeoutMs); })
+      ]);
+    } finally { if (timer) clearTimeout(timer); }
+    return result;
+  };
+  let result = await call(system, user, visionMaxTokens);
+  let content = cloudflareText(result);
   if (!content) throw new Error("پاسخ بررسی تصویر Workers AI فاقد متن قابل‌خواندن است.");
-  return { value: parseJsonText(content), model: "cloudflare:" + model, provider: "cloudflare", usage: result?.usage || null };
+  let value;
+  try {
+    value = parseJsonText(content);
+  } catch (firstError) {
+    // اگر JSON ناقص/نامعتبر بود، فقط یک بار با همان تصویر و قالب سخت‌گیرانه‌تر تلاش می‌کنیم.
+    const retrySystem = String(system || "") + "\n\nفقط یک شیء JSON کامل و معتبر با همه کلیدهای درخواستی برگردانید؛ هیچ متن یا Markdown اضافه نکنید.";
+    const retryUser = String(user || "") + "\n\nپاسخ قبلی JSON معتبر نبود. تصویر را دوباره بررسی کنید و فقط JSON معتبر برگردانید.";
+    result = await call(retrySystem, retryUser, Math.min(1600, Math.ceil(visionMaxTokens * 1.25)));
+    content = cloudflareText(result);
+    if (!content) throw new Error("پاسخ دوم بررسی تصویر Workers AI فاقد متن است؛ پاسخ اول: " + clean(firstError?.message, 120));
+    value = parseJsonText(content);
+  }
+  return { value, model: "cloudflare:" + model, provider: "cloudflare", usage: result?.usage || null };
 }
-
 async function runGemini(env, system, user, { temperature, maxOutputTokens, model, timeoutMs, image }) {
   const apiKey = env?.GEMINI_API_KEY;
   if (!apiKey) throw new Error("کلید Gemini در Secrets تنظیمات Worker ثبت نشده است.");
