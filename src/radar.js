@@ -149,7 +149,7 @@ function needsPersianTranslation(title,summary=""){
 // Shared approved-provider JSON generation for radar classification and translation.
 async function radarJson(env,system,user,{temperature=0.1,maxOutputTokens=4096}={}) {
  const result=await runEditorialJson(env,system,user,{
-  temperature,maxOutputTokens,timeoutMs:90000,task:"default",
+  temperature,maxOutputTokens,timeoutMs:90000,task:"radar",
  });
  return {value:result.value,model:result.model,provider:result.provider,finishReason:result.finishReason||null};
 }
@@ -226,7 +226,7 @@ async function scoreRadarBatch(env,options={}) {
  // سوژه promotedِ هنوز انتخاب‌نشده هم با نسخه تازه دوباره سنجیده می‌شود تا
  // مورد واقعی گم نشود و مورد سطحی قبلی واجد شرایط نماند؛ سوژه دارای مقاله
  // یا گردش تولید دست نمی‌خورد.
- const pending=await env.DB.prepare("SELECT i.id,i.title,i.summary,i.item_url,i.published_at,i.ai_desk_code FROM radar_items i WHERE i.status IN ('new','promoted') AND i.translated_at IS NOT NULL AND COALESCE(i.ai_model,'') NOT LIKE '%:"+RADAR_SCORING_VERSION+"' AND "+RADAR_FRESH_WINDOW+sourceFilter+" AND NOT EXISTS (SELECT 1 FROM articles ax WHERE ax.story_idea_id=i.story_idea_id) AND NOT EXISTS (SELECT 1 FROM publication_workflows w WHERE w.radar_item_id=i.id AND w.mode='automatic') "+RADAR_NEWEST_FIRST+" LIMIT 5").bind(...(sourceIds||[])).all();
+ const pending=await env.DB.prepare("SELECT i.id,i.title,i.summary,i.item_url,i.published_at,i.ai_desk_code FROM radar_items i WHERE i.status IN ('new','promoted') AND i.translated_at IS NOT NULL AND COALESCE(i.ai_model,'') NOT LIKE '%:"+RADAR_SCORING_VERSION+"' AND "+RADAR_FRESH_WINDOW+sourceFilter+" AND NOT EXISTS (SELECT 1 FROM articles ax WHERE ax.story_idea_id=i.story_idea_id) AND NOT EXISTS (SELECT 1 FROM publication_workflows w WHERE w.radar_item_id=i.id AND w.mode='automatic') "+RADAR_NEWEST_FIRST+" LIMIT 10").bind(...(sourceIds||[])).all();
  const items=pending.results||[];
  if(!items.length) return {enabled:true,scored:0,candidates:0};
  const model=clean(env.GEMINI_RADAR_MODEL,100)||"gemini-3.6-flash";
@@ -257,7 +257,7 @@ async function scoreRadarBatch(env,options={}) {
 // سوژه امتیازگرفته با نسخه جاری و ترجمه‌شده دوباره فراخوان نمی‌گیرد.
 export async function scoreRadarItems(env,options={}) {
  let scored=0,batches=0;
- for(let batch=0;batch<4;batch++){
+ for(let batch=0;batch<1;batch++){
   const result=await scoreRadarBatch(env,options);
   if(!result.enabled)return result;
   batches++;scored+=result.scored||0;
