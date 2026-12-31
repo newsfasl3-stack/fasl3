@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { attachRelevantImageWithResult, extractOgImage } from "../src/images.js";
+import { attachRelevantImageWithResult, coverKeywordPhrase, extractOgImage } from "../src/images.js";
 import { normalizeVisualVerdict } from "../src/image-vision.js";
 
 const verdict = (overrides = {}) => ({
@@ -20,6 +20,17 @@ const verdict = (overrides = {}) => ({
   screenshot_or_document: false,
   sensitive_content: false,
   ...overrides
+});
+
+test("generated cover phrase favors the news subject over a quoted official's name", () => {
+  assert.equal(
+    coverKeywordPhrase("سردار کریمی از راه‌اندازی کلانتری‌های هوشمند خبر داد"),
+    "کلانتری‌های هوشمند"
+  );
+  assert.equal(
+    coverKeywordPhrase("راه‌اندازی سامانه خدمات غیرحضوری قضایی آغاز شد"),
+    "خدمات غیرحضوری"
+  );
 });
 
 test("generated cover needs exact legible Persian phrase", () => {
