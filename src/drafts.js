@@ -1958,6 +1958,8 @@ export async function completeShortAutoDrafts(env, model, options = {}) {
         continue;
       }
       const savedBody = stripInternalDraftNotice(draft.body);
+      const recordedModel = line(draft.actual_model, 160) || line(model, 160);
+      const recordedProvider = line(draft.actual_provider, 80) || null;
       const versionNumber = Number((await env.DB.prepare("SELECT COALESCE(MAX(version_number),0)+1 n FROM article_versions WHERE article_id=?").bind(row.article_id).first())?.n || 1);
       const classification = finalRisk.classification === "manager_review" || row.review_classification === "manager_review" ? "manager_review" : "standard";
       const regenDefects = (Array.isArray(draft.quality_issues) ? draft.quality_issues : []).filter((code) => ANALYSIS_ISSUE_LABELS_FA[code]);
@@ -1977,10 +1979,10 @@ export async function completeShortAutoDrafts(env, model, options = {}) {
         env.DB.prepare("DELETE FROM article_claims WHERE article_id=?").bind(row.article_id),
         ...draft.claims.map((claim) => env.DB.prepare("INSERT INTO article_claims (id,article_id,claim_text,status,created_by) VALUES (?,?,?,'unverified',NULL)").bind(uid(), row.article_id, claim)),
         env.DB.prepare("INSERT INTO article_versions (id,article_id,version_number,snapshot_json,changed_by,change_note) VALUES (?,?,?,?,NULL,?)")
-          .bind(uid(), row.article_id, versionNumber, JSON.stringify({ title: draft.title, slug: row.slug, lead: draft.lead, body: savedBody, status: "draft", seo_title: draft.seo_title, meta_description: draft.meta_description }), NOTE_PREFIX + (options.force === true ? " تنظیم دوباره مطلب با درخواست دبیر" : " تکمیل حجم پیش‌نویس کوتاه") + " (مدل " + model + ")"),
+          .bind(uid(), row.article_id, versionNumber, JSON.stringify({ title: draft.title, slug: row.slug, lead: draft.lead, body: savedBody, status: "draft", seo_title: draft.seo_title, meta_description: draft.meta_description }), NOTE_PREFIX + (options.force === true ? " تنظیم دوباره مطلب با درخواست دبیر" : " تکمیل حجم پیش‌نویس کوتاه") + " (مدل " + recordedModel + ")"),
         ...queueStatements,
         env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,NULL,'ai_draft_created','article',?,?)")
-          .bind(uid(), row.article_id, JSON.stringify({ trigger: options.force === true ? "manual_regenerate" : "short_draft_completion", radar_item_id: row.item_id, story_idea_id: row.story_idea_id, model, claims: draft.claims.length, image_queries: draft.image_queries || [], image_alt: draft.image_alt || null, editor_feedback: text(options.editorFeedback, 2000) || null, previous_defects: Array.isArray(options.previousDefects) ? options.previousDefects : [], regenerate_similarity: draft.regenerate_similarity || null }))
+          .bind(uid(), row.article_id, JSON.stringify({ trigger: options.force === true ? "manual_regenerate" : "short_draft_completion", radar_item_id: row.item_id, story_idea_id: row.story_idea_id, model: recordedModel, provider: recordedProvider, claims: draft.claims.length, image_queries: draft.image_queries || [], image_alt: draft.image_alt || null, editor_feedback: text(options.editorFeedback, 2000) || null, previous_defects: Array.isArray(options.previousDefects) ? options.previousDefects : [], regenerate_similarity: draft.regenerate_similarity || null }))
       ]);
       try { await attachEvidenceSources(env, row.article_id, row, corroboratingSources); }
       catch (attachError) { console.error("Short-draft completion evidence attach failed", row.article_id, line(attachError.message, 180)); }
