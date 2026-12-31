@@ -661,13 +661,27 @@ const AI_IMAGE_TIMEOUT_MS = 18000;
 // نوشته غلط، ناقص یا نامرتبط ممنوع است و هر عکس پیش از پذیرش بصری
 // بررسی می‌شود. نمونه شهرام: خبر اساسنامه شرکت‌ها با نوشته «اساسنامه
 // شرکت‌ها» یا «سامانه کاتب» روی مانیتور.
-const COVER_PHRASE_STOP = new Set(["در", "به", "از", "با", "را", "و", "که", "شد", "می‌شود", "است", "بود", "برای", "تا", "بر", "نیز", "هم", "این", "آن", "پس", "پیش", "بدون", "علیه", "درباره", "میان", "هنگام", "چند", "هنوز"]);
+const COVER_PHRASE_STOP = new Set([
+  "در", "به", "از", "با", "را", "و", "که", "شد", "می‌شود", "است", "بود",
+  "برای", "تا", "بر", "نیز", "هم", "این", "آن", "پس", "پیش", "بدون",
+  "علیه", "درباره", "میان", "هنگام", "چند", "هنوز", "خبر", "داد", "اعلام",
+  "کرد", "کردند", "گفت", "گفتند", "افزود", "اظهار", "نمود", "شده", "شدند",
+  "راه‌اندازی", "راه", "اندازی", "آغاز", "شروع", "ثبت", "می‌کند", "می‌کنند"
+]);
+const COVER_SPEAKER_PREFIXES = new Set([
+  "سردار", "سرهنگ", "سرتیپ", "سپهبد", "فرمانده", "رئیس", "رییس",
+  "وزیر", "معاون", "مدیر", "دادستان", "قاضی", "استاندار", "شهردار",
+  "سخنگو", "رئیس‌کل", "رییس‌کل"
+]);
 export function coverKeywordPhrase(title = "") {
   const words = strip(title).replace(/[؟?!.:؛«»"()]/g, " ").split(/\s+/).filter(Boolean);
+  // اگر تیتر با عنوان شغلی/نظامی و نام گوینده شروع شود، آن دو واژه
+  // از عبارت جلد کنار گذاشته می‌شوند تا موضوع خبر روی تصویر بیاید.
+  const start = COVER_SPEAKER_PREFIXES.has(words[0]) ? 2 : 0;
   const picked = [];
-  for (const word of words) {
-    if (picked.length >= 4 || (picked.length >= 2 && COVER_PHRASE_STOP.has(word))) break;
-    if (!picked.length && COVER_PHRASE_STOP.has(word)) continue;
+  for (let i = start; i < words.length && picked.length < 4; i++) {
+    const word = words[i];
+    if (COVER_PHRASE_STOP.has(word)) continue;
     picked.push(word);
   }
   return picked.length >= 2 ? picked.join(" ") : "";
