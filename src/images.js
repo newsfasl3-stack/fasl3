@@ -655,12 +655,10 @@ export const AI_IMAGE_TEXT_MODEL = "@cf/leonardo/lucid-origin";
 const AI_IMAGE_MAX_BYTES = 1024 * 1024;
 const AI_IMAGE_TIMEOUT_MS = 18000;
 
-// قاعده شهرام (۲ دی ۱۴۰۵): در عکس تولیدی خبر، کلیدواژه یا عبارت کوتاه
-// موضوع خبر روی عنصر طبیعی صحنه (مانیتور، پوشه، سند، تابلو، جلد کتاب)
-// با املای درست و خوانا بیاید تا تناسب عکس با خبر در نگاه اول روشن شود؛
-// نوشته غلط، ناقص یا نامرتبط ممنوع است و هر عکس پیش از پذیرش بصری
-// بررسی می‌شود. نمونه شهرام: خبر اساسنامه شرکت‌ها با نوشته «اساسنامه
-// شرکت‌ها» یا «سامانه کاتب» روی مانیتور.
+// قاعده جاری شهرام (۱۰ دی ۱۴۰۵): «لازم نیست برای تمام این عکس ها فارسی
+// بنویسی». عکس تولیدی خبر با صحنه طبیعی و مرتبط موضوع را در نگاه اول
+// نشان می‌دهد و نوشته فارسی کلیدواژه‌ای به‌صورت پیش‌فرض تحمیل نمی‌شود؛
+// نوشته فقط وقتی می‌آید که واقعاً مفید و طبیعیِ خود صحنه باشد.
 const COVER_PHRASE_STOP = new Set([
   "در", "به", "از", "با", "را", "و", "که", "شد", "می‌شود", "است", "بود",
   "برای", "تا", "بر", "نیز", "هم", "این", "آن", "پس", "پیش", "بدون",
@@ -694,10 +692,7 @@ export function buildAiImagePrompt(article = {}, queries = []) {
   const broad = plan.find((stage) => stage.kind === "documentary-broad");
   const subject = (supplied[0] || (broad && broad.queries[0]) || "scales of justice and law books")
     .replace(/\b(empty|exterior|illustration|photo|image)\b/gi, " ").replace(/\s+/g, " ").trim();
-  const phrase = coverKeywordPhrase(article.title || "");
-  const textRule = phrase
-    ? "a natural element of the scene (computer monitor, document folder, official document, sign or book cover) displays one large clearly readable Persian headline reading exactly «" + phrase + "» in correct Persian spelling, perfectly legible, and this is the only readable text in the entire image; no other text, no Latin letters, no numbers, no logos, no watermark"
-    : "no text, no letters, no numbers, no logos, no watermark";
+  const textRule = "no imposed word signage, no readable text, no letters, no numbers, no logos, no watermark; relevance must read from the natural scene itself";
   return ("Editorial news cover image of " + subject +
     ", wide landscape composition, photorealistic, natural light, high detail, dignified and elegant, " +
     "no people, no faces, no hands, " + textRule).slice(0, 700);
@@ -802,8 +797,6 @@ export async function aiImageBudgetAvailable(env, article) {
 
 export async function tryAttachAiGeneratedImage(env, article, queries, timeoutMs = AI_IMAGE_TIMEOUT_MS) {
   if (!env || !env.AI || typeof env.AI.run !== "function") return null;
-  const phrase = coverKeywordPhrase(article.title || "");
-  if (!phrase) return null;
   const prompt = buildAiImagePrompt(article, queries);
   // تصویر تولیدشده هم مثل نامزد مستند بررسی بصری می‌شود؛ رد صریح یعنی
   // یک تولید دوباره با همان موضوع، و فقط پس از آن زنجیره به عمومی می‌رسد.
@@ -811,7 +804,7 @@ export async function tryAttachAiGeneratedImage(env, article, queries, timeoutMs
   for (let attempt = 0; attempt < 2; attempt++) {
     const attemptStats = await aiImageAttemptStats(env, article);
     if (!attemptStats.available) return null;
-    const textAccurate = attemptStats.mine > 0 && attemptStats.textAvailable;
+    const textAccurate = false;
     await env.DB.prepare("INSERT INTO audit_logs (id,actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,NULL,'article_image_ai_generation_attempt','article',?,?)")
       .bind(uid(), article.id, JSON.stringify({ attempt: attemptStats.mine + 1, model_strategy: textAccurate ? "text_accurate" : "standard", requested_model: textAccurate ? AI_IMAGE_TEXT_MODEL : AI_IMAGE_MODEL, prompt })).run();
     let file;
@@ -829,13 +822,12 @@ export async function tryAttachAiGeneratedImage(env, article, queries, timeoutMs
       visual = await verifyImageVisually(env, article, file, {
         domestic: isDomesticImageSubject(article, queries),
         stageKind: "ai-generated",
-        expectedPersianPhrase: phrase,
         timeoutMs: 8000
       });
     } catch (error) { lastError = error; }
     if (!visual || visual.unavailable || !visual.verdict || !visual.verdict.accepted) {
-      // بدون بررسی بصریِ موفق و عبارت فارسی دقیق و خوانا، تصویر تولیدی
-      // هرگز پذیرفته نمی‌شود؛ پرونده با علت دقیق نگه داشته می‌شود.
+      // بدون بررسی بصریِ موفقِ ارتباط صحنه، تصویر تولیدی هرگز پذیرفته
+      // نمی‌شود؛ نوشته فارسی پیش‌فرض لازم نیست.
       console.error("تصویر تولیدشده پذیرفته نشد:", article.id,
         visual?.verdict?.rejection || visual?.code || "visual_unavailable");
       // سهمیه/سقف بررسی بصری با تولید دوم حل نمی‌شود؛ تولید دوباره فقط
@@ -1113,7 +1105,7 @@ export async function attachRelevantImageWithResult(env, article, queries, alt, 
   // عکس دستی قفل‌شده در ابتدای زنجیره حفظ شده و اینجا دست نمی‌خورد.
   const heldReason = visualUnavailable
     ? visualUnavailable.reason + " نامزد بدون بررسی بصری پذیرفته نشد و پرونده نیازمند عکس نگه داشته شد."
-    : "عکس همان خبر، نامزد مرتبطِ دارای منشأ و تاریخ و بررسی بصری موفق، یا تصویر تولیدی با عبارت فارسی دقیق و خوانا پیدا نشد؛ پرونده نیازمند عکس نگه داشته شد.";
+    : "عکس همان خبر، نامزد مرتبطِ دارای منشأ و تاریخ و بررسی بصری موفق، یا تصویر تولیدی مرتبط و بدون نوشته تحمیلی پیدا نشد؛ پرونده نیازمند عکس نگه داشته شد.";
   return {
     ok: false,
     code: "IMAGE_HELD_NEEDS_PHOTO",
