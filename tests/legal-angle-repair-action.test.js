@@ -7,7 +7,9 @@ const panel = readFileSync(new URL("../src/panel.js", import.meta.url), "utf8");
 
 test("explicit legal-angle repair bypasses the short-draft-only gate", () => {
   assert.match(drafts, /explicitLegalRepair=legalWorkflow\?\.stop_code==="LEGAL_ANGLE_MISSING"\|\|\/نگاه حقوقی متن کامل نیست\//);
+  assert.match(drafts, /articleLegalIssues=legalAngleCoreIssues\(assessLegalAnalysisRelevance/);
   assert.match(drafts, /force:true,legalRepair:true/);
+  assert.match(drafts, /existingArticleContext: options\.legalRepair === true/);
   assert.match(drafts, /ترمیم هدفمند نگاه حقوقی آغاز شد/);
   assert.match(drafts, /article\.manual_draft\)return json\(\{error:/);
 });
