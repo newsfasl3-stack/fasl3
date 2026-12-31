@@ -3074,43 +3074,60 @@ function aiUsageView(box){
 
 
 function technicalRestoreView(box){
- var wrap=h("div",{}),datePicker=jalaliDateTimePicker({withTime:false,placeholder:"انتخاب تاریخ شمسی"}),refresh=h("button",{class:"btn ghost",type:"button"},["بررسی تاریخ"]),preview=h("div",{class:"card",style:"margin-top:12px"}),history=h("div",{class:"card",style:"margin-top:12px"});
+ var datePicker=jalaliDateTimePicker({withTime:false,placeholder:"انتخاب تاریخ شمسی"}),refresh=h("button",{class:"btn ghost",type:"button"},["بررسی تاریخ"]),backup=h("button",{class:"btn ghost",type:"button"},["دریافت نسخه پشتیبان تنظیمات"]),preview=h("div",{class:"card",style:"margin-top:12px"}),history=h("div",{class:"card",style:"margin-top:12px"}),status=h("div",{class:"card",style:"margin-top:12px"});
  datePicker.setIso(new Date().toISOString());
  function stateLabel(v){return v?"روشن":"خاموش"}
+ function downloadBackup(){
+  backup.disabled=true;backup.textContent="در حال آماده‌سازی…";
+  api("/api/admin/technical-restore/export").then(function(data){
+   var blob=new Blob([JSON.stringify(data,null,2)],{type:"application/json"}),url=URL.createObjectURL(blob),a=h("a",{href:url,download:"fasl3-technical-settings-backup-"+new Date().toISOString().slice(0,10)+".json"});
+   document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);toast("نسخه پشتیبان تنظیمات دریافت شد.");
+  }).catch(function(e){alert(e.message||"تهیه نسخه پشتیبان انجام نشد.")}).finally(function(){backup.disabled=false;backup.textContent="دریافت نسخه پشتیبان تنظیمات"});
+ }
  function load(){
-  preview.textContent="در حال بررسی نسخه‌های ثبت‌شده…";history.textContent="";
+  preview.textContent="در حال بررسی نسخه‌های ثبت‌شده…";history.textContent="";status.textContent="";
   api("/api/admin/technical-restore?date="+encodeURIComponent(datePicker.valueDate())).then(function(d){
    preview.textContent="";
-   preview.appendChild(h("strong",{},["وضعیت قابل بازگردانی در تاریخ انتخاب‌شده"]));
+   preview.appendChild(h("strong",{},["وضعیت تنظیمات فنی در تاریخ انتخاب‌شده"]));
    preview.appendChild(h("p",{class:"mut"},[d.selected?"آخرین نسخه ثبت‌شده تا پایان این روز: "+fdate(d.selected.created_at):"برای این تاریخ سابقه‌ای ثبت نشده است."]));
+   if(d.current){
+    preview.appendChild(h("p",{},["وضعیت فعلی موتورهای هوش مصنوعی"]));
+    [["Gemini",d.current.gemini_enabled],["Groq",d.current.groq_enabled],["Claude دستی",d.current.claude_enabled]].forEach(function(x){preview.appendChild(h("p",{class:"mut"},[x[0]+" : "+stateLabel(x[1])]));});
+   }
    if(d.selected&&d.selected.config){
     var cfg=d.selected.config;
+    preview.appendChild(h("p",{style:"font-weight:700;margin-top:14px"},["نسخه انتخاب‌شده"]));
     [["Gemini",cfg.gemini_enabled],["Groq",cfg.groq_enabled],["Claude دستی",cfg.claude_enabled]].forEach(function(x){preview.appendChild(h("p",{},[x[0]+" : "+stateLabel(x[1])]));});
     var restore=h("button",{class:"btn danger",type:"button"},["بازگردانی این نسخه"]);
     restore.addEventListener("click",function(){
-     if(!confirm("تنظیمات فعلی موتورهای هوش مصنوعی با نسخه ثبت‌شده در "+fdate(d.selected.created_at)+" جایگزین شود؟ پیش از اجرا یک نسخه پشتیبان از وضعیت فعلی ذخیره خواهد شد."))return;
+     if(!confirm("فقط وضعیت روشن/خاموش موتورهای هوش مصنوعی با نسخه "+fdate(d.selected.created_at)+" جایگزین شود؟ قبل از اجرا نسخه فعلی ذخیره می‌شود. این عملیات نسخه Worker یا داده‌های خبری را تغییر نمی‌دهد."))return;
      restore.disabled=true;
-     api("/api/admin/technical-restore","POST",{snapshot_id:d.selected.id,confirm:"بازگردانی تنظیمات فنی"}).then(function(result){toast(result.message||"بازگردانی انجام شد.");load()}).catch(function(e){restore.disabled=false;alert(e.message||"بازگردانی انجام نشد.")});
+     api("/api/admin/technical-restore","POST",{snapshot_id:d.selected.id,confirm:"بازگردانی تنظیمات فنی"}).then(function(result){toast(result.message||"تنظیمات بازگردانی شد.");load()}).catch(function(e){restore.disabled=false;alert(e.message||"بازگردانی انجام نشد.")});
     });
     preview.appendChild(restore);
    }
-   history.textContent="";
-   history.appendChild(h("strong",{},["سوابق ثبت‌شده پیش از این تاریخ"]));
-   if(!d.history||!d.history.length)history.appendChild(h("p",{class:"mut"},["هنوز نسخه‌ای برای این تاریخ ثبت نشده است."]));
-   else d.history.slice(0,12).forEach(function(x){history.appendChild(h("p",{class:"mut"},[fdate(x.created_at)+" · "+({"initial-baseline":"نسخه اولیه","settings-change-before":"پیش از تغییر","settings-change-after":"پس از تغییر","pre-restore-safety":"پشتیبان پیش از بازگردانی"}[x.source]||"نسخه تنظیمات") ]))});
+   history.appendChild(h("strong",{},["سوابق نسخه‌های فنی"]));
+   if(!d.history||!d.history.length)history.appendChild(h("p",{class:"mut"},["برای این تاریخ نسخه‌ای ثبت نشده است."]));
+   else d.history.forEach(function(x){
+    var labels={"initial-baseline":"نسخه پایه اولیه","settings-change-before":"پشتیبان پیش از تغییر","settings-change-after":"پس از تغییر تنظیمات","pre-restore-safety":"پشتیبان اضطراری پیش از بازگردانی","daily-snapshot":"نسخه پشتیبان روزانه"};
+    history.appendChild(h("div",{style:"padding:8px 0;border-bottom:1px solid var(--line)"},[h("strong",{},[fdate(x.created_at)]),h("p",{class:"mut"},[labels[x.source]||"نسخه تنظیمات"]) ]));
+   });
+   status.appendChild(h("strong",{},["دامنه بازیابی و وضعیت اجزا"]));
+   status.appendChild(h("p",{},["تنظیمات موتورهای هوش مصنوعی: نسخه‌بندی خودکار هنگام تغییر و یک نسخه روزانه؛ بازگردانی از همین صفحه."]));
+   status.appendChild(h("p",{},["نسخه کد Worker: تاریخچه نسخه‌ها در Cloudflare و کد منبع در GitHub نگهداری می‌شود؛ انتخاب و استقرار نسخه قبلی هنوز از این پنل خودکار نشده است."]));
+   status.appendChild(h("p",{},["پایگاه داده D1: قابلیت Time Travel خود Cloudflare مستقل از این نسخه تنظیمات است؛ بازگردانی کل D1 از این صفحه فعال نشده تا داده‌های جدید یا اخبار منتشرشده ناخواسته حذف نشوند."]));
+   status.appendChild(h("p",{class:"mut"},["کلیدهای محرمانه در نسخه پشتیبان قرار نمی‌گیرند و هیچ کلید یا رمز عبوری صادر نمی‌شود."]));
   }).catch(function(e){preview.textContent=e.message||"دریافت سوابق انجام نشد."});
  }
  box.appendChild(h("div",{class:"card"},[
-  h("strong",{},["بازگردانی تنظیمات فنی سایت"]),
-  h("p",{},["تاریخ موردنظر را انتخاب کنید. سامانه آخرین نسخه ثبت‌شده تا پایان همان روز را نمایش می‌دهد؛ اجرای بازگردانی فقط با تأیید صریح شما انجام می‌شود."]),
-  h("p",{class:"mut"},["این قابلیت فعلاً وضعیت روشن/خاموش موتورهای هوش مصنوعی را نسخه‌بندی و بازگردانی می‌کند. اخبار، گزارش‌ها، کاربران، تصاویر، کلیدهای محرمانه، نسخه کد Worker و ساختار پایگاه داده دست‌نخورده می‌مانند."]),
-  h("label",{},["تاریخ بازگردانی"]),
-  datePicker.node,
-  refresh
+  h("strong",{},["مرکز بازیابی فنی فصل سوم"]),
+  h("p",{},["تاریخ را با تقویم شمسی انتخاب کنید تا آخرین نسخه ثبت‌شده تنظیمات فنی تا پایان آن روز نمایش داده شود. بازگردانی فقط با تأیید صریح مدیر سامانه انجام می‌شود."]),
+  h("label",{},["تاریخ بازیابی"]),datePicker.node,
+  h("div",{class:"bar",style:"margin-top:12px"},[refresh,backup])
  ]));
- refresh.addEventListener("click",load);box.appendChild(preview);box.appendChild(history);load();
+ box.appendChild(preview);box.appendChild(history);box.appendChild(status);
+ refresh.addEventListener("click",load);backup.addEventListener("click",downloadBackup);load();
 }
-
 function analyticsView(box){
  var wrap=h("div",{}),range=h("select",{},[h("option",{value:"7"},["۷ روز اخیر"]),h("option",{value:"30"},["۳۰ روز اخیر"]),h("option",{value:"90"},["۹۰ روز اخیر"])]),refresh=h("button",{class:"btn ghost",type:"button"},["به‌روزرسانی آمار"]);
  function table(title,rows,labels){

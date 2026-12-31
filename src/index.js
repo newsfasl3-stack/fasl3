@@ -876,9 +876,16 @@ async function api(req, env, ctx) {
       analysis_model:text(env.FABLEAI_ANALYSIS_MODEL,100)||"claude-opus-5-6",spend_limit_usd:Number(env.FABLEAI_SPEND_CAP_USD)>0?Number(env.FABLEAI_SPEND_CAP_USD):50,hourly_guard_usd:Number(env.FABLEAI_HOURLY_ESTIMATED_CAP_USD)>0?Number(env.FABLEAI_HOURLY_ESTIMATED_CAP_USD):3
     },totals,breakdown:rows});
   }
+  if (path === "/api/admin/technical-restore/export" && method === "GET") {
+    if (!hasRole(actor, ["admin"])) return json({ error: "دریافت نسخه پشتیبان فنی فقط در اختیار مدیر سامانه است." }, 403);
+    const rows = await env.DB.prepare("SELECT id,category,config_json,source,created_at,created_by FROM technical_config_snapshots WHERE category='ai_provider_settings' ORDER BY created_at DESC LIMIT 500").all();
+    const current = await env.DB.prepare("SELECT gemini_enabled,claude_enabled,groq_enabled,updated_at FROM ai_provider_settings WHERE id=1").first();
+    return json({ok:true,format:"fasl3-technical-settings-backup",version:1,exported_at:new Date().toISOString(),scope:"ai_provider_settings",current:current?{gemini_enabled:Number(current.gemini_enabled)===1,claude_enabled:Number(current.claude_enabled)===1,groq_enabled:Number(current.groq_enabled)===1,updated_at:current.updated_at}:null,snapshots:(rows.results||[]).map(x=>({...x,config:(()=>{try{return JSON.parse(x.config_json)}catch{return null}})()}))});
+  }
   if (path === "/api/admin/technical-restore" && method === "GET") {
     if (!hasRole(actor, ["admin"])) return json({ error: "بازگردانی تنظیمات فنی فقط در اختیار مدیر سامانه است." }, 403);
-    const requestedDate = String(url.searchParams.get("date") || new Date().toISOString().slice(0,10));
+    const tehranToday = new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Tehran",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+    const requestedDate = String(url.searchParams.get("date") || tehranToday);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(requestedDate) || Number.isNaN(Date.parse(requestedDate + "T00:00:00Z"))) return json({ error: "تاریخ انتخاب‌شده معتبر نیست." }, 400);
     const current = await env.DB.prepare("SELECT gemini_enabled, claude_enabled, groq_enabled FROM ai_provider_settings WHERE id=1").first()
       .catch(() => null);
@@ -2892,6 +2899,20 @@ export async function runScheduledArticlePublication(env) {
 }
 
 export default {
+  async scheduled(controller, env, ctx) {
+    // Daily recovery point for technical AI routing settings.
+    try {
+      const day = new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Tehran",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date(controller.scheduledTime || Date.now()));
+      const exists = await env.DB.prepare("SELECT id FROM technical_config_snapshots WHERE category='ai_provider_settings' AND source='daily-snapshot' AND substr(datetime(created_at,'+3 hours','+30 minutes'),1,10)=? LIMIT 1").bind(day).first();
+      if (!exists) {
+        const current = await env.DB.prepare("SELECT gemini_enabled,claude_enabled,groq_enabled FROM ai_provider_settings WHERE id=1").first();
+        if (current) await env.DB.prepare("INSERT INTO technical_config_snapshots (id,category,config_json,source,created_at,created_by) VALUES (?,?,?,?,?,?)")
+          .bind(crypto.randomUUID(),"ai_provider_settings",JSON.stringify({gemini_enabled:Number(current.gemini_enabled)===1,claude_enabled:Number(current.claude_enabled)===1,groq_enabled:Number(current.groq_enabled)===1}),"daily-snapshot",new Date(controller.scheduledTime || Date.now()).toISOString(),"system").run();
+      }
+    } catch (error) {
+      console.error("Technical recovery snapshot failed",String(error?.message || error).slice(0,200));
+    }
+  },
   async fetch(request, env, ctx) {
     const ch = cors(request);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: ch });
