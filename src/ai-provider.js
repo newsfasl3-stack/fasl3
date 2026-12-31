@@ -6,9 +6,11 @@ import { classifyAiCapError, isPerMinuteRateLimit, recordAiCapAlert, clearAiCapA
 // برای همان مورد در پنل صریحاً انتخابش کند (provider:"claude" با
 // manual:true)؛ هیچ کار خودکاری هرگز آن را صدا نمی‌زند.
 export const GEMINI_DEFAULT_MODEL = "gemini-3.6-flash";
-// پس از خطای سهمیه Gemini، یک ساعت هیچ فراخوان تازه‌ای به آن مسیر نمی‌رود
-// تا رادار با تلاش‌های پی‌درپی سهمیه را نسوزاند؛ جایگزین ادامه می‌دهد.
-export const GEMINI_QUOTA_COOLDOWN_MS = 60 * 60 * 1000;
+// پس از خطای اتمام سهمیه روزانه Gemini، تا روز بعد هیچ فراخوان تازه‌ای
+// به آن مسیر نمی‌رود؛ خطاهای دقیقه‌ای با خنک‌سازی کوتاه جداگانه مدیریت می‌شوند.
+// سهمیه روزانه/حساب Gemini پس از 429 تا روز بعد کنار گذاشته می‌شود؛
+ // خطای دقیقه‌ای همچنان با خنک‌سازی کوتاه مستقل مدیریت می‌شود.
+export const GEMINI_QUOTA_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 export const GROQ_DEFAULT_MODEL = "qwen/qwen3.8-27b";
 export const GROQ_QUOTA_COOLDOWN_MS = 60 * 60 * 1000;
 // محدودیت دقیقه‌ای Groq (OTPM سازمان این حساب ۱۰۰۰ توکن خروجی در دقیقه
@@ -129,11 +131,10 @@ async function recordAiUsage(env, result, task, primary, estimate = null) {
 // بیش از ۶۰ ثانیه طول می‌کشید و تولید در مهلت پس‌زمینه/بازیابی می‌مرد؛
 // با enable_thinking:false همان کار حدود ۶ تا ۱۰ ثانیه تمام می‌شود.
 async function runCloudflare(env, system, user, { temperature, maxOutputTokens, model, timeoutMs, task }) {
-  // مدل جایگزین حجم فارسی را کمتر از واقع می‌شمارد و خروجی ۱۸۰ تا ۲۳۰
-  // واژه‌ای می‌داد؛ هدف عددی بالاتر از حداقل تحریریه داده می‌شود تا متن
-  // نهایی از کف ۲۵۰/۸۰۰ واژه بگذرد، بدون پایین آوردن خود کف‌ها.
+  // حداقل طول و کیفیت خبر در drafts.js و متناسب با قالب سنجیده می‌شود؛
+  // مسیر جایگزین نباید برای همه خبرها تحلیل یا حجم غیرضروری تحمیل کند.
   const lengthNote = task === "writing"
-    ? "\nتوجه پایانی: بدنه (body) را دست‌کم ۴۵۰ واژه در ۷ تا ۸ پاراگراف جدا بنویسید؛ هر پاراگراف حدود ۶۰ واژه. متن کوتاه‌تر از ۳۳۰ واژه رد می‌شود و باید همان‌جا کامل شود. نگاه حقوقی فصل سوم جزء سازنده متن است: حق مشخص مردم، قانون حاکم با نام کامل و ماده دقیقِ موجود در ورودی، نهاد مسئول و تکلیف معین، دیدگاه دیگر در صورت وجود، مسیر عملی شهروند و پایان مطالبه‌محور در همان نثر یکپارچه بیاید، بدون برچسب «تحلیل حقوقی» و بدون نام منبع در متن؛ متن پزشکی/سازمانی/خدماتیِ بدون این هسته رد می‌شود."
+    ? "\nدر تولید خبر، حجم متن را با اهمیت موضوع و مستندات ورودی متناسب نگه دارید؛ از کش‌دادن متن، تکرار، میان‌تیتر و تحلیل حقوقی تحمیلی پرهیز کنید. اگر موضوع واقعاً بر حقوق یا تکالیف اشخاص اثر دارد، همان اثر را مستند و متناسب توضیح دهید؛ اگر خبر صرفاً اطلاع‌رسانی است، تحلیل حقوقی یا استناد قانونی اضافه نکنید. هیچ قانون، شماره ماده، آمار، نام مقام یا مسیر اداری را از خود نسازید. دستور اختصاصی تحریریه و قالب خروجی مقدم است."
     : task === "analysis"
     ? "\nتوجه پایانی: بدنه (body) را دست‌کم ۱۲۰۰ واژه بنویسید؛ متن کوتاه‌تر از ۹۰۰ واژه رد می‌شود و باید همان‌جا کامل شود."
     : "";
@@ -309,11 +310,13 @@ async function providerSettings(env) {
 function manualClaudeSelected(options = {}) {
   return options.manual === true && ["claude", "fableai"].includes(String(options.provider || "").toLowerCase());
 }
-async function automaticCandidates(env, settings, { vision = false } = {}) {
-  const [geminiCooling, groqCooling] = await Promise.all([geminiQuotaCoolingDown(env), groqQuotaCoolingDown(env)]);
-  // Workers AI Qwen 3.8 is multimodal and is the independent vision fallback.
-  // Keep it last so the existing Gemini → Groq preference is unchanged.
-  return ["gemini", "groq", "cloudflare"].filter((provider) =>
+async function automaticCandidates(env, settings, { vision = false, task = "default" } = {}) {
+  const geminiCooling = await geminiQuotaCoolingDown(env);
+  // سهمیه محدود Groq برای امتیازدهی رادار مناسب نیست؛ رادار پس از Gemini
+  // مستقیماً به Workers AI می‌رود تا 429های OTPM زنجیره را متوقف نکند.
+  const groqCooling = task === "radar" ? true : await groqQuotaCoolingDown(env);
+  const order = task === "radar" ? ["gemini", "cloudflare"] : ["gemini", "groq", "cloudflare"];
+  return order.filter((provider) =>
     provider === "gemini" ? settings.gemini_enabled && Boolean(env?.GEMINI_API_KEY) && !geminiCooling
     : provider === "groq" ? settings.groq_enabled && Boolean(env?.GROQ_API_KEY) && !groqCooling
     : Boolean(env?.AI?.run));
@@ -455,11 +458,13 @@ export async function runEditorialJson(env, system, user, options = {}) {
   const temperature = Number.isFinite(Number(options.temperature)) ? Number(options.temperature) : 0.1;
   const maxOutputTokens = Math.max(128, Math.min(Number(options.maxOutputTokens) || 4096, 16384));
   const timeoutMs = Math.max(5000, Math.min(Number(options.timeoutMs) || (options.task === "analysis" ? 110000 : 45000), 120000));
-  const task = ["writing", "analysis"].includes(options.task) ? options.task : "default";
+  const task = ["writing", "analysis", "radar"].includes(options.task) ? options.task : "default";
   const fableModel = clean(task === "analysis" ? env.FABLEAI_ANALYSIS_MODEL : task === "writing" ? env.FABLEAI_WRITING_MODEL : env.FABLEAI_DEFAULT_MODEL, 120) ||
     (task === "analysis" ? "claude-opus-5-6" : task === "writing" ? "claude-sonnet-5-6" : "claude-haiku-5-5");
   const cloudflareModel = clean(task === "default" ? env.AI_TEXT_MODEL : env.AI_WRITING_MODEL, 120) || "@cf/zai-org/glm-4.7-flash";
-  const geminiModel = GEMINI_DEFAULT_MODEL;
+  const geminiModel = task === "radar"
+    ? clean(env.GEMINI_RADAR_MODEL, 100) || GEMINI_DEFAULT_MODEL
+    : clean(env.GEMINI_MODEL, 100) || GEMINI_DEFAULT_MODEL;
   const groqModel = clean(env.GROQ_MODEL, 100) || GROQ_DEFAULT_MODEL;
   const settings = await providerSettings(env);
   const manualClaude = manualClaudeSelected(options);
@@ -468,7 +473,7 @@ export async function runEditorialJson(env, system, user, options = {}) {
   // شهرام بی‌صدا به مسیر دیگری نرود؛ نگهبان پول همچنان اعمال می‌شود.
   let candidates = manualClaude
     ? (settings.claude_enabled && Boolean(env?.FABLEAI_API_KEY) ? ["fableai"] : [])
-    : await automaticCandidates(env, settings);
+    : await automaticCandidates(env, settings, { task });
   if (task === "analysis" || !groqInputFits(system, user)) candidates = candidates.filter((provider) => provider !== "groq");
   const guarded = await applyFableMoneyGuards(env, candidates, task);
   candidates = guarded.candidates;
