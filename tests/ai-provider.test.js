@@ -226,3 +226,26 @@ test("Gemini daily call budget routes to fallback before the provider quota is e
     assert.equal(cloudflareUsed, true);
   } finally { globalThis.fetch = originalFetch; }
 });
+
+
+test("radar translation prefers Workers AI before consuming Gemini quota", async () => {
+  let cloudflareUsed = false;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => { throw new Error("Gemini should not be the first translation provider"); };
+  const DB = { prepare(sql) { return {
+    bind() { return this; },
+    async first() {
+      if (sql.includes("ai_provider_settings")) return { gemini_enabled: 1, groq_enabled: 1, claude_enabled: 1 };
+      return null;
+    },
+    async run() { return { meta: { changes: 1 } }; }
+  }; } };
+  try {
+    const result = await runEditorialJson({
+      DB, GEMINI_API_KEY: "test-only", GROQ_API_KEY: "test-only",
+      AI: { async run() { cloudflareUsed = true; return { response: '{"items":[]}' }; } }
+    }, "system", "user", { task: "translation" });
+    assert.equal(result.provider, "cloudflare");
+    assert.equal(cloudflareUsed, true);
+  } finally { globalThis.fetch = originalFetch; }
+});
