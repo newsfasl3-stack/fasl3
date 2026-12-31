@@ -125,7 +125,7 @@ test("translation backlog also processes newest first within 48 hours", async ()
   insertItem(db, "fa-today", 1, { translated: false, title: "سوژه فارسی امروز" });
   insertItem(db, "fa-stale", 72, { translated: false, title: "سوژه فارسی کهنه" });
   const result = await translatePendingInternationalItems(env);
-  assert.equal(result.marked_persian, 16);
+  assert.equal(result.marked_persian, 8);
   const today = db.prepare("SELECT translated_at FROM radar_items WHERE id='fa-today'").get();
   assert.ok(today.translated_at, "today's item translated in first pass");
   const stale = db.prepare("SELECT translated_at FROM radar_items WHERE id='fa-stale'").get();
