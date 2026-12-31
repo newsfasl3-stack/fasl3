@@ -310,14 +310,30 @@ async function providerSettings(env) {
 function manualClaudeSelected(options = {}) {
   return options.manual === true && ["claude", "fableai"].includes(String(options.provider || "").toLowerCase());
 }
+async function geminiDailyCallCapReached(env) {
+  if (!env?.DB?.prepare) return false;
+  const raw = env.GEMINI_DAILY_CALL_CAP;
+  const cap = raw === undefined || raw === null || raw === "" ? 5 : Number(raw);
+  if (!Number.isFinite(cap) || cap <= 0) return false;
+  try {
+    const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    const row = await env.DB.prepare(
+      "SELECT COUNT(*) AS calls FROM audit_logs WHERE action='ai_usage_recorded' AND created_at>=? AND json_extract(details_json,'$.provider')='gemini'"
+    ).bind(since).first();
+    return Number(row?.calls || 0) >= cap;
+  } catch { return false; }
+}
 async function automaticCandidates(env, settings, { vision = false, task = "default" } = {}) {
-  const geminiCooling = await geminiQuotaCoolingDown(env);
+  const [geminiCooling, geminiBudgetReached] = await Promise.all([
+    geminiQuotaCoolingDown(env),
+    geminiDailyCallCapReached(env)
+  ]);
   // سهمیه محدود Groq برای امتیازدهی رادار مناسب نیست؛ رادار پس از Gemini
   // مستقیماً به Workers AI می‌رود تا 429های OTPM زنجیره را متوقف نکند.
   const groqCooling = task === "radar" ? true : await groqQuotaCoolingDown(env);
   const order = task === "radar" ? ["gemini", "cloudflare"] : ["gemini", "groq", "cloudflare"];
   return order.filter((provider) =>
-    provider === "gemini" ? settings.gemini_enabled && Boolean(env?.GEMINI_API_KEY) && !geminiCooling
+    provider === "gemini" ? settings.gemini_enabled && Boolean(env?.GEMINI_API_KEY) && !geminiCooling && !geminiBudgetReached
     : provider === "groq" ? settings.groq_enabled && Boolean(env?.GROQ_API_KEY) && !groqCooling
     : Boolean(env?.AI?.run));
 }
