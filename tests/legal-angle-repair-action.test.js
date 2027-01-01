@@ -41,4 +41,8 @@ test("legal repair button reaches the authenticated draft action and the product
   assert.match(drafts, /DRAFT_ACTIONS = \["", "attach_image", "complete_short_draft"/);
   assert.match(drafts, /if\(body\.action==="complete_short_draft"&&articleId\)/);
   assert.match(drafts, /legal_repair:true/);
+  assert.match(drafts, /json_extract\(w\.input_json,'\$\.legal_repair_status'\)='queued'/);
+  assert.match(drafts, /input\.legal_repair_status === "queued" \|\| input\.legal_repair_status === "running"/);
+  assert.match(drafts, /'\$\.legal_repair_status','completed'/);
+  assert.match(drafts, /'\$\.legal_repair_status','failed'/);
 });
