@@ -76,6 +76,11 @@ export default {
         const result = await runScheduledEditorialCycle(controller, env, { radar: true, drafts: false });
         console.log("چرخه ساعتی رادار:", JSON.stringify(result));
       } catch (error) { console.error("Hourly radar cycle failed", error); }
+      // برنامه تصویر نیز ساعتی می‌ماند؛ جداسازی رادار نباید نوبت تولید تصویر را سه‌ساعته کند.
+      try {
+        const images = await runImagePlan(env, { onImageAttached: (e, article) => resumeImageBlockedArticle(e, article.id), onBlocked: (e, article) => resumeImageBlockedArticle(e, article.id) });
+        console.log("تصویر خبرها:", JSON.stringify(images));
+      } catch (error) { console.error("Hourly image plan failed", error); }
       return;
     }
     // پاک‌سازی ۴۸ ساعته سوژه‌ها پیش از هر مرحله شبکه‌ای یا سنگین اجرا
@@ -150,12 +155,6 @@ export default {
       await runScheduledEditorialCycle(controller, env, { radar: false, drafts: true });
     } catch (error) {
       console.error("Scheduled editorial job failed", error);
-    }
-    try {
-      const images = await runImagePlan(env, { onImageAttached: (e, article) => resumeImageBlockedArticle(e, article.id), onBlocked: (e, article) => resumeImageBlockedArticle(e, article.id) });
-      console.log("تصویر خبرها:", JSON.stringify(images));
-    } catch (error) {
-      console.error("Image plan failed", error);
     }
   }
 };
