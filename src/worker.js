@@ -502,7 +502,9 @@ export async function cleanupStaleSubjects(env) {
   return { storyIdeas, radarItems, queueRows };
 }
 
-export async function runScheduledEditorialCycle(controller, env) {
+export async function runScheduledEditorialCycle(controller, env, options = {}) {
+  const shouldRunRadar = options.radar !== false;
+  const shouldRunDrafts = options.drafts !== false;
   // شکست رادار نباید مانع پردازش سوژه‌هایی شود که دبیران قبلاً انتخاب کرده‌اند.
   // هر مرحله مستقل ثبت می‌شود تا خطای شبکه/خوراک، تولید پیش‌نویس یا پاک‌سازی را
   // از کار نیندازد. ترتیب رادار سپس تدوین حفظ می‌شود.
@@ -519,23 +521,27 @@ export async function runScheduledEditorialCycle(controller, env) {
     console.error("پاک‌سازی سوژه‌های خام رادار ناموفق بود:", error);
   }
 
-  try {
-    result = await runRadar(env);
-    console.log("رادار فصل سوم:", JSON.stringify(result));
-  } catch (error) {
-    errors.radar = String(error?.message || error).slice(0, 240);
-    console.error("اجرای رادار ناموفق بود؛ پردازش سوژه‌های انتخاب‌شده ادامه می‌یابد:", error);
+  if (shouldRunRadar) {
+    try {
+      result = await runRadar(env);
+      console.log("رادار فصل سوم:", JSON.stringify(result));
+    } catch (error) {
+      errors.radar = String(error?.message || error).slice(0, 240);
+      console.error("اجرای رادار ناموفق بود؛ پردازش سوژه‌های انتخاب‌شده ادامه می‌یابد:", error);
+    }
   }
 
-  try {
-    drafts = await runDrafts(env);
-    console.log("پیش‌نویس‌های خودکار فصل سوم:", JSON.stringify(drafts));
-  } catch (error) {
-    errors.drafts = String(error?.message || error).slice(0, 240);
-    console.error("تدوین زمان‌بندی‌شده ناموفق بود:", error);
+  if (shouldRunDrafts) {
+    try {
+      drafts = await runDrafts(env);
+      console.log("پیش‌نویس‌های خودکار فصل سوم:", JSON.stringify(drafts));
+    } catch (error) {
+      errors.drafts = String(error?.message || error).slice(0, 240);
+      console.error("تدوین زمان‌بندی‌شده ناموفق بود:", error);
+    }
   }
 
-  if (new Date(controller.scheduledTime).getUTCHours() === 0) {
+  if (shouldRunDrafts && new Date(controller.scheduledTime).getUTCHours() === 0) {
     try { await runScheduledFinanceBackup(env); } catch (error) { console.error("Finance backup failed", error); }
     try {
       const cleaned = await env.DB.prepare("DELETE FROM site_analytics_events WHERE occurred_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-90 days')").run();

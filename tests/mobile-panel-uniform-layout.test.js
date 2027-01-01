@@ -26,3 +26,11 @@ test("radar department tabs are uniform boxes with aligned counts", () => {
   assert.ok(panel.includes('h("span",{class:"radar-tab-name"},[d.title])'));
   assert.ok(panel.includes('h("span",{class:"radar-tab-count"},[fa(n)])'));
 });
+
+
+test("AI provider status chips wrap by word and never compress into vertical letters", () => {
+  assert.ok(panel.includes(".ai-alert-icons{display:grid!important;grid-template-columns:repeat(auto-fit,minmax(min(100%,148px),1fr))"));
+  assert.ok(panel.includes(".ai-alert-icon{display:flex;flex:0 1 auto"));
+  assert.ok(panel.includes("white-space:normal;word-break:normal;overflow-wrap:normal"));
+  assert.ok(panel.includes(".ai-alert-icons .ai-alert-popover{grid-column:1/-1"));
+});

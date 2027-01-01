@@ -68,6 +68,16 @@ export default {
       try { await releaseStuckProcessingWorkflows(env, { limit: 20 }); } catch (e) { console.error("Minute stuck workflow release failed", e); }
       return;
     }
+    // رادار مستقل هر ساعت اجرا می‌شود؛ تدوین خودکار فقط در چرخه سه‌ساعته می‌ماند.
+    // این تفکیک تازگی سوژه‌ها را بالا می‌برد، بدون سه‌برابر کردن دفعات خبرنویسی.
+    if (controller.cron === "0 * * * *") {
+      try { await ensureTelegramWebhook(env); } catch (error) { console.error("Telegram webhook ensure failed", error); }
+      try {
+        const result = await runScheduledEditorialCycle(controller, env, { radar: true, drafts: false });
+        console.log("چرخه ساعتی رادار:", JSON.stringify(result));
+      } catch (error) { console.error("Hourly radar cycle failed", error); }
+      return;
+    }
     // پاک‌سازی ۴۸ ساعته سوژه‌ها پیش از هر مرحله شبکه‌ای یا سنگین اجرا
     // می‌شود: در چرخه‌های ۱۸:۰۰ و ۱۸:۱۵ تهران ۷ دی ۱۴۰۵، وقتی پاک‌سازی
     // پس از تلگرام و بانک منابع بود، شمار پرونده‌های کهنه هیچ تغییری
@@ -137,7 +147,7 @@ export default {
       if (watchdog.stale_cleaned || watchdog.watchdog_flagged || watchdog.waiting_named || watchdog.sensitive_released) console.log("نگهبان ورک‌فلو:", JSON.stringify(watchdog));
     } catch (error) { console.error("Workflow watchdog failed", error); }
     try {
-      await runScheduledEditorialCycle(controller, env);
+      await runScheduledEditorialCycle(controller, env, { radar: false, drafts: true });
     } catch (error) {
       console.error("Scheduled editorial job failed", error);
     }

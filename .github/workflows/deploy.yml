@@ -50,6 +50,10 @@ jobs:
           node --input-type=module --check < src/invitations.js
           node --experimental-default-type=module --test --test-name-pattern="vision verification falls back to Workers AI Qwen|Cloudflare retries once when first response is not valid JSON|Workers AI vision retries once when its first JSON response is malformed" tests/ai-provider.test.js
 
+      - name: Run full regression suite
+        timeout-minutes: 12
+        run: node --experimental-default-type=module --test tests/*.test.js
+
       - name: Apply D1 migrations
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

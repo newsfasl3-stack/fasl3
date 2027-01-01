@@ -493,6 +493,30 @@ header{margin-bottom:16px;padding-block:14px}
 button:focus-visible,a:focus-visible{outline:3px solid #c69b3b;outline-offset:2px}
 @media(max-width:850px){.workspace{grid-template-columns:minmax(0,1fr);gap:12px}.sidebar{position:static}.sidebar nav{gap:5px}}
 @media(max-width:560px){#app{padding-inline:10px}.card{padding:12px}.sidebar{padding:7px}.sidebar .nav-group summary{font-size:12px}.sidebar .nav-group-items button{font-size:11.5px}.workflow-progress-step{font-size:10px}}
+
+/* Final responsive dashboard overrides: status pills use a real grid and
+   wrap at word boundaries; long provider labels can never collapse vertically. */
+.ai-alert-icons{display:grid!important;grid-template-columns:repeat(auto-fit,minmax(min(100%,148px),1fr));align-items:stretch;justify-content:stretch;gap:7px;width:100%;max-width:100%;min-width:0;margin:0}
+.ai-alert-icons .ai-alert-popover{grid-column:1/-1;position:relative;display:block;width:100%;height:0;min-width:0;min-height:0}
+.ai-alert-detail{inset-inline-end:0;top:0;max-width:calc(100vw - 28px);z-index:60}
+.ai-alert-icon{display:flex;flex:0 1 auto;align-items:center;justify-content:center;gap:5px;width:100%;min-width:0;max-width:100%;height:auto;min-height:34px;padding:6px 8px;white-space:normal;word-break:normal;overflow-wrap:normal;line-height:1.45;text-align:center}
+.ai-alert-icon>span{display:inline;min-width:0;max-width:100%;white-space:normal;word-break:normal;overflow-wrap:normal;line-height:1.4}
+.ai-alert-icon .ai-alert-glyph{flex:0 0 auto}
+.ai-alert-icon>span:nth-child(2){unicode-bidi:isolate}
+.dashboard-metrics{min-width:0}
+.dashboard-metric{min-width:0;max-width:100%;overflow-wrap:anywhere}
+.dashboard-metric .mut,.dashboard-metric-def{min-width:0;max-width:100%;overflow-wrap:anywhere;word-break:normal}
+@media(max-width:600px){
+ .dashboard-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ .ai-alert-icons{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+ .ai-alert-icon{font-size:10.5px;padding:6px 5px}
+ .dashboard-metric{min-height:104px;padding:12px 10px 11px 43px}
+ .dashboard-metric-value{font-size:22px}
+}
+@media(max-width:360px){
+ .ai-alert-icons{grid-template-columns:minmax(0,1fr)}
+ .dashboard-metrics{grid-template-columns:minmax(0,1fr)}
+}
 </style>
 </head>
 <body>
