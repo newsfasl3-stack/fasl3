@@ -136,6 +136,37 @@ test("Cloudflare retries once when first response is not valid JSON", async () =
 });
 
 
+test("Cloudflare uses Qwen only after both GLM JSON attempts fail", async () => {
+  const calls = [];
+  const result = await runEditorialJson({
+    AI: { async run(model, options) {
+      calls.push({ model, options });
+      if (model === "@cf/qwen/qwen3.8-27b") return { response: '{"status":"QWEN_RECOVERED"}' };
+      return { response: "پاسخ متنی نامعتبر" };
+    } }
+  }, "فقط JSON", "درخواست آزمایشی");
+  assert.deepEqual(calls.map(x => x.model), [
+    "@cf/zai-org/glm-4.7-flash",
+    "@cf/zai-org/glm-4.7-flash",
+    "@cf/qwen/qwen3.8-27b"
+  ]);
+  assert.equal(result.provider, "cloudflare");
+  assert.equal(result.model, "cloudflare:@cf/qwen/qwen3.8-27b");
+  assert.deepEqual(result.value, { status: "QWEN_RECOVERED" });
+});
+
+test("Cloudflare writing fallback explicitly preserves the Persian minimum length", async () => {
+  let systemPrompt = "";
+  await runEditorialJson({
+    AI: { async run(_model, input) {
+      systemPrompt = input.messages[0].content;
+      return { response: '{"status":"ok"}' };
+    } }
+  }, "editorial system", "news input", { task: "writing" });
+  assert.match(systemPrompt, /حدود ۳۰۰ تا ۳۳۰ واژه فارسی/);
+  assert.match(systemPrompt, /هرگز کمتر از ۲۵۰ واژه/);
+});
+
 test("Workers AI vision retries once when its first JSON response is malformed", async () => {
   let calls = 0, seen = [];
   const result = await runVisionJson({

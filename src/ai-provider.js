@@ -134,7 +134,7 @@ async function runCloudflare(env, system, user, { temperature, maxOutputTokens, 
   // حداقل طول و کیفیت خبر در drafts.js و متناسب با قالب سنجیده می‌شود؛
   // مسیر جایگزین نباید برای همه خبرها تحلیل یا حجم غیرضروری تحمیل کند.
   const lengthNote = task === "writing"
-    ? "\nدر تولید خبر، حجم متن را با اهمیت موضوع و مستندات ورودی متناسب نگه دارید؛ از کش‌دادن متن، تکرار، میان‌تیتر و تحلیل حقوقی تحمیلی پرهیز کنید. اگر موضوع واقعاً بر حقوق یا تکالیف اشخاص اثر دارد، همان اثر را مستند و متناسب توضیح دهید؛ اگر خبر صرفاً اطلاع‌رسانی است، تحلیل حقوقی یا استناد قانونی اضافه نکنید. هیچ قانون، شماره ماده، آمار، نام مقام یا مسیر اداری را از خود نسازید. دستور اختصاصی تحریریه و قالب خروجی مقدم است."
+    ? "\nبدنه خبر را با نثر پیوسته و متناسب با مستندات، در حدود ۳۰۰ تا ۳۳۰ واژه فارسی و هرگز کمتر از ۲۵۰ واژه تنظیم کنید؛ معمولاً ۵ تا ۷ بند طبیعی کافی است. کمبود حجم را با تکرار، جمله‌های کلی، میان‌تیتر یا تحلیل حقوقی تحمیلی جبران نکنید. اگر موضوع واقعاً بر حقوق یا تکالیف اشخاص اثر دارد، همان اثر را مستند و متناسب توضیح دهید؛ اگر خبر صرفاً اطلاع‌رسانی است، تحلیل حقوقی یا استناد قانونی اضافه نکنید. هیچ قانون، شماره ماده، آمار، نام مقام یا مسیر اداری را از خود نسازید. دستور اختصاصی تحریریه و قالب خروجی مقدم است."
     : task === "analysis"
     ? "\nتوجه پایانی: بدنه (body) را دست‌کم ۱۲۰۰ واژه بنویسید؛ متن کوتاه‌تر از ۹۰۰ واژه رد می‌شود و باید همان‌جا کامل شود."
     : "";
@@ -149,13 +149,13 @@ async function runCloudflare(env, system, user, { temperature, maxOutputTokens, 
   } finally { if (timeout) clearTimeout(timeout); }
   let content = cloudflareText(result);
   if (!content) throw new Error("پاسخ Workers AI فاقد متن قابل‌خواندن است.");
-  let value;
+  let value, usedModel = model;
   try {
     value = parseJsonText(content);
   } catch (firstError) {
-    // مدل جایگزین گاهی با وجود JSON mode یک پاسخ متنی/ناقص می‌دهد.
-    // یک بار با همان مدل و همان ورودی، دستور قالب سخت‌گیرانه‌تر می‌فرستیم؛
-    // خطای سهمیه/شبکه را دوباره اجرا نمی‌کنیم و هرگز متن نامعتبر را نمی‌پذیریم.
+    // ابتدا همان مدل ارزان‌تر یک بار با دستور قالب سخت‌گیرانه‌تر تلاش می‌کند.
+    // مدل Qwen فقط اگر هر دو پاسخ GLM واقعاً JSON نامعتبر باشند فراخوانی می‌شود؛
+    // در مسیر عادی یا خطای محتوایی هرگز هزینه مدل بزرگ‌تر تحمیل نمی‌شود.
     const retryMaxTokens = Math.min(16384, Math.max(maxOutputTokens, Math.ceil(maxOutputTokens * 1.25)));
     let retryTimer, retryResult;
     try {
@@ -175,11 +175,44 @@ async function runCloudflare(env, system, user, { temperature, maxOutputTokens, 
       ]);
     } finally { if (retryTimer) clearTimeout(retryTimer); }
     content = cloudflareText(retryResult);
-    if (!content) throw new Error("پاسخ دوم Workers AI فاقد متن قابل‌خواندن است؛ پاسخ اول: " + clean(firstError?.message, 120));
-    value = parseJsonText(content);
-    result = retryResult;
+    try {
+      if (!content) throw new Error("پاسخ دوم Workers AI فاقد متن قابل‌خواندن است.");
+      value = parseJsonText(content);
+      result = retryResult;
+    } catch (secondError) {
+      // آخرین مسیر فقط برای ترمیم قالب خروجی است، نه جایگزینی معمول مدل:
+      // Qwen 3.8 با پنجره بلندتر تلاش می‌کند همان داده را به JSON معتبر تبدیل کند.
+      const recoveryModel = "@cf/qwen/qwen3.8-27b";
+      let recoveryTimer, recoveryResult;
+      try {
+        recoveryResult = await Promise.race([
+          env.AI.run(recoveryModel, {
+            messages: [
+              { role: "system", content: String(system || "") + "\n\nفقط یک شیء JSON کامل و معتبر با کلیدهای خواسته‌شده برگردانید. هیچ مقدمه، Markdown یا متن بیرون از JSON ننویسید. هیچ واقعیت تازه‌ای نسازید." },
+              { role: "user", content: String(user || "") + "\n\nدو پاسخ قبلی قابل‌پردازش نبودند. همان درخواست را با دقت انجام دهید و فقط JSON معتبر برگردانید." }
+            ],
+            temperature: 0,
+            max_tokens: Math.min(4096, Math.max(1200, Number(maxOutputTokens) || 1200)),
+            response_format: { type: "json_object" },
+            reasoning_effort: "low",
+            chat_template_kwargs: { enable_thinking: false }
+          }),
+          new Promise((_, reject) => { recoveryTimer = setTimeout(() => reject(new Error("مهلت بازیابی نهایی JSON با Qwen به پایان رسید.")), timeoutMs); })
+        ]);
+      } finally { if (recoveryTimer) clearTimeout(recoveryTimer); }
+      const recoveryContent = cloudflareText(recoveryResult);
+      try {
+        if (!recoveryContent) throw new Error("پاسخ بازیابی Qwen فاقد متن قابل‌خواندن است.");
+        value = parseJsonText(recoveryContent);
+        result = recoveryResult;
+        usedModel = recoveryModel;
+      } catch (recoveryError) {
+        throw new Error("خروجی JSON در GLM و تلاش دوم و مسیر بازیابی Qwen نامعتبر بود: " +
+          clean(firstError?.message, 100) + "؛ " + clean(secondError?.message, 100) + "؛ " + clean(recoveryError?.message, 100));
+      }
+    }
   }
-  return { value, model: "cloudflare:" + model, provider: "cloudflare", usage: result?.usage || null };
+  return { value, model: "cloudflare:" + usedModel, provider: "cloudflare", usage: result?.usage || null };
 }
 
 // بررسی بصری مستقل از سهمیه Gemini و Groq با مدل چندوجهی Workers AI.
