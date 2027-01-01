@@ -2497,9 +2497,17 @@ export async function recoverStaleAutomaticWorkflows(env, options = {}) {
         const result = await completeShortAutoDrafts(env, model, { articleId: row.article_id, explicit: true, force: true, legalRepair: true, limit: 1, editorialInstructions: legalInstructions });
         if (result.completed > 0) {
           await retryPendingVerifications(env, model, row.radar_item_id || null, null, row.article_id).catch(error => console.error("Recovered legal repair verification failed", row.article_id, line(error?.message, 200)));
-          await env.DB.prepare("UPDATE publication_workflows SET input_json=json_set(COALESCE(input_json,'{}'),'$.legal_repair_status','completed','$.legal_repair_completed_at',?),updated_at=? WHERE id=?")
-            .bind(stamp(), stamp(), row.id).run();
-          recovered++;
+          const afterRepair = await env.DB.prepare("SELECT status,json_extract(input_json,'$.stop_code') AS stop_code,json_extract(input_json,'$.stop_reason') AS stop_reason FROM publication_workflows WHERE id=?").bind(row.id).first();
+          if (afterRepair?.stop_code === "LEGAL_ANGLE_MISSING") {
+            const reason = line(afterRepair.stop_reason || "کنترل دوباره نشان داد نگاه حقوقی هنوز کامل نیست.", 300);
+            await env.DB.prepare("UPDATE publication_workflows SET status='waiting_user',current_step='تکمیل نگاه حقوقی',input_json=json_set(COALESCE(input_json,'{}'),'$.legal_repair_status','failed','$.legal_repair_error',?,'$.stop_reason',?,'$.stop_code','LEGAL_REPAIR_FAILED'),updated_at=? WHERE id=?")
+              .bind(reason, reason, stamp(), row.id).run();
+            failed++;
+          } else {
+            await env.DB.prepare("UPDATE publication_workflows SET input_json=json_set(COALESCE(input_json,'{}'),'$.legal_repair_status','completed','$.legal_repair_completed_at',?),updated_at=? WHERE id=?")
+              .bind(stamp(), stamp(), row.id).run();
+            recovered++;
+          }
         } else {
           const reason = line((result.errors || [])[0] || "ترمیم حقوقی در بازیابی به نتیجه نرسید؛ امکان تلاش دوباره حفظ شده است.", 300);
           await env.DB.prepare("UPDATE publication_workflows SET status='waiting_user',current_step='تکمیل نگاه حقوقی',input_json=json_set(COALESCE(input_json,'{}'),'$.legal_repair_status','failed','$.legal_repair_error',?,'$.stop_reason',?,'$.stop_code','LEGAL_REPAIR_FAILED'),updated_at=? WHERE id=?")
