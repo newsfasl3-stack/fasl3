@@ -2466,13 +2466,46 @@ export async function recoverStaleAutomaticWorkflows(env, options = {}) {
     "SELECT w.id,w.radar_item_id,w.article_id,w.current_step,w.progress,w.steps_json,w.input_json,w.updated_at," +
     "a.status AS article_status,a.body AS article_body,a.image_url AS article_image_url " +
     "FROM publication_workflows w LEFT JOIN articles a ON a.id=w.article_id " +
-    "WHERE w.mode='automatic' AND w.status IN ('in_progress','selected') AND w.updated_at<=? AND (? IS NULL OR w.id=?) " +
+    "WHERE w.mode='automatic' AND ((w.status IN ('in_progress','selected') AND w.updated_at<=?) OR json_extract(w.input_json,'$.legal_repair_status') IN ('queued','running')) AND (? IS NULL OR w.id=?) " +
     "ORDER BY w.updated_at ASC LIMIT ?"
   ).bind(cutoff, workflowId, workflowId, limit).all();
   let recovered = 0, skipped = 0, failed = 0, errors = 0;
   for (const row of rows.results || []) {
     let input = {};
     try { input = JSON.parse(row.input_json || "{}"); } catch {}
+    // ترمیم حقوقی یک کار مستقل و اولویت‌دار است. waitUntil در Worker
+    // تضمین اجرای طولانی‌مدت نمی‌دهد؛ بنابراین درخواست queued باید از صف
+    // پایدار D1 بازیابی شود، حتی اگر گردش عادی هم‌زمان به waiting_user رسیده باشد.
+    if (input.legal_repair_status === "queued" || input.legal_repair_status === "running") {
+      const claimedAt = stamp();
+      const claim = await env.DB.prepare(
+        "UPDATE publication_workflows SET status='in_progress',current_step='تکمیل نگاه حقوقی',progress=71,input_json=json_set(COALESCE(input_json,'{}'),'$.legal_repair_status','running','$.legal_repair_started_at',?,'$.legal_repair_attempts',COALESCE(json_extract(input_json,'$.legal_repair_attempts'),0)+1),updated_at=? WHERE id=? AND updated_at=? AND json_extract(input_json,'$.legal_repair_status') IN ('queued','running')"
+      ).bind(claimedAt, claimedAt, row.id, row.updated_at).run();
+      if (Number(claim.meta?.changes || 0) === 0) { skipped++; continue; }
+      try {
+        if (!row.article_id) throw new Error("پرونده خبر برای ترمیم حقوقی مشخص نیست.");
+        const model = writingModel(env);
+        const legalInstructions = "درخواست صریح دبیر برای ترمیم نگاه حقوقی همین پرونده است. موضوع، حق یا تکلیف شهروند و اثر واقعی آن را از تیتر و متن کامل منبع و منابع مکمل همین پرونده استخراج کن. اگر موضوع واقعاً بر حقوق شهروند اثر دارد، در نثر یکپارچه و بدون میان‌تیتر، حق مشخص، قانون حاکم فقط در حدی که از منابع ورودی قابل احراز است، نهاد مسئول و مسیر عملی شهروند را توضیح بده. شماره ماده، مهلت، ضمانت اجرا یا اختیار قانونی را حدس نزن؛ اگر منبع برای تعیین دقیق قانون یا جزئیات کافی نیست، صریح و محدود بیان کن و از ادعای قطعی بی‌سند بپرهیز. متن قبلی را حفظ کن، بندهای تکراری را حذف کن و فقط به اندازه لازم اصلاح کن.";
+        const result = await completeShortAutoDrafts(env, model, { articleId: row.article_id, explicit: true, force: true, legalRepair: true, limit: 1, editorialInstructions: legalInstructions });
+        if (result.completed > 0) {
+          await retryPendingVerifications(env, model, row.radar_item_id || null, null, row.article_id).catch(error => console.error("Recovered legal repair verification failed", row.article_id, line(error?.message, 200)));
+          await env.DB.prepare("UPDATE publication_workflows SET input_json=json_set(COALESCE(input_json,'{}'),'$.legal_repair_status','completed','$.legal_repair_completed_at',?),updated_at=? WHERE id=?")
+            .bind(stamp(), stamp(), row.id).run();
+          recovered++;
+        } else {
+          const reason = line((result.errors || [])[0] || "ترمیم حقوقی در بازیابی به نتیجه نرسید؛ امکان تلاش دوباره حفظ شده است.", 300);
+          await env.DB.prepare("UPDATE publication_workflows SET status='waiting_user',current_step='تکمیل نگاه حقوقی',input_json=json_set(COALESCE(input_json,'{}'),'$.legal_repair_status','failed','$.legal_repair_error',?,'$.stop_reason',?,'$.stop_code','LEGAL_REPAIR_FAILED'),updated_at=? WHERE id=?")
+            .bind(reason, reason, stamp(), row.id).run();
+          failed++;
+        }
+      } catch (error) {
+        const reason = line(error?.message || error, 300) || "خطای نامشخص در بازیابی ترمیم حقوقی";
+        await env.DB.prepare("UPDATE publication_workflows SET status='waiting_user',current_step='تکمیل نگاه حقوقی',input_json=json_set(COALESCE(input_json,'{}'),'$.legal_repair_status','failed','$.legal_repair_error',?,'$.stop_reason',?,'$.stop_code','LEGAL_REPAIR_FAILED'),updated_at=? WHERE id=?")
+          .bind(reason, reason, stamp(), row.id).run().catch(() => {});
+        failed++;
+      }
+      continue;
+    }
     const attempts = Number(input.stall_recovery_attempts || 0);
     if (attempts >= MAX_STALE_RECOVERY_ATTEMPTS && options.manual !== true && input.stop_code !== "FACT_CHECK_PENDING") {
       if (row.article_id && String(row.article_body || "").trim() && String(row.article_image_url || "").trim()) {
