@@ -2753,6 +2753,15 @@ export async function draftsFetch(request, env, ctx) {
         .then(async(result)=>{
           if(result.completed>0){
             await retryPendingVerifications(runEnv,model,null,null,articleId).catch(error=>console.error("Legal-angle repair verification failed",articleId,line(error&&error.message,200)));
+            const repairedWorkflow = await env.DB.prepare("SELECT id,json_extract(input_json,'$.stop_code') AS stop_code,json_extract(input_json,'$.stop_reason') AS stop_reason FROM publication_workflows WHERE article_id=? AND mode='automatic' ORDER BY updated_at DESC LIMIT 1").bind(articleId).first();
+            if (repairedWorkflow?.stop_code === "LEGAL_ANGLE_MISSING") {
+              const reason = line(repairedWorkflow.stop_reason || "کنترل دوباره نشان داد نگاه حقوقی هنوز کامل نیست.", 300);
+              await env.DB.prepare("UPDATE publication_workflows SET status='waiting_user',current_step='تکمیل نگاه حقوقی',input_json=json_set(COALESCE(input_json,'{}'),'$.legal_repair_status','failed','$.legal_repair_error',?,'$.stop_reason',?,'$.stop_code','LEGAL_REPAIR_FAILED'),updated_at=? WHERE id=?")
+                .bind(reason, reason, stamp(), repairedWorkflow.id).run();
+            } else {
+              await env.DB.prepare("UPDATE publication_workflows SET input_json=json_set(COALESCE(input_json,'{}'),'$.legal_repair_status','completed','$.legal_repair_completed_at',?),updated_at=? WHERE id=?")
+                .bind(stamp(), stamp(), repairedWorkflow.id).run();
+            }
           }else{
             const reason=line((result.errors||[])[0]||"پرونده واجد شرایط ترمیم خودکار پیدا نشد؛ متن در ویرایشگر باقی می‌ماند.",300);
             await env.DB.prepare("UPDATE publication_workflows SET status='waiting_user',current_step='تکمیل نگاه حقوقی',input_json=json_set(COALESCE(input_json,'{}'),'$.stop_reason',?,'$.stop_code','LEGAL_REPAIR_FAILED','$.legal_repair_status','failed','$.legal_repair_error',?),updated_at=? WHERE article_id=? AND mode='automatic' AND status='in_progress'").bind(reason,reason,stamp(),articleId).run();
