@@ -81,6 +81,7 @@ jobs:
             ["database", "https://faslesevom.ir/api/health/db", 200],
             ["protected articles API", "https://faslesevom.ir/api/articles", 401],
             ["protected radar API", "https://faslesevom.ir/api/radar/items", 401],
+            ["protected draft generation API", "https://faslesevom.ir/api/drafts/run", 401],
             ["protected manager review API", "https://faslesevom.ir/api/radar/editorial-review", 401],
             ["protected dashboard API", "https://faslesevom.ir/api/dashboard/summary", 401],
             ["protected analytics API", "https://faslesevom.ir/api/analytics/summary", 401],

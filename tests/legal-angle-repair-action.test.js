@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 
 const drafts = readFileSync(new URL("../src/drafts.js", import.meta.url), "utf8");
 const panel = readFileSync(new URL("../src/panel.js", import.meta.url), "utf8");
+const main = readFileSync(new URL("../src/main.js", import.meta.url), "utf8");
 
 test("explicit legal-angle repair bypasses the short-draft-only gate", () => {
   assert.match(drafts, /explicitLegalRepair=legalWorkflow\?\.stop_code==="LEGAL_ANGLE_MISSING"\|\|\/نگاه حقوقی متن کامل نیست\//);
@@ -31,4 +32,13 @@ test("editorial workspace uses restrained navy-gold styling and compact layout",
   assert.match(panel, /--bg:#f4f6fa;--surface:#fff;--surface2:#f1f4f8/);
   assert.match(panel, /--accent:#173a5e;--accent-soft:#f3e4bc/);
   assert.match(panel, /\.workspace\{grid-template-columns:210px minmax\(0,1fr\);gap:16px\}/);
+});
+
+
+test("legal repair button reaches the authenticated draft action and the production route is mounted", () => {
+  assert.match(panel, /api\("\/api\/drafts\/run","POST",\{action:"complete_short_draft",article_id:articleId\}\)/);
+  assert.match(main, /pathname === "\/api\/drafts\/run" \|\| pathname === "\/api\/radar\/drafts\/run"/);
+  assert.match(drafts, /DRAFT_ACTIONS = \["", "attach_image", "complete_short_draft"/);
+  assert.match(drafts, /if\(body\.action==="complete_short_draft"&&articleId\)/);
+  assert.match(drafts, /legal_repair:true/);
 });
