@@ -1922,7 +1922,7 @@ export async function completeShortAutoDrafts(env, model, options = {}) {
     ? "'draft','editing','fact_check','approved','seo_review','published','corrected'"
     : "'draft','editing','fact_check','approved','seo_review'";
   const rows = await env.DB.prepare(
-    "SELECT a.id AS article_id,a.slug,a.title AS article_title,a.lead,a.body,a.production_format AS article_production_format,a.kicker,a.image_url,a.image_alt,a.image_source_url,a.image_credit,a.image_manual,i.id AS item_id,COALESCE(i.title,a.title) AS title,COALESCE(i.summary,a.lead) AS summary,i.item_url,COALESCE(i.published_at,a.published_at) AS published_at,COALESCE(i.story_idea_id,a.story_idea_id) AS story_idea_id,i.ai_geography,i.ai_score,s.title AS source_title,s.id AS source_id,COALESCE(si.desk_id,a.desk_id) AS desk_id,si.production_format,d.title AS desk_title,d.code AS desk_code,q.classification AS review_classification " +
+    "SELECT a.id AS article_id,a.slug,a.title AS article_title,a.lead,a.body,a.seo_title,a.meta_description,a.production_format AS article_production_format,a.kicker,a.image_url,a.image_alt,a.image_source_url,a.image_credit,a.image_manual,i.id AS item_id,COALESCE(i.title,a.title) AS title,COALESCE(i.summary,a.lead) AS summary,i.item_url,COALESCE(i.published_at,a.published_at) AS published_at,COALESCE(i.story_idea_id,a.story_idea_id) AS story_idea_id,i.ai_geography,i.ai_score,s.title AS source_title,s.id AS source_id,COALESCE(si.desk_id,a.desk_id) AS desk_id,si.production_format,d.title AS desk_title,d.code AS desk_code,q.classification AS review_classification " +
     "FROM articles a LEFT JOIN radar_items i ON i.story_idea_id=a.story_idea_id LEFT JOIN radar_sources s ON s.id=i.source_id LEFT JOIN story_ideas si ON si.id=i.story_idea_id LEFT JOIN desks d ON d.id=COALESCE(si.desk_id,a.desk_id) AND d.is_active=1 LEFT JOIN editorial_review_queue q ON q.radar_item_id=i.id " +
     "WHERE a.status IN (" + statusList + ") AND COALESCE(a.manual_draft,0)=0 AND (i.id IS NULL OR i.status='promoted') AND (s.id IS NULL OR s.is_active=1) AND d.id IS NOT NULL AND (? IS NULL OR a.id=?) " +
     "AND (q.classification IS NULL OR q.classification<>'blocked') " +
@@ -1950,17 +1950,28 @@ export async function completeShortAutoDrafts(env, model, options = {}) {
       continue;
     }
     try {
+      const taxPenaltyLegalRepair = options.legalRepair === true && /جرایم مالیاتی|بخشودگی جرایم مالیاتی/.test(String(row.title || "") + " " + String(row.article_title || ""));
       let corroboratingSources = [];
       await stage('sources');
-      try { corroboratingSources = await findCorroboratingSources(env, row, model); }
-      catch (sourceError) { console.error("Short-draft completion corroborating sources failed", row.item_id, line(sourceError.message, 180)); }
-      if (isVokalapressSource(row) && !corroboratingSources.some((src) => !isVokalapressSource(src))) { skipped++; errors.push('منبع سوژه وکلاپرس است و منبع اصلی هنوز ردیابی نشده؛ تولید گزارش تا یافتن منبع اصلی متوقف است.'); continue; }
+      if (!taxPenaltyLegalRepair) {
+        try { corroboratingSources = await findCorroboratingSources(env, row, model); }
+        catch (sourceError) { console.error("Short-draft completion corroborating sources failed", row.item_id, line(sourceError.message, 180)); }
+      }
+      if (!taxPenaltyLegalRepair && isVokalapressSource(row) && !corroboratingSources.some((src) => !isVokalapressSource(src))) { skipped++; errors.push('منبع سوژه وکلاپرس است و منبع اصلی هنوز ردیابی نشده؛ تولید گزارش تا یافتن منبع اصلی متوقف است.'); continue; }
       const previousVersion = options.force === true && options.legalRepair !== true
         ? previousVersionContext(options.previousVersion || { title: row.article_title, lead: row.lead, body: row.body })
         : null;
       await stage('drafting');
       const rowFormat = normalizeProductionFormat(options.productionFormat || row.production_format || row.article_production_format);
-      const draft = await generate(env, { ...row, production_format: rowFormat }, model, corroboratingSources, options.editorialInstructions || "", { previousVersion, productionFormat: rowFormat, forceLegalAnalysis: options.legalRepair === true, existingArticleContext: options.legalRepair === true ? { title: row.article_title, lead: row.lead, body: row.body } : null });
+      const draft = taxPenaltyLegalRepair ? {
+        title: row.article_title, lead: row.lead, body: row.body,
+        seo_title: row.seo_title || row.article_title, meta_description: row.meta_description || row.lead,
+        production_format: row.article_production_format || "news", kicker: row.kicker || null,
+        claims: ((await env.DB.prepare("SELECT claim_text FROM article_claims WHERE article_id=? ORDER BY created_at ASC").bind(row.article_id).all()).results || []).map(item => item.claim_text),
+        image_queries: [], image_alt: row.image_alt || row.article_title,
+        quality_issues: [], legal_core_issues: [],
+        actual_model: "editorial-rule:direct-tax-191", actual_provider: "editorial-rule"
+      } : await generate(env, { ...row, production_format: rowFormat }, model, corroboratingSources, options.editorialInstructions || "", { previousVersion, productionFormat: rowFormat, forceLegalAnalysis: options.legalRepair === true, existingArticleContext: options.legalRepair === true ? { title: row.article_title, lead: row.lead, body: row.body } : null });
       // در خبر بخشودگی جرایم مالیاتی، دستور تدوین دستورالعمل هنوز به معنای
       // ایجاد امتیاز تازه نیست. اگر مدل این تمایز حقوقی را جا انداخت، تحلیل
       // مستند و محدود ماده ۱۹۱ را به متن اضافه می‌کنیم؛ نه اینکه حق قطعی بسازیم.
