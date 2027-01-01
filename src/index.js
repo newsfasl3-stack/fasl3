@@ -98,8 +98,9 @@ const escapeLike = (value) => value.replace(/[\\%_]/g, (ch)=>"\\"+ch);
 // که منشأ ثبت‌شده همان منشأ فعلی عکس باشد؛ عکس جایگزین‌شده وضعیت کهنه نمی‌گیرد.
 const imageVisualSql = (field) =>
   "(SELECT json_extract(al.details_json,'$.visual." + field + "') FROM audit_logs al " +
-  "WHERE al.entity_type='article' AND al.entity_id=a.id AND al.action='article_image_auto_attached' " +
-  "AND json_valid(al.details_json) AND json_extract(al.details_json,'$.source')=a.image_source_url " +
+  "WHERE al.entity_type='article' AND al.entity_id=a.id AND al.action IN ('article_image_auto_attached','article_image_same_news_attached') " +
+  "AND json_valid(al.details_json) AND ((al.action='article_image_auto_attached' AND json_extract(al.details_json,'$.source')=a.image_source_url) " +
+  "OR (al.action='article_image_same_news_attached' AND json_extract(al.details_json,'$.source_page')=a.image_source_url)) " +
   "ORDER BY al.created_at DESC LIMIT 1)";
 const IMAGE_VISUAL_COLUMNS =
   imageVisualSql("status") + " AS image_visual_status," +
