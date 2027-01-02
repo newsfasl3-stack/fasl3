@@ -74,9 +74,11 @@ test("hourly guard blocks FableAI even when it is the only candidate", async () 
   try {
     const env = { DB: providerDb({ cost: 3.5 }), FABLEAI_API_KEY: "test-only" };
     await assert.rejects(runEditorialJson(env, "system", "user", { task: "writing", provider: "claude", manual: true }), /نگهبان هزینه ساعتی/);
+    // بررسی تصویر دیگر اصلاً به مسیر پولی نمی‌رود (۴۹٪ هزینه حادثه دسامبر
+    // از ۲۱ بررسی تصویر بود)؛ بدون مسیر رایگان، بی‌آنکه پولی خرج شود رد می‌شود.
     await assert.rejects(
       runVisionJson(env, "system", "user", { mime: "image/jpeg", data: "AAAA" }, { provider: "claude", manual: true }),
-      /نگهبان هزینه ساعتی/
+      /بررسی تصویر با موتورهای فعال ناموفق بود/
     );
     assert.equal(fetched, 0, "no paid request is sent while the guard is tripped");
   } finally { globalThis.fetch = originalFetch; }
@@ -118,7 +120,7 @@ test("vision estimate reserves realistic base64 token cost, not a 2000-token cap
   assert.ok(large > 2 && large < 3, "250KB image reserves about $2.2, got " + large);
 });
 
-test("parallel vision batch cannot blow through the hourly guard", async () => {
+test("parallel manual Claude batch cannot blow through the hourly guard", async () => {
   const originalFetch = globalThis.fetch;
   let fetched = 0;
   globalThis.fetch = async () => {
@@ -166,12 +168,14 @@ test("parallel vision batch cannot blow through the hourly guard", async () => {
       }
     };
     const env = { DB: db, FABLEAI_API_KEY: "test-only" };
-    const image = { mime: "image/jpeg", data: "A".repeat(43692) };
+    // بررسی تصویر دیگر به مسیر پولی نمی‌رود؛ همان نگهبان رزرو برای دسته
+    // موازی متن (تنها کاربرد باقی‌مانده Claude دستی) سنجیده می‌شود.
+    const user = "A".repeat(43692);
     const results = await Promise.allSettled(
-      Array.from({ length: 20 }, () => runVisionJson(env, "system", "user", image, { provider: "claude", manual: true }))
+      Array.from({ length: 20 }, () => runEditorialJson(env, "system", user, { task: "writing", provider: "claude", manual: true }))
     );
     const admitted = results.filter((r) => r.status === "fulfilled").length;
-    const perCall = estimateFableAiCostUsd({ system: "system", user: "user", image, maxOutputTokens: 500, model: "claude-sonnet-5-6" });
+    const perCall = estimateFableAiCostUsd({ system: "system", user, maxOutputTokens: 4096, model: "claude-sonnet-5-6" });
     assert.equal(fetched, admitted, "only admitted calls reach the paid gateway");
     assert.ok(admitted * perCall <= 3, "admitted reservations stay within the $3 hourly guard: " + admitted + " x " + perCall);
     assert.ok(admitted >= 1, "calls inside the guard are admitted, not all-or-none");

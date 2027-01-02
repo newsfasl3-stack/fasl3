@@ -1,0 +1,137 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  runEditorialJson,
+  runVisionJson,
+  withAiContext,
+  qwenRates,
+  qwenDailyCapUsd,
+  QWEN_DEFAULT_BASE_URL
+} from "../src/ai-provider.js";
+import { aiPathsDownFromRows, AI_PATHS_DOWN_THRESHOLD } from "../src/drafts.js";
+
+// پایگاه داده ساختگی: ردیف‌های حسابرسی را نگه می‌دارد و جمع هزینه ۲۴
+// ساعته Qwen را از مقدار داده‌شده برمی‌گرداند؛ هیچ فراخوان واقعی و هیچ
+// هزینه‌ای در این آزمون‌ها ساخته نمی‌شود.
+function fakeDb({ qwenSpent = 0 } = {}) {
+  const audits = [];
+  return {
+    audits,
+    prepare(sql) {
+      const statement = {
+        args: [],
+        bind(...args) { statement.args = args; return statement; },
+        async first() {
+          if (/provider'\)='qwen'/.test(sql)) return { cost: qwenSpent };
+          if (/FROM ai_provider_settings/.test(sql)) return { gemini_enabled: 1, claude_enabled: 1, groq_enabled: 1 };
+          if (/FROM ai_provider_alerts/.test(sql)) return null;
+          if (/COUNT\(\*\) AS calls/.test(sql)) return { calls: 0 };
+          return { cost: 0 };
+        },
+        async all() { return { results: [] }; },
+        async run() {
+          if (/INSERT INTO audit_logs/.test(sql)) {
+            const action = (sql.match(/NULL, \?, \?, \?, \?/) ? statement.args[1] : null);
+            audits.push({ action, details: JSON.parse(statement.args[statement.args.length - 1]) });
+          }
+          return { meta: { changes: 1 } };
+        }
+      };
+      return statement;
+    }
+  };
+}
+const workersAi = (calls) => ({ run: async (model) => { calls.push(model); return { response: JSON.stringify({ title: "نمونه" }) }; } });
+
+async function withFetch(handler, body) {
+  const original = globalThis.fetch;
+  globalThis.fetch = handler;
+  try { return await body(); } finally { globalThis.fetch = original; }
+}
+
+test("بررسی تصویر حتی با انتخاب دستی Claude به مسیر پولی نمی‌رود", async () => {
+  const aiCalls = [], fetched = [];
+  const env = { FABLEAI_API_KEY: "test-key", AI: workersAi(aiCalls), DB: fakeDb() };
+  const result = await withFetch(async (url) => { fetched.push(String(url)); throw new Error("no network in test"); }, () =>
+    runVisionJson(env, "system", "user", { mime: "image/jpeg", data: "AAAA" }, { provider: "claude", manual: true }));
+  assert.equal(result.provider, "cloudflare");
+  assert.equal(fetched.length, 0, "هیچ درخواست شبکه‌ای به درگاه پولی ارسال نشود");
+  assert.equal(aiCalls.length, 1);
+});
+
+test("بدون کلید علی‌بابا، Qwen وارد زنجیره نمی‌شود", async () => {
+  const aiCalls = [], fetched = [];
+  const env = { AI: workersAi(aiCalls), DB: fakeDb() };
+  const result = await withFetch(async (url) => { fetched.push(String(url)); throw new Error("no network in test"); }, () =>
+    runEditorialJson(env, "system", "user", { task: "writing" }));
+  assert.equal(result.provider, "cloudflare");
+  assert.equal(fetched.length, 0);
+});
+
+test("با کلید علی‌بابا، خبرنویسی به Qwen می‌رود و هزینه با نرخ جدا ثبت می‌شود", async () => {
+  const aiCalls = [], fetched = [], db = fakeDb();
+  const env = withAiContext({ DASHSCOPE_API_KEY: "test-key", AI: workersAi(aiCalls), DB: db },
+    { radar_item_id: "radar-1", article_id: "article-1", operation: "news_draft" });
+  const result = await withFetch(async (url, init) => {
+    fetched.push({ url: String(url), body: JSON.parse(init.body) });
+    return new Response(JSON.stringify({ model: "qwen-plus", choices: [{ message: { content: "{\"title\":\"خبر\"}" }, finish_reason: "stop" }],
+      usage: { prompt_tokens: 10000, completion_tokens: 2000 } }), { status: 200, headers: { "content-type": "application/json" } });
+  }, () => runEditorialJson(env, "system", "user", { task: "writing", context: { reason: "first_draft", attempt: 1 } }));
+  assert.equal(result.provider, "qwen");
+  assert.equal(aiCalls.length, 0);
+  assert.equal(fetched.length, 1);
+  assert.equal(fetched[0].url, QWEN_DEFAULT_BASE_URL + "/chat/completions");
+  assert.equal(fetched[0].body.model, "qwen-plus");
+  assert.equal(fetched[0].body.enable_thinking, false);
+  const recorded = db.audits.find((row) => row.details.provider === "qwen" && row.details.input_tokens === 10000);
+  assert.ok(recorded, "مصرف Qwen باید ثبت شود");
+  // ۱۰۰۰۰ توکن ورودی با ۰٫۴۰ و ۲۰۰۰ توکن خروجی با ۱٫۲۰ دلار در میلیون = ۰٫۰۰۶۴ دلار
+  assert.ok(Math.abs(recorded.details.estimated_cost_usd - 0.0064) < 1e-9);
+  assert.equal(recorded.details.radar_item_id, "radar-1");
+  assert.equal(recorded.details.article_id, "article-1");
+  assert.equal(recorded.details.operation, "news_draft");
+  assert.equal(recorded.details.reason, "first_draft");
+  assert.equal(recorded.details.attempt, 1);
+  assert.ok(Number.isFinite(recorded.details.duration_ms));
+});
+
+test("با رسیدن به سقف روزانه Qwen، این مسیر کنار می‌رود و مسیر رایگان کار می‌کند", async () => {
+  const aiCalls = [], fetched = [];
+  const env = { DASHSCOPE_API_KEY: "test-key", QWEN_DAILY_CAP_USD: "1", AI: workersAi(aiCalls), DB: fakeDb({ qwenSpent: 1.2 }) };
+  const result = await withFetch(async (url) => { fetched.push(String(url)); throw new Error("no network in test"); }, () =>
+    runEditorialJson(env, "system", "user", { task: "writing" }));
+  assert.equal(result.provider, "cloudflare");
+  assert.equal(fetched.length, 0, "پس از سقف روزانه هیچ درخواستی به Qwen نرود");
+});
+
+test("رادار و ترجمه هرگز به Qwen پولی نمی‌روند", async () => {
+  for (const task of ["radar", "translation"]) {
+    const aiCalls = [], fetched = [];
+    const env = { DASHSCOPE_API_KEY: "test-key", AI: workersAi(aiCalls), DB: fakeDb() };
+    const result = await withFetch(async (url) => { fetched.push(String(url)); throw new Error("no network in test"); }, () =>
+      runEditorialJson(env, "system", "user", { task }));
+    assert.equal(result.provider, "cloudflare", task);
+    assert.equal(fetched.length, 0, task);
+  }
+});
+
+test("نرخ و سقف Qwen از متغیرها قابل تنظیم است و پیش‌فرض محافظه‌کارانه دارد", () => {
+  assert.deepEqual(qwenRates({}, "qwen3.8-flash"), { input: 0.15, output: 0.47 });
+  assert.deepEqual(qwenRates({ QWEN_PRICE_INPUT_PER_M: "0.5", QWEN_PRICE_OUTPUT_PER_M: "2" }, "qwen-plus"), { input: 0.5, output: 2 });
+  assert.equal(qwenDailyCapUsd({}), 1);
+  assert.equal(qwenDailyCapUsd({ QWEN_DAILY_CAP_USD: "3" }), 3);
+});
+
+test("ترمز تولید: سه شکست «همه مسیرها ناموفق» بدون موفقیت، چرخه خودکار را نگه می‌دارد", () => {
+  const down = { action: "ai_draft_failed", details_json: JSON.stringify({ error: "همه مسیرهای هوش مصنوعی ناموفق بودند. fableai: FableAI پاسخ 403 داد" }) };
+  const legal = { action: "ai_draft_failed", details_json: JSON.stringify({ error: "نگاه حقوقی فصل سوم در متن ساخته نشد" }) };
+  const created = { action: "ai_draft_created", details_json: "{}" };
+  assert.equal(AI_PATHS_DOWN_THRESHOLD, 3);
+  assert.equal(aiPathsDownFromRows([down, down, down]), true);
+  assert.equal(aiPathsDownFromRows([down, down]), false);
+  // شکست کیفیت (نه خرابی مسیر) ترمز را فعال نمی‌کند.
+  assert.equal(aiPathsDownFromRows([legal, legal, legal, down]), false);
+  // تازه‌ترین ردیف اول است: اگر پس از شکست‌ها تدوینی موفق شده، مسیر سالم است.
+  assert.equal(aiPathsDownFromRows([created, down, down, down]), false);
+  assert.equal(aiPathsDownFromRows([{ action: "ai_draft_failed", details_json: "خراب" }, down, down, down]), true);
+});

@@ -56,6 +56,14 @@ FABLEAI_ANALYSIS_MODEL = "claude-opus-5-6"
 # ساعتی برآوردی ۳ دلار مسیر پولی را پیش از خوردن سقف کنار می‌زند.
 FABLEAI_SPEND_CAP_USD = "50"
 FABLEAI_HOURLY_ESTIMATED_CAP_USD = "3"
+# Qwen علی‌بابا (Alibaba Cloud Model Studio، نشانی بین‌المللی): مسیر ارزانِ
+# پولی میان Gemini و Groq، فقط برای متن. تا سرّ DASHSCOPE_API_KEY در
+# Worker ثبت نشود این مسیر خاموش است و هیچ رفتاری عوض نمی‌شود. سقف
+# روزانه یک دلار است؛ با رسیدن به آن، زنجیره رایگان ادامه می‌دهد.
+QWEN_BASE_URL = "https://dashscope-intl.aliyuncs.com/compatible-mode/v1"
+QWEN_MODEL = "qwen3.8-flash"
+QWEN_WRITING_MODEL = "qwen-plus"
+QWEN_DAILY_CAP_USD = "1"
 AI_TEXT_MODEL = "@cf/zai-org/glm-4.7-flash"
 AI_WRITING_MODEL = "@cf/zai-org/glm-4.7-flash"
 # هر اجرای ساعته تا ۶ خبر را عکس‌دار می‌کند.
