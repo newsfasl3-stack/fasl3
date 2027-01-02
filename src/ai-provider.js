@@ -97,9 +97,22 @@ export const FREE_ROUTE_COOLDOWN_MS = 60 * 60 * 1000;
 export function mistralConfigured(env = {}) {
   return Boolean(env?.MISTRAL_API_KEY) && String(env?.MISTRAL_ENABLED ?? "true").toLowerCase() !== "false";
 }
+// مدل پیش‌فرض رایگان OpenRouter: Gemma 4 31B گوگل (چندزبانه). فهرست مدل‌های
+// رایگان OpenRouter مرتب عوض می‌شود؛ شناسه با متغیر OPENROUTER_MODEL قابل
+// تغییر است و فقط شناسه پایان‌یافته با «:free» یا مسیریاب رایگان خود
+// OpenRouter (openrouter/free) پذیرفته می‌شود.
+export const OPENROUTER_DEFAULT_FREE_MODEL = "google/gemma-4-31b-it:free";
 export function openRouterFreeModel(env = {}) {
-  const model = clean(env?.OPENROUTER_MODEL, 120);
-  return /:free$/.test(model) ? model : "";
+  const raw = env?.OPENROUTER_MODEL;
+  const model = raw === undefined || raw === null || String(raw).trim() === "" ? OPENROUTER_DEFAULT_FREE_MODEL : clean(raw, 120);
+  return /:free$/.test(model) || model === "openrouter/free" ? model : "";
+}
+// خطای پیکربندی مسیرهای کلیددار (کلید نادرست، اعتبار تمام، مدل حذف‌شده):
+// مانند خطای سقف، یک ساعت مسیر را کنار می‌گذارد و هشدار می‌سازد تا هر
+// فراخوان دوباره به همان خطا نخورد.
+export function isKeyedRouteConfigError(provider, error) {
+  return ["mistral", "openrouter", "qwen"].includes(provider)
+    && /پاسخ (401|402|403|404) داد/.test(String(error?.message || error || ""));
 }
 export function openRouterConfigured(env = {}) {
   return Boolean(env?.OPENROUTER_API_KEY) && Boolean(openRouterFreeModel(env))
@@ -733,7 +746,7 @@ export async function runEditorialJson(env, system, user, options = {}) {
           : runFableAI(env, system, user, { temperature, maxOutputTokens, model, timeoutMs }));
     } catch (error) {
       errors.push(provider + ": " + clean(error?.message, 400));
-      if (error?.code !== "FABLEAI_HOURLY_GUARD" && classifyAiCapError(error)) {
+      if (error?.code !== "FABLEAI_HOURLY_GUARD" && (classifyAiCapError(error) || isKeyedRouteConfigError(provider, error))) {
         const rest = candidates.slice(candidates.indexOf(provider) + 1);
         const perMinute = isPerMinuteRateLimit(error);
         await recordAiCapAlert(env, { provider, kind: perMinute ? "rate_minute" : "cap", suppressEmail: perMinute, task, error: error?.message,
