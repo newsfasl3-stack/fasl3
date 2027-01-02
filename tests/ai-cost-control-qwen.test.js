@@ -135,3 +135,59 @@ test("ترمز تولید: سه شکست «همه مسیرها ناموفق» ب
   assert.equal(aiPathsDownFromRows([created, down, down, down]), false);
   assert.equal(aiPathsDownFromRows([{ action: "ai_draft_failed", details_json: "خراب" }, down, down, down]), true);
 });
+
+// ---- مسیرهای رایگان Mistral و OpenRouter ----
+import { openRouterFreeModel, openRouterConfigured, freeRouteDailyCallCap, MISTRAL_BASE_URL, OPENROUTER_BASE_URL } from "../src/ai-provider.js";
+
+const okCompletion = (model) => new Response(JSON.stringify({ model, choices: [{ message: { content: "{\"title\":\"خبر\"}" }, finish_reason: "stop" }],
+  usage: { prompt_tokens: 9000, completion_tokens: 800 } }), { status: 200, headers: { "content-type": "application/json" } });
+
+test("با کلید Mistral، خبرنویسی پیش از هر مسیر پولی به Mistral رایگان می‌رود و هزینه‌ای ثبت نمی‌شود", async () => {
+  const aiCalls = [], fetched = [], db = fakeDb();
+  const env = { MISTRAL_API_KEY: "test-key", DASHSCOPE_API_KEY: "test-key", AI: workersAi(aiCalls), DB: db };
+  const result = await withFetch(async (url, init) => { fetched.push({ url: String(url), body: JSON.parse(init.body) }); return okCompletion("mistral-large-latest"); },
+    () => runEditorialJson(env, "system", "user", { task: "writing" }));
+  assert.equal(result.provider, "mistral");
+  assert.equal(fetched.length, 1);
+  assert.equal(fetched[0].url, MISTRAL_BASE_URL + "/chat/completions");
+  assert.equal(fetched[0].body.model, "mistral-large-latest");
+  const recorded = db.audits.find((row) => row.details.provider === "mistral");
+  assert.ok(recorded);
+  assert.equal(recorded.details.estimated_cost_usd, null);
+});
+
+test("خطای Mistral تولید را نمی‌کشد و زنجیره به مسیر بعدی می‌رسد", async () => {
+  const aiCalls = [], urls = [];
+  const env = { MISTRAL_API_KEY: "test-key", AI: workersAi(aiCalls), DB: fakeDb() };
+  const result = await withFetch(async (url) => { urls.push(String(url)); return new Response("server error", { status: 500 }); },
+    () => runEditorialJson(env, "system", "user", { task: "writing" }));
+  assert.equal(result.provider, "cloudflare");
+  assert.equal(urls.length, 1, "مسیر رایگان در همان فراخوان دوباره تلاش نمی‌شود");
+});
+
+test("OpenRouter فقط با مدل «:free» فعال می‌شود و هرگز مدل پولی را صدا نمی‌زند", async () => {
+  assert.equal(openRouterFreeModel({ OPENROUTER_MODEL: "vendor/model:free" }), "vendor/model:free");
+  assert.equal(openRouterFreeModel({ OPENROUTER_MODEL: "vendor/model" }), "");
+  assert.equal(openRouterConfigured({ OPENROUTER_API_KEY: "k", OPENROUTER_MODEL: "vendor/model" }), false);
+  assert.equal(openRouterConfigured({ OPENROUTER_API_KEY: "k", OPENROUTER_MODEL: "" }), false);
+  const aiCalls = [], fetched = [];
+  const paid = { OPENROUTER_API_KEY: "test-key", OPENROUTER_MODEL: "vendor/paid-model", AI: workersAi(aiCalls), DB: fakeDb() };
+  const viaFallback = await withFetch(async (url) => { fetched.push(String(url)); throw new Error("no network in test"); },
+    () => runEditorialJson(paid, "system", "user", { task: "writing" }));
+  assert.equal(viaFallback.provider, "cloudflare");
+  assert.equal(fetched.length, 0);
+  const free = { OPENROUTER_API_KEY: "test-key", OPENROUTER_MODEL: "vendor/model:free", AI: workersAi([]), DB: fakeDb() };
+  const bodies = [];
+  const result = await withFetch(async (url, init) => { bodies.push({ url: String(url), body: JSON.parse(init.body) }); return okCompletion("vendor/model:free"); },
+    () => runEditorialJson(free, "system", "user", { task: "default" }));
+  assert.equal(result.provider, "openrouter");
+  assert.equal(bodies[0].url, OPENROUTER_BASE_URL + "/chat/completions");
+  assert.equal(bodies[0].body.model, "vendor/model:free");
+  assert.equal(bodies[0].body.response_format, undefined);
+});
+
+test("سقف فراخوان روزانه مسیرهای رایگان زیر سهمیه می‌ماند و قابل تنظیم است", () => {
+  assert.equal(freeRouteDailyCallCap({}, "mistral"), 400);
+  assert.equal(freeRouteDailyCallCap({}, "openrouter"), 45);
+  assert.equal(freeRouteDailyCallCap({ OPENROUTER_DAILY_CALL_CAP: "900" }, "openrouter"), 900);
+});

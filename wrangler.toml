@@ -56,6 +56,15 @@ FABLEAI_ANALYSIS_MODEL = "claude-opus-5-6"
 # ساعتی برآوردی ۳ دلار مسیر پولی را پیش از خوردن سقف کنار می‌زند.
 FABLEAI_SPEND_CAP_USD = "50"
 FABLEAI_HOURLY_ESTIMATED_CAP_USD = "3"
+# مسیرهای رایگان تازه، پیش از Groq و پیش از هر مسیر پولی:
+# Mistral با سرّ MISTRAL_API_KEY و OpenRouter با سرّ OPENROUTER_API_KEY.
+# OpenRouter فقط وقتی فعال می‌شود که OPENROUTER_MODEL شناسه یک مدل رایگان
+# (پایان‌یافته با :free) باشد؛ تا آن زمان خاموش است.
+MISTRAL_MODEL = "mistral-small-latest"
+MISTRAL_WRITING_MODEL = "mistral-large-latest"
+MISTRAL_DAILY_CALL_CAP = "400"
+OPENROUTER_MODEL = ""
+OPENROUTER_DAILY_CALL_CAP = "45"
 # Qwen علی‌بابا (Alibaba Cloud Model Studio، نشانی بین‌المللی): مسیر ارزانِ
 # پولی میان Gemini و Groq، فقط برای متن. تا سرّ DASHSCOPE_API_KEY در
 # Worker ثبت نشود این مسیر خاموش است و هیچ رفتاری عوض نمی‌شود. سقف

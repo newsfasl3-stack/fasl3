@@ -13,6 +13,8 @@ const PROVIDER_LABELS = {
   gemini: "Gemini",
   groq: "Groq",
   qwen: "Qwen (Alibaba Cloud Model Studio)",
+  mistral: "Mistral (رایگان)",
+  openrouter: "OpenRouter (مدل رایگان)",
   cloudflare: "Cloudflare Workers AI",
   manus: "Manus"
 };

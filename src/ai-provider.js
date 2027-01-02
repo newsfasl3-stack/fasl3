@@ -81,6 +81,46 @@ export async function qwenDailyBudgetReached(env) {
     return true;
   }
 }
+// مسیرهای رایگان تازه (دستور ۱۲ دی ۱۴۰۵: «با کلیدهای رایگان»):
+// Mistral (طرح رایگان La Plateforme) و مدل‌های رایگان OpenRouter. هر دو
+// با قالب OpenAI کار می‌کنند و فقط با ثبت کلید خودشان وارد زنجیره
+// می‌شوند. OpenRouter فقط با شناسه مدلی که به «:free» ختم شود پذیرفته
+// می‌شود تا این مسیر هرگز نتواند هزینه بسازد. سقف شمار فراخوان روزانه
+// زیر سهمیه رایگان هر سرویس می‌ماند تا به خطای سهمیه نخوریم.
+// توجه: سرویس‌های رایگان ممکن است متن ورودی را برای آموزش مدل به کار
+// ببرند؛ فقط محتوای عمومی خبر از این مسیرها می‌گذرد.
+export const MISTRAL_BASE_URL = "https://api.mistral.ai/v1";
+export const MISTRAL_LIGHT_MODEL = "mistral-small-latest";
+export const MISTRAL_WRITING_MODEL = "mistral-large-latest";
+export const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
+export const FREE_ROUTE_COOLDOWN_MS = 60 * 60 * 1000;
+export function mistralConfigured(env = {}) {
+  return Boolean(env?.MISTRAL_API_KEY) && String(env?.MISTRAL_ENABLED ?? "true").toLowerCase() !== "false";
+}
+export function openRouterFreeModel(env = {}) {
+  const model = clean(env?.OPENROUTER_MODEL, 120);
+  return /:free$/.test(model) ? model : "";
+}
+export function openRouterConfigured(env = {}) {
+  return Boolean(env?.OPENROUTER_API_KEY) && Boolean(openRouterFreeModel(env))
+    && String(env?.OPENROUTER_ENABLED ?? "true").toLowerCase() !== "false";
+}
+export function freeRouteDailyCallCap(env = {}, provider = "") {
+  const raw = provider === "mistral" ? env.MISTRAL_DAILY_CALL_CAP : env.OPENROUTER_DAILY_CALL_CAP;
+  const fallback = provider === "mistral" ? 400 : 45;
+  const cap = raw === undefined || raw === null || raw === "" ? fallback : Number(raw);
+  return Number.isFinite(cap) && cap > 0 ? cap : fallback;
+}
+async function freeRouteDailyCallCapReached(env, provider) {
+  if (!env?.DB?.prepare) return false;
+  try {
+    const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    const row = await env.DB.prepare(
+      "SELECT COUNT(*) AS calls FROM audit_logs WHERE action='ai_usage_recorded' AND created_at>=? AND json_extract(details_json,'$.provider')=?"
+    ).bind(since, provider).first();
+    return Number(row?.calls || 0) >= freeRouteDailyCallCap(env, provider);
+  } catch { return false; }
+}
 // زمینه هر فراخوان (شناسه سوژه/خبر، نوع عملیات، علت و شماره تلاش) تا
 // هزینه «هر خبر» از audit_logs قابل محاسبه باشد. زمینه با پوشاندن env
 // همان عملیات منتقل می‌شود و فراخوان‌های دیگر آن را نمی‌بینند.
@@ -407,6 +447,24 @@ async function runQwen(env, system, user, { temperature, maxOutputTokens, model,
     finishReason: data.choices?.[0]?.finish_reason || null,
     usage: { input_tokens: data.usage?.prompt_tokens, output_tokens: data.usage?.completion_tokens } };
 }
+// فراخوان مشترک سرویس‌های سازگار با OpenAI (Mistral و OpenRouter رایگان).
+async function runOpenAiCompatible({ label, provider, baseUrl, apiKey, model, system, user, temperature, maxOutputTokens, timeoutMs, jsonMode = true }) {
+  if (!apiKey) throw new Error("کلید " + label + " در Secrets تنظیمات Worker ثبت نشده است.");
+  const response = await fetch(baseUrl + "/chat/completions", {
+    method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + apiKey },
+    body: JSON.stringify({ model, temperature, max_tokens: maxOutputTokens, ...(jsonMode ? { response_format: { type: "json_object" } } : {}),
+      messages: [{ role: "system", content: String(system || "") }, { role: "user", content: String(user || "") }] }),
+    signal: AbortSignal.timeout(timeoutMs)
+  });
+  if (!response.ok) throw new Error(label + " پاسخ " + response.status + " داد: " + clean(await response.text(), 350));
+  const data = await response.json();
+  const rawContent = data.choices?.[0]?.message?.content;
+  const content = (Array.isArray(rawContent) ? rawContent.map((part) => part?.text || "").join("") : String(rawContent || "")).trim();
+  if (!content) throw new Error("پاسخ " + label + " فاقد متن قابل‌خواندن است.");
+  return { value: parseJsonText(content), model: provider + ":" + (data.model || model), provider,
+    finishReason: data.choices?.[0]?.finish_reason || null,
+    usage: { input_tokens: data.usage?.prompt_tokens, output_tokens: data.usage?.completion_tokens } };
+}
 async function providerCapCoolingDown(env, provider, cooldownMs) {
   if (!env?.DB?.prepare) return false;
   try {
@@ -466,13 +524,22 @@ async function automaticCandidates(env, settings, { vision = false, task = "defa
   const order = task === "radar" ? ["gemini", "cloudflare"]
     : task === "translation" ? ["cloudflare", "gemini"]
     : vision ? ["gemini", "groq", "cloudflare"]
-    : ["gemini", "qwen", "groq", "cloudflare"];
+    // رایگان‌ها اول: Gemini ← Mistral ← OpenRouter رایگان ← Groq؛ سپس Qwen
+    // ارزانِ پولی (اگر کلید دارد) و در پایان Workers AI.
+    : ["gemini", "mistral", "openrouter", "groq", "qwen", "cloudflare"];
+  const freeRouteUsable = async (provider, configured) => order.includes(provider) && configured
+    && !(await providerCapCoolingDown(env, provider, FREE_ROUTE_COOLDOWN_MS))
+    && !(await freeRouteDailyCallCapReached(env, provider));
+  const mistralUsable = await freeRouteUsable("mistral", mistralConfigured(env));
+  const openRouterUsable = await freeRouteUsable("openrouter", openRouterConfigured(env));
   // Qwen فقط برای متن (خبر، گزارش و کار سبک) و فقط با کلید ثبت‌شده،
   // بیرون از خنک‌سازی و زیر سقف روزانه دلاری وارد زنجیره می‌شود.
   const qwenUsable = order.includes("qwen") && qwenConfigured(env)
     && !(await qwenCapCoolingDown(env)) && !(await qwenDailyBudgetReached(env));
   return order.filter((provider) =>
     provider === "qwen" ? qwenUsable
+    : provider === "mistral" ? mistralUsable
+    : provider === "openrouter" ? openRouterUsable
     : provider === "gemini" ? settings.gemini_enabled && Boolean(env?.GEMINI_API_KEY) && !geminiCooling && !geminiBudgetReached
     : provider === "groq" ? settings.groq_enabled && Boolean(env?.GROQ_API_KEY) && !groqCooling
     : Boolean(env?.AI?.run));
@@ -627,6 +694,10 @@ export async function runEditorialJson(env, system, user, options = {}) {
   const qwenModel = task === "analysis" ? clean(env.QWEN_ANALYSIS_MODEL, 100) || clean(env.QWEN_WRITING_MODEL, 100) || QWEN_WRITING_MODEL
     : task === "writing" ? clean(env.QWEN_WRITING_MODEL, 100) || QWEN_WRITING_MODEL
     : clean(env.QWEN_MODEL, 100) || QWEN_LIGHT_MODEL;
+  const mistralModel = task === "writing" || task === "analysis"
+    ? clean(env.MISTRAL_WRITING_MODEL, 100) || MISTRAL_WRITING_MODEL
+    : clean(env.MISTRAL_MODEL, 100) || MISTRAL_LIGHT_MODEL;
+  const openRouterModel = openRouterFreeModel(env);
   const context = aiContextDetails(env, options);
   const settings = await providerSettings(env);
   const manualClaude = manualClaudeSelected(options);
@@ -643,12 +714,18 @@ export async function runEditorialJson(env, system, user, options = {}) {
   if (manualClaude && !candidates.length && !errors.length) errors.push("fableai: Claude انتخابی در پنل خاموش است یا کلیدش ثبت نشده است.");
   for (const provider of candidates) {
     try {
-      const model = provider === "cloudflare" ? cloudflareModel : provider === "gemini" ? geminiModel : provider === "groq" ? groqModel : provider === "qwen" ? qwenModel : fableModel;
+      const model = provider === "cloudflare" ? cloudflareModel : provider === "gemini" ? geminiModel : provider === "groq" ? groqModel : provider === "qwen" ? qwenModel
+        : provider === "mistral" ? mistralModel : provider === "openrouter" ? openRouterModel : fableModel;
       return await attemptProvider(env, { provider, task, primary: candidates[0], model, system, user, maxOutputTokens, context }, () =>
         provider === "cloudflare"
           ? runCloudflare(env, system, user, { temperature, maxOutputTokens, model, timeoutMs, task })
           : provider === "qwen"
           ? runQwen(env, system, user, { temperature, maxOutputTokens, model, timeoutMs })
+          : provider === "mistral"
+          ? runOpenAiCompatible({ label: "Mistral", provider, baseUrl: MISTRAL_BASE_URL, apiKey: env.MISTRAL_API_KEY, model, system, user, temperature, maxOutputTokens, timeoutMs })
+          : provider === "openrouter"
+          // مدل‌های رایگان OpenRouter همه حالت JSON را نمی‌پذیرند؛ قالب از خود دستور می‌آید.
+          ? runOpenAiCompatible({ label: "OpenRouter", provider, baseUrl: OPENROUTER_BASE_URL, apiKey: env.OPENROUTER_API_KEY, model, system, user, temperature, maxOutputTokens, timeoutMs, jsonMode: false })
           : provider === "gemini"
           ? runGemini(env, system, user, { temperature, maxOutputTokens, model, timeoutMs })
           : provider === "groq"
