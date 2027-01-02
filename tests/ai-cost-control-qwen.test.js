@@ -137,7 +137,7 @@ test("ترمز تولید: سه شکست «همه مسیرها ناموفق» ب
 });
 
 // ---- مسیرهای رایگان Mistral و OpenRouter ----
-import { openRouterFreeModel, openRouterConfigured, freeRouteDailyCallCap, MISTRAL_BASE_URL, OPENROUTER_BASE_URL } from "../src/ai-provider.js";
+import { isKeyedRouteConfigError, OPENROUTER_DEFAULT_FREE_MODEL, openRouterFreeModel, openRouterConfigured, freeRouteDailyCallCap, MISTRAL_BASE_URL, OPENROUTER_BASE_URL } from "../src/ai-provider.js";
 
 const okCompletion = (model) => new Response(JSON.stringify({ model, choices: [{ message: { content: "{\"title\":\"خبر\"}" }, finish_reason: "stop" }],
   usage: { prompt_tokens: 9000, completion_tokens: 800 } }), { status: 200, headers: { "content-type": "application/json" } });
@@ -169,7 +169,12 @@ test("OpenRouter فقط با مدل «:free» فعال می‌شود و هرگز
   assert.equal(openRouterFreeModel({ OPENROUTER_MODEL: "vendor/model:free" }), "vendor/model:free");
   assert.equal(openRouterFreeModel({ OPENROUTER_MODEL: "vendor/model" }), "");
   assert.equal(openRouterConfigured({ OPENROUTER_API_KEY: "k", OPENROUTER_MODEL: "vendor/model" }), false);
-  assert.equal(openRouterConfigured({ OPENROUTER_API_KEY: "k", OPENROUTER_MODEL: "" }), false);
+  // بدون متغیر، مدل رایگان پیش‌فرض به کار می‌رود؛ مسیریاب رایگان هم پذیرفته است.
+  assert.equal(openRouterFreeModel({}), OPENROUTER_DEFAULT_FREE_MODEL);
+  assert.match(OPENROUTER_DEFAULT_FREE_MODEL, /:free$/);
+  assert.equal(openRouterFreeModel({ OPENROUTER_MODEL: "openrouter/free" }), "openrouter/free");
+  assert.equal(openRouterConfigured({ OPENROUTER_API_KEY: "k" }), true);
+  assert.equal(openRouterConfigured({ OPENROUTER_MODEL: "vendor/model:free" }), false);
   const aiCalls = [], fetched = [];
   const paid = { OPENROUTER_API_KEY: "test-key", OPENROUTER_MODEL: "vendor/paid-model", AI: workersAi(aiCalls), DB: fakeDb() };
   const viaFallback = await withFetch(async (url) => { fetched.push(String(url)); throw new Error("no network in test"); },
@@ -190,4 +195,12 @@ test("سقف فراخوان روزانه مسیرهای رایگان زیر سه
   assert.equal(freeRouteDailyCallCap({}, "mistral"), 400);
   assert.equal(freeRouteDailyCallCap({}, "openrouter"), 45);
   assert.equal(freeRouteDailyCallCap({ OPENROUTER_DAILY_CALL_CAP: "900" }, "openrouter"), 900);
+});
+
+test("خطای کلید یا مدل حذف‌شده مسیر کلیددار را خنک می‌کند، خطای موقت سرور نه", () => {
+  assert.equal(isKeyedRouteConfigError("openrouter", new Error("OpenRouter پاسخ 404 داد: model not found")), true);
+  assert.equal(isKeyedRouteConfigError("mistral", new Error("Mistral پاسخ 401 داد: unauthorized")), true);
+  assert.equal(isKeyedRouteConfigError("qwen", new Error("Qwen پاسخ 402 داد: arrears")), true);
+  assert.equal(isKeyedRouteConfigError("mistral", new Error("Mistral پاسخ 500 داد: server error")), false);
+  assert.equal(isKeyedRouteConfigError("gemini", new Error("Gemini پاسخ 404 داد")), false);
 });
