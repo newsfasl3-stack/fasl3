@@ -33,6 +33,113 @@ export function groqMaxOutputTokens(task, requested) {
   return Math.max(64, Math.min(Number(requested) || cap, cap));
 }
 const clean = (value, max = 500) => String(value || "").replace(/\s+/g, " ").trim().slice(0, max);
+// Qwen علی‌بابا (Alibaba Cloud Model Studio، نشانی بین‌المللی سازگار با
+// OpenAI): مسیر ارزانِ پولی میان Gemini رایگان و Groq. فقط وقتی سرّ
+// DASHSCOPE_API_KEY در Worker ثبت شده باشد وارد زنجیره می‌شود؛ بدون کلید
+// هیچ رفتاری عوض نمی‌شود. نرخ‌ها دلار برای هر میلیون توکن و از صفحه
+// رسمی قیمت Model Studio است (خوانده‌شده ۱۲ دی ۱۴۰۵) و با متغیرهای
+// QWEN_PRICE_INPUT_PER_M و QWEN_PRICE_OUTPUT_PER_M قابل اصلاح است.
+// بررسی تصویر، رادار و ترجمه به این مسیر نمی‌آیند و رایگان می‌مانند.
+export const QWEN_DEFAULT_BASE_URL = "https://dashscope-intl.aliyuncs.com/compatible-mode/v1";
+export const QWEN_LIGHT_MODEL = "qwen3.8-flash";
+export const QWEN_WRITING_MODEL = "qwen-plus";
+export const QWEN_PRICE_PER_MILLION = {
+  "qwen3.8-flash": { input: 0.15, output: 0.47 },
+  "qwen-flash": { input: 0.05, output: 0.40 },
+  "qwen-plus": { input: 0.40, output: 1.20 },
+  "qwen3.8-max": { input: 2.00, output: 6.00 }
+};
+// سقف روزانه دلاری Qwen: پیش‌فرض یک دلار در ۲۴ ساعت. با رسیدن به سقف،
+// این مسیر تا خالی شدن پنجره کنار می‌رود و زنجیره رایگان ادامه می‌دهد.
+export function qwenDailyCapUsd(env = {}) {
+  return Number(env.QWEN_DAILY_CAP_USD) > 0 ? Number(env.QWEN_DAILY_CAP_USD) : 1;
+}
+export function qwenRates(env = {}, model = "") {
+  const key = String(model || "").replace(/^qwen:/, "");
+  const known = QWEN_PRICE_PER_MILLION[key] || QWEN_PRICE_PER_MILLION[QWEN_WRITING_MODEL];
+  const input = Number(env.QWEN_PRICE_INPUT_PER_M), output = Number(env.QWEN_PRICE_OUTPUT_PER_M);
+  return { input: input > 0 ? input : known.input, output: output > 0 ? output : known.output };
+}
+export function estimateQwenCostUsd(env, { system = "", user = "", maxOutputTokens = 0, model = "" } = {}) {
+  const rates = qwenRates(env, model);
+  const inputTokens = Math.ceil((String(system || "").length + String(user || "").length) / 2);
+  return (inputTokens * rates.input + Math.max(0, Number(maxOutputTokens) || 0) * rates.output) / 1000000;
+}
+export function qwenConfigured(env = {}) {
+  return Boolean(env?.DASHSCOPE_API_KEY) && String(env?.QWEN_ENABLED ?? "true").toLowerCase() !== "false";
+}
+export async function qwenDailyBudgetReached(env) {
+  if (!env?.DB?.prepare) return false;
+  try {
+    const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    const row = await env.DB.prepare(
+      "SELECT COALESCE(SUM(CAST(json_extract(details_json,'$.estimated_cost_usd') AS REAL)),0) cost FROM audit_logs WHERE action IN ('ai_usage_recorded','ai_usage_failed') AND json_extract(details_json,'$.provider')='qwen' AND created_at>=?"
+    ).bind(since).first();
+    return Number(row?.cost || 0) >= qwenDailyCapUsd(env);
+  } catch {
+    // نگهبان پول هنگام خطای پایگاه داده بسته می‌ماند، نه باز.
+    return true;
+  }
+}
+// مسیرهای رایگان تازه (دستور ۱۲ دی ۱۴۰۵: «با کلیدهای رایگان»):
+// Mistral (طرح رایگان La Plateforme) و مدل‌های رایگان OpenRouter. هر دو
+// با قالب OpenAI کار می‌کنند و فقط با ثبت کلید خودشان وارد زنجیره
+// می‌شوند. OpenRouter فقط با شناسه مدلی که به «:free» ختم شود پذیرفته
+// می‌شود تا این مسیر هرگز نتواند هزینه بسازد. سقف شمار فراخوان روزانه
+// زیر سهمیه رایگان هر سرویس می‌ماند تا به خطای سهمیه نخوریم.
+// توجه: سرویس‌های رایگان ممکن است متن ورودی را برای آموزش مدل به کار
+// ببرند؛ فقط محتوای عمومی خبر از این مسیرها می‌گذرد.
+export const MISTRAL_BASE_URL = "https://api.mistral.ai/v1";
+export const MISTRAL_LIGHT_MODEL = "mistral-small-latest";
+export const MISTRAL_WRITING_MODEL = "mistral-large-latest";
+export const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
+export const FREE_ROUTE_COOLDOWN_MS = 60 * 60 * 1000;
+export function mistralConfigured(env = {}) {
+  return Boolean(env?.MISTRAL_API_KEY) && String(env?.MISTRAL_ENABLED ?? "true").toLowerCase() !== "false";
+}
+export function openRouterFreeModel(env = {}) {
+  const model = clean(env?.OPENROUTER_MODEL, 120);
+  return /:free$/.test(model) ? model : "";
+}
+export function openRouterConfigured(env = {}) {
+  return Boolean(env?.OPENROUTER_API_KEY) && Boolean(openRouterFreeModel(env))
+    && String(env?.OPENROUTER_ENABLED ?? "true").toLowerCase() !== "false";
+}
+export function freeRouteDailyCallCap(env = {}, provider = "") {
+  const raw = provider === "mistral" ? env.MISTRAL_DAILY_CALL_CAP : env.OPENROUTER_DAILY_CALL_CAP;
+  const fallback = provider === "mistral" ? 400 : 45;
+  const cap = raw === undefined || raw === null || raw === "" ? fallback : Number(raw);
+  return Number.isFinite(cap) && cap > 0 ? cap : fallback;
+}
+async function freeRouteDailyCallCapReached(env, provider) {
+  if (!env?.DB?.prepare) return false;
+  try {
+    const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    const row = await env.DB.prepare(
+      "SELECT COUNT(*) AS calls FROM audit_logs WHERE action='ai_usage_recorded' AND created_at>=? AND json_extract(details_json,'$.provider')=?"
+    ).bind(since, provider).first();
+    return Number(row?.calls || 0) >= freeRouteDailyCallCap(env, provider);
+  } catch { return false; }
+}
+// زمینه هر فراخوان (شناسه سوژه/خبر، نوع عملیات، علت و شماره تلاش) تا
+// هزینه «هر خبر» از audit_logs قابل محاسبه باشد. زمینه با پوشاندن env
+// همان عملیات منتقل می‌شود و فراخوان‌های دیگر آن را نمی‌بینند.
+export function withAiContext(env, context = {}) {
+  if (!env || typeof env !== "object") return env;
+  const merged = { ...(env.__aiContext || {}), ...context };
+  return Object.assign(Object.create(env), { __aiContext: merged });
+}
+function aiContextDetails(env, options = {}) {
+  const source = { ...(env?.__aiContext || {}), ...(options?.context || {}) };
+  const out = {};
+  for (const key of ["radar_item_id", "article_id", "story_idea_id", "operation", "reason"]) {
+    const value = clean(source[key], 120);
+    if (value) out[key] = value;
+  }
+  const attempt = Number(source.attempt);
+  if (Number.isFinite(attempt) && attempt > 0) out.attempt = Math.floor(attempt);
+  return out;
+}
 function parseJsonText(raw) {
   const value = String(raw || "").replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
   try { return JSON.parse(value); } catch {}
@@ -68,16 +175,16 @@ export function estimateFableAiCostUsd({ system = "", user = "", image = null, m
   const inputTokens = Math.ceil((String(system || "").length + String(user || "").length) / 2) + imageTokens;
   return (inputTokens + Math.max(0, Number(maxOutputTokens) || 0)) * rate / 1000000;
 }
-async function recordAiFailure(env, provider, task, primary, model, estimatedCostUsd, error) {
-  if (!env?.DB?.prepare || provider !== "fableai") return;
+async function recordAiFailure(env, provider, task, primary, model, estimatedCostUsd, error, context = {}) {
+  if (!env?.DB?.prepare || !["fableai", "qwen"].includes(provider)) return;
   try {
     const id = crypto.randomUUID();
     await env.DB.prepare("INSERT INTO audit_logs (id, actor_user_id, action, entity_type, entity_id, details_json) VALUES (?, NULL, ?, ?, ?, ?)")
       .bind(id, "ai_usage_failed", "ai_request", id, JSON.stringify({
-        provider, model: String(model || "unknown").replace(/^fableai:/, ""), task,
+        provider, model: String(model || "unknown").replace(/^(fableai|qwen):/, ""), task,
         fallback_used: provider !== primary, estimated_cost_usd: estimatedCostUsd,
-        cost_basis: "conservative pre-call estimate; failed calls count toward the hourly guard",
-        error: clean(error?.message || error, 240)
+        cost_basis: "conservative pre-call estimate; failed calls count toward the spend guard",
+        error: clean(error?.message || error, 240), ...context
       })).run();
   } catch (recordError) { console.warn("AI failure audit logging failed.", clean(recordError?.message, 180)); }
 }
@@ -100,16 +207,21 @@ async function releaseFableAiReservation(env, id) {
   if (!id || !env?.DB?.prepare) return;
   try { await env.DB.prepare("DELETE FROM audit_logs WHERE id=? AND action='ai_usage_reserved'").bind(id).run(); } catch {}
 }
-async function recordAiUsage(env, result, task, primary, estimate = null) {
+async function recordAiUsage(env, result, task, primary, estimate = null, context = {}, durationMs = null) {
   if (!env?.DB?.prepare) return;
   try {
     const usage = result?.usage || {};
     const numberOrNull = (value) => value !== undefined && value !== null && Number.isFinite(Number(value)) ? Math.max(0, Math.floor(Number(value))) : null;
     const inputTokens = numberOrNull(usage.input_tokens), outputTokens = numberOrNull(usage.output_tokens);
     const cacheCreate = numberOrNull(usage.cache_creation_input_tokens) ?? 0, cacheRead = numberOrNull(usage.cache_read_input_tokens) ?? 0;
-    const rawModel = String(result?.model || "unknown"), model = rawModel.replace(/^fableai:/, "");
+    const rawModel = String(result?.model || "unknown"), model = rawModel.replace(/^(fableai|qwen):/, "");
     const provider = String(result?.provider || "unknown"), rate = provider === "fableai" ? FABLEAI_PRICE_PER_MILLION[model] : null;
-    const cost = rate !== undefined && rate !== null && inputTokens !== null && outputTokens !== null
+    const qwenRate = provider === "qwen" ? qwenRates(env, model) : null;
+    const cost = qwenRate
+      ? (inputTokens !== null && outputTokens !== null
+        ? (inputTokens * qwenRate.input + outputTokens * qwenRate.output) / 1000000
+        : Number.isFinite(estimate) ? estimate : null)
+      : rate !== undefined && rate !== null && inputTokens !== null && outputTokens !== null
       ? ((inputTokens + outputTokens + cacheCreate + cacheRead) * rate / 1000000)
       : provider === "fableai" && Number.isFinite(estimate) ? estimate : null;
     const id = crypto.randomUUID();
@@ -119,8 +231,12 @@ async function recordAiUsage(env, result, task, primary, estimate = null) {
       cache_creation_input_tokens: cacheCreate, cache_read_input_tokens: cacheRead,
       total_tokens: inputTokens === null || outputTokens === null ? null : inputTokens + outputTokens + cacheCreate + cacheRead,
       estimated_cost_usd: cost, price_per_million_usd: rate ?? null,
-      cost_basis: rate == null ? null : "FableAI published per-million rate; input/output/cache at same rate; excludes fixed per-request overhead",
-      usage_available: inputTokens !== null && outputTokens !== null
+      ...(qwenRate ? { price_input_per_million_usd: qwenRate.input, price_output_per_million_usd: qwenRate.output } : {}),
+      cost_basis: qwenRate ? "Alibaba Cloud Model Studio international list price; separate input/output rates"
+        : rate == null ? null : "FableAI published per-million rate; input/output/cache at same rate; excludes fixed per-request overhead",
+      usage_available: inputTokens !== null && outputTokens !== null,
+      ...(Number.isFinite(durationMs) ? { duration_ms: Math.max(0, Math.round(durationMs)) } : {}),
+      ...context
     };
     await env.DB.prepare("INSERT INTO audit_logs (id, actor_user_id, action, entity_type, entity_id, details_json) VALUES (?, NULL, ?, ?, ?, ?)")
       .bind(id, "ai_usage_recorded", "ai_request", id, JSON.stringify(details)).run();
@@ -311,6 +427,44 @@ async function runGroq(env, system, user, { temperature, maxOutputTokens, model,
     finishReason: data.choices?.[0]?.finish_reason || null,
     usage: { input_tokens: data.usage?.prompt_tokens, output_tokens: data.usage?.completion_tokens } };
 }
+async function runQwen(env, system, user, { temperature, maxOutputTokens, model, timeoutMs }) {
+  const apiKey = env?.DASHSCOPE_API_KEY;
+  if (!apiKey) throw new Error("کلید Qwen علی‌بابا در Secrets تنظیمات Worker ثبت نشده است.");
+  const baseUrl = clean(env.QWEN_BASE_URL, 200).replace(/\/+$/, "") || QWEN_DEFAULT_BASE_URL;
+  // مسیر پولی در همان فراخوان دوباره تلاش نمی‌شود؛ خطا به مسیر بعدی می‌رسد.
+  // استدلال داخلی خاموش است تا توکن خروجی گران‌تر «حالت تفکر» خرج نشود.
+  const response = await fetch(baseUrl + "/chat/completions", {
+    method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + apiKey },
+    body: JSON.stringify({ model, temperature, max_tokens: maxOutputTokens, response_format: { type: "json_object" }, enable_thinking: false,
+      messages: [{ role: "system", content: String(system || "") }, { role: "user", content: String(user || "") }] }),
+    signal: AbortSignal.timeout(timeoutMs)
+  });
+  if (!response.ok) throw new Error("Qwen پاسخ " + response.status + " داد: " + clean(await response.text(), 350));
+  const data = await response.json();
+  const content = String(data.choices?.[0]?.message?.content || "").trim();
+  if (!content) throw new Error("پاسخ Qwen فاقد متن قابل‌خواندن است.");
+  return { value: parseJsonText(content), model: "qwen:" + (data.model || model), provider: "qwen",
+    finishReason: data.choices?.[0]?.finish_reason || null,
+    usage: { input_tokens: data.usage?.prompt_tokens, output_tokens: data.usage?.completion_tokens } };
+}
+// فراخوان مشترک سرویس‌های سازگار با OpenAI (Mistral و OpenRouter رایگان).
+async function runOpenAiCompatible({ label, provider, baseUrl, apiKey, model, system, user, temperature, maxOutputTokens, timeoutMs, jsonMode = true }) {
+  if (!apiKey) throw new Error("کلید " + label + " در Secrets تنظیمات Worker ثبت نشده است.");
+  const response = await fetch(baseUrl + "/chat/completions", {
+    method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + apiKey },
+    body: JSON.stringify({ model, temperature, max_tokens: maxOutputTokens, ...(jsonMode ? { response_format: { type: "json_object" } } : {}),
+      messages: [{ role: "system", content: String(system || "") }, { role: "user", content: String(user || "") }] }),
+    signal: AbortSignal.timeout(timeoutMs)
+  });
+  if (!response.ok) throw new Error(label + " پاسخ " + response.status + " داد: " + clean(await response.text(), 350));
+  const data = await response.json();
+  const rawContent = data.choices?.[0]?.message?.content;
+  const content = (Array.isArray(rawContent) ? rawContent.map((part) => part?.text || "").join("") : String(rawContent || "")).trim();
+  if (!content) throw new Error("پاسخ " + label + " فاقد متن قابل‌خواندن است.");
+  return { value: parseJsonText(content), model: provider + ":" + (data.model || model), provider,
+    finishReason: data.choices?.[0]?.finish_reason || null,
+    usage: { input_tokens: data.usage?.prompt_tokens, output_tokens: data.usage?.completion_tokens } };
+}
 async function providerCapCoolingDown(env, provider, cooldownMs) {
   if (!env?.DB?.prepare) return false;
   try {
@@ -322,6 +476,9 @@ async function providerCapCoolingDown(env, provider, cooldownMs) {
 }
 const geminiQuotaCoolingDown = (env) => providerCapCoolingDown(env, "gemini", GEMINI_QUOTA_COOLDOWN_MS);
 const groqQuotaCoolingDown = (env) => providerCapCoolingDown(env, "groq", GROQ_QUOTA_COOLDOWN_MS);
+// خطای سقف/اعتبار Qwen یک ساعت این مسیر را کنار می‌گذارد تا هر چرخه دوباره به آن نخورد.
+export const QWEN_CAP_COOLDOWN_MS = 60 * 60 * 1000;
+const qwenCapCoolingDown = (env) => providerCapCoolingDown(env, "qwen", QWEN_CAP_COOLDOWN_MS);
 // مسیر پولیِ به‌سقف‌خورده هم مانند Gemini یک ساعت کنار می‌رود؛ پیش‌تر هر
 // فراخوان بعدی دوباره FableAI را می‌زد و فقط بعد از آن به جایگزین می‌رسید.
 const fableAiCapCoolingDown = (env) => providerCapCoolingDown(env, "fableai", FABLEAI_CAP_COOLDOWN_MS);
@@ -366,9 +523,24 @@ async function automaticCandidates(env, settings, { vision = false, task = "defa
   const groqCooling = task === "radar" || task === "translation" ? true : await groqQuotaCoolingDown(env);
   const order = task === "radar" ? ["gemini", "cloudflare"]
     : task === "translation" ? ["cloudflare", "gemini"]
-    : ["gemini", "groq", "cloudflare"];
+    : vision ? ["gemini", "groq", "cloudflare"]
+    // رایگان‌ها اول: Gemini ← Mistral ← OpenRouter رایگان ← Groq؛ سپس Qwen
+    // ارزانِ پولی (اگر کلید دارد) و در پایان Workers AI.
+    : ["gemini", "mistral", "openrouter", "groq", "qwen", "cloudflare"];
+  const freeRouteUsable = async (provider, configured) => order.includes(provider) && configured
+    && !(await providerCapCoolingDown(env, provider, FREE_ROUTE_COOLDOWN_MS))
+    && !(await freeRouteDailyCallCapReached(env, provider));
+  const mistralUsable = await freeRouteUsable("mistral", mistralConfigured(env));
+  const openRouterUsable = await freeRouteUsable("openrouter", openRouterConfigured(env));
+  // Qwen فقط برای متن (خبر، گزارش و کار سبک) و فقط با کلید ثبت‌شده،
+  // بیرون از خنک‌سازی و زیر سقف روزانه دلاری وارد زنجیره می‌شود.
+  const qwenUsable = order.includes("qwen") && qwenConfigured(env)
+    && !(await qwenCapCoolingDown(env)) && !(await qwenDailyBudgetReached(env));
   return order.filter((provider) =>
-    provider === "gemini" ? settings.gemini_enabled && Boolean(env?.GEMINI_API_KEY) && !geminiCooling && !geminiBudgetReached
+    provider === "qwen" ? qwenUsable
+    : provider === "mistral" ? mistralUsable
+    : provider === "openrouter" ? openRouterUsable
+    : provider === "gemini" ? settings.gemini_enabled && Boolean(env?.GEMINI_API_KEY) && !geminiCooling && !geminiBudgetReached
     : provider === "groq" ? settings.groq_enabled && Boolean(env?.GROQ_API_KEY) && !groqCooling
     : Boolean(env?.AI?.run));
 }
@@ -471,9 +643,11 @@ async function applyFableMoneyGuards(env, candidates, task) {
   }
   return { candidates, blockedReason: null };
 }
-async function attemptProvider(env, { provider, task, primary, model, system, user, image = null, maxOutputTokens }, run) {
+async function attemptProvider(env, { provider, task, primary, model, system, user, image = null, maxOutputTokens, context = {} }, run) {
   const estimate = provider === "fableai"
-    ? estimateFableAiCostUsd({ system, user, image, maxOutputTokens, model }) : null;
+    ? estimateFableAiCostUsd({ system, user, image, maxOutputTokens, model })
+    : provider === "qwen" ? estimateQwenCostUsd(env, { system, user, maxOutputTokens, model }) : null;
+  const startedAtMs = Date.now();
   let reservation = null;
   if (provider === "fableai" && env?.DB?.prepare) {
     reservation = await reserveFableAiSpend(env, task, model, estimate);
@@ -494,13 +668,13 @@ async function attemptProvider(env, { provider, task, primary, model, system, us
   }
   try {
     const result = await run();
-    await recordAiUsage(env, result, task, primary, estimate);
+    await recordAiUsage(env, result, task, primary, estimate, context, Date.now() - startedAtMs);
     await releaseFableAiReservation(env, reservation?.id);
     await clearAiCapAlert(env, provider);
     if (provider === "fableai") await checkAiSpendThreshold(env);
     return result;
   } catch (error) {
-    await recordAiFailure(env, provider, task, primary, model, estimate, error);
+    await recordAiFailure(env, provider, task, primary, model, estimate, error, context);
     await releaseFableAiReservation(env, reservation?.id);
     throw error;
   }
@@ -517,6 +691,14 @@ export async function runEditorialJson(env, system, user, options = {}) {
     ? clean(env.GEMINI_RADAR_MODEL, 100) || GEMINI_DEFAULT_MODEL
     : clean(env.GEMINI_MODEL, 100) || GEMINI_DEFAULT_MODEL;
   const groqModel = clean(env.GROQ_MODEL, 100) || GROQ_DEFAULT_MODEL;
+  const qwenModel = task === "analysis" ? clean(env.QWEN_ANALYSIS_MODEL, 100) || clean(env.QWEN_WRITING_MODEL, 100) || QWEN_WRITING_MODEL
+    : task === "writing" ? clean(env.QWEN_WRITING_MODEL, 100) || QWEN_WRITING_MODEL
+    : clean(env.QWEN_MODEL, 100) || QWEN_LIGHT_MODEL;
+  const mistralModel = task === "writing" || task === "analysis"
+    ? clean(env.MISTRAL_WRITING_MODEL, 100) || MISTRAL_WRITING_MODEL
+    : clean(env.MISTRAL_MODEL, 100) || MISTRAL_LIGHT_MODEL;
+  const openRouterModel = openRouterFreeModel(env);
+  const context = aiContextDetails(env, options);
   const settings = await providerSettings(env);
   const manualClaude = manualClaudeSelected(options);
   // مسیر خودکار: Gemini 3.6 ← Groq ← Workers AI. Claude فقط انتخاب
@@ -532,10 +714,18 @@ export async function runEditorialJson(env, system, user, options = {}) {
   if (manualClaude && !candidates.length && !errors.length) errors.push("fableai: Claude انتخابی در پنل خاموش است یا کلیدش ثبت نشده است.");
   for (const provider of candidates) {
     try {
-      const model = provider === "cloudflare" ? cloudflareModel : provider === "gemini" ? geminiModel : provider === "groq" ? groqModel : fableModel;
-      return await attemptProvider(env, { provider, task, primary: candidates[0], model, system, user, maxOutputTokens }, () =>
+      const model = provider === "cloudflare" ? cloudflareModel : provider === "gemini" ? geminiModel : provider === "groq" ? groqModel : provider === "qwen" ? qwenModel
+        : provider === "mistral" ? mistralModel : provider === "openrouter" ? openRouterModel : fableModel;
+      return await attemptProvider(env, { provider, task, primary: candidates[0], model, system, user, maxOutputTokens, context }, () =>
         provider === "cloudflare"
           ? runCloudflare(env, system, user, { temperature, maxOutputTokens, model, timeoutMs, task })
+          : provider === "qwen"
+          ? runQwen(env, system, user, { temperature, maxOutputTokens, model, timeoutMs })
+          : provider === "mistral"
+          ? runOpenAiCompatible({ label: "Mistral", provider, baseUrl: MISTRAL_BASE_URL, apiKey: env.MISTRAL_API_KEY, model, system, user, temperature, maxOutputTokens, timeoutMs })
+          : provider === "openrouter"
+          // مدل‌های رایگان OpenRouter همه حالت JSON را نمی‌پذیرند؛ قالب از خود دستور می‌آید.
+          ? runOpenAiCompatible({ label: "OpenRouter", provider, baseUrl: OPENROUTER_BASE_URL, apiKey: env.OPENROUTER_API_KEY, model, system, user, temperature, maxOutputTokens, timeoutMs, jsonMode: false })
           : provider === "gemini"
           ? runGemini(env, system, user, { temperature, maxOutputTokens, model, timeoutMs })
           : provider === "groq"
@@ -554,15 +744,17 @@ export async function runEditorialJson(env, system, user, options = {}) {
   throw new Error("همه مسیرهای هوش مصنوعی ناموفق بودند. " + errors.join("؛ "));
 }
 
-// بررسی تصویر: Gemini 3.6 ← Groq ← Workers AI Qwen 3.8؛
-// Claude فقط با انتخاب دستی صریح همان مورد.
+// بررسی تصویر: Gemini 3.6 ← Groq ← Workers AI Qwen 3.8.
+// داده واقعی D1 (۲۵ و ۲۸ دسامبر ۲۰۲۶): ۲۱ بررسی تصویر با Claude حدود
+// ۴۵٫۶ دلار، یعنی ۴۹ درصد کل هزینه، خرج برداشت (میانگین ۱۶۸ هزار توکن
+// ورودی و ۲٫۱۷ دلار برای هر عکس). بررسی تصویر دیگر هرگز به مسیر پولی
+// Claude نمی‌رود، حتی وقتی برای متن همان خبر Claude دستی انتخاب شده باشد.
 export async function runVisionJson(env, system, user, image, options = {}) {
   const { maxOutputTokens = 500, timeoutMs = 8000 } = options;
   const settings = await providerSettings(env);
-  const manualClaude = manualClaudeSelected(options);
-  let candidates = manualClaude
-    ? (settings.claude_enabled && Boolean(env?.FABLEAI_API_KEY) ? ["fableai"] : [])
-    : await automaticCandidates(env, settings, { vision: true });
+  const manualClaude = false;
+  const context = aiContextDetails(env, options);
+  let candidates = await automaticCandidates(env, settings, { vision: true });
   const guarded = await applyFableMoneyGuards(env, candidates, "vision");
   candidates = guarded.candidates;
   const errors = guarded.blockedReason ? ["fableai: " + guarded.blockedReason] : [];
@@ -574,7 +766,7 @@ export async function runVisionJson(env, system, user, image, options = {}) {
         : provider === "groq" ? clean(env.GROQ_MODEL, 100) || GROQ_DEFAULT_MODEL
         : provider === "cloudflare" ? clean(env.AI_VISION_MODEL, 120) || "@cf/qwen/qwen3.8-27b"
         : GEMINI_DEFAULT_MODEL;
-      return await attemptProvider(env, { provider, task: "vision", primary: candidates[0], model, system, user, image, maxOutputTokens }, () =>
+      return await attemptProvider(env, { provider, task: "vision", primary: candidates[0], model, system, user, image, maxOutputTokens, context }, () =>
         provider === "fableai"
           ? runFableAI(env, system, user, { temperature: 0, maxOutputTokens, model, timeoutMs, image })
           : provider === "groq"

@@ -12,6 +12,9 @@ const PROVIDER_LABELS = {
   fableai: "FableAI (مدل‌های Claude)",
   gemini: "Gemini",
   groq: "Groq",
+  qwen: "Qwen (Alibaba Cloud Model Studio)",
+  mistral: "Mistral (رایگان)",
+  openrouter: "OpenRouter (مدل رایگان)",
   cloudflare: "Cloudflare Workers AI",
   manus: "Manus"
 };
